@@ -93,9 +93,11 @@ tailscale serve --bg 8080
 ```
 
 serves it over HTTPS to your own devices at `https://<host>` (the exact address is printed by
-`tailscale serve status`). This is an example, not part of the install: the app has no login of its
-own, so anyone who can reach that address sees your finances. Do not use `tailscale funnel` or any
-other way of publishing on the open internet.
+`tailscale serve status`). When port 443 already serves another app on the same machine, give this one
+its own HTTPS port, `tailscale serve --bg --https=<port> 8080`, and open it at `https://<host>:<port>`.
+This is an example, not part of the install: the app has no login of its own, so anyone who can reach
+that address sees your finances. Do not use `tailscale funnel` or any other way of publishing on the
+open internet.
 
 ## How an update works
 
@@ -179,7 +181,7 @@ Banking (the application asks for balances and transactions and has no code that
 payment). Enable Banking is free for your own accounts, but only for **personal use**: its terms
 do not cover business accounts, which should keep CSV import or manual entry.
 
-Nothing here is specific to an installation: `<host>`, `<application id>` and 8080 are placeholders.
+Nothing here is specific to an installation: `<host>`, `<port>`, `<application id>` and 8080 are placeholders.
 
 1. **Create an application.** In the Enable Banking control panel (find it from enablebanking.com) register an
    account, then a **production** application. Registration asks for a description, a data-protection

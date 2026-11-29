@@ -1,6 +1,5 @@
 name: Spec (for a worker)
-description: A full spec a worker can build without asking (skill write-spec). Filing it starts the build. For a rough request use Idea instead.
-labels: ["spec"]
+description: A full spec a worker can build without asking (skill write-spec). Adding the label spec starts the build. For a rough request use Idea instead.
 body:
   - type: textarea
     id: goal

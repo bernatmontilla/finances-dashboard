@@ -34,8 +34,9 @@ new issues or the next planning round.
 
 ## The issue loop (by itself)
 
-1. **Start.** An issue gets `idea` (rough) or `spec` (full): filed by the owner with a template,
-   or labeled by dispatch when its row's turn comes. A cloud session starts.
+1. **Start.** An issue gets `idea` (rough) or `spec` (full): labeled by the owner after filing it
+   with a template, or by dispatch when its row's turn comes. A cloud session starts, and stops
+   at once if the issue's author is not a collaborator.
 2. **Spec.** For `idea`: `intake` writes the spec into the issue, against the code as it is now.
    If only the owner can decide something, the questions go on the issue with `needs-info`.
 3. **Build.** The worker checks the spec, branches `claude/N-topic`, builds test first, opens a
@@ -65,7 +66,7 @@ repository: `/drain`. Same agents, same PRs. See [automation.md](automation.md).
 
 | Label | Set by | Means |
 |---|---|---|
-| `idea`, `spec` | owner (templates) or dispatch | Start now, in the cloud: write the spec and build / build |
+| `idea`, `spec` | owner or dispatch (never a template) | Start now, in the cloud: write the spec and build / build |
 | `local` | owner or dispatch | Build at the next `/drain` on the owner's machine |
 | `needs-info` | intake or worker | The owner answers on the issue, then puts `idea` back |
 | `plan` | lead | A plan issue with the order of work |

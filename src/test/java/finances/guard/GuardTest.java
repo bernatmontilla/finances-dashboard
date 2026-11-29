@@ -249,4 +249,23 @@ class GuardTest {
         }
         assertThat(found).as("an absolute home path, a real host or an address in deploy/ or docs/install.md").isEmpty();
     }
+
+    @Test
+    void noIssueTemplateAddsALabelThatStartsWork() throws IOException {
+        // The repository is public: a template label is applied for anyone who files an issue, and
+        // idea, spec or local start an agent session (docs/automation.md). Only the owner labels.
+        // Both YAML forms count: labels: ["idea"] and labels: followed by "- idea" lines.
+        Pattern labels = Pattern.compile("(?m)^labels:(.*(?:\\n[ \\t]+-.*)*)");
+        Pattern startLabel = Pattern.compile("(?<![\\w-])(idea|spec|local)(?![\\w-])");
+        List<String> found = new ArrayList<>();
+        for (Path file : files(Path.of(".github/ISSUE_TEMPLATE"))) {
+            Matcher value = labels.matcher(Files.readString(file));
+            while (value.find()) {
+                if (startLabel.matcher(value.group(1)).find()) {
+                    found.add(file.toString());
+                }
+            }
+        }
+        assertThat(found).as("issue templates that start an agent session for whoever files them").isEmpty();
+    }
 }

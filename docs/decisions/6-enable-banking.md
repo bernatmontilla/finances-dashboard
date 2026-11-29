@@ -310,6 +310,9 @@ Only `transaction_amount`, `credit_debit_indicator` and `status` are mandatory [
    Check what the Control Panel says about the number of linked accounts.
 2. Does the Control Panel accept `http://` and a private or `localhost` address as redirect URL?
    Does a bank send the browser back to it? (Fallback: a pasted callback.)
+   *Answered at the first real installation:* an `https` address on a private-network name, with a port other
+   than 443, is accepted, and the bank sends the browser back to it, so the pasted-callback fallback is not
+   needed. Plain `http` and `localhost` were not tried. `docs/install.md` now gives the private-network address.
 3. Which of the owner's banks appear in `GET /aspsps?country=NL`, with which `psu_types`, which
    `maximum_consent_validity` and which `required_psu_headers`.
 4. Which balance types each of the owner's accounts returns (`CLBD`?) and whether

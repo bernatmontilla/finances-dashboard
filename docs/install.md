@@ -196,17 +196,21 @@ Nothing here is specific to an installation: `<host>`, `<application id>` and 80
    Keep the key file to yourself: it, with a session id, reads your accounts.
 
 2. **Register the redirect address.** After you give consent at your bank, your browser is sent back to the
-   dashboard. Register `http://<host>:8080/settings/bank/callback` (the address you open the dashboard with, with
-   the port of `SERVER_PORT`) as a redirect address of the application, and tell the dashboard the same in
-   `~/.config/finances-dashboard/env`:
+   dashboard, so the redirect address is the address you open the dashboard with on your private network (see
+   [Publishing the app on a private network](#publishing-the-app-on-a-private-network)) followed by
+   `/settings/bank/callback`. With `tailscale serve` on the default HTTPS port that is
+   `https://<host>/settings/bank/callback`; when it serves the app on another HTTPS port, that port belongs in the
+   address too (`https://<host>:<port>/settings/bank/callback`). Not `http://<host>:8080`: the app listens on
+   `127.0.0.1` only, so no other device can reach that address. Register it as a redirect address of the
+   application, and tell the dashboard the same in `~/.config/finances-dashboard/env`:
 
    ```
-   FINANCES_SYNC_REDIRECT_URL=http://<host>:8080/settings/bank/callback
+   FINANCES_SYNC_REDIRECT_URL=https://<host>/settings/bank/callback
    ```
 
-   **Not yet tried:** whether Enable Banking accepts a plain `http` address, a private name or `localhost` as a redirect
-   address is not stated in its documentation. This is the first thing to try. If it refuses, there is nothing to work
-   around it yet: say so on the issue tracker.
+   **Tried:** Enable Banking accepts an `https` address on a private-network name, also with a port other than 443,
+   and the bank sends the browser back to it. Whether it accepts a plain `http` address or `localhost` is still not
+   known. If it refuses your address, there is nothing to work around it yet: say so on the issue tracker.
 
 3. **Link your own accounts in the control panel.** In the application, use *Activate by linking accounts* and
    link every account the dashboard should fetch. Only accounts linked there come back through the dashboard; any other

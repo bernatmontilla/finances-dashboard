@@ -415,9 +415,9 @@ public class FixedCostService {
      * Marks occurrences paid by a booked transaction that matches them. Called after a bank sync, after a CSV import that stored
      * rows and after a fixed cost is created, changed or resumed; never from a page read.
      *
-     * <p>An occurrence is the expected date of a running fixed cost that has a counterparty (an IBAN, else a name), in the previous
-     * month (a charge due on the 28th and booked on the 2nd must still link, issue #22), this month or the next one, once its window
-     * has begun. An occurrence the owner skipped is left alone. A transaction matches it when it is booked, is spending, is on an account of the
+     * <p>An occurrence is the expected date of a running fixed cost that has a counterparty (an IBAN, else a name), in any month from
+     * its first charge up to the next one (a charge due on the 28th and booked on the 2nd must still link, issue #22; older months are
+     * back-filled from the transactions already stored, issue #69), once its window has begun. An occurrence the owner skipped is left alone. A transaction matches it when it is booked, is spending, is on an account of the
      * scope (archived ones included; the account of the fixed cost when it has one), has the counterparty (the IBAN when the fixed
      * cost has one, otherwise the name, both normalised), its amount is within a tenth of the fixed cost's and it is booked within
      * {@link #MATCH_DAYS} days of the expected date. The link is keyed by the month of the expected date, not of the booking.
@@ -445,15 +445,23 @@ public class FixedCostService {
             if (cost.isEnded(today)) {
                 continue;
             }
-            for (YearMonth month : List.of(current.minusMonths(1), current, current.plusMonths(1))) {
+            Map<YearMonth, LocalDate> occurrences = new java.util.TreeMap<>();
+            for (YearMonth month = YearMonth.from(cost.firstDue()); !month.isAfter(current.plusMonths(1)); month = month.plusMonths(1)) {
                 String key = cost.id() + " " + month;
                 Optional<LocalDate> expected = cost.schedule().chargeIn(month);
                 if (expected.isEmpty() || linked.contains(key) || unticked.contains(key) || skipped.contains(key)
                         || expected.get().minusDays(MATCH_DAYS).isAfter(today)) {
                     continue;
                 }
-                pairs.addAll(candidates(cost, month, expected.get()));
+                occurrences.put(month, expected.get());
             }
+            if (occurrences.isEmpty()) {
+                continue;
+            }
+            // One read per fixed cost over all its open occurrences, then each charge goes to the occurrences whose window holds it.
+            List<Charge> charges = chargesBetween(cost, java.util.Collections.min(occurrences.values()).minusDays(MATCH_DAYS),
+                    java.util.Collections.max(occurrences.values()).plusDays(MATCH_DAYS));
+            occurrences.forEach((month, expected) -> pairs.addAll(candidates(cost, month, expected, charges)));
         }
         pairs.sort(Comparator.comparingLong(Pair::amountGap).thenComparingLong(Pair::dateGap).thenComparingLong(Pair::transactionId)
                 .thenComparingLong(p -> p.cost().id()));
@@ -490,14 +498,18 @@ public class FixedCostService {
      * without an IBAN) is the cost's (issue #112); the clean values count only once the row is derived (issue #81).
      */
     private List<Charge> windowCharges(FixedCost cost, LocalDate expected) {
+        return chargesBetween(cost, expected.minusDays(MATCH_DAYS), expected.plusDays(MATCH_DAYS));
+    }
+
+    /** The same read over any range of booking dates (both ends included): one read for all the occurrences of a fixed cost (issue #69). */
+    private List<Charge> chargesBetween(FixedCost cost, LocalDate from, LocalDate to) {
         String sql = """
                 select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban,
                        t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from transactions t join account a on a.id = t.account_id
                 where a.scope = ? and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                   and t.id not in (select transaction_id from fixed_cost_match)""" + (cost.accountId() == null ? "" : " and t.account_id = ?");
-        List<Object> params = new ArrayList<>(List.of(cost.scope().code(), expected.minusDays(MATCH_DAYS).toString(),
-                expected.plusDays(MATCH_DAYS).toString()));
+        List<Object> params = new ArrayList<>(List.of(cost.scope().code(), from.toString(), to.toString()));
         if (cost.accountId() != null) {
             params.add(cost.accountId());
         }
@@ -520,10 +532,13 @@ public class FixedCostService {
         return result;
     }
 
-    /** The booked, unlinked payments that fit one occurrence of a fixed cost: the counterparty's charges whose amount is close. */
-    private List<Pair> candidates(FixedCost cost, YearMonth month, LocalDate expected) {
+    /** The payments that fit one occurrence of a fixed cost: of the given charges, those in its window whose amount is close. */
+    private List<Pair> candidates(FixedCost cost, YearMonth month, LocalDate expected, List<Charge> charges) {
         List<Pair> result = new ArrayList<>();
-        for (Charge charge : windowCharges(cost, expected)) {
+        for (Charge charge : charges) {
+            if (Math.abs(ChronoUnit.DAYS.between(charge.bookingDate(), expected)) > MATCH_DAYS) {
+                continue;
+            }
             long gap = ReservationService.amountGap(-charge.cents(), cost.amount().cents());
             if (ReservationService.amountClose(gap, cost.amount().cents())) {
                 long dateGap = Math.abs(ChronoUnit.DAYS.between(charge.bookingDate(), expected));

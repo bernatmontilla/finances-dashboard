@@ -23,3 +23,6 @@
   `raw` record.
 - Classes live in `finances.backup` (already a `risk:high` path); a new package would need a `labeler.yml` change.
 - Skipped: notes of split parts, an export of the review inbox (use the account filter).
+- Accepted: each batch is its own read, with no shared snapshot (no connection is held while bytes go to the browser). A
+  bank sync that runs during a large export can take over a pending row and move its booking day, so that row may be
+  missing from that file (never duplicated). Export again after a sync to be sure; the file's sums then match the page.

@@ -7,6 +7,7 @@
   <main>
     <nav th:replace="~{fragments :: nav('transactions')}"></nav>
     <h1 th:text="#{transactions.all.title}"></h1>
+    <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
     <form method="get" th:action="@{/transactions}" class="filter-form" role="search">
       <p class="search">
         <label for="q" th:text="#{transactions.filter.q}"></label>
@@ -50,7 +51,6 @@
         <a th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>
       </p>
     </form>
-    <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
     <th:block th:if="${errors.empty}">
       <section class="totals" aria-live="polite">
         <p>

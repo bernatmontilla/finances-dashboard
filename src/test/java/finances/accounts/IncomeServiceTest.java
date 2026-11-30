@@ -307,6 +307,22 @@ class IncomeServiceTest {
     }
 
     @Test
+    void aHandLinkDoesNotGiveTheIbanOfAPayerKnownOnlyByNameToAnotherSource() {
+        IncomeSource byName = irregular("Client by name", "Example Client BV", null);
+        IncomeSource empty = irregular("Empty", null, null);
+        long earlier = pay(everyday, "2026-05-10", "10.00", "Example Client BV", CLIENT_IBAN);
+        long later = pay(everyday, "2026-06-10", "20.00", "Example Client BV", CLIENT_IBAN);
+        assertThat(row(income.month(month("2026-05")), byName).received()).isEqualTo(eur("10.00"));
+
+        income.link(later, empty.id(), month("2026-06"));
+
+        assertThat(income.get(empty.id()).hasPayer()).as("the payer already counts for another source").isFalse();
+        assertThat(row(income.month(month("2026-05")), byName).received()).as("past months keep their figure").isEqualTo(eur("10.00"));
+        assertThat(row(income.month(month("2026-06")), empty).received()).as("the hand link still counts").isEqualTo(eur("20.00"));
+        assertThat(earlier).isPositive();
+    }
+
+    @Test
     void aRowWithoutAnIbanGivesItsNameAsThePayer() {
         IncomeSource pay = irregular("Pay", null, null);
         long first = pay(everyday, "2026-06-10", "10.00", "Example  Client BV", null);

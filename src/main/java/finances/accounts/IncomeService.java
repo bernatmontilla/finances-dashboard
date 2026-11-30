@@ -243,7 +243,7 @@ public class IncomeService {
 
     /**
      * Counts a booked incoming transaction of a private account for a source in a month (its booking month, the one before or the one
-     * after). A source that has no payer yet and whose transaction's payer belongs to no other source takes that payer (the IBAN, else the
+     * after). A source that has no payer yet and whose transaction's payer matches no other source (by IBAN, or by name for a source without an IBAN) takes that payer (the IBAN, else the
      * name as delivered), so the next payment of the same payer counts for it without a hand action.
      */
     @Transactional
@@ -294,7 +294,23 @@ public class IncomeService {
                 .optional().orElseThrow(() -> new IncomeException(Reason.NOT_INCOME));
     }
 
+    /** Attribution would already give this row to another source (by IBAN, or by name for a source without an IBAN). */
+    private boolean countsForAnotherSource(IncomeSource source, Candidate row) {
+        List<IncomeAttribution.Payer> payers = new ArrayList<>();
+        for (IncomeSource other : sources()) {
+            if (other.id() != source.id() && other.hasPayer()) {
+                payers.add(new IncomeAttribution.Payer(other.id(), other.counterpartyIban(),
+                        other.counterpartyIban() == null ? TransactionService.normalise(other.counterpartyName()) : "", other.schedule()));
+            }
+        }
+        String name = row.name() == null ? "" : TransactionService.normalise(row.name());
+        return IncomeAttribution.payerOf(new IncomeAttribution.Row(0, row.booked(), row.iban(), name), payers).isPresent();
+    }
+
     private void adoptPayer(IncomeSource source, Candidate row) {
+        if (countsForAnotherSource(source, row)) {
+            return;
+        }
         String iban = row.iban() == null || !AccountService.isValidIban(row.iban()) ? null : row.iban();
         String name = row.name() == null || row.name().isBlank() ? null : row.name().strip();
         if (iban != null) {

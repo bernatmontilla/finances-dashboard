@@ -96,6 +96,9 @@ class AccountsController {
     @GetMapping("/accounts/{id}/edit")
     String editForm(@PathVariable long id, Model model) {
         Account account = found(id);
+        if (account.source() == Source.BOOKKEEPING) {
+            return "redirect:/accounts/" + id; // the account of the private-expenses source is read-only (issue #117)
+        }
         return accountForm(model, account, account.name(), account.scope().code(), account.kind().code(),
                 account.iban() == null ? "" : account.iban(), account.source().code());
     }
@@ -114,16 +117,24 @@ class AccountsController {
     }
 
     @PostMapping("/accounts/{id}/archive")
-    String archive(@PathVariable long id) {
-        found(id);
-        accounts.archive(id);
+    String archive(@PathVariable long id, Model model, HttpServletResponse response) {
+        Account account = found(id);
+        try {
+            accounts.archive(id);
+        } catch (AccountException e) {
+            return refused(response, model, e, detailPage(model, account, "", ""));
+        }
         return "redirect:/accounts";
     }
 
     @PostMapping("/accounts/{id}/restore")
-    String restore(@PathVariable long id) {
-        found(id);
-        accounts.unarchive(id);
+    String restore(@PathVariable long id, Model model, HttpServletResponse response) {
+        Account account = found(id);
+        try {
+            accounts.unarchive(id);
+        } catch (AccountException e) {
+            return refused(response, model, e, detailPage(model, account, "", ""));
+        }
         return "redirect:/accounts/" + id;
     }
 
@@ -211,7 +222,8 @@ class AccountsController {
         model.addAttribute("sourceKey", "source." + account.source().code());
         model.addAttribute("debt", account.kind() == Kind.DEBT);
         // Balances are typed in for an account that no bank feeds: a manual one or a CSV one.
-        model.addAttribute("manual", account.source() != Source.BANK);
+        model.addAttribute("manual", account.source() != Source.BANK && account.source() != Source.BOOKKEEPING);
+        model.addAttribute("bookkeeping", account.source() == Source.BOOKKEEPING);
         model.addAttribute("csv", account.source() == Source.CSV);
         var entries = accounts.history(account.id());
         model.addAttribute("history", entries.stream()

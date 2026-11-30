@@ -216,6 +216,17 @@ public class AccountService {
                 .toList();
     }
 
+    /**
+     * Every account a transaction can be on, for a page that names or filters transactions: the active ones, the archived ones and the
+     * account of the private-expenses source (issue #117), which {@link #list} leaves out because it holds no balance.
+     */
+    public List<Account> everyAccount() {
+        List<Account> every = new java.util.ArrayList<>(list(false).stream().map(AccountSummary::account).toList());
+        every.addAll(list(true).stream().map(AccountSummary::account).toList());
+        bookkeepingAccount().ifPresent(every::add);
+        return every;
+    }
+
     // ----- balances
 
     /** Newest date first; among the same date, the last typed first. */

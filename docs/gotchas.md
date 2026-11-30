@@ -32,6 +32,15 @@ mention the test here.
 - Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`
   (`DataFolder.SCRATCH_FOLDER`), never in the system temporary folder.
 
+- Private expenses (#117): the `bookkeeping` source is one read-only account (`AccountService.bookkeepingAccount()`) that `AccountService.list` leaves out, so
+  it is in no headline, group, freshness list or fixed cost; a page that names or filters transactions uses `AccountService.everyAccount()`, and a new sum of
+  spending must add `t.no_longer_reported_at is null` (a removed expense is kept, not counted) and must not read a bookkeeping row as income (a refund is stored
+  positive). Expenses are stored only by `TransactionService.deliverFromBookkeeping` (one transaction, the removal guard inside it); never delete one. The
+  `source` CHECK was widened without copying a row (`V19__BookkeepingSource`, Java: `writable_schema`, rolled back unless it changed exactly two tables): a
+  further change of such a CHECK needs the same care, and a Java migration is not seen by `BackupService.newestKnownMigration` (it reads `*.sql`), so the newest
+  migration stays an SQL one. The answer is read as a token stream: Jackson 3's `readTree(parser)` fails on trailing tokens unless
+  `FAIL_ON_TRAILING_TOKENS` is off, and leaves no current token (`docs/decisions/117-private-expenses.md`).
+
 ## Enable Banking (documented, not yet tried against a real account: `docs/decisions/6-enable-banking.md`)
 
 - Restricted mode (own accounts, free) returns only the accounts linked in the Control Panel; any

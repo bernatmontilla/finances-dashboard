@@ -5,6 +5,7 @@ import finances.accounts.AccountException;
 import finances.accounts.MatchedFixedCost;
 import finances.accounts.Reservation;
 import finances.accounts.Scope;
+import finances.accounts.Source;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionPage;
@@ -38,7 +39,7 @@ final class TransactionViews {
      * {@code deliveredCounterparty} and {@code deliveredDescription} are only shown (under "As delivered") when they differ.
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
-            String amount, boolean incoming, boolean pending, boolean noLongerReported, String note,
+            String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
             String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer) {
 
         /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
@@ -129,13 +130,18 @@ final class TransactionViews {
         };
     }
 
+    /** What a row the source no longer reports says: the bank stopped reporting a pending row, the bookkeeping tool removed an expense (issue #117). */
+    static String noLongerReportedKey(Transaction t) {
+        return t.source() == Source.BOOKKEEPING ? "transactions.removedInBookkeeping" : "transactions.noLongerReported";
+    }
+
     static Row row(Transaction t, Assignment assignment) {
         return row(t, assignment, null);
     }
 
     static Row row(Transaction t, Assignment assignment, Transfer transfer) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
-                t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), t.note(),
+                t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
                 transferView(transfer, isIncoming(t.amount()), true));
     }
@@ -414,12 +420,17 @@ final class TransactionViews {
 
     /** Everything about one transaction: the fields as delivered, the clean ones, what refers to it. */
     record Detail(long id, long accountId, String accountName, String date, String valueDate, String amount, boolean incoming,
-            boolean pending, String sourceKey, String reference, boolean noLongerReported, String firstSeen, String lastSeen,
+            boolean pending, String sourceKey, String reference, boolean noLongerReported, String noLongerReportedKey, String firstSeen, String lastSeen,
             String counterparty, String description, String deliveredCounterparty, String deliveredIban, String cleanIban,
             String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer) {
 
         public boolean hasTransfer() {
             return transfer != null;
+        }
+
+        /** A private expense of the bookkeeping tool (issue #117): never a transfer between own accounts, so the page offers no transfer action. */
+        public boolean hasBookkeepingSource() {
+            return "source.bookkeeping".equals(sourceKey);
         }
 
         /** It counts as a transfer between own accounts (issue #96), so it has no category. */
@@ -485,7 +496,8 @@ final class TransactionViews {
     static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone, Transfer transfer) {
         return new Detail(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(),
                 t.valueDate() == null ? null : t.valueDate().toString(), t.amount().format(), isIncoming(t.amount()), t.pending(),
-                "source." + t.source().code(), t.reference(), t.noLongerReported(), moment(t.firstSeenAt(), zone), moment(t.lastSeenAt(), zone),
+                "source." + t.source().code(), t.reference(), t.noLongerReported(), noLongerReportedKey(t), moment(t.firstSeenAt(), zone),
+                moment(t.lastSeenAt(), zone),
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
                 t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
                 match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),

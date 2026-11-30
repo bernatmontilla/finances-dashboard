@@ -10,6 +10,7 @@ import finances.accounts.Scope;
 import finances.money.Freshness;
 import finances.outbound.BankApiException;
 import finances.sync.AfterTaxReason;
+import finances.sync.PrivateExpensesReason;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -165,7 +166,9 @@ final class AccountViews {
                     ? new StaleView("stale.reason.sync_old.days", stale.age().toDays(), null)
                     : new StaleView("stale.reason.sync_old.hours", stale.age().toHours(), null);
             case NOT_UPDATED -> new StaleView("stale.reason.not_updated", stale.age().toDays(), null);
-            case SOURCE_FAILED -> failed("stale.reason.source_failed", "aftertax.reason.", SOURCE_REASON_CODES, stale.detail());
+            case SOURCE_FAILED -> stale.detail() != null && PrivateExpensesReason.OWN_CODES.contains(stale.detail())
+                    ? failed("stale.reason.source_failed", "privateexpenses.reason.", PrivateExpensesReason.OWN_CODES, stale.detail())
+                    : failed("stale.reason.source_failed", "aftertax.reason.", SOURCE_REASON_CODES, stale.detail());
             case SOURCE_OLD -> stale.age().toHours() >= 48
                     ? new StaleView("stale.reason.source_old.days", stale.age().toDays(), null)
                     : new StaleView("stale.reason.source_old.hours", stale.age().toHours(), null);

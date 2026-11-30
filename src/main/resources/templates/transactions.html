@@ -59,6 +59,11 @@
         <a th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>
       </p>
     </form>
+    <p th:if="${privateExpenses != null}" class="source-line">
+      <span th:text="#{privateexpenses.line}"></span>
+      <span th:replace="~{fragments :: sourceAge(${privateExpenses.age})}"></span>
+      <th:block th:replace="~{fragments :: stale(${privateExpenses.stale})}"></th:block>
+    </p>
     <th:block th:if="${errors.empty}">
       <section class="totals" aria-live="polite">
         <p>

@@ -41,6 +41,7 @@ class TransactionExportTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-15T10:00:00Z"), ZoneOffset.UTC);
     private static final LocalDate DAY = LocalDate.of(2026, 10, 10);
 
+    private AccountService accounts;
     private TransactionService transactions;
     private CategoryService categories;
     private TransferService transfers;
@@ -58,7 +59,7 @@ class TransactionExportTest {
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
         DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
-        AccountService accounts = new AccountService(jdbc, CLOCK);
+        accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
         transfers = new TransferService(jdbc, CLOCK, manager);
         categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), transfers);
@@ -134,6 +135,21 @@ class TransactionExportTest {
                 .containsEntry("note", "line one, \"quoted\"\nline two")
                 .containsEntry("delivered_counterparty", "Corner Grocery").containsEntry("delivered_description", "Weekly groceries");
         assertThat(row.get("counterparty")).isEqualToIgnoringCase("Corner Grocery");
+    }
+
+    @Test
+    void anExpenseOfTheBookkeepingSourceIsListedWithTheScopePrivateAndTheColumnsAreUnchanged() throws IOException {
+        Account bookkeeping = accounts.ensureBookkeepingAccount();
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(new DeliveredTransaction(DAY, null, -1234, "EUR", "Corner Grocery", null,
+                "Groceries", TransactionStatus.BOOKED, "exp-1", "{}")), DAY.minusDays(30), finances.accounts.Removal.GUARDED);
+
+        List<Map<String, String>> rows = rows(new TransactionFilter(null, bookkeeping.id(), null, null, null, null, null, null));
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst()).containsEntry("scope", "private").containsEntry("account", AccountService.BOOKKEEPING_ACCOUNT_NAME)
+                .containsEntry("amount_cents", "-1234").containsEntry("status", "booked").containsEntry("delivered_counterparty", "Corner Grocery");
+        assertThat(rows.getFirst().keySet()).containsExactlyElementsOf(TransactionExport.COLUMNS);
+        assertThat(rows(new TransactionFilter(null, null, Scope.PRIVATE, null, null, null, null, null))).hasSize(1);
     }
 
     @Test

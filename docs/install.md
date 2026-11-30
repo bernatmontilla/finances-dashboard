@@ -168,6 +168,7 @@ you may read it (`chmod 700`), and updates never touch it.
 | `secrets/enable-banking-key.pem` | the application's private key (you put it there) | **no, on purpose** |
 | `secrets/enable-banking-session-<n>` | the session id of bank consent `<n>`, written by the app | **no, on purpose** |
 | `secrets/after-tax-token` | the token of the after-tax source, optional (you put it there) | **no, on purpose** |
+| `secrets/private-expenses-token` | the token of the private-expenses source, optional (you put it there) | **no, on purpose** |
 | `secrets/enable-banking-session-<n>.tag` | a random tag next to that file; it must equal the tag stored on the consent, else the file is not used (a leftover of another consent after a restore) | **no, on purpose** |
 
 The secret files are plain files in the data folder, readable by the service user only, never in a
@@ -301,6 +302,52 @@ Press *Test the source*: the page shows €12,345.00, the gross balance of €20
 web server and press the button again: the same value is shown as *Stale* with *the source could not be reached*. A
 source that does not follow the contract is refused with a reason (the amounts must be JSON integers, the currency `EUR`, the
 version `1`; a moment more than five minutes in the future is refused too).
+
+## Connecting a private-expenses source
+
+Private things are sometimes paid from a business account, for example with the company card. The dashboard shows no transactions of
+business accounts, but your bookkeeping tool knows which payments it booked as private. The dashboard reads them through
+`docs/contracts/private-expenses-source.md` and shows them as transactions of a read-only account *Private expenses (bookkeeping)*, in
+the private scope. They can be searched, categorised and given a note like any other transaction, and they count as private spending.
+They change no headline number, no balance and no transfer. Without a source nothing about it is shown.
+
+1. **The address.** Set `finances.outbound.private-expenses.url` (environment variable `FINANCES_OUTBOUND_PRIVATE_EXPENSES_URL`) to the
+   endpoint, for example `https://<host>/private-expenses`. The same rules as the after-tax address, and it must have **no query**: the
+   dashboard adds `?from=<date>` itself. Anything else stops the application at start with a message that names the property and not its
+   value. Nothing is ever sent to any other host.
+2. **The token** (only when the source wants one). Put it in `secrets/private-expenses-token` in the data folder, one line, readable by
+   the service user only, exactly as for the after-tax token (`install -m 600 /dev/null ...`). It is sent as
+   `Authorization: Bearer <token>`, read again on every fetch, never shown, never logged and never in a backup.
+3. **Try it.** *Settings*, *Private-expenses source*, **Test the source** fetches once and waits for the answer (at most 10 seconds).
+   The first fetch asks for everything booked since 1 January of last year; after that the daily sync and *Sync now* ask for the last
+   90 days, on their own thread, so a slow source never delays the bank sync. **Fetch everything** asks from 1 January of last year again:
+   use it for a booking the tool dated before the 90-day window and added later, which the daily answer cannot see.
+4. **What the section shows.** Whether a source and a token are configured (never the address or the token), how old the stored list
+   is (the moment the tool says its books were brought up to date), the last fetch with what it added, updated, marked removed and
+   restored, how many expenses have a split that no longer adds up, the last ten fetches, and the *Stale* mark with its reason: the
+   last fetch failed (what is stored is kept), the list's own moment is older than `finances.freshness.private-expenses-hours` (48 by
+   default), or the last answer would have removed too many expenses.
+5. **Removed expenses.** The answer is the complete list from the asked date on, so an expense that is no longer in it was removed or
+   rebooked in the tool. It is marked removed: kept with your note, category and split, shown as *removed in the bookkeeping tool* and
+   not counted. When the tool brings it back it is restored. An answer that would mark every stored expense of its window removed
+   (an empty list from a reinstalled tool, say), or more than 20 at once, is **not applied**: the list is shown as stale with *would
+   remove N expenses*, and *Confirm removal of N expenses* applies it. A later answer that no longer removes that many is applied as
+   usual.
+
+**Trying it with a static file.** A static file served on this machine is a valid source: it leaves out `from` and ignores the query.
+Because an expense booked before the asked date is refused, give every expense a booking date within the last 90 days, and a recent
+`as_of`:
+
+```bash
+mkdir -p /tmp/private-expenses && cd /tmp/private-expenses
+printf '{"contract_version": 1, "as_of": "%s", "currency": "EUR", "expenses": [{"id": "exp-1", "booking_date": "%s", "amount_cents": 1234, "counterparty": "Corner Grocery", "description": "Groceries"}, {"id": "exp-2", "booking_date": "%s", "amount_cents": 4500, "counterparty": "Example Gym"}]}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u -d '-5 days' +%F)" "$(date -u -d '-3 days' +%F)" > private-expenses.json
+python3 -m http.server 8098 --bind 127.0.0.1
+# then: finances.outbound.private-expenses.url=http://127.0.0.1:8098/private-expenses.json
+```
+
+Press *Test the source*: the two expenses are on the *Transactions* page, in the review inbox, and *Private free to spend* and
+*Business available* are exactly as before.
 
 ## Backup and restore
 

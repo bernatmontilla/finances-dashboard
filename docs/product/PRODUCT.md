@@ -49,13 +49,9 @@ A single user per installation, on a private network.
   read from the bookkeeping tool through a second small contract
   ([docs/contracts/private-expenses-source.md](../contracts/private-expenses-source.md)).
 - They count as private spending: in categories, budgets and the reviews. They do not change any
-<<<<<<< HEAD
-  headline number; *Business available* already reflects them.
-=======
   headline number, *Private free to spend* included; *Business available* already reflects them.
   They are stored on an account of their own that holds no balance.
 - Like every figure from a source they show their age and go stale (see the contract).
->>>>>>> origin/main
 - The source is optional and read-only; without it nothing about it is shown.
 
 ### Categorisation

@@ -91,12 +91,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
 3. **Never change, loosen or delete an existing assertion** to get a green build, unless the spec
    changes that behaviour; say so in the PR.
 4. **Keep what other things depend on**: the two source contracts
-<<<<<<< HEAD
-   (`docs/contracts/after-tax-source.md`, `docs/contracts/private-expenses-source.md`), merged database migrations (never edited, only added),
-=======
    (`docs/contracts/after-tax-source.md`, `docs/contracts/private-expenses-source.md`), the transactions CSV format
    (`docs/contracts/transactions-csv.md`), merged database migrations (never edited, only added),
->>>>>>> origin/main
    the backup file format (an older backup always restores), the release asset names
    `finances-dashboard.jar` and `.sha256` that `deploy/update.sh` fetches, the health endpoint,
    the configuration property names and the layout of the data folder. Change them only

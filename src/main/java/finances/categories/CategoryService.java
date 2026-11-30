@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -553,6 +554,43 @@ public class CategoryService {
                         rs.getString("name"), rs.getInt("archived") == 1, rs.getString("note")))
                 .list();
         return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts));
+    }
+
+    /**
+     * The splits of these transactions that have one, parts in order (two queries for a whole batch; pass a batch's ids, not thousands). A
+     * transaction without a split is not in the result.
+     */
+    public Map<Long, Split> splits(Collection<Long> transactionIds) {
+        Map<Long, Split> found = new HashMap<>();
+        if (transactionIds.isEmpty()) {
+            return found;
+        }
+        record Header(long madeFor, long current) {
+        }
+        Map<Long, Header> headers = new HashMap<>();
+        jdbc.sql("""
+                        select s.transaction_id, s.amount_cents as made, t.amount_cents as now_cents
+                        from transaction_split s join transactions t on t.id = s.transaction_id where s.transaction_id in (:ids)
+                        """)
+                .param("ids", transactionIds)
+                .query((RowCallbackHandler) rs -> headers.put(rs.getLong("transaction_id"),
+                        new Header(rs.getLong("made"), rs.getLong("now_cents"))));
+        if (headers.isEmpty()) {
+            return found;
+        }
+        Map<Long, List<Split.Part>> parts = new HashMap<>();
+        jdbc.sql("""
+                        select p.transaction_id, p.id, p.position, p.amount_cents, p.category_id, c.name, c.archived, p.note
+                        from transaction_split_part p join category c on c.id = p.category_id
+                        where p.transaction_id in (:ids) order by p.transaction_id, p.position
+                        """)
+                .param("ids", headers.keySet())
+                .query((RowCallbackHandler) rs -> parts
+                        .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
+                        .add(new Split.Part(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getLong("category_id"),
+                                rs.getString("name"), rs.getInt("archived") == 1, rs.getString("note"))));
+        headers.forEach((id, h) -> found.put(id, new Split(id, h.madeFor(), h.current(), parts.getOrDefault(id, List.of()))));
+        return found;
     }
 
     // ----- the review inbox (issue #92, docs/decisions/92-review-inbox.md)

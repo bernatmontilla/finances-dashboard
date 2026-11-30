@@ -11,15 +11,19 @@ import finances.accounts.TransactionService;
 import finances.accounts.Transfer;
 import finances.accounts.TransferException;
 import finances.accounts.TransferService;
+import finances.backup.TransactionExport;
 import finances.categories.Assignment;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -44,9 +48,12 @@ class TransactionsController {
     private final FixedCostService fixedCosts;
     private final CategoryService categories;
     private final TransferService transfers;
+    private final TransactionExport export;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
-            FixedCostService fixedCosts, CategoryService categories, TransferService transfers) {
+            FixedCostService fixedCosts, CategoryService categories, TransferService transfers,
+            TransactionExport export) {
+        this.export = export;
         this.categories = categories;
         this.transfers = transfers;
         this.accounts = accounts;
@@ -88,6 +95,29 @@ class TransactionsController {
         }
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
+    }
+
+    /**
+     * The transactions the page lists for a filter, as a CSV download (issue #103). A POST like the backup download, so a page of another site
+     * cannot start it. A filter that cannot be read writes no file: the page shows what is wrong (never "no filter" instead).
+     */
+    @PostMapping(PATH + "/export")
+    void export(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
+            @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
+            @RequestParam(defaultValue = "") String category, HttpServletResponse response) throws IOException {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
+        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+        if (!parsed.valid()) {
+            response.sendRedirect(TransactionViews.href(PATH, form, 0));
+            return;
+        }
+        response.setContentType("text/csv; charset=UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"transactions-" + accounts.today() + ".csv\"");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        export.write(parsed.filter(), response.getOutputStream());
+        response.flushBuffer();
     }
 
     @GetMapping(PATH + "/{id}")

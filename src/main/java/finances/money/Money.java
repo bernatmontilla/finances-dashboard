@@ -76,6 +76,13 @@ public record Money(long cents, String currency) {
         return (cents < 0 ? "-" : "") + "€" + grouped + "." + (fraction < 10 ? "0" : "") + fraction;
     }
 
+    /** The amount for a file another tool reads: a plain decimal with a point, two decimals, no grouping and no symbol ({@code -1234.56}). */
+    public String plain() {
+        long absolute = Math.abs(cents);
+        long fraction = absolute % 100;
+        return (cents < 0 ? "-" : "") + absolute / 100 + "." + (fraction < 10 ? "0" : "") + fraction;
+    }
+
     /**
      * Reads a typed amount: {@code 1234,56}, {@code 1.234,56}, {@code 1234.56}, {@code 1,234.56}.
      * An optional sign in front. When both separators appear, the last one is the decimal

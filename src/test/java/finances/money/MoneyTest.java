@@ -134,4 +134,11 @@ class MoneyTest {
         assertThat(Money.of(100, "EUR")).isEqualTo(Money.eur(100));
         assertThat(Money.eur(100).currency()).isEqualTo("EUR");
     }
+
+    @ParameterizedTest
+    @CsvSource({"123456, 1234.56", "-123456, -1234.56", "0, 0.00", "-5, -0.05", "10, 0.10", "100, 1.00",
+        "9223372036854775807, 92233720368547758.07"})
+    void plainIsADecimalWithAPointAndNoGroupingOrSymbol(long cents, String text) {
+        assertThat(Money.eur(cents).plain()).isEqualTo(text);
+    }
 }

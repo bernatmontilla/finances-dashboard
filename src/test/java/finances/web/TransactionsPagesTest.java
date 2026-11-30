@@ -115,7 +115,7 @@ class TransactionsPagesTest {
         long id = accounts.addManual("Quiet Account", Scope.PRIVATE, Kind.CURRENT, "").id();
 
         String page = get("/accounts/" + id).body();
-        assertThat(page).contains("No transactions yet.").contains("No transactions delivered yet");
+        assertThat(page).contains("No transactions yet.").contains("No transactions delivered yet").doesNotContain("<summary>Transactions (");
         assertThat(get("/accounts").body()).contains("No transactions delivered yet");
         assertThat(get("/transactions").statusCode()).isEqualTo(200);
     }
@@ -141,6 +141,10 @@ class TransactionsPagesTest {
         assertThat(page).containsOnlyOnce(">pending<");
         assertThat(page).contains("Transactions delivered " + today).contains("(today)");
         assertThat(get("/accounts").body()).contains("Transactions delivered " + today);
+        // The age is one short phrase that names what it dates; the date opens on tap or hover (issue #110).
+        assertThat(page).contains("<summary>Transactions (today)</summary>")
+                .contains("title=\"Transactions delivered " + today + "\"");
+        assertThat(get("/accounts").body()).contains("<summary>Transactions (today)</summary>");
     }
 
     @Test

@@ -25,7 +25,13 @@ final class TransactionViews {
 
         /** The bank's text differs from the clean text shown, so it is offered under "As delivered". */
         public boolean hasDelivered() {
-            return !Objects.equals(deliveredCounterparty, counterparty) || !deliveredDescription.equals(description);
+            return !Objects.equals(collapse(deliveredCounterparty), collapse(counterparty))
+                    || !collapse(deliveredDescription).equals(collapse(description));
+        }
+
+        /** Spaces do not count as a difference: the browser shows them collapsed anyway. */
+        private static String collapse(String text) {
+            return text == null ? null : text.strip().replaceAll("\\s+", " ");
         }
 
         public boolean hasDeliveredCounterparty() {

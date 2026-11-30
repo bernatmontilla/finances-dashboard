@@ -126,7 +126,7 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
 .transactions .note { font-style: italic; }
 /* What the bank delivered, where it differs from the clean text shown; opens on tap, with the keyboard, no script. */
 .transactions details.as-delivered { font-size: 0.875rem; color: var(--muted); }
-.transactions details.as-delivered summary { cursor: pointer; padding: 0.25rem 0; }
+.transactions details.as-delivered summary { cursor: pointer; padding: 0.5rem 0; }
 .transactions details.as-delivered[open] > span { display: block; overflow-wrap: anywhere; }
 .pending { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.375rem; }
 .pager { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }

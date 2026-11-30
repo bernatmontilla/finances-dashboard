@@ -152,6 +152,14 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void textThatDiffersOnlyInSpacesHasNoAsDeliveredSection() throws Exception {
+        long id = accounts.addManual("Spaces Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2027, 7, 7), -500, "Example  Gym", "Day   pass", "SPACES-1")));
+
+        assertThat(get("/accounts/" + id).body()).contains("Day pass").doesNotContain("As delivered");
+    }
+
+    @Test
     void aRestoredOlderBackupShowsTheDeliveredTextUntilTheCleanFieldsAreDerived() throws Exception {
         long id = accounts.addManual("Restored Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2027, 6, 6), -500, "Example Gym via Example Pay", "Membership Restored", "RESTORED-1")));

@@ -42,5 +42,5 @@ data folder for screenshots (#111).
 
 ## Compatibility
 
-No route, link target, form field, message text or migration changed. Existing assertions are unchanged. One new message key
+No route, link target, form field, message text or migration changed. Existing assertions are unchanged. Two new message keys
 (`nav.label`, `overview.accounts`).

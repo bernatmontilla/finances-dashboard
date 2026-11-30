@@ -89,8 +89,8 @@ input, select { width: 100%; font: inherit; padding: 0.5rem; color: var(--fg); b
 button, .button {
   display: inline-block;
   min-height: 2.5rem;
-  font-weight: 600;
   font: inherit;
+  font-weight: 600;
   padding: 0.5rem 1rem;
   border: 0;
   border-radius: 0.25rem;
@@ -157,7 +157,8 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .headline-amount.negative, .buildup-total .negative { color: var(--danger); }
 .headline-negative { margin: 0; font-weight: 700; color: var(--danger); }
 .headline-negative::before { content: "\26A0\FE0E "; }
-.headline-age { margin: 0 0 0.5rem; font-size: 0.875rem; display: block; }
+.headline-age { margin: 0 0 0.5rem; font-size: 0.875rem; }
+details.age.headline-age { display: block; }
 .headline-hidden { margin: 0 0 0.5rem; }
 .headline-stale .stale-parts { margin: 0.25rem 0 0; padding-left: 1.25rem; font-weight: 400; }
 .headline-stale > div { margin-top: 0.25rem; font-size: 0.875rem; }

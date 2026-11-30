@@ -97,7 +97,8 @@ mention the test here.
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
-  are a counterparty's is `windowCharges` only; the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
+  are a counterparty's is `windowCharges` only (a transaction is the cost's when its delivered or, once derived, its clean IBAN, else name, is the
+  cost's: the owner entered delivered values, #112); the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
   overview includes archived accounts (`FixedCostViews.staleOfAll`) but the overview's top line does not (`docs/decisions/22-fixed-cost-flags.md`).
 
 - Fixed cost proposals (#71): the rule is `RepeatingCharges` (pure, no database) and only `FixedCostProposalService` writes `fixed_cost_proposal`
@@ -105,6 +106,8 @@ mention the test here.
   its undo deletes it, so never delete it from a sync, an import or a migration. Dates and amounts use `FixedCostService.MATCH_DAYS` and
   `ReservationService.amountClose`, no second threshold. `detect()` reads outside any write transaction and runs after `matchPayments()`, in
   its own try (`docs/decisions/71-fixed-cost-proposals.md`). A kept price stores its amount (`fixed_cost_price_kept.amount_cents`).
+  Detection groups on the clean IBAN, else the clean name (delivered while `clean_version` is null, #112); a fixed cost or a rejection hides a
+  group when it matches any delivered or clean name of its charges or its IBAN, so old rejections keep working (`docs/decisions/112-fixed-costs-clean-counterparty.md`).
 
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row

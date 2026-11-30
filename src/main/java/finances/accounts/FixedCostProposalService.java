@@ -30,16 +30,17 @@ import org.springframework.stereotype.Service;
 
 /**
  * Fixed cost proposals (issue #71): repeating booked spending that looks like a fixed cost. {@link #detect()} reads the booked spending
- * of every account (archived ones included) as a stream in date order, groups it by scope and counterparty (the IBAN when there is
- * one, else the name as {@link TransactionService#normalise}), asks {@link RepeatingCharges} whether a group repeats, and keeps the
+ * of every account (archived ones included) as a stream in date order, groups it by scope and counterparty (the clean IBAN when there
+ * is one, else the clean name as {@link TransactionService#normalise}; a row not derived yet (issue #81) has its delivered values), asks {@link RepeatingCharges} whether a group repeats, and keeps the
  * result in {@code fixed_cost_proposal}. A proposal changes no number and no flag; only the owner's confirmation, through the add form
  * and {@link FixedCostService#create}, makes a fixed cost.
  *
  * <p>This is the only code that writes {@code fixed_cost_proposal}, {@code fixed_cost_proposal_charge} and
  * {@code fixed_cost_rejection}. Proposals are derived data and may be replaced; a rejection is the owner's and is deleted only by
  * {@link #undoRejection}, never by a sync, an import, detection or a migration (hard rule 10). A counterparty that already has a fixed
- * cost of the scope (running, paused or ended) is never proposed, and neither is one the owner rejected at about the same amount; both
- * are checked again when the proposals are read, so a fixed cost created a moment ago hides its proposal at once. Nothing here logs:
+ * cost of the scope (running, paused or ended) is never proposed, and neither is one the owner rejected at about the same amount. What
+ * the owner entered holds the names and IBANs as delivered, so a fixed cost or a rejection is the counterparty's when it matches the
+ * clean or the delivered name of any charge of the group, or the group's IBAN (issue #112, hard rule 10); both are checked again when the proposals are read, so a fixed cost created a moment ago hides its proposal at once. Nothing here logs:
  * names, IBANs and amounts are the owner's data (hard rule 11).
  */
 @Service
@@ -68,9 +69,10 @@ public class FixedCostProposalService {
     public List<FixedCostProposal> proposals() {
         List<Owned> owned = fixedCostCounterparties();
         List<FixedCostRejection> rejections = rejections();
+        Map<Long, Set<String>> nameKeys = storedNameKeys();
         List<FixedCostProposal> result = new ArrayList<>();
         for (FixedCostProposal proposal : stored()) {
-            if (!blocked(proposal, owned, rejections)) {
+            if (!blocked(proposal, nameKeys.getOrDefault(proposal.id(), Set.of()), owned, rejections)) {
                 result.add(proposal);
             }
         }
@@ -163,7 +165,7 @@ public class FixedCostProposalService {
 
     // ----- detection
 
-    /** One counterparty of one scope as the stream is read. {@code name} is the newest charge's name as delivered, if it had one. */
+    /** One counterparty of one scope as the stream is read. {@code name} is the newest charge's clean name (the delivered one while not derived), if it had one; {@code nameKeys} are the clean and the delivered names of all its charges. */
     private static final class Group {
         final Scope scope;
         final String iban;
@@ -211,7 +213,8 @@ public class FixedCostProposalService {
     private Map<String, Group> read(LocalDate today) {
         Map<String, Group> groups = new LinkedHashMap<>();
         jdbc.sql("""
-                select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban, a.scope
+                select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban, a.scope,
+                       t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from transactions t join account a on a.id = t.account_id
                 where t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ?
                 order by t.booking_date, t.id""").param(today.minusMonths(LOOK_BACK_MONTHS).toString())
@@ -221,10 +224,18 @@ public class FixedCostProposalService {
 
     private static void add(Map<String, Group> groups, ResultSet rs) throws SQLException {
         long cents = rs.getLong("amount_cents");
-        String compact = FixedCostService.compactIban(rs.getString("counterparty_iban"));
-        String iban = compact == null || compact.isEmpty() ? null : compact;
+        // The clean values count only once the row is derived; they add to or tidy the delivered ones (issue #81), so a clean value that
+        // is missing falls back to the delivered one.
+        boolean derived = rs.getObject("clean_version") != null;
+        String deliveredIban = nonEmpty(FixedCostService.compactIban(rs.getString("counterparty_iban")));
+        String cleanIban = derived ? nonEmpty(FixedCostService.compactIban(rs.getString("clean_counterparty_iban"))) : null;
+        String iban = cleanIban != null ? cleanIban : deliveredIban;
         String delivered = rs.getString("counterparty_name");
-        String nameKey = TransactionService.normalise(delivered);
+        String clean = derived ? rs.getString("clean_counterparty") : null;
+        String deliveredKey = TransactionService.normalise(delivered);
+        String cleanKey = TransactionService.normalise(clean);
+        boolean useClean = !cleanKey.isEmpty();
+        String nameKey = useClean ? cleanKey : deliveredKey;
         // A transfer between own accounts is left out by the select (issue #96); one with neither an IBAN nor a name has no counterparty.
         if (cents == Long.MIN_VALUE || (iban == null && nameKey.isEmpty())) {
             return;
@@ -233,11 +244,20 @@ public class FixedCostProposalService {
         String key = scope.code() + (iban != null ? "|i|" + iban : "|n|" + nameKey);
         Group group = groups.computeIfAbsent(key, k -> new Group(scope, iban, k));
         if (!nameKey.isEmpty()) {
-            group.name = delivered.strip().replaceAll("\\s+", " ");
+            group.name = (useClean ? clean : delivered).strip().replaceAll("\\s+", " ");
             group.nameKey = nameKey;
-            group.nameKeys.add(nameKey);
+        }
+        if (!deliveredKey.isEmpty()) {
+            group.nameKeys.add(deliveredKey);
+        }
+        if (!cleanKey.isEmpty()) {
+            group.nameKeys.add(cleanKey);
         }
         group.charges.add(new Charge(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), -cents));
+    }
+
+    private static String nonEmpty(String value) {
+        return value == null || value.isEmpty() ? null : value;
     }
 
     private void store(List<Found> found, String at) {
@@ -306,11 +326,16 @@ public class FixedCostProposalService {
         return false;
     }
 
-    private static boolean wasRejected(Scope scope, String iban, String nameKey, long cents, List<FixedCostRejection> rejections) {
+    /**
+     * An IBAN of a rejection is the group's IBAN; a rejection without one is the counterparty's when its name is one of the group's
+     * names, clean or delivered, whether or not the group has an IBAN: a rejection made before the clean values (issue #112) holds the
+     * delivered name and no IBAN, and the group may now be keyed on an IBAN found in the text.
+     */
+    private static boolean wasRejected(Scope scope, String iban, Set<String> nameKeys, long cents, List<FixedCostRejection> rejections) {
         for (FixedCostRejection rejection : rejections) {
             boolean same = rejection.scope() == scope
-                    && (iban != null ? iban.equals(rejection.counterpartyIban()) : rejection.counterpartyIban() == null
-                            && nameKey.equals(rejection.nameKey()));
+                    && (rejection.counterpartyIban() != null ? rejection.counterpartyIban().equals(iban)
+                            : !rejection.nameKey().isEmpty() && nameKeys.contains(rejection.nameKey()));
             long gap = ReservationService.amountGap(cents, rejection.amount().cents());
             if (same && ReservationService.amountClose(gap, rejection.amount().cents())) {
                 return true;
@@ -321,12 +346,38 @@ public class FixedCostProposalService {
 
     private static boolean blocked(Group group, Run run, List<Owned> owned, List<FixedCostRejection> rejections) {
         return hasFixedCost(group.scope, group.iban, group.nameKeys, owned)
-                || wasRejected(group.scope, group.iban, group.nameKey == null ? "" : group.nameKey, run.newest().cents(), rejections);
+                || wasRejected(group.scope, group.iban, group.nameKeys, run.newest().cents(), rejections);
     }
 
-    private static boolean blocked(FixedCostProposal proposal, List<Owned> owned, List<FixedCostRejection> rejections) {
-        return hasFixedCost(proposal.scope(), proposal.counterpartyIban(), Set.of(proposal.nameKey()), owned)
-                || wasRejected(proposal.scope(), proposal.counterpartyIban(), proposal.nameKey(), proposal.amount().cents(), rejections);
+    private static boolean blocked(FixedCostProposal proposal, Set<String> nameKeys, List<Owned> owned, List<FixedCostRejection> rejections) {
+        return hasFixedCost(proposal.scope(), proposal.counterpartyIban(), nameKeys, owned)
+                || wasRejected(proposal.scope(), proposal.counterpartyIban(), nameKeys, proposal.amount().cents(), rejections);
+    }
+
+    /**
+     * The names a stored proposal answers to: its own name key and the clean and delivered names of the transactions of its run, read in
+     * one query. So a fixed cost typed by hand with the delivered name hides a proposal stored under the clean name at once.
+     */
+    private Map<Long, Set<String>> storedNameKeys() {
+        Map<Long, Set<String>> result = new HashMap<>();
+        jdbc.sql("select id, name_key from fixed_cost_proposal").query((RowCallbackHandler) rs -> addKey(result, rs.getLong(1), rs.getString(2)));
+        jdbc.sql("""
+                select c.proposal_id, t.counterparty_name, t.clean_counterparty, t.clean_version
+                from fixed_cost_proposal_charge c join transactions t on t.id = c.transaction_id""").query((RowCallbackHandler) rs -> {
+                    long id = rs.getLong(1);
+                    addKey(result, id, rs.getString(2));
+                    if (rs.getObject(4) != null) {
+                        addKey(result, id, rs.getString(3));
+                    }
+                });
+        return result;
+    }
+
+    private static void addKey(Map<Long, Set<String>> keys, long proposalId, String name) {
+        String key = TransactionService.normalise(name);
+        if (!key.isEmpty()) {
+            keys.computeIfAbsent(proposalId, k -> new HashSet<>()).add(key);
+        }
     }
 
     // ----- mapping

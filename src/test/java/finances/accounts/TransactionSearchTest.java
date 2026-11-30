@@ -26,6 +26,7 @@ class TransactionSearchTest {
     private static final LocalDate OCTOBER_END = LocalDate.of(2026, 10, 31);
 
     private TransactionService transactions;
+    private TransferService transfers;
     private JdbcClient jdbc;
     private Account everyday;
     private Account business;
@@ -40,6 +41,7 @@ class TransactionSearchTest {
         jdbc = JdbcClient.create(dataSource);
         AccountService accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
+        transfers = new TransferService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         business = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
     }
@@ -311,6 +313,45 @@ class TransactionSearchTest {
 
         assertThat(transactions.reviewInbox(0).items()).extracting(Transaction::shownDescription).containsExactly("plain");
         assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+    }
+
+    @Test
+    void theTransfersFilterAndTheCategoryFiltersWithTheTransferConditionStillRunOnTheDateIndexWithoutSorting() {
+        // Issue #96: a transfer condition on the row itself does not change how the page is read.
+        List<String> transfersOnly = transactions.queryPlan(new TransactionFilter(null, null, null, LocalDate.of(2026, 10, 1), null, null, null,
+                null, TransactionFilter.TRANSFERS));
+        List<String> byCategory = transactions.queryPlan(new TransactionFilter(null, null, null, LocalDate.of(2026, 10, 1), OCTOBER_END, null,
+                null, null, 3L));
+
+        assertThat(String.join("; ", transfersOnly)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
+        assertThat(String.join("; ", byCategory)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Test
+    void aTransferIsCountedButIsNeitherIncomingNorOutgoingHasItsOwnFilterHasNoCategoryAndIsNotReservationSpending() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -5000, "Corner Grocery", "shop", "T1"),
+                new DeliveredTransaction(LocalDate.of(2026, 10, 2), null, -10000, "EUR", "Company", "NL94XMPL0000000003", "to company",
+                        TransactionStatus.BOOKED, "T2", "raw"));
+        deliver(business, new DeliveredTransaction(LocalDate.of(2026, 10, 3), null, 10000, "EUR", "Sam Voorbeeld", null, "from private",
+                TransactionStatus.BOOKED, "T3", "raw"));
+        transfers.recognise();
+
+        TransactionTotals totals = transactions.totals(TransactionFilter.none());
+
+        assertThat(totals.count()).isEqualTo(3);
+        assertThat(totals.transferCount()).isEqualTo(2);
+        assertThat(totals.incoming()).isEqualTo(Money.eur(0));
+        assertThat(totals.outgoing()).isEqualTo(Money.eur(-5000));
+        assertThat(found(new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.TRANSFERS)))
+                .containsExactlyInAnyOrder("to company", "from private");
+        assertThat(found(new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.NO_CATEGORY)))
+                .containsExactly("shop");
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, LocalDate.of(2026, 10, 1), OCTOBER_END, 10)).extracting(Transaction::shownDescription)
+                .containsExactly("shop");
+        assertThat(transactions.totals(new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.TRANSFERS))
+                .incoming()).isEqualTo(Money.eur(0));
     }
 
     // ----- what the owner entered

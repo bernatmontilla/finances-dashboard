@@ -2,7 +2,7 @@
 
 ## What was decided
 
-- **Two tables of their own, written only by `CategoryService`** (V17, decisions 81 and 88): `transaction_split` (one row per split: the
+- **Two tables of their own, written only by `CategoryService`** (V18, decisions 81 and 88): `transaction_split` (one row per split: the
   transaction, the amount it was made for, when it was saved) and `transaction_split_part` (id, position, signed amount, category, optional
   note of at most 200 characters). No delivery, import, sync, restore or migration writes them; a restore of the same data replaces the whole
   database, so the splits come back with it (the backup is a `VACUUM INTO` of the file, so it needed no change). The migration only creates
@@ -51,7 +51,6 @@
 
 ## Merging with other open work
 
-The migration number and the shared code may need a rebase for whichever of #153 (#96, transfers) and this PR merges second: #153 adds a
-`V16__transfers.sql` that already collides with main's `V16__review_inbox.sql` and will be renumbered, and it touches `TransactionService.where`
-and `totals` and `CategoryService`, as this PR does. If #153 merges first and takes V17, this migration becomes the next free number; the two
-tests that state the database version (`SettingsBackupPagesTest`, `BackupServiceTest`) follow the highest number.
+#153 (#96, transfers) merged first and took V17, so this migration is V18; `TransactionService.where`/`totals`, `CategoryService` and the row
+fragment now hold both changes (a transfer row is never in a category filter and adds to no total; the two tests that state the database version
+follow the highest number).

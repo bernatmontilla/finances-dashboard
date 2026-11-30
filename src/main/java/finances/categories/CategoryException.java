@@ -39,7 +39,9 @@ public class CategoryException extends RuntimeException {
         SPLIT_SUM_SHORT,
         SPLIT_SUM_OVER,
         SPLIT_TRANSACTION_ZERO,
-        SPLIT_NOTE_TOO_LONG
+        SPLIT_NOTE_TOO_LONG,
+        /** A transfer between the owner's own accounts has no category (issue #96). */
+        TRANSFER
     }
 
     private final Reason reason;

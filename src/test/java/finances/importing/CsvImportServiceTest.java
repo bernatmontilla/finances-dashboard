@@ -11,6 +11,7 @@ import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
 import finances.accounts.CleaningService;
+import finances.accounts.TransferService;
 import finances.categories.CategoryService;
 import finances.accounts.BalanceEntry;
 import finances.accounts.FixedCostMonth;
@@ -49,6 +50,7 @@ class CsvImportServiceTest {
     private FixedCostService fixedCosts;
     private CsvImportService importing;
     private CategoryService categories;
+    private TransferService transfers;
     private JdbcClient jdbc;
     private Account csv;
 
@@ -63,11 +65,12 @@ class CsvImportServiceTest {
         accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         fixedCosts = new FixedCostService(jdbc, CLOCK, accounts, transactions);
+        transfers = new TransferService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         categories = new CategoryService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource),
-                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)));
+                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), transfers);
         importing = new CsvImportService(accounts, transactions, fixedCosts,
                 new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)),
-                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)),
+                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), transfers,
                 categories, jdbc, CLOCK);
         csv = accounts.addCsv("Imported current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
@@ -782,5 +785,52 @@ class CsvImportServiceTest {
         }
         String everything = log.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
         assertThat(everything).doesNotContain("Corner Grocery", "Example Landlord", "NL10SHOP", "NL80SHOP", "1,234.56", "123,45", "REF-00", "Rent");
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Test
+    void importsOfBothSidesOfAMoveBetweenOwnAccountsMakeItATransferAndTheSameFilesAgainChangeNothing() {
+        Account savings = accounts.addCsv("Imported savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        byte[] out = text("date,amount,name,iban,description\n2026-06-14,-100.00,Sam Voorbeeld,NL24XMPL0000000002,Move\n"
+                + "2026-06-15,-12.34,Corner Grocery,NL10SHOP0000000101,Weekly shop\n");
+        byte[] in = text("date,amount,name,iban,description\n2026-06-15,100.00,Sam Voorbeeld,,Move\n");
+
+        importing.importFile(csv.id(), out, CsvDetector.detect(out));
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single())
+                .as("the payment out is a transfer without a pair until the other side is there").isEqualTo(1);
+        importing.importFile(savings.id(), in, CsvDetector.detect(in));
+
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1 and transfer_with is not null").query(Integer.class).single())
+                .isEqualTo(2);
+        assertThat(jdbc.sql("select is_transfer from transactions where description = 'Weekly shop'").query(Integer.class).single()).isZero();
+
+        importing.importFile(csv.id(), out, CsvDetector.detect(out), true);
+        importing.importFile(savings.id(), in, CsvDetector.detect(in), true);
+
+        assertThat(jdbc.sql("select count(*) from transactions").query(Integer.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1 and transfer_with is not null").query(Integer.class).single())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aMoveMarkedAsATransferByHandStaysOneAfterTheSameFileIsImportedAgain() {
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL80SHOP0000000102,Energy June\n");
+        importDetected(bytes);
+        long id = jdbc.sql("select id from transactions").query(Long.class).single();
+        transfers.markTransfer(id);
+
+        importDetectedConfirmed(bytes);
+
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(id).query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transfer_choice").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void aFailureWhileRecognisingTransfersDoesNotFailTheImport() {
+        jdbc.sql("alter table transfer_choice rename to transfer_choice_gone").update();
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL10SHOP0000000101,Energy June\n");
+
+        assertThat(importDetected(bytes).added()).isEqualTo(1);
     }
 }

@@ -66,7 +66,35 @@
       </ul>
     </section>
 
-    <section id="category">
+    <section id="transfer">
+      <h2 th:text="#{transaction.transfer}"></h2>
+      <p th:if="${transferError != null}" class="error" role="alert" th:text="#{${transferError}}"></p>
+      <p th:if="${categoryError != null and transaction.transferred}" class="error" role="alert" th:text="#{${categoryError}}"></p>
+      <p th:if="${transaction.transferred}">
+        <a th:if="${transaction.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${transaction.transfer.otherId})}"
+           th:text="#{${transaction.transfer.key}(${transaction.transfer.account})}"></a>
+        <strong th:unless="${transaction.transfer.hasOther()}" th:text="#{${transaction.transfer.key}}"></strong>
+        <span th:if="${transaction.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+        <span th:if="${transaction.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+      </p>
+      <p th:if="${transaction.transferred}" class="muted" th:text="#{transaction.transfer.counts}"></p>
+      <p th:if="${transaction.hasTransfer() and !transaction.transferred}" class="muted" th:text="#{transaction.transfer.notByHand}"></p>
+      <p th:unless="${transaction.hasTransfer()}" class="muted" th:text="#{transaction.transfer.none}"></p>
+      <form th:if="${!transaction.pending and !transaction.transferred}" method="post"
+            th:action="@{/transactions/{id}/transfer(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.mark}"></button></p>
+      </form>
+      <form th:if="${!transaction.pending and transaction.transferred}" method="post"
+            th:action="@{/transactions/{id}/transfer/not(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.not}"></button></p>
+      </form>
+      <form th:if="${!transaction.pending and transaction.hasTransfer() and transaction.transfer.byHand}" method="post"
+            th:action="@{/transactions/{id}/transfer/undo(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.undo}"></button></p>
+      </form>
+    </section>
+
+    <section id="category" th:unless="${transaction.transferred}">
       <h2 th:text="#{transaction.category}"></h2>
       <p th:if="${categoryError != null}" class="error" role="alert" th:text="#{${categoryError}}"></p>
       <p>

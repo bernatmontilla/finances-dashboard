@@ -36,6 +36,7 @@ class FixedCostProposalServiceTest {
     private Clock clock;
     private FixedCostProposalService proposals;
     private FixedCostService fixedCosts;
+    private TransferService transfers;
     private AccountService accounts;
     private TransactionService transactions;
     private JdbcClient jdbc;
@@ -56,6 +57,7 @@ class FixedCostProposalServiceTest {
         transactions = new TransactionService(jdbc, clock, manager);
         fixedCosts = new FixedCostService(jdbc, clock, accounts, transactions);
         proposals = new FixedCostProposalService(jdbc, clock, accounts, manager);
+        transfers = new TransferService(jdbc, clock, manager);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -63,6 +65,8 @@ class FixedCostProposalServiceTest {
         String reference = "REF-" + references++;
         transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.parse(day), null, cents, "EUR", name, iban,
                 "Fictional payment", status, reference, "raw " + reference)));
+        // A sync and an import recognise the transfers between own accounts before they look for fixed costs (issue #96).
+        transfers.recognise();
         return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
     }
 
@@ -505,5 +509,22 @@ class FixedCostProposalServiceTest {
         public Instant instant() {
             return now;
         }
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Test
+    void threeMonthlyTransfersToOwnSavingsAreNotProposedButTheSamePaymentsTheOwnerCalledNotATransferAre() {
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
+        monthly(10, 12, 25, -10000, "Sam Voorbeeld savings", SAVINGS_IBAN);
+
+        assertThat(proposals.detect()).isZero();
+
+        for (long id : jdbc.sql("select id from transactions").query(Long.class).list()) {
+            transfers.markNotTransfer(id);
+        }
+
+        assertThat(proposals.detect()).isEqualTo(1);
+        assertThat(summary()).containsExactly("Sam Voorbeeld savings:monthly:€100.00");
     }
 }

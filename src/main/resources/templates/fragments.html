@@ -196,7 +196,7 @@
     <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
-      <li th:each="row : ${view.rows}" th:classappend="${row.incoming} ? 'incoming'">
+      <li th:each="row : ${view.rows}" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'">
         <span class="meta muted">
           <span th:text="${row.date}"></span>
           <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
@@ -209,7 +209,14 @@
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
           <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
-          <span class="category">
+          <span th:if="${row.hasTransfer()}" class="category transfer">
+            <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
+               th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>
+            <span th:unless="${row.transfer.hasOther()}" th:text="#{${row.transfer.key}}"></span>
+            <span th:if="${row.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+            <span th:if="${row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+          </span>
+          <span th:unless="${row.hasTransfer()}" class="category">
             <th:block th:if="${row.category.bySplit()}">
               <a th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}" th:text="#{transactions.split}"></a>
               <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
@@ -229,7 +236,7 @@
             <span th:if="${row.hasDeliveredDescription()}" class="muted" th:text="${row.deliveredDescription}"></span>
           </details>
         </span>
-        <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+        <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.amount}"></span>
       </li>
     </ul>
     <p th:if="${view.hasPrevious or view.hasNext}" class="pager">

@@ -9,6 +9,7 @@ import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionPage;
 import finances.accounts.TransactionTotals;
+import finances.accounts.Transfer;
 import finances.categories.Assignment;
 import finances.money.AmountFormatException;
 import finances.money.Money;
@@ -38,7 +39,12 @@ final class TransactionViews {
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String note,
-            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category) {
+            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer) {
+
+        /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
+        public boolean hasTransfer() {
+            return transfer != null;
+        }
 
         /** The bank's text differs from the clean text shown, so it is offered under "As delivered". */
         public boolean hasDelivered() {
@@ -94,21 +100,64 @@ final class TransactionViews {
         return !amount.isNegative() && !amount.isZero();
     }
 
+    /**
+     * What a transfer (issue #96) says about a transaction: a message key, the other account when paired, and where the other side is.
+     * {@code notTransfer} is the owner's "this is not a transfer", shown on the page of the transaction only.
+     */
+    record TransferView(String key, String account, Long otherId, boolean byHand, boolean crossesScope, boolean notTransfer) {
+
+        public boolean hasAccount() {
+            return account != null;
+        }
+
+        public boolean hasOther() {
+            return otherId != null;
+        }
+    }
+
+    /** How a transfer is shown, or null for a transaction that is none (and for the owner's "not a transfer" when {@code onlyTransfers}). */
+    static TransferView transferView(Transfer transfer, boolean incoming, boolean onlyTransfers) {
+        if (transfer == null || (onlyTransfers && !transfer.isTransferKind())) {
+            return null;
+        }
+        return switch (transfer.kind()) {
+            case PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), false,
+                    transfer.crossesScope(), false);
+            case OWN_ACCOUNT -> new TransferView("transfer.own", null, null, false, transfer.crossesScope(), false);
+            case HAND -> new TransferView("transfer.own", null, null, true, transfer.crossesScope(), false);
+            case NOT_TRANSFER -> new TransferView("transfer.not", null, null, true, false, true);
+        };
+    }
+
     static Row row(Transaction t, Assignment assignment) {
+        return row(t, assignment, null);
+    }
+
+    static Row row(Transaction t, Assignment assignment, Transfer transfer) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), t.note(),
-                t.counterpartyName(), t.description(), CategoryViews.label(assignment));
+                t.counterpartyName(), t.description(), CategoryViews.label(assignment),
+                transferView(transfer, isIncoming(t.amount()), true));
     }
 
     /** A page of transactions with the category of each and how it was set (issue #88). */
     static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments) {
-        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()))).toList(), page.page(), page.hasPrevious(),
+        return page(page, path, form, assignments, Map.of());
+    }
+
+    /** The same, with which of them are transfers between own accounts (issue #96). */
+    static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()))).toList(), page.page(), page.hasPrevious(),
                 page.hasNext(), href(path, form, page.page() - 1), href(path, form, page.page() + 1), !form.equals(FilterForm.EMPTY));
     }
 
     /** The page of an account: no filters. */
     static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments) {
-        return page(page, path, FilterForm.EMPTY, assignments);
+        return page(page, path, FilterForm.EMPTY, assignments, Map.of());
+    }
+
+    static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return page(page, path, FilterForm.EMPTY, assignments, transfers);
     }
 
     // ----- the filters (issue #84)
@@ -198,6 +247,8 @@ final class TransactionViews {
         Long category = null;
         if (form.category().equals("none")) {
             category = TransactionFilter.NO_CATEGORY;
+        } else if (form.category().equals("transfers")) {
+            category = TransactionFilter.TRANSFERS;
         } else if (!form.category().isEmpty()) {
             try {
                 category = Long.parseLong(form.category());
@@ -312,7 +363,8 @@ final class TransactionViews {
             chips.add(new Chip("transactions.filter.summary." + (filter.direction() == TransactionFilter.Direction.IN ? "in" : "out"), ""));
         }
         if (filter.categoryId() != null) {
-            chips.add(filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
+            chips.add(filter.categoryId() == TransactionFilter.TRANSFERS ? new Chip("transactions.filter.summary.transfers", "")
+                    : filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
                     : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
         }
         if (filter.minCents() != null) {
@@ -325,16 +377,30 @@ final class TransactionViews {
     }
 
     /** The totals as a page shows them; {@code countKey} picks the singular or the plural. */
-    record TotalsView(String countKey, long count, long pending, String incoming, String outgoing) {
+    record TotalsView(String countKey, long count, long pending, String incoming, String outgoing, long transfers) {
 
         public boolean hasPending() {
             return pending > 0;
+        }
+
+        /** Some of them are transfers between own accounts (issue #96): counted, but not in the sums. */
+        public boolean hasTransfers() {
+            return transfers > 0;
+        }
+
+        /** Everything listed is a transfer, so there is nothing to add up: the page shows no In and Out then. */
+        public boolean isOnlyTransfers() {
+            return count > 0 && transfers == count;
+        }
+
+        public String transfersKey() {
+            return transfers == 1 ? "transactions.totals.transfer" : "transactions.totals.transfers";
         }
     }
 
     static TotalsView totals(TransactionTotals totals) {
         return new TotalsView(totals.count() == 1 ? "transactions.totals.one" : "transactions.totals.many", totals.count(),
-                totals.pendingCount(), totals.incoming().format(), totals.outgoing().format());
+                totals.pendingCount(), totals.incoming().format(), totals.outgoing().format(), totals.transferCount());
     }
 
     // ----- one transaction
@@ -350,7 +416,16 @@ final class TransactionViews {
     record Detail(long id, long accountId, String accountName, String date, String valueDate, String amount, boolean incoming,
             boolean pending, String sourceKey, String reference, boolean noLongerReported, String firstSeen, String lastSeen,
             String counterparty, String description, String deliveredCounterparty, String deliveredIban, String cleanIban,
-            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost) {
+            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer) {
+
+        public boolean hasTransfer() {
+            return transfer != null;
+        }
+
+        /** It counts as a transfer between own accounts (issue #96), so it has no category. */
+        public boolean isTransferred() {
+            return transfer != null && !transfer.notTransfer();
+        }
 
         public boolean hasValueDate() {
             return valueDate != null;
@@ -404,12 +479,17 @@ final class TransactionViews {
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone) {
+        return detail(t, raw, reservations, match, zone, null);
+    }
+
+    static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone, Transfer transfer) {
         return new Detail(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(),
                 t.valueDate() == null ? null : t.valueDate().toString(), t.amount().format(), isIncoming(t.amount()), t.pending(),
                 "source." + t.source().code(), t.reference(), t.noLongerReported(), moment(t.firstSeenAt(), zone), moment(t.lastSeenAt(), zone),
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
                 t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
-                match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()));
+                match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),
+                transferView(transfer, isIncoming(t.amount()), false));
     }
 
     private static String moment(Instant instant, ZoneId zone) {

@@ -216,7 +216,7 @@ public class FixedCostProposalService {
                 select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban, a.scope,
                        t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from transactions t join account a on a.id = t.account_id
-                where t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ?
+                where t.status = 'booked' and a.source <> 'bookkeeping' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ?
                 order by t.booking_date, t.id""").param(today.minusMonths(LOOK_BACK_MONTHS).toString())
                 .query((RowCallbackHandler) rs -> add(groups, rs));
         return groups;

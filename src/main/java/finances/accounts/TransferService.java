@@ -137,8 +137,8 @@ public class TransferService {
     private static final String BOOKED = """
             select t.id, t.account_id, t.booking_date, t.amount_cents, t.is_transfer, t.transfer_with,
                    coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban
-            from transactions t
-            where t.status = 'booked' and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
+            from transactions t join account a on a.id = t.account_id
+            where t.status = 'booked' and a.source <> 'bookkeeping' and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
             order by t.booking_date, t.id""";
 
     private static Row row(ResultSet rs, Map<String, Long> byIban) throws SQLException {
@@ -285,12 +285,22 @@ public class TransferService {
     private record Stored(boolean booked, boolean transfer, Long with) {
     }
 
+    private record Lookup(Stored row, boolean bookkeeping) {
+    }
+
+    /** A private expense of the bookkeeping tool (issue #117) is no move between accounts: the three hand actions refuse it. */
     private Stored stored(long id) {
-        return jdbc.sql("select status, is_transfer, transfer_with from transactions where id = ?").param(id).query((rs, n) -> {
+        Lookup found = jdbc.sql("select t.status, t.is_transfer, t.transfer_with, a.source from transactions t join account a on a.id = t.account_id "
+                + "where t.id = ?").param(id).query((rs, n) -> {
             long pointer = rs.getLong("transfer_with");
             Long with = rs.wasNull() ? null : pointer;
-            return new Stored("booked".equals(rs.getString("status")), rs.getInt("is_transfer") == 1, with);
+            return new Lookup(new Stored("booked".equals(rs.getString("status")), rs.getInt("is_transfer") == 1, with),
+                    "bookkeeping".equals(rs.getString("source")));
         }).optional().orElseThrow(() -> new TransferException(TransferException.Reason.NOT_FOUND));
+        if (found.bookkeeping()) {
+            throw new TransferException(TransferException.Reason.BOOKKEEPING);
+        }
+        return found.row();
     }
 
     /**

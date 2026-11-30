@@ -2,7 +2,6 @@ package finances.web;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
-import finances.accounts.AccountSummary;
 import finances.accounts.Scope;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
@@ -12,7 +11,6 @@ import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.categories.RuleOffer;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -118,8 +116,7 @@ class ReviewController {
         TransactionPage found = transactions.reviewInbox(number);
         List<Category> every = categories.categories();
         Map<Long, Scope> scopes = new HashMap<>();
-        List<Account> all = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
-        all.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
+        List<Account> all = accounts.everyAccount();
         all.forEach(a -> scopes.put(a.id(), a.scope()));
         model.addAttribute("rows", found.items().stream().map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()))).toList());
         model.addAttribute("page", found.page());

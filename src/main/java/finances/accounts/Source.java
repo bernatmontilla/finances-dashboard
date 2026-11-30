@@ -2,11 +2,16 @@ package finances.accounts;
 
 import java.util.Locale;
 
-/** Where an account's data comes from (PRODUCT: Words). {@code MANUAL} and {@code CSV} can be chosen; {@code BANK} comes with the bank sync. */
+/**
+ * Where an account's data comes from (PRODUCT: Words). {@code MANUAL} and {@code CSV} can be chosen; {@code BANK} comes with the bank
+ * sync; {@code BOOKKEEPING} is the one read-only account of the private-expenses source (issue #117): it holds no balance, can be neither
+ * edited nor archived nor linked, and is left out of {@code AccountService.list}.
+ */
 public enum Source {
     MANUAL,
     CSV,
-    BANK;
+    BANK,
+    BOOKKEEPING;
 
     public String code() {
         return name().toLowerCase(Locale.ROOT);

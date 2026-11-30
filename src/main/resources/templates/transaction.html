@@ -23,7 +23,7 @@
       <dd>
         <span th:if="${transaction.pending}" class="pending" th:text="#{transactions.pending}"></span>
         <span th:unless="${transaction.pending}" th:text="#{transaction.booked}"></span>
-        <span th:if="${transaction.noLongerReported}" class="pending" th:text="#{transactions.noLongerReported}"></span>
+        <span th:if="${transaction.noLongerReported}" class="pending" th:text="#{${transaction.noLongerReportedKey}}"></span>
       </dd>
       <dt th:text="#{transaction.source}"></dt>
       <dd th:text="#{${transaction.sourceKey}}"></dd>
@@ -66,7 +66,8 @@
       </ul>
     </section>
 
-    <section id="transfer">
+    <p th:if="${transferError != null and transaction.hasBookkeepingSource()}" class="error" role="alert" th:text="#{${transferError}}"></p>
+    <section id="transfer" th:unless="${transaction.hasBookkeepingSource()}">
       <h2 th:text="#{transaction.transfer}"></h2>
       <p th:if="${transferError != null}" class="error" role="alert" th:text="#{${transferError}}"></p>
       <p th:if="${categoryError != null and transaction.transferred}" class="error" role="alert" th:text="#{${categoryError}}"></p>

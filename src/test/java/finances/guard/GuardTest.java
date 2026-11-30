@@ -206,6 +206,7 @@ class GuardTest {
         code.add(MAIN.resolve("java/finances/web/BankController.java"));
         code.add(MAIN.resolve("java/finances/web/BankViews.java"));
         code.add(MAIN.resolve("java/finances/web/AfterTaxViews.java"));
+        code.add(MAIN.resolve("java/finances/web/PrivateExpensesViews.java"));
         for (Path file : code) {
             if (!file.toString().endsWith(".java")) {
                 continue;

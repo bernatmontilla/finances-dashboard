@@ -494,7 +494,7 @@ public class FixedCostService {
                 select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban,
                        t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from transactions t join account a on a.id = t.account_id
-                where a.scope = ? and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
+                where a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                   and t.id not in (select transaction_id from fixed_cost_match)""" + (cost.accountId() == null ? "" : " and t.account_id = ?");
         List<Object> params = new ArrayList<>(List.of(cost.scope().code(), expected.minusDays(MATCH_DAYS).toString(),
                 expected.plusDays(MATCH_DAYS).toString()));

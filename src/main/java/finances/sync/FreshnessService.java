@@ -37,13 +37,16 @@ public class FreshnessService {
     private final AccountService accounts;
     private final BankStatus bank;
     private final SessionFiles sessions;
+    private final PrivateExpensesService privateExpenses;
     private final Freshness.Limits limits;
     private final Clock clock;
 
-    FreshnessService(AccountService accounts, BankStatus bank, SessionFiles sessions, Freshness.Limits limits, Clock clock) {
+    FreshnessService(AccountService accounts, BankStatus bank, SessionFiles sessions, PrivateExpensesService privateExpenses, Freshness.Limits limits,
+            Clock clock) {
         this.accounts = accounts;
         this.bank = bank;
         this.sessions = sessions;
+        this.privateExpenses = privateExpenses;
         this.limits = limits;
         this.clock = clock;
     }
@@ -64,6 +67,9 @@ public class FreshnessService {
     /** The stale reason of one account given its newest balance (null when it has none), or empty when it is fresh. */
     public Optional<Freshness.Stale> standing(Account account, BalanceEntry latest) {
         Instant now = Instant.now(clock);
+        if (account.source() == Source.BOOKKEEPING) {
+            return privateExpenses.standing(); // it holds no balance: its figure is the source's own age (issue #117)
+        }
         if (account.source() == Source.BANK) {
             Optional<BankAccountLink> link = bank.linkOfAccount(account.id());
             Optional<Consent> consent = link.flatMap(l -> bank.consent(l.consentId()));

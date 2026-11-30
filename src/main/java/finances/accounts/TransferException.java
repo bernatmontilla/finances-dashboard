@@ -7,7 +7,9 @@ public class TransferException extends RuntimeException {
         NOT_FOUND,
         /** A pending row is never a transfer: a sync may remove it. */
         NOT_BOOKED,
-        ALREADY_TRANSFER
+        ALREADY_TRANSFER,
+        /** A private expense of the bookkeeping tool (issue #117) is never a transfer between own accounts. */
+        BOOKKEEPING
     }
 
     private final Reason reason;

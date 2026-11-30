@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.Account;
 import finances.accounts.AccountSummary;
+import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
+import finances.accounts.Removal;
+import finances.accounts.TransactionStatus;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.money.BuildUp;
@@ -60,7 +63,7 @@ class HeadlineServiceTest {
     }
 
     private HeadlineService headlinesFor(AfterTaxService service) {
-        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, Freshness.Limits.defaults(), h.clock);
+        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
         return new HeadlineService(h.accounts, freshness, service, reservations);
     }
 
@@ -356,5 +359,30 @@ class HeadlineServiceTest {
         assertThat(business.total()).isNull();
         assertThat(withoutSource.businessSourceConfigured()).isFalse();
         assertThat(headlines.businessSourceConfigured()).isTrue();
+    }
+
+    // ----- private expenses of the bookkeeping tool (issue #117)
+
+    @Test
+    void privateExpensesChangeNeitherHeadlineNumberNorEitherListOfAccounts() {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, 123_456);
+        account("Company", Scope.BUSINESS, Kind.CURRENT, 800_000);
+        afterTax.test();
+        HeadlineService.Headlines before = headlines.headlines();
+
+        long bookkeeping = h.accounts.ensureBookkeepingAccount().id();
+        h.transactions.deliverFromBookkeeping(bookkeeping, List.of(
+                new DeliveredTransaction(TODAY.minusDays(3), null, -12_345, "EUR", "Corner Grocery", null, "Groceries", TransactionStatus.BOOKED, "exp-1", "{}"),
+                new DeliveredTransaction(TODAY.minusDays(2), null, 500, "EUR", "Corner Grocery", null, "Refund", TransactionStatus.BOOKED, "exp-2", "{}")),
+                TODAY.minusDays(90), Removal.GUARDED);
+        HeadlineService.Headlines after = headlines.headlines();
+
+        assertThat(after.privateNumber().result().total()).isEqualTo(before.privateNumber().result().total());
+        assertThat(after.privateNumber().result().total().format()).isEqualTo("€1,234.56");
+        assertThat(after.business().result().total()).isEqualTo(before.business().result().total());
+        assertThat(names(after.privateNumber().counted())).containsExactly("Everyday");
+        assertThat(names(after.business().notCounted())).containsExactly("Company");
+        assertThat(after.privateNumber().result().lines()).isEqualTo(before.privateNumber().result().lines());
+        assertThat(after.stale()).isEqualTo(before.stale());
     }
 }

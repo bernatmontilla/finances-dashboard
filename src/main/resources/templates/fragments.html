@@ -108,6 +108,14 @@
     </details>
   </span>
 
+  <!-- How old the list of the private-expenses source is (issue #117, hard rule 9): one short phrase, the day on tap or hover. -->
+  <span th:fragment="sourceAge(age)" class="muted source-age">
+    <details class="age muted" th:title="#{balance.asOf(${age.date})}">
+      <summary th:text="#{privateexpenses.asOf(#{${age.ageKey}(${age.ageArg})})}"></summary>
+      <span th:text="#{balance.asOf(${age.date})}"></span>
+    </details>
+  </span>
+
   <!--
     What "still to come" rests on (issue #63, hard rule 9): fixed costs are matched against transactions, so the figure is as current as
     the least current delivery of the accounts involved, and stale when one of them is.
@@ -222,12 +230,12 @@
     <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
-      <li th:each="row : ${view.rows}" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'">
+      <li th:each="row : ${view.rows}" th:classappend="${row.hasRemovedExpense()} ? (${row.incoming and !row.hasTransfer()} ? 'incoming removed' : 'removed') : (${row.incoming and !row.hasTransfer()} ? 'incoming')">
         <span class="meta muted">
           <span th:text="${row.date}"></span>
           <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
           <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
-          <span th:if="${row.noLongerReported}" class="pending" th:text="#{transactions.noLongerReported}"></span>
+          <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
         </span>
         <span class="who">
           <a th:href="@{/transactions/{id}(id=${row.id})}">

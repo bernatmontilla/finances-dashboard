@@ -3,14 +3,12 @@ package finances.web;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
-import finances.accounts.AccountSummary;
 import finances.accounts.Scope;
 import finances.categories.ApplyPreview;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
-import java.util.ArrayList;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -274,9 +272,7 @@ class CategoriesController {
     }
 
     private List<Account> everyAccount() {
-        List<Account> every = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
-        every.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
-        return every;
+        return accounts.everyAccount();
     }
 
     private Category find(long id) {

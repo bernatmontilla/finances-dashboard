@@ -47,7 +47,8 @@ public final class Freshness {
      * How old a figure may get before it is stale: hours for a bank account (it is fetched every day), days
      * for what is updated by hand, per kind of account.
      */
-    public record Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays, int afterTaxHours) {
+    public record Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays, int afterTaxHours,
+            int privateExpensesHours) {
 
         public static final int DEFAULT_BANK_SYNC_HOURS = 36;
         public static final int DEFAULT_CURRENT_DAYS = 14;
@@ -55,25 +56,37 @@ public final class Freshness {
         public static final int DEFAULT_INVESTMENT_DAYS = 100;
         public static final int DEFAULT_DEBT_DAYS = 100;
         public static final int DEFAULT_AFTER_TAX_HOURS = 48;
+        public static final int DEFAULT_PRIVATE_EXPENSES_HOURS = 48;
 
         public Limits {
-            if (bankSyncHours < 1 || currentDays < 1 || savingsDays < 1 || investmentDays < 1 || debtDays < 1 || afterTaxHours < 1) {
+            if (bankSyncHours < 1 || currentDays < 1 || savingsDays < 1 || investmentDays < 1 || debtDays < 1 || afterTaxHours < 1
+                    || privateExpensesHours < 1) {
                 throw new IllegalArgumentException("Every freshness limit under finances.freshness must be 1 or more.");
             }
         }
 
-        /** The limits of the balances, with the default limit for the after-tax source. */
+        /** The limits of the balances, with the default limits for the two sources. */
         public Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays) {
             this(bankSyncHours, currentDays, savingsDays, investmentDays, debtDays, DEFAULT_AFTER_TAX_HOURS);
         }
 
+        /** The limits of the balances and the after-tax source, with the default limit for the private-expenses source. */
+        public Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays, int afterTaxHours) {
+            this(bankSyncHours, currentDays, savingsDays, investmentDays, debtDays, afterTaxHours, DEFAULT_PRIVATE_EXPENSES_HOURS);
+        }
+
         public static Limits defaults() {
             return new Limits(DEFAULT_BANK_SYNC_HOURS, DEFAULT_CURRENT_DAYS, DEFAULT_SAVINGS_DAYS, DEFAULT_INVESTMENT_DAYS,
-                    DEFAULT_DEBT_DAYS, DEFAULT_AFTER_TAX_HOURS);
+                    DEFAULT_DEBT_DAYS, DEFAULT_AFTER_TAX_HOURS, DEFAULT_PRIVATE_EXPENSES_HOURS);
         }
 
         public Duration afterTax() {
             return Duration.ofHours(afterTaxHours);
+        }
+
+        /** How old the {@code as_of} of the private-expenses source may get (issue #117); the rule is the one of {@link Freshness#afterTax}. */
+        public Duration privateExpenses() {
+            return Duration.ofHours(privateExpensesHours);
         }
 
         public Duration bankSync() {
@@ -114,7 +127,8 @@ public final class Freshness {
     }
 
     /**
-     * The after-tax value (issue #18). A failed newest fetch wins over an old {@code as_of}: it is the newest news and says
+     * The after-tax value (issue #18), and with another limit the private-expenses source (issue #117): the rule of a source that is asked
+     * for a figure with its own {@code as_of} is one rule. A failed newest fetch wins over an old {@code as_of}: it is the newest news and says
      * why. The age is counted from the value's own {@code as_of}, not from when it was received; one in the (tolerated)
      * future is zero days old.
      *

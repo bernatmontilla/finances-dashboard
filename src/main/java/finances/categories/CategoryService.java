@@ -1,0 +1,686 @@
+package finances.categories;
+
+import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
+import finances.accounts.Scope;
+import finances.accounts.TransactionFilter;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * The one place the categories, the rules and a category set by hand are written (issue #88,
+ * docs/decisions/88-categories-and-rules.md), and the only writer of the {@code rule_*} columns of {@code transactions}. A delivery never
+ * writes any of it (hard rule 10). A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
+ * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
+ * in its own short one, so a small machine never holds a long writer. Methods that write rules or run a pass share one lock, so a pass sees
+ * one set of rules. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).
+ */
+@Service
+public class CategoryService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(CategoryService.class);
+
+    /** Rows read and written at a time. */
+    static final int BATCH_SIZE = 500;
+    public static final int MAX_NAME_LENGTH = 60;
+    public static final int MAX_TEXT_LENGTH = 100;
+
+    private final JdbcClient jdbc;
+    private final Clock clock;
+    private final TransactionTemplate inTransaction;
+    private final CleaningService cleaning;
+    private final int batchSize;
+
+    @Autowired
+    public CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning) {
+        this(jdbc, clock, transactions, cleaning, BATCH_SIZE);
+    }
+
+    CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning, int batchSize) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+        this.inTransaction = new TransactionTemplate(transactions);
+        this.cleaning = cleaning;
+        this.batchSize = batchSize;
+    }
+
+    // ----- categories
+
+    /** Every category, the ones in use first and archived ones last, by name. */
+    public List<Category> categories() {
+        return jdbc.sql("select id, name, scope, archived from category order by archived, lower(name), id")
+                .query(CategoryService::category)
+                .list();
+    }
+
+    /** The categories that can be chosen: not archived. */
+    public List<Category> active() {
+        return categories().stream().filter(c -> !c.archived()).toList();
+    }
+
+    public Category category(long id) {
+        return jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(id)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "category"));
+    }
+
+    /**
+     * What stands on a category.
+     *
+     * @param rules rules that set it
+     * @param byHand transactions where the owner chose it
+     * @param byRule transactions a rule gave it
+     */
+    public record Usage(long rules, long byHand, long byRule) {
+
+        public boolean unused() {
+            return rules == 0 && byHand == 0 && byRule == 0;
+        }
+    }
+
+    public Usage usage(long id) {
+        return jdbc.sql("""
+                        select (select count(*) from category_rule where category_id = :id) as rules,
+                               (select count(*) from transaction_category where category_id = :id) as hand,
+                               (select count(*) from transactions where rule_category_id = :id) as byrule
+                        """)
+                .param("id", id)
+                .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule")))
+                .single();
+    }
+
+    public synchronized Category add(String name, Scope scope) {
+        String clean = cleanName(name);
+        requireFreeName(clean, 0);
+        Long id = inTransaction.execute(status -> jdbc.sql("insert into category (name, scope, archived, created_at) values (?, ?, 0, ?) returning id")
+                .params(clean, scope == null ? null : scope.code(), Instant.now(clock).toString())
+                .query(Long.class)
+                .single());
+        return category(id);
+    }
+
+    public synchronized Category rename(long id, String name) {
+        String clean = cleanName(name);
+        category(id);
+        requireFreeName(clean, id);
+        inTransaction.executeWithoutResult(status -> jdbc.sql("update category set name = ? where id = ?").params(clean, id).update());
+        return category(id);
+    }
+
+    /** Archived: no longer offered. Refused while a rule sets it (the count says how many). */
+    public synchronized void archive(long id) {
+        category(id);
+        long rules = usage(id).rules();
+        if (rules > 0) {
+            throw new CategoryException(CategoryException.Reason.IN_USE, "category", rules);
+        }
+        inTransaction.executeWithoutResult(status -> jdbc.sql("update category set archived = 1 where id = ?").param(id).update());
+    }
+
+    public synchronized void unarchive(long id) {
+        category(id);
+        inTransaction.executeWithoutResult(status -> jdbc.sql("update category set archived = 0 where id = ?").param(id).update());
+    }
+
+    /** Deletes a category nothing uses; a category in use is never deleted. */
+    public synchronized void delete(long id) {
+        category(id);
+        Usage usage = usage(id);
+        if (!usage.unused()) {
+            throw new CategoryException(CategoryException.Reason.IN_USE, "category", usage.rules() + usage.byHand() + usage.byRule());
+        }
+        inTransaction.executeWithoutResult(status -> {
+            int gone = jdbc.sql("delete from category where id = ? and not exists (select 1 from category_rule where category_id = ?)"
+                            + " and not exists (select 1 from transaction_category where category_id = ?)"
+                            + " and not exists (select 1 from transactions where rule_category_id = ?)")
+                    .params(id, id, id, id)
+                    .update();
+            if (gone == 0) {
+                throw new CategoryException(CategoryException.Reason.IN_USE, "category");
+            }
+        });
+    }
+
+    /** Whether {@code from} can be merged into {@code to}: another, active category of the same scope or of both scopes. */
+    public void checkMerge(long from, long to) {
+        if (from == to) {
+            throw new CategoryException(CategoryException.Reason.SAME_CATEGORY, "category");
+        }
+        Category source = category(from);
+        Category target = category(to);
+        if (target.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        if (!target.forBoth() && target.scope() != source.scope()) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+    }
+
+    /**
+     * Moves everything of {@code from} (its rules, the owner's choices and what rules gave) to {@code to} and removes {@code from},
+     * in one short transaction. After that nothing uses the removed category, so a category in use is still never deleted.
+     */
+    public synchronized void merge(long from, long to) {
+        checkMerge(from, to);
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("update category_rule set category_id = ?, updated_at = ? where category_id = ?").params(to, now, from).update();
+            jdbc.sql("update transaction_category set category_id = ? where category_id = ?").params(to, from).update();
+            jdbc.sql("update transactions set rule_category_id = ? where rule_category_id = ?").params(to, from).update();
+            jdbc.sql("delete from category where id = ?").param(from).update();
+        });
+    }
+
+    private static String cleanName(String name) {
+        String clean = name == null ? "" : name.strip().replaceAll("\\s+", " ");
+        if (clean.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NAME_REQUIRED, "name");
+        }
+        if (clean.length() > MAX_NAME_LENGTH) {
+            throw new CategoryException(CategoryException.Reason.NAME_TOO_LONG, "name");
+        }
+        return clean;
+    }
+
+    private void requireFreeName(String name, long exceptId) {
+        String wanted = name.toLowerCase(Locale.ROOT);
+        boolean taken = jdbc.sql("select id, name from category")
+                .query((rs, row) -> new Object[] {rs.getLong("id"), rs.getString("name")})
+                .list()
+                .stream()
+                .anyMatch(r -> (long) r[0] != exceptId && ((String) r[1]).toLowerCase(Locale.ROOT).equals(wanted));
+        if (taken) {
+            throw new CategoryException(CategoryException.Reason.NAME_TAKEN, "name");
+        }
+    }
+
+    // ----- rules
+
+    /**
+     * What the form of a rule posted.
+     *
+     * @param counterparty text contained in the clean counterparty
+     * @param iban the counterparty's IBAN
+     * @param words words of the clean description, all of which must occur
+     */
+    public record RuleInput(String counterparty, String iban, String words, Long accountId, Scope scope,
+            TransactionFilter.Direction direction, long categoryId) {
+    }
+
+    private static final String RULES = """
+            select r.id, r.position, r.counterparty, r.counterparty_iban, r.description_words, r.account_id, r.scope, r.direction,
+                   r.category_id, c.scope as category_scope
+            from category_rule r join category c on c.id = r.category_id
+            """;
+
+    /** The rules in the order they are tried. */
+    public List<CategoryRule> rules() {
+        return jdbc.sql(RULES + " order by r.position").query(CategoryService::rule).list();
+    }
+
+    public CategoryRule rule(long id) {
+        return jdbc.sql(RULES + " where r.id = ?")
+                .param(id)
+                .query(CategoryService::rule)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "rule"));
+    }
+
+    /** How many transactions a rule set. */
+    public long setBy(long ruleId) {
+        return jdbc.sql("select count(*) from transactions where rule_id = ?").param(ruleId).query(Long.class).single();
+    }
+
+    public synchronized CategoryRule addRule(RuleInput input) {
+        RuleInput clean = validate(input);
+        String now = Instant.now(clock).toString();
+        Long id = inTransaction.execute(status -> jdbc.sql("""
+                        insert into category_rule (position, counterparty, counterparty_iban, description_words, account_id, scope,
+                            direction, category_id, updated_at)
+                        values ((select coalesce(max(position), 0) + 1 from category_rule), ?, ?, ?, ?, ?, ?, ?, ?) returning id
+                        """)
+                .params(clean.counterparty(), clean.iban(), clean.words(), clean.accountId(), code(clean.scope()), directionCode(clean.direction()),
+                        clean.categoryId(), now)
+                .query(Long.class)
+                .single());
+        return rule(id);
+    }
+
+    /** Changes a rule. The transactions it already set stay as they are until the rules are applied. */
+    public synchronized CategoryRule updateRule(long id, RuleInput input) {
+        rule(id);
+        RuleInput clean = validate(input);
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> jdbc.sql("""
+                        update category_rule set counterparty = ?, counterparty_iban = ?, description_words = ?, account_id = ?, scope = ?,
+                            direction = ?, category_id = ?, updated_at = ?
+                        where id = ?
+                        """)
+                .params(clean.counterparty(), clean.iban(), clean.words(), clean.accountId(), code(clean.scope()), directionCode(clean.direction()),
+                        clean.categoryId(), now, id)
+                .update());
+        return rule(id);
+    }
+
+    /** Swaps the rule with the one before it (or after it) in the order; false when it is already first (last). */
+    public synchronized boolean move(long id, boolean up) {
+        List<CategoryRule> rules = rules();
+        int index = -1;
+        for (int i = 0; i < rules.size(); i++) {
+            if (rules.get(i).id() == id) {
+                index = i;
+            }
+        }
+        if (index < 0) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "rule");
+        }
+        int other = up ? index - 1 : index + 1;
+        if (other < 0 || other >= rules.size()) {
+            return false;
+        }
+        CategoryRule a = rules.get(index);
+        CategoryRule b = rules.get(other);
+        inTransaction.executeWithoutResult(status -> {
+            // The positions are unique: park one rule on a free number while the two swap.
+            jdbc.sql("update category_rule set position = (select max(position) + 1 from category_rule) where id = ?").param(a.id()).update();
+            jdbc.sql("update category_rule set position = ? where id = ?").params(a.position(), b.id()).update();
+            jdbc.sql("update category_rule set position = ? where id = ?").params(b.position(), a.id()).update();
+        });
+        return true;
+    }
+
+    /**
+     * Deletes a rule. The transactions it set become uncategorised (their rule columns are emptied and they stay checked): the other
+     * rules are not run again behind the owner's back, applying the rules is the one way existing transactions change. Returns how many
+     * transactions it had set.
+     */
+    public synchronized long deleteRule(long id) {
+        rule(id);
+        Long cleared = inTransaction.execute(status -> {
+            int count = jdbc.sql("update transactions set rule_id = null, rule_category_id = null where rule_id = ?").param(id).update();
+            jdbc.sql("delete from category_rule where id = ?").param(id).update();
+            return (long) count;
+        });
+        return cleared == null ? 0 : cleared;
+    }
+
+    private RuleInput validate(RuleInput input) {
+        String counterparty = text(input.counterparty(), "counterparty");
+        String words = text(input.words(), "words");
+        String iban = null;
+        if (input.iban() != null && !input.iban().isBlank()) {
+            iban = RuleMatcher.compact(input.iban());
+            if (!AccountService.isValidIban(iban)) {
+                throw new CategoryException(CategoryException.Reason.IBAN_INVALID, "iban");
+            }
+        }
+        if (counterparty == null && words == null && iban == null) {
+            throw new CategoryException(CategoryException.Reason.NO_MATCH_FIELD, "counterparty");
+        }
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(input.categoryId())
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        Scope accountScope = null;
+        if (input.accountId() != null) {
+            String scope = jdbc.sql("select scope from account where id = ?").param(input.accountId()).query(String.class).optional().orElse(null);
+            if (scope == null) {
+                throw new CategoryException(CategoryException.Reason.UNKNOWN_ACCOUNT, "account");
+            }
+            accountScope = Scope.parse(scope);
+        }
+        if (input.scope() != null && !category.appliesTo(input.scope())) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "scope");
+        }
+        if (accountScope != null && !category.appliesTo(accountScope)) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "account");
+        }
+        if (accountScope != null && input.scope() != null && accountScope != input.scope()) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "account");
+        }
+        return new RuleInput(counterparty, iban, words, input.accountId(), input.scope(), input.direction(), input.categoryId());
+    }
+
+    private static String text(String text, String field) {
+        String clean = text == null ? "" : text.strip().replaceAll("\\s+", " ");
+        if (clean.isEmpty()) {
+            return null;
+        }
+        if (clean.length() > MAX_TEXT_LENGTH) {
+            throw new CategoryException(CategoryException.Reason.TEXT_TOO_LONG, field);
+        }
+        return clean;
+    }
+
+    // ----- what the owner chose by hand
+
+    /**
+     * Sets the category of one transaction by hand: from then on it wins over every rule, and nothing but {@link #removeHand} takes it away
+     * (hard rule 10). The category must exist, be active and fit the scope of the transaction's account.
+     */
+    public synchronized void setHand(long transactionId, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        String scope = jdbc.sql("select a.scope from transactions t join account a on a.id = t.account_id where t.id = ?")
+                .param(transactionId)
+                .query(String.class)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        if (!category.appliesTo(Scope.parse(scope))) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> jdbc.sql("""
+                        insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
+                        on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
+                        """)
+                .params(transactionId, categoryId, now)
+                .update());
+    }
+
+    /** Takes the owner's choice away and runs the rules on that one transaction right away. */
+    public synchronized void removeHand(long transactionId) {
+        inTransaction.executeWithoutResult(status ->
+                jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update());
+        List<CategoryRule> rules = rules();
+        List<Row> rows = jdbc.sql(ROW_SELECT + " where t.id = ? and t.clean_version is not null").param(transactionId).query(CategoryService::row).list();
+        if (rows.isEmpty()) {
+            return;
+        }
+        Row row = rows.getFirst();
+        Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
+        inTransaction.executeWithoutResult(status -> jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ?")
+                .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), transactionId)
+                .update());
+    }
+
+    // ----- what a transaction has
+
+    /** The category and how it was set, for each of these transactions that exists (one query; pass a page's ids, not thousands). */
+    public Map<Long, Assignment> assignments(Collection<Long> transactionIds) {
+        Map<Long, Assignment> found = new HashMap<>();
+        if (transactionIds.isEmpty()) {
+            return found;
+        }
+        Map<Long, Category> byId = new HashMap<>();
+        categories().forEach(c -> byId.put(c.id(), c));
+        jdbc.sql("""
+                        select t.id, h.category_id as hand_id, t.rule_category_id, t.rule_id
+                        from transactions t left join transaction_category h on h.transaction_id = t.id
+                        where t.id in (:ids)
+                        """)
+                .param("ids", transactionIds)
+                .query((rs, row) -> {
+                    long hand = rs.getLong("hand_id");
+                    boolean hasHand = !rs.wasNull();
+                    long rule = rs.getLong("rule_category_id");
+                    boolean hasRule = !rs.wasNull();
+                    long ruleId = rs.getLong("rule_id");
+                    boolean hasRuleId = !rs.wasNull();
+                    Assignment assignment;
+                    if (hasHand) {
+                        assignment = of(byId.get(hand), Assignment.How.HAND, null);
+                    } else if (hasRule) {
+                        assignment = of(byId.get(rule), Assignment.How.RULE, hasRuleId ? ruleId : null);
+                    } else {
+                        assignment = Assignment.NONE;
+                    }
+                    found.put(rs.getLong("id"), assignment);
+                    return null;
+                })
+                .list();
+        return found;
+    }
+
+    public Assignment assignment(long transactionId) {
+        return assignments(List.of(transactionId)).getOrDefault(transactionId, Assignment.NONE);
+    }
+
+    private static Assignment of(Category category, Assignment.How how, Long ruleId) {
+        return category == null ? Assignment.NONE : new Assignment(category.id(), category.name(), category.archived(), how, ruleId);
+    }
+
+    // ----- running the rules
+
+    /** One transaction as the rules see it. */
+    private record Row(long id, RuleMatcher.Subject subject, Long ruleCategoryId, Long ruleId, boolean checked) {
+    }
+
+    private static final String ROW_SELECT = """
+            select t.id, t.account_id, a.scope, t.amount_cents,
+                   case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty,
+                   coalesce(t.clean_description, t.description) as description,
+                   coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban,
+                   t.rule_category_id, t.rule_id, t.rules_checked
+            from transactions t join account a on a.id = t.account_id
+            """;
+
+    private static Row row(ResultSet rs, int n) throws SQLException {
+        long categoryId = rs.getLong("rule_category_id");
+        Long ruleCategory = rs.wasNull() ? null : categoryId;
+        long ruleId = rs.getLong("rule_id");
+        Long rule = rs.wasNull() ? null : ruleId;
+        return new Row(rs.getLong("id"), new RuleMatcher.Subject(rs.getLong("account_id"), Scope.parse(rs.getString("scope")),
+                rs.getLong("amount_cents"), rs.getString("counterparty"), rs.getString("description"), rs.getString("iban")),
+                ruleCategory, rule, rs.getInt("rules_checked") == 1);
+    }
+
+    /**
+     * Looks at every transaction the rules have not looked at yet (and that has its clean fields), in id order, in batches, each batch
+     * written in its own short transaction whose first statement is a write. Rows with a hand choice are marked too: the hand choice wins
+     * when the category is shown. Safe to run again and again; returns how many rows it wrote.
+     */
+    public synchronized int categoriseNew() {
+        List<CategoryRule> rules = rules();
+        int written = 0;
+        long after = 0;
+        while (true) {
+            List<Row> batch = jdbc.sql(ROW_SELECT + " where t.id > ? and t.rules_checked = 0 and t.clean_version is not null order by t.id limit ?")
+                    .params(after, batchSize)
+                    .query(CategoryService::row)
+                    .list();
+            if (batch.isEmpty()) {
+                return written;
+            }
+            Integer done = inTransaction.execute(status -> {
+                int count = 0;
+                for (Row row : batch) {
+                    Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
+                    count += jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ? and rules_checked = 0")
+                            .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id())
+                            .update();
+                }
+                return count;
+            });
+            written += done == null ? 0 : done;
+            after = batch.getLast().id();
+        }
+    }
+
+    /** Counts what {@link #apply} would change, in batches, without writing anything. */
+    public synchronized ApplyPreview preview() {
+        List<CategoryRule> rules = rules();
+        long[] counts = new long[4];
+        walk(rules, false, counts);
+        return new ApplyPreview(counts[0], counts[1], counts[2], counts[3], keptByHand(), fingerprint(rules));
+    }
+
+    /**
+     * What applying did.
+     *
+     * @param applied false when the rules changed since the preview the caller saw: nothing was written
+     * @param changed transactions whose category from a rule changed
+     */
+    public record ApplyResult(boolean applied, long changed) {
+    }
+
+    /**
+     * Runs the rules on the existing transactions: every transaction without a category chosen by hand then has what the current rules
+     * give. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
+     * written. Written in batches, each in its own transaction, and a row the owner set by hand in between is left alone.
+     */
+    public synchronized ApplyResult apply(String fingerprint) {
+        List<CategoryRule> rules = rules();
+        if (!fingerprint(rules).equals(fingerprint)) {
+            return new ApplyResult(false, 0);
+        }
+        long[] counts = new long[4];
+        walk(rules, true, counts);
+        LOG.info("Applied the category rules: {} transactions changed", counts[0] + counts[1] + counts[2] + counts[3]);
+        return new ApplyResult(true, counts[0] + counts[1] + counts[2] + counts[3]);
+    }
+
+    /** counts: added, changed, removed, other rule. */
+    private void walk(List<CategoryRule> rules, boolean write, long[] counts) {
+        long after = 0;
+        while (true) {
+            List<Row> batch = jdbc.sql(ROW_SELECT + """
+                            where t.id > ? and t.clean_version is not null
+                              and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                            order by t.id limit ?
+                            """)
+                    .params(after, batchSize)
+                    .query(CategoryService::row)
+                    .list();
+            if (batch.isEmpty()) {
+                return;
+            }
+            record Change(Row row, Long category, Long rule, int kind) {
+            }
+            List<Change> changes = new ArrayList<>();
+            for (Row row : batch) {
+                Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
+                Long category = match.map(CategoryRule::categoryId).orElse(null);
+                Long rule = match.map(CategoryRule::id).orElse(null);
+                boolean same = Objects.equals(category, row.ruleCategoryId()) && Objects.equals(rule, row.ruleId());
+                if (same && row.checked()) {
+                    continue;
+                }
+                int kind = -1;
+                if (!same) {
+                    kind = row.ruleCategoryId() == null ? 0 : category == null ? 2 : category.equals(row.ruleCategoryId()) ? 3 : 1;
+                }
+                changes.add(new Change(row, category, rule, kind));
+            }
+            if (write && !changes.isEmpty()) {
+                inTransaction.executeWithoutResult(status -> {
+                    for (Change change : changes) {
+                        int done = jdbc.sql("""
+                                        update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1
+                                        where id = ? and rule_category_id is ? and rule_id is ?
+                                          and not exists (select 1 from transaction_category h where h.transaction_id = transactions.id)
+                                        """)
+                                .params(change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(), change.row().ruleId())
+                                .update();
+                        if (done == 1 && change.kind() >= 0) {
+                            counts[change.kind()]++;
+                        }
+                    }
+                });
+            } else if (!write) {
+                changes.stream().filter(c -> c.kind() >= 0).forEach(c -> counts[c.kind()]++);
+            }
+            after = batch.getLast().id();
+        }
+    }
+
+    private long keptByHand() {
+        return jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+    }
+
+    /** A fingerprint of the ordered rules (and the scopes of their categories), so that applying can tell the rules changed since a preview. */
+    static String fingerprint(List<CategoryRule> rules) {
+        StringBuilder text = new StringBuilder();
+        for (CategoryRule rule : rules) {
+            text.append(rule.id()).append('|').append(rule.position()).append('|').append(rule.counterparty()).append('|')
+                    .append(rule.counterpartyIban()).append('|').append(rule.descriptionWords()).append('|').append(rule.accountId()).append('|')
+                    .append(rule.scope()).append('|').append(rule.direction()).append('|').append(rule.categoryId()).append('|')
+                    .append(rule.categoryScope()).append('\n');
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
+    }
+
+    /** Once at start-up, on a thread of its own, after the clean fields are there, so installing this version never delays the pages. */
+    @EventListener(ApplicationReadyEvent.class)
+    void start() {
+        Thread thread = new Thread(() -> {
+            try {
+                cleaning.rederive();
+                int count = categoriseNew();
+                if (count > 0) {
+                    LOG.info("Looked at the category rules for {} transactions", count);
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
+            }
+        }, "categorise-transactions");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    // ----- rows
+
+    private static String code(Scope scope) {
+        return scope == null ? null : scope.code();
+    }
+
+    private static String directionCode(TransactionFilter.Direction direction) {
+        return direction == null ? null : direction.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static Category category(ResultSet rs, int row) throws SQLException {
+        String scope = rs.getString("scope");
+        return new Category(rs.getLong("id"), rs.getString("name"), scope == null ? null : Scope.parse(scope), rs.getInt("archived") == 1);
+    }
+
+    private static CategoryRule rule(ResultSet rs, int row) throws SQLException {
+        String scope = rs.getString("scope");
+        String direction = rs.getString("direction");
+        String categoryScope = rs.getString("category_scope");
+        long account = rs.getLong("account_id");
+        Long accountId = rs.wasNull() ? null : account;
+        return new CategoryRule(rs.getLong("id"), rs.getInt("position"), rs.getString("counterparty"), rs.getString("counterparty_iban"),
+                rs.getString("description_words"), accountId, scope == null ? null : Scope.parse(scope),
+                direction == null ? null : TransactionFilter.Direction.valueOf(direction.toUpperCase(Locale.ROOT)), rs.getLong("category_id"),
+                categoryScope == null ? null : Scope.parse(categoryScope));
+    }
+}

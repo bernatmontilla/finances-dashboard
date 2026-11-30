@@ -71,6 +71,31 @@ class TransactionViewsTest {
     }
 
     @Test
+    void theCategoryFilterTakesAnIdOrNoneAndRefusesAnythingElseWithoutGuessing() {
+        TransactionViews.FilterForm byId = new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "12");
+        TransactionViews.FilterForm none = new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "none");
+
+        assertThat(TransactionViews.parse(byId).filter().categoryId()).isEqualTo(12L);
+        assertThat(TransactionViews.parse(none).filter().categoryId()).isEqualTo(TransactionFilter.NO_CATEGORY);
+        assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "abc")).errors())
+                .containsExactly("transactions.filter.error.category");
+        assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "-5")).errors())
+                .containsExactly("transactions.filter.error.category");
+        assertThat(byId.hasMore()).isTrue();
+        assertThat(TransactionViews.href("/transactions", byId, 0)).isEqualTo("/transactions?category=12");
+        assertThat(TransactionViews.href("/transactions", none, 1)).isEqualTo("/transactions?category=none&page=1");
+    }
+
+    @Test
+    void theSummaryNamesTheCategoryOfTheFilter() {
+        TransactionFilter byCategory = new TransactionFilter(null, null, null, null, null, null, null, null, 12L);
+        TransactionFilter none = new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.NO_CATEGORY);
+
+        assertThat(TransactionViews.summary(byCategory, null, "Groceries")).containsExactly(new TransactionViews.Chip("transactions.filter.summary.category", "Groceries"));
+        assertThat(TransactionViews.summary(none, null, null)).containsExactly(new TransactionViews.Chip("transactions.filter.summary.noCategory", ""));
+    }
+
+    @Test
     void theQuickChoicesAreWholePeriodsFromTheClockAndKeepTheOtherFilters() {
         List<TransactionViews.Quick> choices = TransactionViews.quickChoices(form("corner", "", "", "2020-01-01", "", "out", "", ""),
                 LocalDate.of(2026, 11, 15));

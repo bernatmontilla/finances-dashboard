@@ -1,0 +1,303 @@
+package finances.web;
+
+import finances.accounts.Account;
+import finances.accounts.AccountException;
+import finances.accounts.AccountService;
+import finances.accounts.AccountSummary;
+import finances.accounts.Scope;
+import finances.categories.Category;
+import finances.categories.CategoryException;
+import finances.categories.CategoryRule;
+import finances.categories.CategoryService;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * The categories and the rules that set them (issue #88). Every change goes through {@link CategoryService}; a GET never writes. A rule that
+ * is saved, moved or deleted changes no existing transaction: only applying the rules does, after a preview.
+ */
+@Controller
+class CategoriesController {
+
+    private final CategoryService categories;
+    private final AccountService accounts;
+
+    CategoriesController(CategoryService categories, AccountService accounts) {
+        this.categories = categories;
+        this.accounts = accounts;
+    }
+
+    // ----- categories
+
+    @GetMapping("/categories")
+    String list(Model model) {
+        return categoriesPage(model, null, "", "");
+    }
+
+    @PostMapping("/categories")
+    String add(@RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String scope, Model model) {
+        try {
+            categories.add(name, scopeOf(scope));
+        } catch (CategoryException | AccountException e) {
+            return categoriesPage(model, errorKey(e), name, scope);
+        }
+        return "redirect:/categories";
+    }
+
+    @PostMapping("/categories/{id}/rename")
+    String rename(@PathVariable long id, @RequestParam(defaultValue = "") String name, Model model) {
+        try {
+            categories.rename(id, name);
+        } catch (CategoryException e) {
+            return categoriesPage(model, errorKey(e), "", "");
+        }
+        return "redirect:/categories#category-" + id;
+    }
+
+    @PostMapping("/categories/{id}/archive")
+    String archive(@PathVariable long id, Model model) {
+        try {
+            categories.archive(id);
+        } catch (CategoryException e) {
+            return categoriesPage(model, errorKey(e), "", "");
+        }
+        return "redirect:/categories#category-" + id;
+    }
+
+    @PostMapping("/categories/{id}/unarchive")
+    String unarchive(@PathVariable long id, Model model) {
+        try {
+            categories.unarchive(id);
+        } catch (CategoryException e) {
+            return categoriesPage(model, errorKey(e), "", "");
+        }
+        return "redirect:/categories#category-" + id;
+    }
+
+    @PostMapping("/categories/{id}/delete")
+    String delete(@PathVariable long id, Model model) {
+        try {
+            categories.delete(id);
+        } catch (CategoryException e) {
+            return categoriesPage(model, errorKey(e), "", "");
+        }
+        return "redirect:/categories";
+    }
+
+    @GetMapping("/categories/{id}/merge")
+    String mergeForm(@PathVariable long id, Model model) {
+        return mergePage(model, id, null);
+    }
+
+    @PostMapping("/categories/{id}/merge")
+    String merge(@PathVariable long id, @RequestParam(defaultValue = "") String target, Model model) {
+        try {
+            categories.merge(id, Long.parseLong(target.strip()));
+        } catch (NumberFormatException e) {
+            return mergePage(model, id, "error.rule.unknown_category");
+        } catch (CategoryException e) {
+            return mergePage(model, id, errorKey(e));
+        }
+        return "redirect:/categories";
+    }
+
+    private String categoriesPage(Model model, String error, String typedName, String typedScope) {
+        model.addAttribute("categories", CategoryViews.categoryRows(categories.categories(), categories));
+        model.addAttribute("ruleCount", categories.rules().size());
+        model.addAttribute("name", typedName);
+        model.addAttribute("scope", typedScope);
+        model.addAttribute("scopes", List.of("private", "business"));
+        model.addAttribute("error", error);
+        return "categories";
+    }
+
+    private String mergePage(Model model, long id, String error) {
+        Category category = find(id);
+        CategoryService.Usage usage = categories.usage(id);
+        List<CategoryViews.Option> targets = categories.active().stream()
+                .filter(c -> c.id() != id && (c.forBoth() || c.scope() == category.scope()))
+                .map(c -> new CategoryViews.Option(c.id(), c.name(), false, false))
+                .toList();
+        model.addAttribute("category", category);
+        model.addAttribute("scopeKey", CategoryViews.scopeKey(category.scope()));
+        model.addAttribute("usage", usage);
+        model.addAttribute("targets", targets);
+        model.addAttribute("error", error);
+        return "category-merge";
+    }
+
+    // ----- rules
+
+    @GetMapping("/rules")
+    String rules(Model model) {
+        List<CategoryRule> rules = categories.rules();
+        model.addAttribute("rules", CategoryViews.ruleRows(rules, CategoryViews.categoryNames(categories.categories()),
+                CategoryViews.accountNames(everyAccount())));
+        return "rules";
+    }
+
+    @GetMapping("/rules/new")
+    String newRule(Model model) {
+        return ruleForm(model, null, CategoryViews.RuleForm.EMPTY, null);
+    }
+
+    @PostMapping("/rules")
+    String addRule(RuleParams params, Model model) {
+        CategoryViews.RuleForm form = params.form();
+        CategoryViews.ParsedRule parsed = CategoryViews.parseRule(form);
+        if (!parsed.valid()) {
+            return ruleForm(model, null, form, parsed.error());
+        }
+        try {
+            CategoryRule rule = categories.addRule(parsed.input());
+            return "redirect:/rules#rule-" + rule.id();
+        } catch (CategoryException e) {
+            return ruleForm(model, null, form, errorKey(e));
+        }
+    }
+
+    @GetMapping("/rules/{id}/edit")
+    String editRule(@PathVariable long id, Model model) {
+        CategoryRule rule = findRule(id);
+        return ruleForm(model, rule, CategoryViews.RuleForm.of(rule), null);
+    }
+
+    @PostMapping("/rules/{id}")
+    String saveRule(@PathVariable long id, RuleParams params, Model model) {
+        CategoryRule rule = findRule(id);
+        CategoryViews.RuleForm form = params.form();
+        CategoryViews.ParsedRule parsed = CategoryViews.parseRule(form);
+        if (!parsed.valid()) {
+            return ruleForm(model, rule, form, parsed.error());
+        }
+        try {
+            categories.updateRule(id, parsed.input());
+        } catch (CategoryException e) {
+            return ruleForm(model, rule, form, errorKey(e));
+        }
+        return "redirect:/rules#rule-" + id;
+    }
+
+    @PostMapping("/rules/{id}/up")
+    String up(@PathVariable long id) {
+        move(id, true);
+        return "redirect:/rules#rule-" + id;
+    }
+
+    @PostMapping("/rules/{id}/down")
+    String down(@PathVariable long id) {
+        move(id, false);
+        return "redirect:/rules#rule-" + id;
+    }
+
+    private void move(long id, boolean up) {
+        try {
+            categories.move(id, up);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    @GetMapping("/rules/{id}/delete")
+    String deleteForm(@PathVariable long id, Model model) {
+        CategoryRule rule = findRule(id);
+        model.addAttribute("ruleId", id);
+        model.addAttribute("parts", CategoryViews.parts(rule, CategoryViews.accountNames(everyAccount())));
+        model.addAttribute("setCount", categories.setBy(id));
+        return "rule-delete";
+    }
+
+    @PostMapping("/rules/{id}/delete")
+    String delete(@PathVariable long id) {
+        findRule(id);
+        categories.deleteRule(id);
+        return "redirect:/rules";
+    }
+
+    private String ruleForm(Model model, CategoryRule rule, CategoryViews.RuleForm form, String error) {
+        List<Category> all = categories.categories();
+        model.addAttribute("rule", rule);
+        model.addAttribute("form", form);
+        model.addAttribute("error", error);
+        model.addAttribute("categoryOptions", CategoryViews.ruleOptions(all, form.category()));
+        model.addAttribute("accountOptions", TransactionViews.accountOptions(everyAccount(), form.account()));
+        model.addAttribute("scopes", List.of("private", "business"));
+        return "rule-form";
+    }
+
+    // ----- applying the rules
+
+    @GetMapping("/rules/apply")
+    String preview(Model model) {
+        return previewPage(model, null);
+    }
+
+    @PostMapping("/rules/apply")
+    String apply(@RequestParam(defaultValue = "") String fingerprint, Model model) {
+        CategoryService.ApplyResult result = categories.apply(fingerprint);
+        if (!result.applied()) {
+            return previewPage(model, "rules.apply.stale");
+        }
+        model.addAttribute("changed", result.changed());
+        model.addAttribute("preview", CategoryViews.preview(categories.preview()));
+        model.addAttribute("error", null);
+        model.addAttribute("done", true);
+        return "rules-apply";
+    }
+
+    private String previewPage(Model model, String error) {
+        model.addAttribute("preview", CategoryViews.preview(categories.preview()));
+        model.addAttribute("error", error);
+        model.addAttribute("done", false);
+        model.addAttribute("changed", 0L);
+        return "rules-apply";
+    }
+
+    // ----- helpers
+
+    /** What the rule form posts: one field for each part of a rule. */
+    record RuleParams(String counterparty, String iban, String words, String account, String scope, String direction, String category) {
+
+        CategoryViews.RuleForm form() {
+            return new CategoryViews.RuleForm(counterparty, iban, words, account, scope, direction, category);
+        }
+    }
+
+    private List<Account> everyAccount() {
+        List<Account> every = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
+        every.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
+        return every;
+    }
+
+    private Category find(long id) {
+        try {
+            return categories.category(id);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private CategoryRule findRule(long id) {
+        try {
+            return categories.rule(id);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private static Scope scopeOf(String code) {
+        return code == null || code.isBlank() ? null : Scope.parse(code.strip());
+    }
+
+    private static String errorKey(RuntimeException e) {
+        return e instanceof CategoryException category ? CategoryViews.errorKey(category) : "error.category.scope_conflict";
+    }
+}

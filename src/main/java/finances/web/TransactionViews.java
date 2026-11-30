@@ -9,6 +9,7 @@ import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionPage;
 import finances.accounts.TransactionTotals;
+import finances.categories.Assignment;
 import finances.money.AmountFormatException;
 import finances.money.Money;
 import java.time.Instant;
@@ -18,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -36,7 +38,7 @@ final class TransactionViews {
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String note,
-            String deliveredCounterparty, String deliveredDescription) {
+            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category) {
 
         /** The bank's text differs from the clean text shown, so it is offered under "As delivered". */
         public boolean hasDelivered() {
@@ -92,28 +94,35 @@ final class TransactionViews {
         return !amount.isNegative() && !amount.isZero();
     }
 
-    static Row row(Transaction t) {
+    static Row row(Transaction t, Assignment assignment) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), t.note(),
-                t.counterpartyName(), t.description());
+                t.counterpartyName(), t.description(), CategoryViews.label(assignment));
     }
 
-    static PageView page(TransactionPage page, String path, FilterForm form) {
-        return new PageView(page.items().stream().map(TransactionViews::row).toList(), page.page(), page.hasPrevious(),
+    /** A page of transactions with the category of each and how it was set (issue #88). */
+    static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments) {
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()))).toList(), page.page(), page.hasPrevious(),
                 page.hasNext(), href(path, form, page.page() - 1), href(path, form, page.page() + 1), !form.equals(FilterForm.EMPTY));
     }
 
     /** The page of an account: no filters. */
-    static PageView page(TransactionPage page, String path) {
-        return page(page, path, FilterForm.EMPTY);
+    static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments) {
+        return page(page, path, FilterForm.EMPTY, assignments);
     }
 
     // ----- the filters (issue #84)
 
     /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
-    record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max) {
+    record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max,
+            String category) {
 
-        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "");
+        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "");
+
+        /** A form without a category part. */
+        FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max) {
+            this(q, account, scope, from, to, direction, min, max, "");
+        }
 
         FilterForm {
             q = tidy(q);
@@ -124,16 +133,17 @@ final class TransactionViews {
             direction = tidy(direction);
             min = tidy(min);
             max = tidy(max);
+            category = tidy(category);
         }
 
         FilterForm between(LocalDate first, LocalDate last) {
-            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max);
+            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category);
         }
 
         /** Something other than the search phrase is set: the other filters are shown open at phone width. */
         public boolean hasMore() {
             return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
-                    && max.isEmpty());
+                    && max.isEmpty() && category.isEmpty());
         }
 
         private static String tidy(String text) {
@@ -185,7 +195,21 @@ final class TransactionViews {
         if (min != null && max != null && min > max) {
             errors.add("transactions.filter.error.amounts");
         }
-        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max), List.copyOf(errors));
+        Long category = null;
+        if (form.category().equals("none")) {
+            category = TransactionFilter.NO_CATEGORY;
+        } else if (!form.category().isEmpty()) {
+            try {
+                category = Long.parseLong(form.category());
+                if (category < 0) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException e) {
+                category = null;
+                errors.add("transactions.filter.error.category");
+            }
+        }
+        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category), List.copyOf(errors));
     }
 
     private static LocalDate date(String text, String errorKey, List<String> errors) {
@@ -229,6 +253,7 @@ final class TransactionViews {
         param(builder, "direction", form.direction());
         param(builder, "min", form.min());
         param(builder, "max", form.max());
+        param(builder, "category", form.category());
         if (page > 0) {
             builder.queryParam("page", page);
         }
@@ -262,6 +287,11 @@ final class TransactionViews {
 
     /** What the filters are, in words, for the line that says what the totals cover. Empty when there is no filter. */
     static List<Chip> summary(TransactionFilter filter, String accountName) {
+        return summary(filter, accountName, null);
+    }
+
+    /** The same, with the name of the category of the filter, when there is one. */
+    static List<Chip> summary(TransactionFilter filter, String accountName, String categoryName) {
         List<Chip> chips = new ArrayList<>();
         if (filter.text() != null) {
             chips.add(new Chip("transactions.filter.summary.q", filter.text()));
@@ -280,6 +310,10 @@ final class TransactionViews {
         }
         if (filter.direction() != null) {
             chips.add(new Chip("transactions.filter.summary." + (filter.direction() == TransactionFilter.Direction.IN ? "in" : "out"), ""));
+        }
+        if (filter.categoryId() != null) {
+            chips.add(filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
+                    : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
         }
         if (filter.minCents() != null) {
             chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));

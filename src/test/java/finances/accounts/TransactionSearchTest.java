@@ -249,6 +249,18 @@ class TransactionSearchTest {
         assertThat(String.join("; ", byDate)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
     }
 
+    @Test
+    void aCategoryFilterWithADateFilterStillRunsOnAnIndexWithoutSorting() {
+        // Issue #88: the category is looked up per row by its primary key, so the date index still drives the page.
+        List<String> byCategory = transactions.queryPlan(new TransactionFilter(null, null, null, LocalDate.of(2026, 10, 1), OCTOBER_END, null,
+                null, null, 3L));
+        List<String> none = transactions.queryPlan(new TransactionFilter(null, null, null, LocalDate.of(2026, 10, 1), null, null, null, null,
+                TransactionFilter.NO_CATEGORY));
+
+        assertThat(String.join("; ", byCategory)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
+        assertThat(String.join("; ", none)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
+    }
+
     // ----- what the owner entered
 
     @Test

@@ -208,7 +208,7 @@ details.filters > summary { cursor: pointer; padding: 0.5rem 0; font-weight: 600
 details.filters .quick { display: flex; gap: 1rem; flex-wrap: wrap; margin: 0.5rem 0 0; }
 details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline-block; padding: 0.625rem 0; }
 .totals p { margin: 0.25rem 0; overflow-wrap: anywhere; }
-.totals .chip + .chip::before { content: ", "; }
+.chip + .chip::before { content: ", "; }
 dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 1rem 0; }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; min-width: 0; }
@@ -219,3 +219,11 @@ textarea { resize: vertical; }
   dl.fields { grid-template-columns: 1fr; }
   dl.fields dd { margin-bottom: 0.5rem; }
 }
+
+/* Categories and the rules that set them (issue #88). */
+.transactions .category { display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: baseline; font-size: 0.875rem; }
+.transactions .category a { display: inline-block; padding: 0.5rem 0; }
+.categories li, .rules li { display: flex; flex-direction: column; gap: 0.25rem; }
+.categories .rename { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+.categories .rename label { flex-basis: 100%; }
+.rules .who, .categories .who { overflow-wrap: anywhere; }

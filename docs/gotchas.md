@@ -114,6 +114,12 @@ mention the test here.
   totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
   booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
   A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only (#135).
+- Categories (#88): categories, rules and a category the owner chose (`transaction_category`) are written only by `CategoryService`, never by a delivery, an
+  import, a sync or a migration; what rules gave a row is `rule_category_id`, `rule_id` and `rules_checked` on `transactions`, also written only there. The category
+  of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply
+  rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), also when its delivered
+  fields or the clean text change later (#143). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
+  (`docs/decisions/88-categories-and-rules.md`).
 
 ## The target machine
 

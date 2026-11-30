@@ -1,0 +1,90 @@
+package finances.dev;
+
+import finances.FinancesApplication;
+import finances.sync.AfterTaxService;
+import finances.sync.FakeAfterTaxSource;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ConfigurableApplicationContext;
+
+/**
+ * Starts the application on a new, empty data folder filled with the fictional set (issue #111), so that a page can be looked at and
+ * photographed without anyone's real data. Test scope: it is not in the jar. Started by {@code scripts/dev/demo.sh}.
+ *
+ * <p>Arguments: the data folder (it must exist and be empty: this refuses any folder that holds anything, so it can never fill or open
+ * an installation) and the port. Everything the application is told is a command-line argument, which beats the environment, so a
+ * {@code FINANCES_DATA_DIR} of the caller never reaches it. Nothing is reached outside this machine (AGENTS.md hard rule 7): the sync
+ * is off, the bank address is a closed local port, and the after-tax source is a fake on this machine.
+ */
+public final class DemoApplication {
+
+    /** A fictional token for the fake source; it lives only in the new folder. */
+    static final String TOKEN = "fictional-demo-token-0123456789";
+    static final int REFUSED = 1;
+
+    private DemoApplication() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 2) {
+            System.err.println("Usage: DemoApplication <new empty data folder> <port>");
+            System.exit(REFUSED);
+        }
+        Path folder = Path.of(args[0]).toAbsolutePath().normalize();
+        try {
+            requireEmpty(folder);
+        } catch (IllegalStateException e) {
+            System.err.println(e.getMessage());
+            System.exit(REFUSED);
+        }
+        Files.createDirectories(folder.resolve("secrets"));
+        Files.writeString(folder.resolve("secrets").resolve("after-tax-token"), TOKEN + "\n");
+        FakeAfterTaxSource source = new FakeAfterTaxSource();
+        source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
+        ConfigurableApplicationContext context = SpringApplication.run(FinancesApplication.class,
+                arguments(folder, args[1], source.url()).toArray(String[]::new));
+        try {
+            DemoData.fill(context);
+            context.getBean(AfterTaxService.class).test();
+        } catch (RuntimeException e) {
+            // A demo that is only half filled is worse than none: stop it (the web server's threads would keep it alive).
+            System.err.println("The demo data could not be filled: " + e);
+            context.close();
+            source.close();
+            System.exit(REFUSED);
+        }
+        String port = context.getEnvironment().getProperty("local.server.port", args[1]);
+        System.out.println("Demo ready: http://127.0.0.1:" + port + " (data folder " + folder + ")");
+        Runtime.getRuntime().addShutdownHook(new Thread(source::close));
+    }
+
+    /** The folder must exist and hold nothing at all. */
+    static void requireEmpty(Path folder) {
+        if (!Files.isDirectory(folder)) {
+            throw new IllegalStateException("The demo data folder " + folder + " does not exist; give it a new empty folder.");
+        }
+        try (Stream<Path> entries = Files.list(folder)) {
+            if (entries.findAny().isPresent()) {
+                throw new IllegalStateException("The demo data folder " + folder
+                        + " is not empty. The demo only runs on a new empty folder, never on an installation.");
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("The demo data folder " + folder + " cannot be read.", e);
+        }
+    }
+
+    /** What the application is told: only this machine, no sync, the new folder. */
+    static List<String> arguments(Path folder, String port, String afterTaxUrl) {
+        return List.of(
+                "--finances.data-dir=" + folder,
+                "--server.port=" + port,
+                "--server.address=127.0.0.1",
+                "--finances.sync.enabled=false",
+                "--finances.outbound.enable-banking.base-url=http://127.0.0.1:9",
+                "--finances.outbound.after-tax.url=" + afterTaxUrl);
+    }
+}

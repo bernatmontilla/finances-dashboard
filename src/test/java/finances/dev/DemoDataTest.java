@@ -1,0 +1,257 @@
+package finances.dev;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostProposalService;
+import finances.sync.AfterTaxService;
+import finances.sync.FakeAfterTaxSource;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The demo data folder (issue #111): the fictional set fills an empty folder through the services, every page then answers, and what
+ * the ui-checker looks for is there (a stale mark, the business number with its age, the review inbox, a proposal, a transfer, the
+ * worst cases). The set uses only names and IBANs of the fictional table of AGENTS.md, and nothing is reached beyond this machine.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class DemoDataTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static FakeAfterTaxSource source;
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) throws IOException {
+        Files.createDirectories(DATA.resolve("secrets"));
+        Files.writeString(DATA.resolve("secrets").resolve("after-tax-token"), DemoApplication.TOKEN + "\n");
+        source = new FakeAfterTaxSource();
+        source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.sync.enabled", () -> "false");
+        registry.add("finances.outbound.enable-banking.base-url", () -> "http://127.0.0.1:9");
+        registry.add("finances.outbound.after-tax.url", source::url);
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-demo");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void cleanUp() throws IOException {
+        source.close();
+        delete(DATA);
+    }
+
+    private static void delete(Path folder) throws IOException {
+        try (Stream<Path> paths = Files.walk(folder)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    private static boolean filled;
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    ApplicationContext context;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    FixedCostProposalService proposals;
+
+    @Autowired
+    AfterTaxService afterTax;
+
+    private void fillOnce() {
+        if (!filled) {
+            DemoData.fill(context);
+            afterTax.test();
+            filled = true;
+        }
+    }
+
+    private String page(String path) throws Exception {
+        HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(path).isEqualTo(200);
+        assertThat(response.body()).as(path).doesNotContain("Something went wrong");
+        return response.body();
+    }
+
+    @Test
+    void everyPageAnswersAndShowsWhatTheCheckersLookFor() throws Exception {
+        fillOnce();
+        long account = jdbc.sql("select min(id) from account").query(Long.class).single();
+        long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
+
+        String overview = page("/");
+        assertThat(overview).contains("Business available").contains("€12,195.00").contains("may be out of date").contains("Stale")
+                .containsPattern("\\d+ transactions to categorise");
+        assertThat(page("/build-up/private")).contains("Everyday (Example Bank)");
+        assertThat(page("/build-up/business")).contains("as of");
+        assertThat(page("/accounts")).contains("Everyday (Example Bank)");
+        page("/accounts/" + account);
+        assertThat(page("/transactions")).contains("Corner Grocery");
+        page("/transactions/" + transaction);
+        assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
+        assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym");
+        assertThat(page("/income")).contains("Salary");
+        assertThat(page("/categories")).contains("Groceries");
+        assertThat(page("/rules")).contains("Corner Grocery");
+        assertThat(page("/review")).contains("Example Insurance");
+        page("/settings");
+    }
+
+    @Test
+    void theSetHasTheWorstCasesAProposalAndATransfer() {
+        fillOnce();
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isBetween(90L, 120L);
+        assertThat(jdbc.sql("select count(*) from transactions where length(counterparty_name) > 80").query(Long.class).single())
+                .isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transactions where amount_cents >= 10000000").query(Long.class).single())
+                .isGreaterThanOrEqualTo(1);
+        assertThat(proposals.proposals()).extracting(proposal -> proposal.name()).contains("Example Gym");
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Long.class).single()).isGreaterThanOrEqualTo(2);
+        assertThat(source.requests(FakeAfterTaxSource.PATH)).isNotEmpty();
+    }
+
+    @Test
+    void everyNameAndIbanIsOneOfTheFictionalTable() {
+        fillOnce();
+        List<String> names = jdbc.sql("select distinct counterparty_name from transactions where counterparty_name is not null")
+                .query(String.class).list();
+        assertThat(names).isNotEmpty().allMatch(name -> DemoData.NAMES.contains(name) || name.equals(DemoData.LONG_NAME));
+        assertThat(jdbc.sql("select distinct counterparty_iban from transactions where counterparty_iban is not null").query(String.class)
+                .list()).isNotEmpty().allMatch(DemoData.IBANS::contains);
+        assertThat(jdbc.sql("select iban from account").query(String.class).list()).allMatch(DemoData.IBANS::contains);
+        assertThat(jdbc.sql("select counterparty_name from fixed_cost").query(String.class).list()).allMatch(DemoData.NAMES::contains);
+
+        List<DeliveredTransaction> delivered = DemoData.everything(context);
+        assertThat(delivered).allSatisfy(row -> {
+            assertThat(row.counterpartyName()).matches(name -> DemoData.NAMES.contains(name) || name.equals(DemoData.LONG_NAME));
+            if (row.counterpartyIban() != null) {
+                assertThat(DemoData.IBANS).contains(row.counterpartyIban());
+            }
+            assertThat(row.currency()).isEqualTo("EUR");
+        });
+    }
+
+    @Test
+    void theApplicationIsOnlyToldAddressesOnThisMachine() {
+        List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json");
+        assertThat(arguments).contains("--finances.sync.enabled=false", "--server.address=127.0.0.1");
+        assertThat(arguments).filteredOn(argument -> argument.contains("http")).isNotEmpty()
+                .allMatch(argument -> argument.contains("=http://127.0.0.1:"));
+    }
+
+    // ----- the starting program itself, in a process of its own
+
+    private static Process start(Path folder, Path envFolder) throws IOException {
+        int freePort;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            freePort = socket.getLocalPort();
+        }
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                System.getProperty("java.class.path"), DemoApplication.class.getName(), folder.toString(), String.valueOf(freePort));
+        if (envFolder != null) {
+            builder.environment().put("FINANCES_DATA_DIR", envFolder.toString());
+        }
+        builder.redirectErrorStream(true);
+        return builder.start();
+    }
+
+    @Test
+    void aFolderThatHoldsAnythingIsRefusedAndLeftAsItWas() throws Exception {
+        Path folder = Files.createTempDirectory("finances-test-demo-refused");
+        try {
+            Path file = folder.resolve("finances.db");
+            Files.writeString(file, "pretend this is somebody's database");
+            Process process = start(folder, null);
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.waitFor()).isEqualTo(DemoApplication.REFUSED);
+            assertThat(output).contains("is not empty");
+            assertThat(Files.readString(file)).isEqualTo("pretend this is somebody's database");
+            try (Stream<Path> entries = Files.list(folder)) {
+                assertThat(entries.toList()).containsExactly(file);
+            }
+        } finally {
+            delete(folder);
+        }
+    }
+
+    @Test
+    void theEnvironmentOfTheCallerNeverReachesTheDemo() throws Exception {
+        Path own = Files.createTempDirectory("finances-test-demo-own");
+        Path other = Files.createTempDirectory("finances-test-demo-other");
+        try {
+            Files.writeString(other.resolve("marker.txt"), "an installation of somebody else");
+            String before = listing(other);
+            Process process = start(own, other);
+            try {
+                java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream(),
+                        StandardCharsets.UTF_8));
+                String line;
+                boolean ready = false;
+                StringBuilder seen = new StringBuilder();
+                while ((line = reader.readLine()) != null) {
+                    seen.append(line).append('\n');
+                    if (line.startsWith("Demo ready")) {
+                        ready = true;
+                        break;
+                    }
+                }
+                assertThat(ready).as(seen.toString()).isTrue();
+                assertThat(own.resolve("finances.db")).exists();
+            } finally {
+                process.destroy();
+                process.waitFor();
+            }
+            assertThat(listing(other)).isEqualTo(before);
+            assertThat(Files.readString(other.resolve("marker.txt"))).isEqualTo("an installation of somebody else");
+        } finally {
+            delete(own);
+            delete(other);
+        }
+    }
+
+    private static String listing(Path folder) throws IOException {
+        try (Stream<Path> entries = Files.walk(folder)) {
+            return entries.sorted().map(path -> folder.relativize(path) + ":" + size(path)).toList().toString();
+        }
+    }
+
+    private static long size(Path path) {
+        try {
+            return Files.isRegularFile(path) ? Files.size(path) + Files.readString(path).hashCode() : 0;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

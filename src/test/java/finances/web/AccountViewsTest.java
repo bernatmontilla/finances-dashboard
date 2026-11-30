@@ -102,4 +102,17 @@ class AccountViewsTest {
         }
         assertThat(messages.containsKey("stale.reason.unknown")).isTrue();
     }
+
+    @Test
+    void theNoteThatSaysWhereTheAgeComesFromBelongsWithTheAgeAndTheTypeNoteStaysBesideTheAmount() {
+        AccountViews.BalanceView fetched = view(new BankBalanceInfo(Money.eur(123456), TODAY, "CLBD", FETCHED, AsOfBasis.FETCHED));
+        AccountViews.BalanceView other = view(new BankBalanceInfo(Money.eur(123456), TODAY, "ITAV", FETCHED, AsOfBasis.FETCHED));
+
+        assertThat(fetched.hasAgeNote()).isTrue();
+        assertThat(fetched.hasTypeNote()).isFalse();
+        assertThat(other.hasAgeNote()).isFalse();
+        assertThat(other.hasTypeNote()).isTrue();
+        assertThat(view(null).hasAgeNote()).isFalse();
+        assertThat(view(null).hasTypeNote()).isFalse();
+    }
 }

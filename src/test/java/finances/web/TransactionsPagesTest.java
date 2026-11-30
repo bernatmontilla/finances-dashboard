@@ -109,6 +109,22 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void anIncomingRowIsMarkedAndKeepsItsFigureAndAnOutgoingOneKeepsItsMinus() throws Exception {
+        long id = accounts.addManual("Marked Account", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002").id();
+        LocalDate today = LocalDate.now();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(today.minusDays(2), -1234, "Corner Grocery", "Weekly groceries", "M1"),
+                booked(today.minusDays(1), 123456, "Example Client BV", "Invoice 8", "M2")));
+
+        String page = get("/accounts/" + id).body();
+
+        assertThat(page).containsOnlyOnce("<li class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
+        assertThat(page).contains(">€1,234.56<").contains(">-€12.34<");
+        String incoming = page.substring(page.indexOf("<li class=\"incoming\">"));
+        assertThat(incoming.substring(0, incoming.indexOf("</li>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
+    }
+
+    @Test
     void theTransactionsOfAnAccountArePagedAndTheLinksWork() throws Exception {
         long id = accounts.addManual("Busy Account", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003").id();
         List<DeliveredTransaction> many = new ArrayList<>();

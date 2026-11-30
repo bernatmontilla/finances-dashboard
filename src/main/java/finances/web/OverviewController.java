@@ -13,7 +13,6 @@ import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
 import java.util.List;
 import java.util.Map;
-import org.springframework.boot.info.BuildProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -32,7 +31,6 @@ class OverviewController {
     /** How many of the next reservations that come due the overview lists per scope. */
     private static final int NEXT_DUE = 3;
 
-    private final BuildProperties build;
     private final AccountService accounts;
     private final BankStatus bank;
     private final FreshnessService freshness;
@@ -41,10 +39,9 @@ class OverviewController {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
 
-    OverviewController(BuildProperties build, AccountService accounts, BankStatus bank, FreshnessService freshness,
+    OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals) {
-        this.build = build;
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -77,7 +74,6 @@ class OverviewController {
         model.addAttribute("syncKey", key);
         model.addAttribute("syncOk", Math.max(0, ok));
         model.addAttribute("syncFailed", Math.max(0, failed));
-        model.addAttribute("version", build.getVersion());
         // Only accounts in use count: an archived one is not listed here and is not synced.
         List<AccountSummary> active = accounts.list(false);
         Map<Long, Freshness.Stale> stale = freshness.stale(active);

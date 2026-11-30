@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.Transaction;
 import finances.accounts.TransactionPage;
+import finances.money.Money;
 import java.util.List;
 
 /**
@@ -14,7 +15,7 @@ final class TransactionViews {
     }
 
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
-            String amount, boolean pending, boolean noLongerReported, String note) {
+            String amount, boolean incoming, boolean pending, boolean noLongerReported, String note) {
 
         public boolean hasCounterparty() {
             return counterparty != null;
@@ -45,9 +46,14 @@ final class TransactionViews {
         }
     }
 
+    /** Money coming in: above zero. The template never compares amounts, so the sign is decided here. */
+    static boolean isIncoming(Money amount) {
+        return !amount.isNegative() && !amount.isZero();
+    }
+
     static Row row(Transaction t) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.counterpartyName(),
-                t.description(), t.amount().format(), t.pending(), t.noLongerReported(), t.note());
+                t.description(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), t.note());
     }
 
     static PageView page(TransactionPage page) {

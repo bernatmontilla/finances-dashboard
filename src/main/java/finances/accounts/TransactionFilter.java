@@ -14,7 +14,7 @@ import java.time.LocalDate;
  * @param minCents the smallest size of an amount in cents (the sign is ignored), included
  * @param maxCents the largest size of an amount in cents, included
  * @param categoryId the category a transaction has (the owner's choice, else what a rule gave it, issue #88), or {@link #NO_CATEGORY}
- *     for the ones that have none
+ *     for the ones that have none, or {@link #TRANSFERS} for the transfers between own accounts (issue #96), which have no category
  */
 public record TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction,
         Long minCents, Long maxCents, Long categoryId) {
@@ -24,6 +24,9 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
 
     /** What {@code categoryId} is for "no category" (a real id is never negative). */
     public static final long NO_CATEGORY = -1L;
+
+    /** What {@code categoryId} is for "the transfers between own accounts": only those are listed. */
+    public static final long TRANSFERS = -2L;
 
     public enum Direction {
         IN,

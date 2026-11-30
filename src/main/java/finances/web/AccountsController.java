@@ -10,6 +10,7 @@ import finances.accounts.Source;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionPage;
 import finances.accounts.TransactionService;
+import finances.accounts.TransferService;
 import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.sync.BankStatus;
@@ -48,10 +49,12 @@ class AccountsController {
     private final BankStatus bank;
     private final FreshnessService freshness;
     private final CategoryService categories;
+    private final TransferService transfers;
 
     AccountsController(AccountService accounts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
-            CategoryService categories) {
+            CategoryService categories, TransferService transfers) {
         this.categories = categories;
+        this.transfers = transfers;
         this.accounts = accounts;
         this.transactions = transactions;
         this.bank = bank;
@@ -197,7 +200,8 @@ class AccountsController {
         LocalDate today = accounts.today();
         TransactionPage found = transactions.forAccount(account.id(), page);
         model.addAttribute("transactions", TransactionViews.page(found, "/accounts/" + account.id(),
-                categories.assignments(found.items().stream().map(Transaction::id).toList())));
+                categories.assignments(found.items().stream().map(Transaction::id).toList()),
+                transfers.transfers(found.items().stream().map(Transaction::id).toList())));
         model.addAttribute("delivery", transactions.lastDelivered(account.id())
                 .map(at -> AccountViews.delivery(at, transactions.zone(), today))
                 .orElse(null));

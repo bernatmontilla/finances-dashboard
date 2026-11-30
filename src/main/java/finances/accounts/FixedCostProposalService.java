@@ -209,27 +209,24 @@ public class FixedCostProposalService {
 
     /** The booked spending of the look-back window, in date order, as groups of plain values. */
     private Map<String, Group> read(LocalDate today) {
-        Set<String> ownIbans = new HashSet<>();
-        jdbc.sql("select iban from account where iban is not null").query((rs, row) -> ownIbans.add(FixedCostService.compactIban(rs.getString(1))))
-                .list();
         Map<String, Group> groups = new LinkedHashMap<>();
         jdbc.sql("""
                 select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban, a.scope
                 from transactions t join account a on a.id = t.account_id
-                where t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ?
+                where t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ?
                 order by t.booking_date, t.id""").param(today.minusMonths(LOOK_BACK_MONTHS).toString())
-                .query((RowCallbackHandler) rs -> add(groups, ownIbans, rs));
+                .query((RowCallbackHandler) rs -> add(groups, rs));
         return groups;
     }
 
-    private static void add(Map<String, Group> groups, Set<String> ownIbans, ResultSet rs) throws SQLException {
+    private static void add(Map<String, Group> groups, ResultSet rs) throws SQLException {
         long cents = rs.getLong("amount_cents");
         String compact = FixedCostService.compactIban(rs.getString("counterparty_iban"));
         String iban = compact == null || compact.isEmpty() ? null : compact;
         String delivered = rs.getString("counterparty_name");
         String nameKey = TransactionService.normalise(delivered);
-        // A payment to one of the installation's own accounts is a transfer, and one with neither an IBAN nor a name has no counterparty.
-        if (cents == Long.MIN_VALUE || (iban != null && ownIbans.contains(iban)) || (iban == null && nameKey.isEmpty())) {
+        // A transfer between own accounts is left out by the select (issue #96); one with neither an IBAN nor a name has no counterparty.
+        if (cents == Long.MIN_VALUE || (iban == null && nameKey.isEmpty())) {
             return;
         }
         Scope scope = Scope.parse(rs.getString("scope"));

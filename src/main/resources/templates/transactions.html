@@ -45,6 +45,7 @@
         <select id="category" name="category">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:value="'none'" th:selected="${form.category == 'none'}" th:text="#{transactions.filter.noCategory}"></option>
+          <option th:value="'transfers'" th:selected="${form.category == 'transfers'}" th:text="#{transactions.filter.transfers}"></option>
           <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
                   th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
         </select>
@@ -63,8 +64,9 @@
         <p>
           <strong th:text="#{${totals.countKey}(${totals.count})}"></strong>
           <span th:if="${totals.hasPending()}" class="muted" th:text="#{transactions.totals.pending(${totals.pending})}"></span>
+          <span th:if="${totals.hasTransfers()}" class="muted" th:text="#{${totals.transfersKey}(${totals.transfers})}"></span>
         </p>
-        <p>
+        <p th:unless="${totals.onlyTransfers}">
           <span th:text="#{transactions.totals.in(${totals.incoming})}"></span>
           <span th:text="#{transactions.totals.out(${totals.outgoing})}"></span>
         </p>

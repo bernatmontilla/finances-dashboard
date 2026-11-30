@@ -23,7 +23,9 @@ public class CategoryException extends RuntimeException {
         /** A rule offered from a correction that no longer matches the transaction it was made from (issue #92). */
         NOT_MATCHING_SOURCE,
         /** Leaving a transaction out of the review inbox that is pending or already has a category (issue #92). */
-        NOT_SKIPPABLE
+        NOT_SKIPPABLE,
+        /** A transfer between the owner's own accounts has no category (issue #96). */
+        TRANSFER
     }
 
     private final Reason reason;

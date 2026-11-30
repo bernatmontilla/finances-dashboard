@@ -8,6 +8,9 @@ import finances.accounts.ReservationService;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
 import finances.accounts.TransactionService;
+import finances.accounts.Transfer;
+import finances.accounts.TransferException;
+import finances.accounts.TransferService;
 import finances.categories.Assignment;
 import finances.categories.Category;
 import finances.categories.CategoryException;
@@ -39,10 +42,12 @@ class TransactionsController {
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
     private final CategoryService categories;
+    private final TransferService transfers;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
-            FixedCostService fixedCosts, CategoryService categories) {
+            FixedCostService fixedCosts, CategoryService categories, TransferService transfers) {
         this.categories = categories;
+        this.transfers = transfers;
         this.accounts = accounts;
         this.transactions = transactions;
         this.reservations = reservations;
@@ -75,7 +80,8 @@ class TransactionsController {
                     .map(Category::name).findFirst().orElse(null);
             var found = transactions.search(parsed.filter(), TransactionViews.pageNumber(page));
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
-            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, assignments));
+            Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, assignments, transferViews));
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
             model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
         }
@@ -131,6 +137,36 @@ class TransactionsController {
         return "redirect:" + PATH + "/" + id;
     }
 
+    @PostMapping(PATH + "/{id}/transfer")
+    String markTransfer(@PathVariable long id, Model model) {
+        return transferAction(id, model, transfers::markTransfer);
+    }
+
+    @PostMapping(PATH + "/{id}/transfer/not")
+    String markNotTransfer(@PathVariable long id, Model model) {
+        return transferAction(id, model, transfers::markNotTransfer);
+    }
+
+    @PostMapping(PATH + "/{id}/transfer/undo")
+    String undoTransfer(@PathVariable long id, Model model) {
+        return transferAction(id, model, transfers::undoChoice);
+    }
+
+    private String transferAction(long id, Model model, java.util.function.LongConsumer action) {
+        try {
+            action.accept(id);
+        } catch (TransferException e) {
+            if (e.reason() == TransferException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            showOne(id, model, null, null, null);
+            model.addAttribute("transferError", e.reason() == TransferException.Reason.NOT_BOOKED ? "error.transfer.not_booked"
+                    : "error.transfer.already");
+            return "transaction";
+        }
+        return "redirect:" + PATH + "/" + id;
+    }
+
     /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
     @PostMapping(PATH + "/{id}/skip/remove")
     String putBack(@PathVariable long id) {
@@ -156,7 +192,7 @@ class TransactionsController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         model.addAttribute("transaction", TransactionViews.detail(transaction, raw, reservations.closedAgainst(id),
-                fixedCosts.matchOf(id).orElse(null), transactions.zone()));
+                fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
         model.addAttribute("category", label);

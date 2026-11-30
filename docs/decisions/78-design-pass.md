@@ -7,7 +7,7 @@ The style rules later page issues follow. Plain CSS in `static/app.css`, no scri
 - Every page takes `pageHead(title)`, `nav(current)` and `footer` from `fragments.html`; a guard test names a template that does not. A page
   passes its title as `~{::title}`. `current` is `overview`, `accounts`, `transactions`, `reservations`, `fixedCosts`, `settings` or `null`
   (the error page). Detail pages mark the section they belong to (build-up: overview; import pages and the balance form: accounts; and so on).
-- The navigation is plain links. The current one has `aria-current="page"`, a heavier word and a rule under it, so it does not rest on colour.
+- The navigation is plain links. The current one has `aria-current="page"`, a thick rule under it and a boxed background, so it does not rest on colour; the weight stays equal, because a bolder word breaks its label in a grid cell at 360 px.
   At 360 px the six links sit in a grid of three: usable, no horizontal scroll, no JavaScript. A guard test keeps `<script` out of templates.
 - The footer shows "Version x" from `LayoutAdvice`, a `@ControllerAdvice` that puts `version` in every model, the error page included.
   `OverviewController` no longer sets it.
@@ -27,6 +27,7 @@ reservations, then the accounts. *Sync now* and its hint sit under the "Accounts
 - The age of a balance or headline is one phrase, the existing `age.*` text with its parentheses, as the summary of `<details class="age">`.
   "as of {date}", "Oldest part:" and the note "fetched …, the bank gave no age" are inside; the `title` carries the date for hover.
   The note "type X, not the booked balance" stays beside the amount: it changes what the amount means, so it is not hidden (hard rule 9).
+  An age the bank did not give (the fetch time) shows a star after the phrase and the note in the hover title. A small triangle marks the phrase as tappable.
   `BalanceView.hasAgeNote()` and `hasTypeNote()` tell the two notes apart.
 - The "Transactions delivered {date}" line is not changed here (#110).
 

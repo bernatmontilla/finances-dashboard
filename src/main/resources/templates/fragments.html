@@ -36,7 +36,8 @@
       <strong th:if="${debt}" class="amount owed" th:text="#{balance.owed(${view.amount})}"></strong>
       <span th:if="${view.hasTypeNote()}" class="muted" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
       <!-- The age as one short phrase; the date and where the age comes from open on tap or hover. -->
-      <details class="age muted" th:title="#{balance.asOf(${view.date})}">
+      <details class="age muted" th:classappend="${view.hasAgeNote()} ? 'fetched'"
+               th:title="${view.hasAgeNote()} ? #{balance.asOf(${view.date})} + ', ' + #{${view.noteKey}(${view.noteArg})} : #{balance.asOf(${view.date})}">
         <summary th:text="#{${view.ageKey}(${view.ageArg})}"></summary>
         <span th:text="#{balance.asOf(${view.date})}"></span>
         <span th:if="${view.hasAgeNote()}" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
@@ -68,8 +69,7 @@
       </p>
       <p th:if="${headline.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
       <details class="age muted headline-age" th:title="#{balance.asOf(${headline.oldest.date})}">
-        <summary th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></summary>
-        <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span>
+        <summary><span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
         <span th:text="#{balance.asOf(${headline.oldest.date})}"></span>
       </details>
       <details th:if="${headline.hasStale()}" class="stale headline-stale">

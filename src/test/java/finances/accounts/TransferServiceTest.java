@@ -252,6 +252,25 @@ class TransferServiceTest {
     }
 
     @Test
+    void aPaymentFromAStrangerIsNeverPairedWithAnOutgoingMoveOfTheSameAmount() {
+        tx(1, 1, "2026-03-02", -123456, B);
+        tx(10, 3, "2026-03-02", 123456, SHOP);
+        tx(11, 3, "2026-03-02", 123456, P);
+        tx(12, 3, "2026-03-03", 123456, SHOP);
+        tx(2, 1, "2026-05-02", -5000, S);
+        tx(20, 2, "2026-05-03", 5000, SHOP);
+
+        transfers.recognise();
+
+        assertThat(with(1)).as("the row that names the outgoing account wins, though its id is higher").isEqualTo(11L);
+        assertThat(isTransfer(10)).as("the client's payment stays income").isFalse();
+        assertThat(isTransfer(12)).isFalse();
+        assertThat(isTransfer(20)).as("a lone credit from a stranger is not the other side").isFalse();
+        assertThat(with(2)).isNull();
+        assertThat(isTransfer(2)).as("its own IBAN still names an own account").isTrue();
+    }
+
+    @Test
     void aPendingRowIsNeverATransfer() {
         tx(1, 1, "2026-03-02", -10000, S, "pending");
         tx(2, 2, "2026-03-03", 10000, P, "pending");

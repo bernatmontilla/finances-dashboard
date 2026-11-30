@@ -59,8 +59,9 @@ public class TransferService {
     private record Own(long id, boolean business) {
     }
 
-    /** A booked row without a hand choice, as plain values: what recognition looks at. {@code ownAccount} is the own account its IBAN names, or -1. */
-    private record Row(long id, long account, long day, long cents, long ownAccount, boolean isTransfer, Long with) {
+    /** A booked row without a hand choice, as plain values: what recognition looks at. {@code ownAccount} is the own account its IBAN names, or -1;
+     * {@code foreign} is true when it has an IBAN that is not an own account's, so it is a payment to or from somebody else. */
+    private record Row(long id, long account, long day, long cents, long ownAccount, boolean foreign, boolean isTransfer, Long with) {
     }
 
     /** What a row should be: a transfer or not, and the other side. */
@@ -146,9 +147,10 @@ public class TransferService {
         Long named = iban == null ? null : byIban.get(iban);
         // An IBAN that is the row's own account's says nothing about a move between two accounts.
         long own = named == null || named == account ? -1 : named;
+        boolean foreign = iban != null && !iban.isEmpty() && named == null;
         long pointer = rs.getLong("transfer_with");
         Long with = rs.wasNull() ? null : pointer;
-        return new Row(rs.getLong("id"), account, LocalDate.parse(rs.getString("booking_date")).toEpochDay(), rs.getLong("amount_cents"), own,
+        return new Row(rs.getLong("id"), account, LocalDate.parse(rs.getString("booking_date")).toEpochDay(), rs.getLong("amount_cents"), own, foreign,
                 rs.getInt("is_transfer") == 1, with);
     }
 
@@ -185,8 +187,7 @@ public class TransferService {
                 if (paired.containsKey(in.id()) || !pairable(out, in, accounts)) {
                     continue;
                 }
-                if (best == null || Math.abs(in.day() - out.day()) < Math.abs(best.day() - out.day())
-                        || (Math.abs(in.day() - out.day()) == Math.abs(best.day() - out.day()) && in.id() < best.id())) {
+                if (best == null || better(out, in, best)) {
                     best = in;
                 }
             }
@@ -206,6 +207,18 @@ public class TransferService {
             }
         }
         return wanted;
+    }
+
+    /** A candidate whose IBAN names the outgoing account beats one that names nothing; then the closer date; then the lower id. */
+    private static boolean better(Row out, Row in, Row best) {
+        boolean inNames = in.ownAccount() == out.account();
+        boolean bestNames = best.ownAccount() == out.account();
+        if (inNames != bestNames) {
+            return inNames;
+        }
+        long inGap = Math.abs(in.day() - out.day());
+        long bestGap = Math.abs(best.day() - out.day());
+        return inGap < bestGap || (inGap == bestGap && in.id() < best.id());
     }
 
     /** The IBAN names an own account and the move is not money the business pays to the private side. */
@@ -228,7 +241,10 @@ public class TransferService {
                 || Math.abs(in.day() - out.day()) > PAIR_DAYS) {
             return false;
         }
-        // Neither side's IBAN names a third own account; at least one names the other's account.
+        // Neither side's IBAN names a third own account or somebody else; at least one names the other's account.
+        if (out.foreign() || in.foreign()) {
+            return false;
+        }
         boolean outNames = out.ownAccount() == in.account();
         boolean inNames = in.ownAccount() == out.account();
         if ((out.ownAccount() >= 0 && !outNames) || (in.ownAccount() >= 0 && !inNames) || !(outNames || inNames)) {

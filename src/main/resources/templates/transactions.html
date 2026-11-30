@@ -24,8 +24,8 @@
         <label for="scope" th:text="#{transactions.filter.scope}"></label>
         <select id="scope" name="scope">
           <option value="" th:text="#{transactions.filter.any}"></option>
-          <option value="private" th:selected="${form.scope == 'private'}" th:text="#{scope.private}"></option>
-          <option value="business" th:selected="${form.scope == 'business'}" th:text="#{scope.business}"></option>
+          <option th:value="'private'" th:selected="${form.scope == 'private'}" th:text="#{scope.private}"></option>
+          <option th:value="'business'" th:selected="${form.scope == 'business'}" th:text="#{scope.business}"></option>
         </select>
         <label for="from" th:text="#{transactions.filter.from}"></label>
         <input id="from" name="from" type="date" th:value="${form.from}">
@@ -37,8 +37,8 @@
         <label for="direction" th:text="#{transactions.filter.direction}"></label>
         <select id="direction" name="direction">
           <option value="" th:text="#{transactions.filter.any}"></option>
-          <option value="in" th:selected="${form.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
-          <option value="out" th:selected="${form.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
+          <option th:value="'in'" th:selected="${form.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
+          <option th:value="'out'" th:selected="${form.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
         </select>
         <label for="min" th:text="#{transactions.filter.min}"></label>
         <input id="min" name="min" type="text" inputmode="decimal" autocomplete="off" th:value="${form.min}">

@@ -12,6 +12,9 @@ import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
 import finances.categories.RuleOffer;
+import finances.categories.Split;
+import finances.categories.SplitParts;
+import finances.money.Money;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -48,15 +51,32 @@ final class CategoryViews {
             case TOO_BROAD -> "error.rule.too_broad";
             case NOT_MATCHING_SOURCE -> "error.rule.not_matching_source";
             case NOT_SKIPPABLE -> "error.review.not_skippable";
+            case SPLIT_TOO_FEW -> "error.split.too_few";
+            case SPLIT_TOO_MANY -> "error.split.too_many";
+            case SPLIT_NEGATIVE_AMOUNT -> "error.split.negative_amount";
+            case SPLIT_AMOUNT_INVALID -> "error.split.amount_invalid";
+            case SPLIT_PART_ZERO -> "error.split.part_zero";
+            case SPLIT_AMOUNT_MISSING -> "error.split.amount_missing";
+            case SPLIT_REMAINDER_ZERO -> "error.split.remainder_zero";
+            case SPLIT_REMAINDER_NEGATIVE -> "error.split.remainder_negative";
+            case SPLIT_SUM_SHORT -> "error.split.sum_short";
+            case SPLIT_SUM_OVER -> "error.split.sum_over";
+            case SPLIT_TRANSACTION_ZERO -> "error.split.transaction_zero";
+            case SPLIT_NOTE_TOO_LONG -> "error.split.note_too_long";
         };
     }
 
     // ----- how a transaction got its category (lists and the transaction page)
 
     /**
-     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code rule} or {@code none}, the end of a message key.
+     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code rule}, {@code split} or {@code none}, the end of a
+     * message key. A split has no category of its own (issue #99): {@code splitReview} says its amount changed since it was made.
      */
-    record Label(Long categoryId, String name, boolean archived, String how, Long ruleId) {
+    record Label(Long categoryId, String name, boolean archived, String how, Long ruleId, boolean splitReview) {
+
+        public boolean bySplit() {
+            return "split".equals(how);
+        }
 
         public boolean hasCategory() {
             return name != null;
@@ -76,11 +96,14 @@ final class CategoryViews {
     }
 
     static Label label(Assignment assignment) {
+        if (assignment != null && assignment.isSplit()) {
+            return new Label(null, null, false, "split", null, assignment.splitNeedsReview());
+        }
         if (assignment == null || !assignment.has()) {
-            return new Label(null, null, false, "none", null);
+            return new Label(null, null, false, "none", null, false);
         }
         return new Label(assignment.categoryId(), assignment.categoryName(), assignment.archived(), assignment.how() == Assignment.How.HAND ? "hand" : "rule",
-                assignment.ruleId());
+                assignment.ruleId(), false);
     }
 
     // ----- a rule, in words
@@ -115,11 +138,15 @@ final class CategoryViews {
 
     // ----- the categories page
 
-    record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, boolean canDelete,
-            boolean canArchive) {
+    record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, long bySplit,
+            boolean canDelete, boolean canArchive) {
 
         public boolean hasRules() {
             return rules > 0;
+        }
+
+        public boolean hasSplits() {
+            return bySplit > 0;
         }
     }
 
@@ -127,7 +154,7 @@ final class CategoryViews {
         return categories.stream().map(c -> {
             CategoryService.Usage usage = service.usage(c.id());
             return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
-                    usage.unused(), usage.rules() == 0);
+                    usage.bySplit(), usage.unused(), usage.rules() == 0);
         }).toList();
     }
 
@@ -335,6 +362,119 @@ final class CategoryViews {
         return new OfferView(source.id(), source.bookingDate().toString(), source.shownCounterparty(), source.amount().format(), form.counterparty(),
                 form.iban(), form.direction(), form.category(), name, caught == null ? null : caught.count(),
                 caught == null ? List.of() : caught.counterparties(), page, error);
+    }
+
+    // ----- splitting a transaction (issue #99)
+
+    /** The most rows the form shows and the fewest: parts are 2 to 10, and the form always offers one more than there are parts. */
+    static final int MIN_ROWS = 3;
+
+    /** One part of a split as the transaction page shows it. */
+    record PartView(long categoryId, String name, boolean archived, String amount, boolean incoming, String note) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+    }
+
+    /** The split of a transaction as its page shows it: the parts and, when its amount changed, what it was made for and what it is now. */
+    record SplitView(List<PartView> parts, boolean needsReview, String madeFor, String now) {
+    }
+
+    static SplitView splitView(Split split) {
+        List<PartView> parts = split.parts().stream()
+                .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), Money.eur(p.amountCents()).format(),
+                        TransactionViews.isIncoming(Money.eur(p.amountCents())), p.note()))
+                .toList();
+        return new SplitView(parts, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format());
+    }
+
+    /** One row of the split form: what was typed (or the part it comes from) and the categories it can be given. */
+    record SplitRow(int number, String amount, String note, List<Option> options) {
+    }
+
+    /**
+     * The split form. {@code error} is the message key of why a save was refused and {@code errorValue} the formatted difference it names (empty
+     * when it names none). {@code nextRows} is the row count of the "More parts" link, or 0 when ten rows are shown.
+     */
+    record SplitForm(long id, String date, String counterparty, String description, String amount, boolean incoming, boolean canSplit,
+            boolean existing, List<SplitRow> rows, int nextRows, String error, String errorValue) {
+
+        public boolean hasError() {
+            return error != null;
+        }
+
+        public boolean hasMore() {
+            return nextRows > 0;
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null;
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    /** What a form typed, as lists that go with each other by position; a list that is shorter counts as empty text. */
+    record Typed(List<String> category, List<String> amount, List<String> note) {
+
+        static final Typed NONE = new Typed(List.of(), List.of(), List.of());
+
+        Typed {
+            category = category == null ? List.of() : category;
+            amount = amount == null ? List.of() : amount;
+            note = note == null ? List.of() : note;
+        }
+
+        int size() {
+            return Math.max(category.size(), Math.max(amount.size(), note.size()));
+        }
+
+        private static String at(List<String> list, int i) {
+            return i < list.size() && list.get(i) != null ? list.get(i) : "";
+        }
+
+        List<SplitParts.Row> rows() {
+            List<SplitParts.Row> rows = new ArrayList<>();
+            for (int i = 0; i < size(); i++) {
+                rows.add(new SplitParts.Row(at(category, i), at(amount, i), at(note, i)));
+            }
+            return rows;
+        }
+    }
+
+    /** An amount as typed into the form: the size in cents as {@code 12.34}, no sign, no grouping, never a double. */
+    static String plain(long cents) {
+        long size = Math.abs(cents);
+        long fraction = size % 100;
+        return (size / 100) + "." + (fraction < 10 ? "0" : "") + fraction;
+    }
+
+    /**
+     * The form for a transaction. What was typed is shown when there is any; else the parts of its split; else empty rows. The rows shown are
+     * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
+     */
+    static SplitForm splitForm(Transaction t, Scope accountScope, List<Category> categories, Split split, Typed typed, int wanted, String error,
+            String errorValue) {
+        List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : split.parts().stream()
+                .map(p -> new SplitParts.Row(String.valueOf(p.categoryId()), plain(p.amountCents()), p.note() == null ? "" : p.note())).toList();
+        int shown = Math.min(SplitParts.MAX_PARTS, Math.max(Math.max(MIN_ROWS, wanted), split != null && typed.size() == 0 ? rows.size() + 1 : rows.size()));
+        List<SplitRow> out = new ArrayList<>();
+        for (int i = 0; i < shown; i++) {
+            SplitParts.Row row = i < rows.size() ? rows.get(i) : new SplitParts.Row("", "", "");
+            Long current = null;
+            try {
+                current = row.category().isEmpty() ? null : Long.parseLong(row.category());
+            } catch (NumberFormatException e) {
+                current = null;
+            }
+            out.add(new SplitRow(i + 1, row.amount(), row.note(), optionsFor(categories, accountScope, current)));
+        }
+        return new SplitForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,
+                errorValue);
     }
 
     // ----- applying the rules

@@ -87,7 +87,8 @@ class ReviewPagesTest {
     /** Every test starts with an empty inbox: the application, and so its database, is shared by the tests of this class. */
     @BeforeEach
     void empty() {
-        for (String table : List.of("transaction_category", "transaction_review_skip", "transaction_note", "transactions", "category_rule")) {
+        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_review_skip", "transaction_note", "transactions",
+                "category_rule")) {
             jdbc.sql("delete from " + table).update();
         }
         account = accounts.addManual("Review Account", Scope.PRIVATE, Kind.CURRENT, "").id();
@@ -174,6 +175,32 @@ class ReviewPagesTest {
         assertThat(get("/").body()).contains("1 transaction to categorise");
         categories.setHand(idOf("V2"), categoryByName("Income"));
         assertThat(get("/").body()).doesNotContain("to categorise");
+    }
+
+    @Test
+    void aSplitRowIsNotInTheInboxNotCountedByTheOverviewAndNotChangedByApplyingRulesOrRemembering() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -10000, "Inbox Split Shop", "split row", "SPL-1", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Inbox Split Shop", "plain row", "SPL-2", DAY));
+        long split = idOf("SPL-1");
+        categories.setSplit(split, List.of(new finances.categories.SplitParts.Row(String.valueOf(categoryByName("Groceries")), "60.00", ""),
+                new finances.categories.SplitParts.Row(String.valueOf(categoryByName("Shopping")), "", "")));
+
+        String page = get("/review").body();
+        assertThat(page).contains("plain row").doesNotContain("split row");
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+
+        categories.addRule(new CategoryService.RuleInput("inbox split shop", null, null, null, null, null, categoryByName("Energy")));
+        String partsBefore = jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString();
+        HttpResponse<String> preview = get("/rules/apply");
+        assertThat(preview.statusCode()).isEqualTo(200);
+        categories.apply(categories.preview().fingerprint());
+        categories.setHand(idOf("SPL-2"), categoryByName("Groceries"));
+
+        assertThat(categories.assignment(split).how()).isEqualTo(finances.categories.Assignment.How.SPLIT);
+        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_category_id is null").param(split).query(Long.class).single())
+                .isEqualTo(1);
+        assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
     }
 
     @Test

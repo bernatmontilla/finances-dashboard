@@ -241,3 +241,18 @@ textarea { resize: vertical; }
 .offer select, .offer .actions button { min-height: 2.75rem; }
 .offer-source { overflow-wrap: anywhere; }
 .offer-count { font-weight: 600; }
+
+/* Splitting a transaction (issue #99): a row is stacked at phone width (category, amount, note), three columns from 40 rem; every control is at least 44 px tall. */
+.split li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 0.75rem; }
+.split select, .split input, .split-form button { min-height: 2.75rem; }
+.split-form .actions a, .split-parts a { display: inline-block; padding: 0.5rem 0; }
+.split-parts li { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+.split-parts .note { font-style: italic; flex-basis: 100%; }
+@media (min-width: 40rem) {
+  .split li { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr); align-items: end; }
+  .split li label { grid-row: 1; margin-top: 0.75rem; }
+  .split li label:nth-of-type(1), .split li select { grid-column: 1; }
+  .split li label:nth-of-type(2), .split li input[name="amount"] { grid-column: 2; }
+  .split li label:nth-of-type(3), .split li input[name="note"] { grid-column: 3; }
+  .split li select, .split li input { grid-row: 2; }
+}

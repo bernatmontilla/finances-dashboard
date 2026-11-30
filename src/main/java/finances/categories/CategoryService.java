@@ -102,11 +102,17 @@ public class CategoryService {
      * @param rules rules that set it
      * @param byHand transactions where the owner chose it
      * @param byRule transactions a rule gave it
+     * @param bySplit parts of a split (issue #99) that have it
      */
-    public record Usage(long rules, long byHand, long byRule) {
+    public record Usage(long rules, long byHand, long byRule, long bySplit) {
 
         public boolean unused() {
-            return rules == 0 && byHand == 0 && byRule == 0;
+            return rules == 0 && byHand == 0 && byRule == 0 && bySplit == 0;
+        }
+
+        /** Everything that stands on the category. */
+        public long total() {
+            return rules + byHand + byRule + bySplit;
         }
     }
 
@@ -114,10 +120,11 @@ public class CategoryService {
         return jdbc.sql("""
                         select (select count(*) from category_rule where category_id = :id) as rules,
                                (select count(*) from transaction_category where category_id = :id) as hand,
-                               (select count(*) from transactions where rule_category_id = :id) as byrule
+                               (select count(*) from transactions where rule_category_id = :id) as byrule,
+                               (select count(*) from transaction_split_part where category_id = :id) as bysplit
                         """)
                 .param("id", id)
-                .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule")))
+                .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule"), rs.getLong("bysplit")))
                 .single();
     }
 
@@ -159,13 +166,14 @@ public class CategoryService {
         category(id);
         Usage usage = usage(id);
         if (!usage.unused()) {
-            throw new CategoryException(CategoryException.Reason.IN_USE, "category", usage.rules() + usage.byHand() + usage.byRule());
+            throw new CategoryException(CategoryException.Reason.IN_USE, "category", usage.total());
         }
         inTransaction.executeWithoutResult(status -> {
             int gone = jdbc.sql("delete from category where id = ? and not exists (select 1 from category_rule where category_id = ?)"
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
-                            + " and not exists (select 1 from transactions where rule_category_id = ?)")
-                    .params(id, id, id, id)
+                            + " and not exists (select 1 from transactions where rule_category_id = ?)"
+                            + " and not exists (select 1 from transaction_split_part where category_id = ?)")
+                    .params(id, id, id, id, id)
                     .update();
             if (gone == 0) {
                 throw new CategoryException(CategoryException.Reason.IN_USE, "category");
@@ -189,7 +197,7 @@ public class CategoryService {
     }
 
     /**
-     * Moves everything of {@code from} (its rules, the owner's choices and what rules gave) to {@code to} and removes {@code from},
+     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave and the parts of splits) to {@code to} and removes {@code from},
      * in one short transaction. After that nothing uses the removed category, so a category in use is still never deleted.
      */
     public synchronized void merge(long from, long to) {
@@ -199,6 +207,7 @@ public class CategoryService {
             jdbc.sql("update category_rule set category_id = ?, updated_at = ? where category_id = ?").params(to, now, from).update();
             jdbc.sql("update transaction_category set category_id = ? where category_id = ?").params(to, from).update();
             jdbc.sql("update transactions set rule_category_id = ? where rule_category_id = ?").params(to, from).update();
+            jdbc.sql("update transaction_split_part set category_id = ? where category_id = ?").params(to, from).update();
             jdbc.sql("delete from category where id = ?").param(from).update();
         });
     }
@@ -444,6 +453,108 @@ public class CategoryService {
                 .update());
     }
 
+    // ----- a transaction split over several categories (issue #99, docs/decisions/99-splits.md)
+
+    /**
+     * Splits one transaction over several categories, or replaces its split (saving it again also takes the transaction's amount of now as
+     * the amount the split was made for, which clears a review mark). The rows are checked by {@link SplitParts}; then every category must
+     * exist, be active and fit the scope of the transaction's account, as for {@link #setHand}; a category that is archived but already in
+     * this transaction's split may stay, so an edit does not force a change the owner did not mean. The hand choice and the rule columns are not
+     * touched: removing the split brings them back. Parts keep their id while their position stays. Refused with nothing stored when
+     * anything is wrong. Nothing here logs an amount, a note or a category name.
+     */
+    public synchronized void setSplit(long transactionId, List<SplitParts.Row> rows) {
+        record Target(String scope, long amountCents) {
+        }
+        Target target = jdbc.sql("select a.scope, t.amount_cents from transactions t join account a on a.id = t.account_id where t.id = ?")
+                .param(transactionId)
+                .query((rs, row) -> new Target(rs.getString("scope"), rs.getLong("amount_cents")))
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        // A transfer between own accounts has no category and so no split (issue #96).
+        if (jdbc.sql("select is_transfer from transactions where id = ?").param(transactionId).query(Integer.class).single() == 1) {
+            throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+        }
+        List<SplitParts.Part> parts = SplitParts.build(target.amountCents(), rows);
+        Scope scope = Scope.parse(target.scope());
+        List<Long> held = jdbc.sql("select category_id from transaction_split_part where transaction_id = ?").param(transactionId).query(Long.class).list();
+        Map<Long, Category> byId = new HashMap<>();
+        categories().forEach(c -> byId.put(c.id(), c));
+        for (SplitParts.Part part : parts) {
+            Category category = byId.get(part.categoryId());
+            if (category == null) {
+                throw new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category");
+            }
+            if (category.archived() && !held.contains(category.id())) {
+                throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+            }
+            if (!category.appliesTo(scope)) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("""
+                            insert into transaction_split (transaction_id, amount_cents, set_at) values (?, ?, ?)
+                            on conflict (transaction_id) do update set amount_cents = excluded.amount_cents, set_at = excluded.set_at
+                            """)
+                    .params(transactionId, target.amountCents(), now)
+                    .update();
+            for (int i = 0; i < parts.size(); i++) {
+                SplitParts.Part part = parts.get(i);
+                int changed = jdbc.sql("update transaction_split_part set amount_cents = ?, category_id = ?, note = ? where transaction_id = ? and position = ?")
+                        .params(part.amountCents(), part.categoryId(), part.note(), transactionId, i + 1)
+                        .update();
+                if (changed == 0) {
+                    jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id, note) values (?, ?, ?, ?, ?)")
+                            .params(transactionId, i + 1, part.amountCents(), part.categoryId(), part.note())
+                            .update();
+                }
+            }
+            jdbc.sql("delete from transaction_split_part where transaction_id = ? and position > ?").params(transactionId, parts.size()).update();
+        });
+        LOG.info("Saved a split of {} parts", parts.size());
+    }
+
+    /** Takes the split away: the transaction has the category it had before (the owner's choice, else what a rule gave it). */
+    public synchronized void removeSplit(long transactionId) {
+        long exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Long.class).single();
+        if (exists == 0) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+        }
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("delete from transaction_split_part where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
+        });
+        LOG.info("Removed a split");
+    }
+
+    /** The split of a transaction, with the parts in order; empty when it has none. */
+    public Optional<Split> split(long transactionId) {
+        record Header(long madeFor, long current) {
+        }
+        Optional<Header> header = jdbc.sql("""
+                        select s.amount_cents as made, t.amount_cents as now_cents
+                        from transaction_split s join transactions t on t.id = s.transaction_id where s.transaction_id = ?
+                        """)
+                .param(transactionId)
+                .query((rs, row) -> new Header(rs.getLong("made"), rs.getLong("now_cents")))
+                .optional();
+        if (header.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Split.Part> parts = jdbc.sql("""
+                        select p.id, p.position, p.amount_cents, p.category_id, c.name, c.archived, p.note
+                        from transaction_split_part p join category c on c.id = p.category_id
+                        where p.transaction_id = ? order by p.position
+                        """)
+                .param(transactionId)
+                .query((rs, row) -> new Split.Part(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getLong("category_id"),
+                        rs.getString("name"), rs.getInt("archived") == 1, rs.getString("note")))
+                .list();
+        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts));
+    }
+
     // ----- the review inbox (issue #92, docs/decisions/92-review-inbox.md)
 
     /**
@@ -455,7 +566,7 @@ public class CategoryService {
         }
         State state = jdbc.sql("""
                         select t.status, exists (select 1 from transaction_category h where h.transaction_id = t.id) as hand,
-                               t.rule_category_id is not null as rule
+                               t.rule_category_id is not null or exists (select 1 from transaction_split sp where sp.transaction_id = t.id) as rule
                         from transactions t where t.id = ?
                         """)
                 .param(transactionId)
@@ -646,8 +757,10 @@ public class CategoryService {
         Map<Long, Category> byId = new HashMap<>();
         categories().forEach(c -> byId.put(c.id(), c));
         jdbc.sql("""
-                        select t.id, h.category_id as hand_id, t.rule_category_id, t.rule_id
+                        select t.id, h.category_id as hand_id, t.rule_category_id, t.rule_id,
+                               sp.transaction_id is not null as split, sp.amount_cents <> t.amount_cents as split_review
                         from transactions t left join transaction_category h on h.transaction_id = t.id
+                             left join transaction_split sp on sp.transaction_id = t.id
                         where t.id in (:ids)
                         """)
                 .param("ids", transactionIds)
@@ -659,7 +772,10 @@ public class CategoryService {
                     long ruleId = rs.getLong("rule_id");
                     boolean hasRuleId = !rs.wasNull();
                     Assignment assignment;
-                    if (hasHand) {
+                    if (rs.getInt("split") == 1) {
+                        // A split decides; the hand choice and the rule columns stay as they are underneath it (hard rule 10).
+                        assignment = Assignment.split(rs.getInt("split_review") == 1);
+                    } else if (hasHand) {
                         assignment = of(byId.get(hand), Assignment.How.HAND, null);
                     } else if (hasRule) {
                         assignment = of(byId.get(rule), Assignment.How.RULE, hasRuleId ? ruleId : null);
@@ -787,6 +903,7 @@ public class CategoryService {
             List<Row> batch = jdbc.sql(ROW_SELECT + """
                             where t.id > ? and t.clean_version is not null
                               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                             order by t.id limit ?
                             """)
                     .params(after, batchSize)
@@ -819,6 +936,7 @@ public class CategoryService {
                                         update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1
                                         where id = ? and rule_category_id is ? and rule_id is ?
                                           and not exists (select 1 from transaction_category h where h.transaction_id = transactions.id)
+                                          and not exists (select 1 from transaction_split sp where sp.transaction_id = transactions.id)
                                         """)
                                 .params(change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(), change.row().ruleId())
                                 .update();

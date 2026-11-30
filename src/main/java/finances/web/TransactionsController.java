@@ -15,6 +15,7 @@ import finances.categories.Assignment;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
+import finances.money.Money;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The page of all transactions across accounts, newest first, paged, with search and filters in the address (issue #84), and the page of
- * one transaction with its note. Everything is read in the database; the only thing written is the owner's note.
+ * one transaction with its note. Everything is read in the database; the only things written are the owner's note, category and split.
  */
 @Controller
 class TransactionsController {
@@ -178,6 +179,54 @@ class TransactionsController {
         return "redirect:" + PATH + "/" + id + "#category";
     }
 
+    // ----- a split over several categories (issue #99)
+
+    /** The split form: what was typed when there is any (the "More parts" button sends it back as it is), else the parts of the split, else empty rows. */
+    @GetMapping(PATH + "/{id}/split")
+    String splitForm(@PathVariable long id, @RequestParam(defaultValue = "0") String rows, @RequestParam(required = false) List<String> category,
+            @RequestParam(required = false) List<String> amount, @RequestParam(required = false) List<String> note, Model model) {
+        showSplitForm(id, model, new CategoryViews.Typed(category, amount, note), TransactionViews.pageNumber(rows), null, "");
+        return "transaction-split";
+    }
+
+    @PostMapping(PATH + "/{id}/split")
+    String saveSplit(@PathVariable long id, @RequestParam(required = false) List<String> category, @RequestParam(required = false) List<String> amount,
+            @RequestParam(required = false) List<String> note, Model model) {
+        CategoryViews.Typed typed = new CategoryViews.Typed(category, amount, note);
+        try {
+            categories.setSplit(id, typed.rows());
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND && "transaction".equals(e.field())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            boolean hasDifference = e.reason() == CategoryException.Reason.SPLIT_SUM_SHORT || e.reason() == CategoryException.Reason.SPLIT_SUM_OVER;
+            showSplitForm(id, model, typed, 0, CategoryViews.errorKey(e), hasDifference ? Money.eur(e.count()).format() : "");
+            return "transaction-split";
+        }
+        return "redirect:" + PATH + "/" + id + "#split";
+    }
+
+    @PostMapping(PATH + "/{id}/split/remove")
+    String removeSplit(@PathVariable long id) {
+        try {
+            categories.removeSplit(id);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + PATH + "/" + id + "#category";
+    }
+
+    private void showSplitForm(long id, Model model, CategoryViews.Typed typed, int wanted, String error, String errorValue) {
+        Transaction transaction;
+        try {
+            transaction = transactions.get(id);
+        } catch (TransactionException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        model.addAttribute("form", CategoryViews.splitForm(transaction, accounts.get(transaction.accountId()).scope(), categories.categories(),
+                categories.split(id).orElse(null), typed, wanted, error, errorValue));
+    }
+
     private void showOne(long id, Model model, String error, String typedNote) {
         showOne(id, model, error, typedNote, null);
     }
@@ -201,6 +250,8 @@ class TransactionsController {
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
         model.addAttribute("categoryError", categoryError);
         model.addAttribute("skipped", categories.skipped(id));
+        model.addAttribute("split", categories.split(id).map(CategoryViews::splitView).orElse(null));
+        model.addAttribute("canSplit", !transaction.amount().isZero());
         model.addAttribute("noteText", typedNote != null ? typedNote : transaction.note() == null ? "" : transaction.note());
         if (error != null) {
             model.addAttribute("error", error);

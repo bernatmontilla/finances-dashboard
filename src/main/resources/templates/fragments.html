@@ -217,11 +217,17 @@
             <span th:if="${row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
           </span>
           <span th:unless="${row.hasTransfer()}" class="category">
-            <a th:if="${row.category.hasCategory()}" th:href="@{/transactions(category=${row.category.categoryId})}"
-               th:text="${row.category.name}"></a>
-            <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
-            <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
-            <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
+            <th:block th:if="${row.category.bySplit()}">
+              <a th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}" th:text="#{transactions.split}"></a>
+              <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
+            </th:block>
+            <th:block th:unless="${row.category.bySplit()}">
+              <a th:if="${row.category.hasCategory()}" th:href="@{/transactions(category=${row.category.categoryId})}"
+                 th:text="${row.category.name}"></a>
+              <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
+              <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
+              <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
+            </th:block>
           </span>
           <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
           <details th:if="${row.hasDelivered()}" class="as-delivered">

@@ -752,6 +752,30 @@ class TransactionServiceTest {
         assertThat(transactions.pendingBankDate(everyday.id(), -800, "Example Gym", "Month pass")).isEmpty();
     }
 
+    // ----- a pending row with a split of the owner (issue #99)
+
+    private void splitInTwo(long id, long cents) {
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, ?, '2026-06-15T10:00:00Z')").params(id, cents).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 1, ?, 1)")
+                .params(id, cents / 2).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 2, ?, 5)")
+                .params(id, cents - cents / 2).update();
+    }
+
+    @Test
+    void aPendingRowWithASplitIsKeptAndMarkedWhenTheBankNoLongerReportsItAndItsPartsStay() {
+        deliverBank(pending(DAY, -800, "Example Gym", "Day pass"), pending(DAY, -900, "Example Gym", "Other pass"));
+        long split = stored().stream().filter(t -> t.shownDescription().equals("Day pass")).findFirst().orElseThrow().id();
+        splitInTwo(split, -800);
+
+        BankDeliveryReport report = transactions.deliverFromBank(everyday.id(), List.of(), null);
+
+        assertThat(report.pendingRemoved()).isEqualTo(1);
+        assertThat(report.pendingKept()).isEqualTo(1);
+        assertThat(transactions.get(split).noLongerReported()).isTrue();
+        assertThat(jdbc.sql("select count(*) from transaction_split_part where transaction_id = ?").param(split).query(Long.class).single()).isEqualTo(2);
+    }
+
     // ----- pending rows the bank no longer reports (issue #10)
 
     private BankDeliveryReport fromBank(LocalDate coveredFrom, DeliveredTransaction... batch) {

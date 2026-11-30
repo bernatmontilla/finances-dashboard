@@ -25,6 +25,7 @@
             <span th:if="${row.archived}" class="pending" th:text="#{categories.archived}"></span>
           </span>
           <span class="muted" th:text="#{categories.usage(${row.rules}, ${row.byHand}, ${row.byRule})}"></span>
+          <span th:if="${row.hasSplits()}" class="muted" th:text="#{categories.usage.split(${row.bySplit})}"></span>
         </span>
         <details class="rename-details">
           <summary th:text="#{categories.rename}"></summary>

@@ -227,3 +227,4 @@ textarea { resize: vertical; }
 .categories .rename { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
 .categories .rename label { flex-basis: 100%; }
 .rules .who, .categories .who { overflow-wrap: anywhere; }
+.categories .rename-details > summary { cursor: pointer; padding: 0.5rem 0; }

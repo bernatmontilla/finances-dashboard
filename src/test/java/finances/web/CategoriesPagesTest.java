@@ -169,7 +169,7 @@ class CategoriesPagesTest {
         assertThat(added.headers().firstValue("Location").orElse("")).endsWith("/rules#rule-" + id);
         String page = get("/rules").body();
         assertThat(page).contains("id=\"rule-" + id + "\"").contains("counterparty contains &quot;pagerule shop&quot;")
-                .contains("description has &quot;weekly&quot;").contains("outgoing").contains("sets Groceries");
+                .contains("description has all the words &quot;weekly&quot;").contains("outgoing").contains("sets Groceries");
 
         assertThat(get("/rules/" + id + "/edit").body()).contains("pagerule shop");
         assertThat(post("/rules/" + id, Map.of("counterparty", "pagerule store", "iban", "", "words", "", "direction", "",

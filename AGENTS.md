@@ -74,6 +74,12 @@ bash scripts/dev/build.sh       # what CI runs; must pass locally before a PR is
 One test class while drafting: `./mvnw -q test -Dtest=ClassName`. The full build should stay
 under three minutes; say so in the PR if a change makes it slower. (Both exist from M0 on.)
 
+To look at the app (the `ui-checker`, the owner): `bash scripts/dev/demo.sh [port]` starts it on
+`http://127.0.0.1:8090` (default) on a new, empty, **temporary** data folder filled with the
+fictional set only (all pages have content, plus a stale figure, a proposal, a transfer and a very
+long name). Ctrl-C stops it and deletes the folder. It never takes a folder from you or from the
+environment. The code is test scope (`src/test/java/finances/dev`), not in the jar.
+
 If your environment cannot download the dependencies, push, mark the PR ready (a draft gets no CI)
 and let CI be the compiler; say so in the PR description. Never mark work as done while CI is red.
 In a Claude cloud session GitHub's GraphQL is blocked: use the REST calls in `docs/gotchas.md`.

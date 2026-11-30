@@ -1,0 +1,183 @@
+package finances.dev;
+
+import finances.accounts.Account;
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostProposalService;
+import finances.accounts.FixedCostService;
+import finances.accounts.IncomeKind;
+import finances.accounts.IncomeService;
+import finances.accounts.Kind;
+import finances.accounts.ReservationService;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionFilter;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.accounts.TransferService;
+import finances.categories.Category;
+import finances.categories.CategoryService;
+import finances.money.Money;
+import finances.money.Rhythm;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import org.springframework.context.ApplicationContext;
+
+/**
+ * The fictional set the demo data folder is filled with (issue #111): four own accounts, about a hundred transactions over the
+ * last three months, categories with rules, reservations, fixed costs and an income source. Test scope only: nothing of this is in
+ * the jar. Every name, IBAN and amount is from the fictional table of AGENTS.md or obviously invented, every date is counted from
+ * the clock, and everything goes in through the services that own each table (docs/gotchas.md), never through SQL or the web layer.
+ */
+public final class DemoData {
+
+    public static final String OWNER = "Sam Voorbeeld";
+    public static final String PRIVATE_CURRENT_IBAN = "NL51XMPL0000000001";
+    public static final String PRIVATE_SAVINGS_IBAN = "NL24XMPL0000000002";
+    public static final String BUSINESS_CURRENT_IBAN = "NL94XMPL0000000003";
+    public static final String LOAN_IBAN = "NL67XMPL0000000004";
+    public static final String LANDLORD_IBAN = "NL10SHOP0000000101";
+    public static final String ENERGY_IBAN = "NL80SHOP0000000102";
+    public static final String TELECOM_IBAN = "NL53SHOP0000000103";
+
+    /** Every counterparty name the demo may use: the fictional table of AGENTS.md. */
+    public static final Set<String> NAMES = Set.of(OWNER, "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
+            "Example Landlord", "Example Gym", "Example Client BV");
+
+    /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
+    public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
+            LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
+
+    /** A counterparty with more than eighty characters in its name, for the pages that must cope with it. */
+    static final String LONG_NAME = "Example Insurance " + "Example Insurance Policy Premium ".repeat(4).strip();
+
+    private static final long[] GROCERY_CENTS = {1234, 2345, 4560, 6789, 1000, 3250, 890, 5500, 2000, 7815, 1550, 4210};
+
+    private final AccountService accounts;
+    private final TransactionService transactions;
+    private final CategoryService categories;
+    private final ReservationService reservations;
+    private final FixedCostService fixedCosts;
+    private final FixedCostProposalService proposals;
+    private final IncomeService income;
+    private final TransferService transfers;
+    private final LocalDate today;
+    private final List<DeliveredTransaction> everyday = new ArrayList<>();
+    private final List<DeliveredTransaction> savings = new ArrayList<>();
+    private final List<DeliveredTransaction> business = new ArrayList<>();
+    private int counter;
+
+    DemoData(ApplicationContext context) {
+        this.accounts = context.getBean(AccountService.class);
+        this.transactions = context.getBean(TransactionService.class);
+        this.categories = context.getBean(CategoryService.class);
+        this.reservations = context.getBean(ReservationService.class);
+        this.fixedCosts = context.getBean(FixedCostService.class);
+        this.proposals = context.getBean(FixedCostProposalService.class);
+        this.income = context.getBean(IncomeService.class);
+        this.transfers = context.getBean(TransferService.class);
+        this.today = LocalDate.now(context.getBean(Clock.class));
+    }
+
+    /** Fills an empty database. Call it once, on a data folder of its own. */
+    public static void fill(ApplicationContext context) {
+        new DemoData(context).fill();
+    }
+
+    /** The transactions the demo delivers, for a test that checks them against the fictional table. */
+    static List<DeliveredTransaction> everything(ApplicationContext context) {
+        DemoData data = new DemoData(context);
+        data.build();
+        List<DeliveredTransaction> all = new ArrayList<>(data.everyday);
+        all.addAll(data.savings);
+        all.addAll(data.business);
+        return all;
+    }
+
+    private void fill() {
+        Account current = accounts.add("Everyday (Example Bank)", Scope.PRIVATE, Kind.CURRENT, PRIVATE_CURRENT_IBAN, Source.CSV);
+        Account saving = accounts.add("Savings (Sample Savings Bank)", Scope.PRIVATE, Kind.SAVINGS, PRIVATE_SAVINGS_IBAN, Source.CSV);
+        Account company = accounts.add("Business (Example Bank)", Scope.BUSINESS, Kind.CURRENT, BUSINESS_CURRENT_IBAN, Source.CSV);
+        Account loan = accounts.add("Loan (Sample Savings Bank)", Scope.PRIVATE, Kind.DEBT, LOAN_IBAN, Source.MANUAL);
+
+        categorise();
+        build();
+        transactions.deliver(current.id(), Source.CSV, everyday);
+        transactions.deliver(saving.id(), Source.CSV, savings);
+        transactions.deliver(company.id(), Source.CSV, business);
+        transfers.recognise();
+
+        accounts.addBalance(current.id(), Money.eur(245_067), today.minusDays(1));
+        // Older than the limit for a savings account: the stale mark shows on the overview and the account page.
+        accounts.addBalance(saving.id(), Money.eur(1_250_000), today.minusDays(100));
+        accounts.addBalance(company.id(), Money.eur(1_234_567), today.minusDays(2));
+        accounts.addBalance(loan.id(), Money.eur(1_500_000), today.minusDays(10));
+
+        fixedCosts.create("Rent", Scope.PRIVATE, Money.eur(95_000), Rhythm.MONTHLY, back(20, 2), "Example Landlord", LANDLORD_IBAN, null);
+        fixedCosts.create("Energy", Scope.PRIVATE, Money.eur(8_500), Rhythm.MONTHLY, back(12, 2), "Example Energy", ENERGY_IBAN, null);
+        fixedCosts.create("Telecom", Scope.PRIVATE, Money.eur(2_500), Rhythm.MONTHLY, back(8, 2), "Example Telecom", TELECOM_IBAN, null);
+        fixedCosts.matchPayments();
+        proposals.detect();
+
+        income.create("Salary", IncomeKind.REPEATING, Money.eur(250_000), Rhythm.MONTHLY, back(18, 2), null, "Example Client BV", null);
+
+        reservations.create("Holiday", Scope.PRIVATE, Money.eur(120_000), today.plusDays(120), false, Money.eur(30_000));
+        reservations.create("Accountant", Scope.BUSINESS, Money.eur(60_000), today.plusDays(200), true, Money.eur(15_000));
+
+        categories.apply(categories.preview().fingerprint());
+    }
+
+    /** The starter categories exist already (migration 15): the demo only adds rules, and leaves the insurance rows to the review inbox. */
+    private void categorise() {
+        rule("Corner Grocery", "Groceries");
+        rule("Example Landlord", "Housing");
+        rule("Example Energy", "Energy");
+        rule("Example Telecom", "Telecom");
+        rule("Example Gym", "Subscriptions");
+    }
+
+    private void rule(String counterparty, String categoryName) {
+        Category category = categories.categories().stream().filter(candidate -> candidate.name().equals(categoryName)).findFirst()
+                .orElseThrow();
+        categories.addRule(new CategoryService.RuleInput(counterparty, null, null, null, Scope.PRIVATE, TransactionFilter.Direction.OUT,
+                category.id()));
+    }
+
+    /** The day {@code months} months and {@code days} days before today: always in the past, so a monthly run never ends in the future. */
+    private LocalDate back(int days, int months) {
+        return today.minusDays(days).minusMonths(months);
+    }
+
+    private void build() {
+        for (int month = 0; month < 3; month++) {
+            everyday.add(row(back(20, month), -95_000, "Example Landlord", LANDLORD_IBAN, "Rent"));
+            everyday.add(row(back(12, month), -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
+            everyday.add(row(back(8, month), -2_500, "Example Telecom", TELECOM_IBAN, "Phone and internet"));
+            everyday.add(row(back(4, month), -3_000, "Example Gym", null, "Gym membership"));
+            everyday.add(row(back(18, month), 250_000, "Example Client BV", null, "Salary"));
+            everyday.add(row(back(22, month), -12_345, "Example Insurance", null, "Insurance premium"));
+            everyday.add(row(back(15, month), -20_000, OWNER, PRIVATE_SAVINGS_IBAN, "Monthly saving"));
+            savings.add(row(back(15, month), 20_000, OWNER, PRIVATE_CURRENT_IBAN, "Monthly saving"));
+            business.add(row(back(25, month), 500_000, "Example Client BV", null, "Invoice"));
+            business.add(row(back(9, month), -4_500, "Example Insurance", null, "Business insurance"));
+        }
+        for (int i = 0; i < 60; i++) {
+            everyday.add(row(today.minusDays(1 + (i * 3) / 2), -GROCERY_CENTS[i % GROCERY_CENTS.length], "Corner Grocery", null,
+                    "Groceries"));
+        }
+        // The worst cases of a page: a name and a description far too long for a row, and an amount with many digits.
+        everyday.add(row(today.minusDays(30), -9_999, LONG_NAME, null,
+                "Policy premium " + "for a fictional insurance with a very long description that must be cut by the page and not by the data "
+                        .repeat(3).strip()));
+        business.add(row(today.minusDays(40), 12_345_678, "Example Client BV", null, "Large fictional invoice"));
+    }
+
+    private DeliveredTransaction row(LocalDate booked, long cents, String name, String iban, String description) {
+        counter++;
+        return new DeliveredTransaction(booked, null, cents, Money.EUR, name, iban, description, TransactionStatus.BOOKED, "demo-" + counter,
+                "fictional demo row " + counter);
+    }
+}

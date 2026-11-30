@@ -252,10 +252,14 @@ class TransactionsPagesTest {
     @Test
     void theTransactionsPagesFitAPhoneAndSupportDarkMode() throws Exception {
         long id = accounts.addManual("Phone Account Delta", Scope.PRIVATE, Kind.CURRENT, "").id();
-        for (String path : new String[] {"/transactions", "/accounts/" + id}) {
-            assertThat(get(path).body()).contains("name=\"viewport\"").contains("name=\"color-scheme\"");
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -1234, "Example Gym Phone", "Pass", "PHONE-1")));
+        long one = idOf(id, "PHONE-1");
+        for (String path : new String[] {"/transactions", "/accounts/" + id, "/transactions?account=" + id + "&from=2026-10-01", "/transactions/" + one}) {
+            assertThat(get(path).body()).as(path).contains("name=\"viewport\"").contains("name=\"color-scheme\"");
         }
-        assertThat(get("/app.css").body()).contains("prefers-color-scheme: dark").contains(".transactions");
+        String css = get("/app.css").body();
+        assertThat(css).contains("prefers-color-scheme: dark").contains(".transactions").contains("details.filters").contains("dl.fields")
+                .contains("@media (max-width: 30rem)").contains("overflow-wrap");
     }
 
     // ----- search, filters, totals (issue #84)
@@ -339,7 +343,7 @@ class TransactionsPagesTest {
 
     @Test
     void anUnknownAccountMatchesNothingAndAHugeSearchIsCut() throws Exception {
-        assertThat(get("/transactions?account=999999").body()).contains("0 transactions").contains("No transactions yet.");
+        assertThat(get("/transactions?account=999999").body()).contains("0 transactions").contains("No transactions match these filters.").doesNotContain("No transactions yet.");
         assertThat(get("/transactions?q=" + "x".repeat(5000)).statusCode()).isEqualTo(200);
     }
 

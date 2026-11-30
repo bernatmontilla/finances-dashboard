@@ -71,7 +71,7 @@ final class TransactionViews {
     }
 
     /** The links of the pager are ready-made, with the filters in them (issue #84). */
-    record PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, String newerHref, String olderHref) {
+    record PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, String newerHref, String olderHref, boolean filtered) {
 
         public boolean isEmpty() {
             return rows.isEmpty();
@@ -100,7 +100,7 @@ final class TransactionViews {
 
     static PageView page(TransactionPage page, String path, FilterForm form) {
         return new PageView(page.items().stream().map(TransactionViews::row).toList(), page.page(), page.hasPrevious(),
-                page.hasNext(), href(path, form, page.page() - 1), href(path, form, page.page() + 1));
+                page.hasNext(), href(path, form, page.page() - 1), href(path, form, page.page() + 1), !form.equals(FilterForm.EMPTY));
     }
 
     /** The page of an account: no filters. */

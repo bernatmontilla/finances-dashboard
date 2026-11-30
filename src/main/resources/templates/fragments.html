@@ -192,7 +192,7 @@
   </li>
 
   <th:block th:fragment="transactions(view, showAccount)">
-    <p th:if="${view.empty and !view.hasPrevious}" th:text="#{transactions.none}"></p>
+    <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
       <li th:each="row : ${view.rows}" th:classappend="${row.incoming} ? 'incoming'">

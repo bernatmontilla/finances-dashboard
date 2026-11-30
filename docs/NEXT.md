@@ -4,13 +4,15 @@ The short list every session starts from. Keep it under a screen: when something
 the line; history goes into the PR and its `docs/decisions/` file, not here. The lead keeps this
 file current; feature PRs never edit it.
 
-_Last updated: planning round 1_
+_Last updated: planning round 2 (M0 to M2 accepted, M3 planned)_
 
 ## Now
-1. M0 walking skeleton: plan #13 (issues #3 to #5).
-2. M1 accounts: plan #14 (issues #6 to #12); its first rows wait for #5.
+1. M3 where it goes: plan #106. #78 (design pass) and #81 (clean counterparty and description)
+   first; everything else builds on them.
 
 ## Waiting on the owner
-- Merge planning round 1, then label #3 `idea` to start M0.
-- An endpoint that follows `docs/contracts/after-tax-source.md`; needed from M2.
-- An Enable Banking account and application; needed for the first row of M1.
+- Merge the risky M3 pull requests as they become ready.
+- Report problems with the parts of M1 and M2 accepted on their tests (`docs/product/ROADMAP.md`,
+  section *Done*).
+- More own accounts can be added any time; until #96 is merged, transfers between them count as
+  spending and income.

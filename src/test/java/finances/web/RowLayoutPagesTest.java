@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostProposalService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.money.Money;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -78,6 +80,9 @@ class RowLayoutPagesTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    FixedCostProposalService proposals;
 
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Accept", "text/html").build(),
@@ -161,6 +166,50 @@ class RowLayoutPagesTest {
         }
         assertThat(cell(row(get("/accounts").body(), "Row Everyday"), "row-detail")).contains("No transactions delivered yet");
         assertThat(get("/accounts").body()).contains("class=\"list rows\"");
+    }
+
+    @Test
+    void aStaleFigureKeepsItsMarkWithTheAmountNotInTheDetails() throws Exception {
+        long id = accounts.addManual("Row Old Balance", Scope.PRIVATE, Kind.CURRENT, null).id();
+        accounts.addBalance(id, Money.eur(25000), LocalDate.now().minusDays(400));
+
+        for (String path : List.of("/accounts", "/")) {
+            String row = row(get(path).body(), "Row Old Balance");
+            assertThat(cell(row, "row-amount")).contains("class=\"stale\"").contains("€250.00");
+            assertThat(cell(row, "row-detail")).doesNotContain("class=\"stale\"");
+        }
+    }
+
+    @Test
+    void aProposalAndARejectionHaveTheSameShapeAndKeepTheirActions() throws Exception {
+        long account = accounts.addManual("Row Proposals", Scope.PRIVATE, Kind.CURRENT, null).id();
+        for (int back = 2; back >= 0; back--) {
+            transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(LocalDate.now().minusMonths(back), null, -2000, "EUR",
+                    "Example Telecom", "NL80SHOP0000000102", "Fictional payment", TransactionStatus.BOOKED, "ROW-TEL-" + back, "raw " + back)));
+        }
+        proposals.detect();
+
+        String page = get("/fixed-costs").body();
+        // The charge list inside the row has list items of its own, so the row is cut at the end of the section, not at the first </li>.
+        String section = page.substring(page.indexOf("id=\"proposals\""));
+        String row = section.substring(section.indexOf("<li"), section.indexOf("</section>"));
+        inOrder(row, "row-name", "row-amount", "row-detail", "proposal-charges", "actions");
+        assertThat(cell(row, "row-amount")).contains("€20.00").contains("every month");
+        assertThat(cell(row, "row-detail")).contains("3 charges");
+        assertThat(row.split("<li", -1).length - 1).as("the charge list rows are plain list items").isEqualTo(4);
+        assertThat(cell(row, "row-name")).contains("Example Telecom");
+        assertThat(cell(row, "actions")).contains("/fixed-costs/new?proposal=").contains("/reject");
+
+        Matcher reject = Pattern.compile("/fixed-costs/proposals/(\\d+)/reject").matcher(row);
+        assertThat(reject.find()).isTrue();
+        assertThat(post("/fixed-costs/proposals/" + reject.group(1) + "/reject", Map.of()).statusCode()).isEqualTo(302);
+
+        Matcher rejections = Pattern.compile("<details id=\"rejections\">.*?</details>", Pattern.DOTALL).matcher(get("/fixed-costs").body());
+        assertThat(rejections.find()).isTrue();
+        String rejected = row(rejections.group(), "Example Telecom");
+        inOrder(rejected, "row-name", "row-amount", "row-detail", "actions");
+        assertThat(cell(rejected, "row-amount")).contains("€20.00");
+        assertThat(cell(rejected, "actions")).contains("/undo");
     }
 
     @Test

@@ -186,6 +186,9 @@ details.age.headline-age { display: block; }
 
 /* The standing of one reservation outside a list (the close page). */
 .reservation-due { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+/* The amount is already in its "Reserved X of Y" text there. */
+.reservation-due > .row-name { font-weight: 600; }
+.reservation-due .row-amount { display: none; }
 
 /* The row layout of the list pages (issue #108): the name first, the amount at the right of that line, the details smaller and muted below;
    actions, flags and opened details take the full width under them. A nested list (the charges of a proposal) is not a row. */

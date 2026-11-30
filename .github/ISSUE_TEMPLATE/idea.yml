@@ -1,6 +1,5 @@
 name: Idea (an agent writes the spec and builds it)
-description: Say what you want in your own words. Filing it starts the work - an agent writes the full spec into this issue, asks here if something only you can decide is missing, then builds it.
-labels: ["idea"]
+description: Say what you want in your own words. Adding the label idea starts the work - an agent writes the full spec into this issue, asks here if something only you can decide is missing, then builds it.
 body:
   - type: textarea
     id: what

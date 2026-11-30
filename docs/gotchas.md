@@ -12,12 +12,109 @@ mention the test here.
 - The same transaction can arrive first as pending and later as booked with another reference.
 - SQLite allows one writer: keep write transactions short, and never hold one across an HTTP call.
 
+- Transactions are stored only through `TransactionService.deliver` (#8); it never writes the owner's
+  note, so a new hand-entered field goes in its own table, not in `transactions`.
+- CSV import (#9) reads a file with its own decimal separator and hands the amount to `Money.parse`; a
+  row that cannot be read is refused with a reason and the row number, never repaired. An export in
+  Windows-1252 must not sit in `src/test/resources` (the guard tests read every file there as UTF-8):
+  build such bytes in `CsvFixtures`. A `>` inside a Thymeleaf attribute breaks the text guard: write `gt`.
+- A pending item that the bank books under another date **and gives no reference for the booked one** is
+  stored twice: without a reference the fingerprint includes the booking date. With a reference the booked
+  one takes over the matching pending row (same amount, counterparty, description, at most 7 days earlier):
+  `docs/decisions/8-transactions-store.md`, `10-bank-sync.md`.
+- Only the bank sync deletes a transaction, and only a pending one of source bank that a complete fetch did not
+  report (`TransactionService.deliverFromBank`); never call it after a failed or partial fetch.
+
+- Backup and restore: `VACUUM INTO` is the consistent snapshot while the app writes (never copy `finances.db`
+  while it runs: the WAL file holds committed data). A restore replaces the file, so every open connection
+  must be closed first: all connections come from `GatedDataSource`; a new place that opens SQLite on its
+  own must take the gate too (`docs/decisions/12-backup-and-restore.md`).
+- Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`
+  (`DataFolder.SCRATCH_FOLDER`), never in the system temporary folder.
+
+## Enable Banking (documented, not yet tried against a real account: `docs/decisions/6-enable-banking.md`)
+
+- Restricted mode (own accounts, free) returns only the accounts linked in the Control Panel; any
+  other account is stripped and the result is an **empty list**, not an error. Whitelist first.
+- The Terms limit production use to personal use; business accounts are only tolerated as
+  "evaluation" and can be switched off with notice.
+- Renewing a consent gives a new session id **and new account `uid`s**; match accounts by
+  `identification_hash` (or IBAN), never by `uid`.
+- Full history is available only about an hour after the authorisation, then often 90 days:
+  run the first sync inside the link flow with `strategy=longest`.
+- `entry_reference` is unique per account, often only on booked items, sometimes missing or
+  duplicated; pending items usually have none. `transaction_id` is never an identity.
+- Decide the balance by `balance_type` (`CLBD` = booked), never by its `name`: the reference's own
+  example labels a `CLAV` balance "Booked balance".
+- Amounts are unsigned decimal **strings**; the direction is `credit_debit_indicator`. Currency
+  `XXX` means multi-currency or unknown: not supported.
+- A scheduled fetch (no PSU headers) is a "background" fetch: many banks allow about 4 a day per
+  account; 429 `ASPSP_RATE_LIMIT_EXCEEDED` means wait six hours. PSU headers are all-or-none for the
+  headers the bank lists, else 422 `PSU_HEADER_NOT_PROVIDED`.
+- Base logic on the `error` text code, not the HTTP status (a 401 has several causes); an empty
+  transactions page can still carry a `continuation_key`, and the other parameters must stay equal.
+- `POST /sessions` returns account details only once; store IBAN, name and currency then.
+- The bank list returns logo URLs on another host; never load them in a page (hard rule 7).
+- A user's address behind a reverse proxy is the proxy's (loopback): `Psu-Ip-Address` is left out for loopback, link-local and unspecified addresses, and a bank that requires it then gets a background fetch (`BankViews.personsAddress`, #39).
+- Secrets are files in `<data>/secrets/` (application id, key, one session file per consent), never in the
+  database or a backup. A consent row without its session file means "restored on another machine": it is
+  treated as expired. A new secret file goes in the table of `docs/install.md`.
+- A sync fetches everything first and stores in one short transaction: never a database transaction open
+  during a request to the bank, never a partly stored fetch. A transaction that cannot be read fails the whole
+  fetch (otherwise a pending row that was not delivered would be removed).
+- The Enable Banking `state` of a link attempt is kept in memory only: a restart in the middle of a link
+  abandons it (nothing was stored). The callback is the one GET that stores something.
+- A migration changes "database version" in two existing tests (`SettingsBackupPagesTest`, `BackupServiceTest`);
+  update the number there when you add one.
+
+- Staleness (#11): the rules are `finances.money.Freshness`, the facts come from `finances.sync.FreshnessService`; never decide "stale" in a
+  template or a view. A new place that shows a balance shows its age and the `stale` fragment. The overview's line at the top counts the
+  accounts of `accounts.list(false)` only (archived ones are not marked). A test that depends on "now" builds its data from the clock.
+
+- After-tax source (#18): the request is `finances.outbound.AfterTaxClient` only; the whole exchange (headers and body) has the 10 s cap
+  because `HttpRequest.timeout` stops at the headers: the body is read on a second thread that is cut off by closing the stream. A fetch
+  runs on its own thread and flag, never under `BankSyncService`'s lock. A message containing an apostrophe is HTML-escaped in a page, so
+  a test that looks for the text of a message must avoid it.
+
+- Headline numbers (#19): the definitions of Private free to spend and Business available are `finances.money.BuildUp` only; a page, a
+  template or a view never adds, subtracts or compares amounts. The after-tax "current" value is picked by the `as_of` instant, never by
+  the receipt order or by SQL text order. A record that has a method `isX()` and a component `x` shows the boolean to a template reading
+  `.x`: name the method `hasX()`.
+
+- Reservations (#20): "reserved so far" is never stored, it is `finances.money.Reserving` from an anchor (day plus amount); only
+  `ReservationService` writes `reservation` and works out what a reservation stands at today, so a view never adds amounts. Anything that
+  changes a reservation's amount or due date must re-anchor (`docs/decisions/20-reservations.md`).
+- A reservation closed against a payment (#51) links only a **booked** transaction (a bank sync deletes pending rows); a closed one is never
+  removed, reopen it first (`docs/decisions/51-close-against-transaction.md`).
+
+- Fixed costs (#21): when a charge falls is `finances.money.ChargeSchedule` only (counted from `first_due`, never chained); only
+  `FixedCostService` writes `fixed_cost` and `fixed_cost_paid`, and a tick is per month so edits never lose it. A Thymeleaf `th:each`
+  and `th:replace` on one element do not combine (the replace wins): wrap the fragment in a `th:block th:each`
+  (`docs/decisions/21-fixed-costs.md`).
+- Fixed costs matched to payments (#63): a link (`fixed_cost_match`) is written only by `FixedCostService.matchPayments`, never from a GET, keyed
+  by the month of the *expected* date, and never moved; a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
+  again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`).
+
+- Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
+  answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
+  are a counterparty's is `windowCharges` only; the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
+  overview includes archived accounts (`FixedCostViews.staleOfAll`) but the overview's top line does not (`docs/decisions/22-fixed-cost-flags.md`).
+
+- Fixed cost proposals (#71): the rule is `RepeatingCharges` (pure, no database) and only `FixedCostProposalService` writes `fixed_cost_proposal`
+  and `fixed_cost_rejection`; proposals are derived data (replaced by `detect()`, ids kept by `group_key`), a rejection is the owner's and only
+  its undo deletes it, so never delete it from a sync, an import or a migration. Dates and amounts use `FixedCostService.MATCH_DAYS` and
+  `ReservationService.amountClose`, no second threshold. `detect()` reads outside any write transaction and runs after `matchPayments()`, in
+  its own try (`docs/decisions/71-fixed-cost-proposals.md`). A kept price stores its amount (`fixed_cost_price_kept.amount_cents`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.
 - arm64: a dependency with native code (sqlite-jdbc) must ship an aarch64 Linux binary.
 
 ## Tests and CI
+
+- Thymeleaf's `~{fragments :: nav}` also selects every other `<nav>` element in that file, not only the
+  one with `th:fragment="nav"`: never put another `<nav>` in `fragments.html`. Methods read by a template on a package-private record must be `public`.
 
 - On a CI failure, read the check-run annotations:
   `gh api repos/{owner}/{repo}/check-runs/<job id>/annotations`.
@@ -41,6 +138,8 @@ mention the test here.
   - labels: `gh api repos/{owner}/{repo}/issues/N/labels -f 'labels[]=release:patch'`
     (remove: `gh api -X DELETE repos/{owner}/{repo}/issues/N/labels/<name>`)
   - ready for review: `gh api -X POST repos/{owner}/{repo}/pulls/N/ccr/ready_for_review`
+- The local `origin/main` can be stale in a fresh session: `git fetch origin main` before you branch from it (a reset to the stale ref
+  silently drops files).
 - Shallow clone: `git fetch origin main` before pushing, else the push re-sends everything (HTTP 413).
   Rebasing a PR branch: read its old tip with `git ls-remote` and push with
   `--force-with-lease=<branch>:<old sha>`.

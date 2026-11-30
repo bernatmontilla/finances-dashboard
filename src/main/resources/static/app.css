@@ -3,6 +3,11 @@
   --bg: #ffffff;
   --fg: #1b1f23;
   --muted: #5b6570;
+  --line: #d5dae0;
+  --accent: #1a5fb4;
+  --accent-fg: #ffffff;
+  --danger: #b3261e;
+  --owed: #8a4b00;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -10,6 +15,11 @@
     --bg: #14181c;
     --fg: #e6e9ec;
     --muted: #9aa5b1;
+    --line: #333a42;
+    --accent: #6ea8fe;
+    --accent-fg: #0b1220;
+    --danger: #ff8a80;
+    --owed: #ffb870;
   }
 }
 
@@ -29,4 +39,103 @@ main {
   overflow-wrap: anywhere;
 }
 
+a { color: var(--accent); }
+
 .muted { color: var(--muted); }
+
+.nav { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.list .balance { display: block; }
+
+.amount.owed { color: var(--owed); }
+
+label { display: block; font-weight: 600; }
+input, select { width: 100%; font: inherit; padding: 0.5rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 0.25rem; }
+
+button, .button {
+  display: inline-block;
+  font: inherit;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: var(--accent);
+  color: var(--accent-fg);
+  text-decoration: none;
+  cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+button.link { background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+
+form.inline { display: inline; }
+.actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+
+.error { color: var(--danger); font-weight: 600; }
+.notice { border: 1px solid var(--line); padding: 0.5rem; border-radius: 0.25rem; }
+.notice.warning { border-color: var(--danger); font-weight: 600; }
+
+.transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline; }
+.transactions .meta { grid-column: 1 / -1; font-size: 0.875rem; }
+.transactions .who { display: flex; flex-direction: column; min-width: 0; }
+.transactions .amount { text-align: right; white-space: nowrap; font-weight: 600; }
+.transactions .note { font-style: italic; }
+.pending { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.375rem; }
+.pager { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+.list .delivered { display: block; }
+.pager a { display: inline-block; padding: 0.5rem 0; }
+
+.scroll { overflow-x: auto; max-width: 100%; }
+table.preview { border-collapse: collapse; font-size: 0.875rem; }
+table.preview th, table.preview td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; white-space: nowrap; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+table.preview thead th { font-weight: 600; }
+label.check { display: flex; gap: 0.5rem; align-items: center; }
+label.check input { width: auto; }
+.bank-row > * { margin-right: 0.5rem; }
+.bank-row > form.inline { display: inline-block; margin-top: 0.25rem; }
+.nowrap { white-space: nowrap; }
+
+/* A stale figure: a word and a sign (never colour alone); the reason opens on tap, with the keyboard or on hover. */
+details.stale { display: inline-block; vertical-align: top; max-width: 100%; }
+details.stale summary { display: inline-block; cursor: pointer; color: var(--danger); border: 1px solid var(--danger); border-radius: 0.25rem; padding: 0 0.375rem; font-weight: 600; }
+details.stale[open] > span { display: block; margin-top: 0.25rem; }
+
+/* The accounts that need attention, as a comma separated run of links on the line at the top of the overview. */
+ul.attention { display: inline; list-style: none; margin: 0; padding: 0; }
+ul.attention li { display: inline; }
+ul.attention { font-weight: 400; }
+ul.attention li:not(:last-child)::after { content: ","; }
+.notice > p:first-child { margin-top: 0; }
+
+/* The two headline numbers (issue #19): side by side, also at 360 px; a long amount wraps inside its own column. */
+.headlines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 1rem 0; }
+.headlines.single { grid-template-columns: minmax(0, 1fr); }
+.headline { border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem; min-width: 0; }
+.headline-title { font-size: 1rem; margin: 0 0 0.25rem; }
+.headline-amount { font-size: clamp(1rem, 4.8vw, 2.25rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.headline-amount a { text-decoration: none; }
+.headline-amount.negative, .buildup-total .negative { color: var(--danger); }
+.headline-negative { margin: 0; font-weight: 600; color: var(--danger); }
+.headline-age { margin: 0 0 0.5rem; font-size: 0.875rem; }
+.headline-hidden { margin: 0 0 0.5rem; }
+.headline-stale .stale-parts { margin: 0.25rem 0 0; padding-left: 1.25rem; font-weight: 400; }
+.headline-stale > div { margin-top: 0.25rem; font-size: 0.875rem; }
+.headline-stale > div > p { margin: 0; }
+@media (max-width: 30rem) {
+  .headlines { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
+  .headline { padding: 0.5rem; }
+}
+.buildup .balance { display: block; }
+.list.nested { margin-left: 1rem; }
+.buildup-total { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 1.125rem; border-top: 2px solid var(--line); padding-top: 0.5rem; }
+.notcounted { opacity: 0.85; }
+
+.reservation-due { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+
+/* Fixed costs (issue #21): at phone width the name, the amount and the dates each sit on their own line, so the amount is easy to find. */
+.fixed-costs li > .fc-name, .fixed-costs li > .fc-amount, .fixed-costs li > .balance { display: block; }
+.fixed-costs li > .actions { margin-top: 0.25rem; }
+.fixed-costs li > .fixed-cost-flag { margin: 0.5rem 0; }
+.fixed-costs-glance details > summary { cursor: pointer; font-weight: 600; }
+.fixed-costs-glance details > summary::marker { color: var(--accent, currentColor); }

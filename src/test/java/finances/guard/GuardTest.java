@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -111,6 +112,76 @@ class GuardTest {
     }
 
     @Test
+    void theBackupCodeNeverLogsAndOnlyTheCommandLinePrints() throws IOException {
+        // Issue #12, hard rule 11: a backup is the owner's complete financial data. The service and the
+        // controller that streams it have no logger and print nothing; only BackupCommand writes to the
+        // terminal, and only counts and versions.
+        Pattern output = Pattern.compile("\\bLogger\\b|LoggerFactory|System\\.(out|err)|printStackTrace|@Slf4j");
+        List<String> found = new ArrayList<>();
+        List<Path> code = new ArrayList<>(files(MAIN.resolve("java/finances/backup")));
+        code.add(MAIN.resolve("java/finances/web/SettingsController.java"));
+        for (Path file : code) {
+            if (file.getFileName().toString().equals("BackupCommand.java")) {
+                continue;
+            }
+            List<String> lines = Files.readAllLines(file);
+            for (int i = 0; i < lines.size(); i++) {
+                if (output.matcher(lines.get(i)).find()) {
+                    found.add(file + ":" + (i + 1) + ": " + lines.get(i).strip());
+                }
+            }
+        }
+        assertThat(found).as("no logging or printing in the backup code").isEmpty();
+    }
+
+    @Test
+    void noCodeCanStartAPaymentOrAskForAPaymentScope() throws IOException {
+        // Issue #10, hard rule 6: the app is read only. No string in the main code names a payment endpoint or
+        // field, and the pages show no bank logo (hard rule 7: nothing is loaded from another host).
+        Pattern payment = Pattern.compile("\"[^\"]*(?:payment|pisp)[^\"]*\"", Pattern.CASE_INSENSITIVE);
+        List<String> found = new ArrayList<>();
+        for (Path file : files(MAIN.resolve("java"))) {
+            List<String> lines = Files.readAllLines(file);
+            for (int i = 0; i < lines.size(); i++) {
+                if (payment.matcher(lines.get(i)).find()) {
+                    found.add(file + ":" + (i + 1) + ": " + lines.get(i).strip());
+                }
+            }
+        }
+        for (Path file : files(TEMPLATES)) {
+            if (Files.readString(file).toLowerCase(java.util.Locale.ROOT).contains("<img")) {
+                found.add(file + ": an image tag (bank logos are on another host)");
+            }
+        }
+        assertThat(found).as("no payment code, no image from another host").isEmpty();
+    }
+
+    @Test
+    void theBankCodeNeverPassesAnExceptionToALoggerOrPrints() throws IOException {
+        // Issue #10, hard rule 11: an exception from the network or the database can quote an address, a name or
+        // a value. The sync, link and outbound code log counts and the exception's class name only.
+        Pattern output = Pattern.compile("System\\.(out|err)|printStackTrace|\\bLOG\\.\\w+\\([^;]*,\\s*(e|ex|exception|cause)\\s*\\)");
+        List<String> found = new ArrayList<>();
+        List<Path> code = new ArrayList<>(files(MAIN.resolve("java/finances/sync")));
+        code.addAll(files(MAIN.resolve("java/finances/outbound")));
+        code.add(MAIN.resolve("java/finances/web/BankController.java"));
+        code.add(MAIN.resolve("java/finances/web/BankViews.java"));
+        code.add(MAIN.resolve("java/finances/web/AfterTaxViews.java"));
+        for (Path file : code) {
+            if (!file.toString().endsWith(".java")) {
+                continue;
+            }
+            List<String> lines = Files.readAllLines(file);
+            for (int i = 0; i < lines.size(); i++) {
+                if (output.matcher(lines.get(i)).find()) {
+                    found.add(file + ":" + (i + 1) + ": " + lines.get(i).strip());
+                }
+            }
+        }
+        assertThat(found).as("no exception object in a log call, no printing").isEmpty();
+    }
+
+    @Test
     void noFileHoldsAFixedDataFolderOutsideTheBuild() throws IOException {
         Pattern fixed = Pattern.compile("finances\\.data-dir\\s*[=:]\\s*\\S");
         List<String> found = new ArrayList<>();
@@ -125,5 +196,76 @@ class GuardTest {
             }
         }
         assertThat(found).as("the data folder has no default; tests use a temporary one").isEmpty();
+    }
+
+    @Test
+    void theReleaseWorkflowKeepsItsPromises() throws IOException {
+        // Issue #4: a release is built on GitHub's runners only, never for a pull request, with
+        // the least permission, and with the two public asset names (AGENTS.md hard rule 4).
+        String workflow = Files.readString(Path.of(".github/workflows/release.yml"))
+                .lines().filter(line -> !line.strip().startsWith("#")).reduce("", (a, b) -> a + b + "\n");
+        assertThat(workflow).doesNotContain("RUNS_ON").doesNotContain("pull_request:").doesNotContain("pull_request_target").doesNotContain("self-hosted");
+        assertThat(workflow).contains("workflow_run").contains("workflow_run.event == 'push'");
+        assertThat(workflow).contains("finances-dashboard.jar").contains("finances-dashboard.jar.sha256");
+        assertThat(workflow).contains("permissions: {}").contains("contents: write");
+        assertThat(workflow.split("contents: write", -1)).as("contents: write on the release job only").hasSize(2);
+        assertThat(workflow).doesNotContain("pull-requests: write").doesNotContain("write-all");
+    }
+
+    @Test
+    void deployFilesAndTheInstallGuideHoldOnlyPlaceholders() throws IOException {
+        // Issue #5, hard rule 1: templates only, no real installation's home path, host or address.
+        Pattern homePath = Pattern.compile("/home/|/Users/|/root\\b|[A-Za-z]:\\\\Users");
+        Pattern address = Pattern.compile("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b");
+        Pattern url = Pattern.compile("https?://([^/\\s\"'`):]+)", Pattern.CASE_INSENSITIVE);
+        Pattern tailnet = Pattern.compile("[A-Za-z0-9-]\\.(ts\\.net|local|lan|home)\\b", Pattern.CASE_INSENSITIVE);
+        Set<String> allowedHosts = Set.of("api.github.com", "github.com", "localhost", "127.0.0.1", "example.com",
+                "tailscale.com", "systemd.io", "<host>");
+        List<Path> all = new ArrayList<>(files(Path.of("deploy")));
+        all.add(Path.of("docs/install.md"));
+        all.add(Path.of("scripts/dev/test-update.sh"));
+        List<String> found = new ArrayList<>();
+        for (Path file : all) {
+            List<String> lines = Files.readAllLines(file);
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                String where = file + ":" + (i + 1) + ": " + line.strip();
+                if (homePath.matcher(line).find() || tailnet.matcher(line).find()) {
+                    found.add(where);
+                }
+                Matcher ip = address.matcher(line);
+                while (ip.find()) {
+                    if (!ip.group().equals("127.0.0.1")) {
+                        found.add(where);
+                    }
+                }
+                Matcher host = url.matcher(line);
+                while (host.find()) {
+                    if (!allowedHosts.contains(host.group(1).toLowerCase())) {
+                        found.add(where);
+                    }
+                }
+            }
+        }
+        assertThat(found).as("an absolute home path, a real host or an address in deploy/ or docs/install.md").isEmpty();
+    }
+
+    @Test
+    void noIssueTemplateAddsALabelThatStartsWork() throws IOException {
+        // The repository is public: a template label is applied for anyone who files an issue, and
+        // idea, spec or local start an agent session (docs/automation.md). Only the owner labels.
+        // Both YAML forms count: labels: ["idea"] and labels: followed by "- idea" lines.
+        Pattern labels = Pattern.compile("(?m)^labels:(.*(?:\\n[ \\t]+-.*)*)");
+        Pattern startLabel = Pattern.compile("(?<![\\w-])(idea|spec|local)(?![\\w-])");
+        List<String> found = new ArrayList<>();
+        for (Path file : files(Path.of(".github/ISSUE_TEMPLATE"))) {
+            Matcher value = labels.matcher(Files.readString(file));
+            while (value.find()) {
+                if (startLabel.matcher(value.group(1)).find()) {
+                    found.add(file.toString());
+                }
+            }
+        }
+        assertThat(found).as("issue templates that start an agent session for whoever files them").isEmpty();
     }
 }

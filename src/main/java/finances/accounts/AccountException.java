@@ -20,7 +20,9 @@ public class AccountException extends RuntimeException {
         ARCHIVED,
         DEBT_NEGATIVE,
         KIND_CHANGE_HAS_BALANCES,
-        ALREADY_BANK
+        ALREADY_BANK,
+        /** The account of the private-expenses source: read-only, nothing about it is changed by hand. */
+        BOOKKEEPING
     }
 
     private final Reason reason;

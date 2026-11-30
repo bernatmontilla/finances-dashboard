@@ -46,6 +46,8 @@ public class TransactionService {
      */
     public static final int PENDING_TAKEOVER_DAYS = 7;
     static final int MAX_NOTE_LENGTH = 1000;
+    /** More expenses than this marked removed by one answer of the private-expenses source need the owner's confirmation (issue #117). */
+    public static final int MAX_UNCONFIRMED_REMOVALS = 20;
 
     private static final String SELECT = """
             select t.id, t.account_id, a.name as account_name, t.booking_date, t.value_date, t.amount_cents, t.currency,
@@ -159,6 +161,73 @@ public class TransactionService {
             }
             return new BankDeliveryReport(tally.report(), removed, kept);
         });
+    }
+
+    /**
+     * The delivery of the private-expenses source (issue #117) after an answer that was valid: stores the expenses on the account of
+     * that source like {@link #deliver} (identity is the source's own id, kept as the reference, so a changed expense is updated in place
+     * and what the owner entered on it stays), brings back the ones that had been marked removed, and marks removed the stored ones
+     * dated on or after {@code from} that the answer no longer lists: {@code no_longer_reported_at} is set, nothing is ever deleted, and
+     * the owner's note, category and split stay. All in one database transaction.
+     *
+     * <p>With {@link Removal#GUARDED} an answer that would mark every counted expense of its window removed, or more than
+     * {@value #MAX_UNCONFIRMED_REMOVALS}, writes nothing at all and says so ({@link BookkeepingDeliveryReport#applied()} false).
+     * An expense dated before {@code from} is never marked: the answer says nothing about it.
+     *
+     * @throws TransactionException {@code NOT_FOUND} for an unknown account, {@code ARCHIVED} for an archived one
+     */
+    public BookkeepingDeliveryReport deliverFromBookkeeping(long accountId, Collection<DeliveredTransaction> batch, LocalDate from,
+            Removal removal) {
+        Objects.requireNonNull(batch);
+        Objects.requireNonNull(from);
+        return inTransaction.execute(status -> {
+            // The first statement is a write, so the single SQLite writer is taken (and waited for) up front; it changes nothing.
+            jdbc.sql("update account set transactions_delivered_at = transactions_delivered_at where id = ?").param(accountId).update();
+            Set<String> answered = new HashSet<>();
+            for (DeliveredTransaction delivered : batch) {
+                answered.add(delivered.reference() == null ? null : delivered.reference().strip());
+            }
+            record Listed(long id, String reference, boolean removed) {
+            }
+            List<Listed> window = jdbc.sql("select id, reference, no_longer_reported_at is not null as removed from transactions "
+                            + "where account_id = ? and booking_date >= ?")
+                    .params(accountId, from.toString())
+                    .query((rs, row) -> new Listed(rs.getLong("id"), rs.getString("reference"), rs.getInt("removed") == 1))
+                    .list();
+            int counted = (int) window.stream().filter(row -> !row.removed()).count();
+            int wouldRemove = (int) window.stream().filter(row -> !row.removed() && !answered.contains(row.reference())).count();
+            if (removal == Removal.GUARDED && wouldRemove > 0 && (wouldRemove > MAX_UNCONFIRMED_REMOVALS || wouldRemove == counted)) {
+                return BookkeepingDeliveryReport.held(wouldRemove);
+            }
+            Set<Long> removedBefore = new HashSet<>(jdbc.sql("select id from transactions where account_id = ? and no_longer_reported_at is not null")
+                    .param(accountId).query(Long.class).list());
+            Tally tally = store(accountId, Source.BOOKKEEPING, batch.stream());
+            int restored = (int) removedBefore.stream().filter(tally.touched::contains).count();
+            String now = Instant.now(clock).toString();
+            int removed = 0;
+            for (Listed row : window) {
+                if (!row.removed() && !tally.touched.contains(row.id())) {
+                    jdbc.sql("update transactions set no_longer_reported_at = ? where id = ?").params(now, row.id()).update();
+                    removed++;
+                }
+            }
+            return new BookkeepingDeliveryReport(tally.report(), removed, restored, wouldRemove, true);
+        });
+    }
+
+    /** How many transactions the account holds, removed ones included (the private-expenses status). */
+    public long storedCount(long accountId) {
+        return jdbc.sql("select count(*) from transactions where account_id = ?").param(accountId).query(Long.class).single();
+    }
+
+    /**
+     * How many counted transactions of the account have a split that was made for another amount (the rule of issue #99: the amounts
+     * differ), worked out when read: the private-expenses status says so, a delivery rescales nothing.
+     */
+    public long splitMismatches(long accountId) {
+        return jdbc.sql("select count(*) from transactions t join transaction_split s on s.transaction_id = t.id "
+                        + "where t.account_id = ? and t.no_longer_reported_at is null and t.amount_cents <> s.amount_cents")
+                .param(accountId).query(Long.class).single();
     }
 
     private record PendingRow(long id, boolean flagged, boolean hasNote) {
@@ -371,7 +440,8 @@ public class TransactionService {
     /**
      * What the filtered set comes to, worked out by the database (issue #84). Only booked transactions are added. With a category filter, a
      * split row (issue #99) adds only the parts that have that category (the same category in two parts adds both); every other row adds its
-     * amount. Each row is counted once.
+     * amount. Each row is counted once. A row the source no longer reports (a private expense removed in the bookkeeping tool, issue #117)
+     * adds nothing; a refund of a private expense is stored positive and lowers the outgoing total: it is never income.
      */
     public TransactionTotals totals(TransactionFilter filter) {
         Where where = where(filter);
@@ -390,8 +460,10 @@ public class TransactionService {
         return jdbc.sql("""
                         select count(*) as n,
                                coalesce(sum(case when t.status = 'pending' then 1 else 0 end), 0) as pending,
-                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and AMOUNT > 0 then AMOUNT else 0 end), 0) as incoming,
-                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and AMOUNT < 0 then AMOUNT else 0 end), 0) as outgoing,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+                                                 and a.source <> 'bookkeeping' and AMOUNT > 0 then AMOUNT else 0 end), 0) as incoming,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+                                                 and (AMOUNT < 0 or a.source = 'bookkeeping') then AMOUNT else 0 end), 0) as outgoing,
                                coalesce(sum(case when t.status = 'booked' and t.is_transfer = 1 then 1 else 0 end), 0) as transfers
                         from transactions t
                         join account a on a.id = t.account_id
@@ -403,13 +475,13 @@ public class TransactionService {
     }
 
     /**
-     * What is in the review inbox (issue #92): booked, no category chosen by the owner, none from a rule, no split (issue #99) and not left out
+     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category chosen by the owner, none from a rule, no split (issue #99) and not left out
      * by the owner. A
      * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
      * remembered rule ({@code CategoryService}), on the alias {@code t}.
      */
     public static final String REVIEW_INBOX_WHERE = """
-            t.status = 'booked' and t.rule_category_id is null
+            t.status = 'booked' and t.no_longer_reported_at is null and t.rule_category_id is null
               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
@@ -561,11 +633,13 @@ public class TransactionService {
     /**
      * The booked spending (negative amounts) of the accounts of a scope, archived ones included, booked from {@code from} to
      * {@code to} (both days included), newest first, at most {@code limit} of them. What a reservation can be closed against
-     * (issue #51): pending rows are left out, because a bank sync may remove one, and so are transfers between own accounts (issue #96).
+     * (issue #51): pending rows are left out, because a bank sync may remove one, and so are transfers between own accounts (issue #96), a
+     * private expense of the bookkeeping tool (issue #117: no private balance paid it) and a row its source no longer reports.
      */
     public List<Transaction> bookedSpending(Scope scope, LocalDate from, LocalDate to, int limit) {
         return jdbc.sql(SELECT + """
-                 where a.scope = ? and t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
+                 where a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+                   and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                  order by t.booking_date desc, t.id desc limit ?""")
                 .params(scope.code(), from.toString(), to.toString(), limit)
                 .query((rs, row) -> transaction(rs))

@@ -338,7 +338,9 @@ public class ReservationService {
         if (payment.amount().cents() >= 0) {
             throw new ReservationException(Reason.TRANSACTION_NOT_SPENDING);
         }
-        if (accounts.get(payment.accountId()).scope() != reservation.scope()) {
+        Account paidFrom = accounts.get(payment.accountId());
+        // A private expense of the bookkeeping tool (issue #117) left no private balance: nothing is reserved for it.
+        if (paidFrom.source() == Source.BOOKKEEPING || paidFrom.scope() != reservation.scope()) {
             throw new ReservationException(Reason.TRANSACTION_OUT_OF_SCOPE);
         }
     }

@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AccountService {
 
     static final int MAX_NAME_LENGTH = 100;
+    /** The name of the one account that holds the expenses of the private-expenses source (issue #117). */
+    public static final String BOOKKEEPING_ACCOUNT_NAME = "Private expenses (bookkeeping)";
     /** Format only, no check digits: the fictional IBANs of the tests are not real ones either. */
     private static final Pattern IBAN = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}");
 
@@ -72,6 +74,26 @@ public class AccountService {
         return insert(name, scope, kind, iban, Source.BANK);
     }
 
+    /**
+     * The one account of the private-expenses source (issue #117), created when there is none: scope private, kind current, no IBAN,
+     * never archived, holding no balance. Only the private-expenses service calls this, with the first valid answer it applies.
+     */
+    @Transactional
+    public Account ensureBookkeepingAccount() {
+        Optional<Account> existing = bookkeepingAccount();
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        return insert(BOOKKEEPING_ACCOUNT_NAME, Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
+    }
+
+    /** The account of the private-expenses source, or empty while no answer has been applied. */
+    public Optional<Account> bookkeepingAccount() {
+        return jdbc.sql("select id, name, scope, kind, source, iban, archived from account where source = 'bookkeeping'")
+                .query(AccountService::account)
+                .optional();
+    }
+
     /** Only the sources that need no bank connection can be chosen; a bank account comes from the sync. */
     @Transactional
     public Account add(String name, Scope scope, Kind kind, String iban, Source source) {
@@ -99,6 +121,7 @@ public class AccountService {
     @Transactional
     public Account update(long id, String name, Scope scope, Kind kind, String iban) {
         Account current = get(id);
+        requireNotBookkeeping(current);
         String cleanName = cleanName(name);
         String cleanIban = cleanIban(iban);
         requireIbanFree(cleanIban, id);
@@ -124,6 +147,7 @@ public class AccountService {
     @Transactional
     public Account attachToBank(long id) {
         Account account = get(id);
+        requireNotBookkeeping(account);
         if (account.archived()) {
             throw new AccountException(AccountException.Reason.ARCHIVED);
         }
@@ -145,13 +169,13 @@ public class AccountService {
     /** Hides the account from the overview; its balances (and later its transactions) stay. */
     @Transactional
     public void archive(long id) {
-        get(id);
+        requireNotBookkeeping(get(id));
         jdbc.sql("update account set archived = 1 where id = ?").param(id).update();
     }
 
     @Transactional
     public void unarchive(long id) {
-        get(id);
+        requireNotBookkeeping(get(id));
         jdbc.sql("update account set archived = 0 where id = ?").param(id).update();
     }
 
@@ -166,14 +190,18 @@ public class AccountService {
         return find(id).orElseThrow(() -> new AccountException(AccountException.Reason.NOT_FOUND));
     }
 
-    /** Active or archived accounts with their latest balance, by scope, then kind, then name. */
+    /**
+     * Active or archived accounts with their latest balance, by scope, then kind, then name. The account of the private-expenses source
+     * (issue #117) is never in it: it holds no balance, so it belongs in no headline, group, freshness list or fixed cost; a page that
+     * names transactions adds {@link #bookkeepingAccount()} where it needs it.
+     */
     public List<AccountSummary> list(boolean archived) {
         return jdbc.sql("""
                         select a.id, a.name, a.scope, a.kind, a.source, a.iban, a.archived,
                                b.id as balance_id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at
                         from account a
                         """ + LATEST_BALANCE_JOIN + """
-                        where a.archived = ?
+                        where a.archived = ? and a.source <> 'bookkeeping'
                         """)
                 .param(archived ? 1 : 0)
                 .query((rs, row) -> new AccountSummary(account(rs, row), rs.getObject("balance_id") == null
@@ -237,6 +265,7 @@ public class AccountService {
     @Transactional
     public boolean addBankBalance(long accountId, Money amount, LocalDate date, String type, Instant asOf, AsOfBasis basis) {
         Account account = get(accountId);
+        requireNotBookkeeping(account);
         Money stored = account.kind() == Kind.DEBT && amount.isNegative() ? amount.negate() : amount;
         LocalDate day = date.isAfter(today()) ? today() : date;
         if (basis != AsOfBasis.FETCHED) {
@@ -363,6 +392,7 @@ public class AccountService {
     /** A balance can be typed in for an account that is not fed by a bank: a manual one or a CSV one. */
     private Account requireEditable(long accountId) {
         Account account = get(accountId);
+        requireNotBookkeeping(account);
         if (account.source() == Source.BANK) {
             throw new AccountException(AccountException.Reason.NOT_MANUAL);
         }
@@ -370,6 +400,13 @@ public class AccountService {
             throw new AccountException(AccountException.Reason.ARCHIVED);
         }
         return account;
+    }
+
+    /** Nothing about the account of the private-expenses source is changed by hand (issue #117). */
+    private static void requireNotBookkeeping(Account account) {
+        if (account.source() == Source.BOOKKEEPING) {
+            throw new AccountException(AccountException.Reason.BOOKKEEPING);
+        }
     }
 
     private void checkBalance(Account account, Money amount, LocalDate date) {

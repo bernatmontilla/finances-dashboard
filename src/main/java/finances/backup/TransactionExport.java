@@ -63,6 +63,8 @@ public class TransactionExport {
                 scopes.put(account.id(), account.scope().code());
             }
         }
+        // The account of the private-expenses source is in no list of accounts (issue #117) but its expenses are listed: scope private.
+        accounts.bookkeepingAccount().ifPresent(account -> scopes.put(account.id(), account.scope().code()));
         Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
         CsvWriter csv = new CsvWriter(writer);
         csv.writeByteOrderMark();

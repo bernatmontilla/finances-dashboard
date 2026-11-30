@@ -507,9 +507,14 @@ public class CategoryService {
      */
     public synchronized int categoriseNew() {
         List<CategoryRule> rules = rules();
+        String rulesAtStart = fingerprint(rules);
         int written = 0;
         long after = 0;
         while (true) {
+            if (after > 0 && !fingerprint(rules()).equals(rulesAtStart)) {
+                // A restore swapped the database between two batches: the next pass starts from its rules.
+                return written;
+            }
             List<Row> batch = jdbc.sql(ROW_SELECT + " where t.id > ? and t.rules_checked = 0 and t.clean_version is not null order by t.id limit ?")
                     .params(after, batchSize)
                     .query(CategoryService::row)
@@ -567,8 +572,12 @@ public class CategoryService {
 
     /** counts: added, changed, removed, other rule. */
     private void walk(List<CategoryRule> rules, boolean write, long[] counts) {
+        String rulesAtStart = fingerprint(rules);
         long after = 0;
         while (true) {
+            if (after > 0 && !fingerprint(rules()).equals(rulesAtStart)) {
+                return;
+            }
             List<Row> batch = jdbc.sql(ROW_SELECT + """
                             where t.id > ? and t.clean_version is not null
                               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
@@ -619,7 +628,8 @@ public class CategoryService {
         }
     }
 
-    private long keptByHand() {
+    /** How many transactions have a category the owner chose. */
+    public long keptByHand() {
         return jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
     }
 

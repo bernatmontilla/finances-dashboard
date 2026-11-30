@@ -82,6 +82,7 @@
       <form method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
         <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
         <select id="categoryChoice" name="category" required>
+          <option value="" th:text="#{transaction.category.placeholder}"></option>
           <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
                   th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
         </select>

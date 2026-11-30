@@ -5,6 +5,7 @@ import finances.accounts.AccountException;
 import finances.accounts.AccountService;
 import finances.accounts.AccountSummary;
 import finances.accounts.Scope;
+import finances.categories.ApplyPreview;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
@@ -247,7 +248,8 @@ class CategoriesController {
             return previewPage(model, "rules.apply.stale");
         }
         model.addAttribute("changed", result.changed());
-        model.addAttribute("preview", CategoryViews.preview(categories.preview()));
+        // Nothing is left to change; no second pass over every transaction, only what is already known.
+        model.addAttribute("preview", CategoryViews.preview(new ApplyPreview(0, 0, 0, 0, categories.keptByHand(), "")));
         model.addAttribute("error", null);
         model.addAttribute("done", true);
         return "rules-apply";

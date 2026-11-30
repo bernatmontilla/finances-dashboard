@@ -64,13 +64,47 @@ Acceptance:
 - [ ] An export opens in a spreadsheet and its amounts match the transactions page.
 - [ ] Categories, rules, notes, splits and transfer pairings survive a backup and restore.
 
-Plan issue: #106
+Plan issue: #106 (#108 to #114 added in round 3: pieces intake split off #78 and #81)
+
+## M4: steering
+**Delivers**: private expenses paid from the business account, income sources, monthly budgets,
+the monthly and yearly review, and a forecast.
+
+Planned in round 3 together with M5, before M3 was accepted, so the work runs without a pause. The
+issues are rough requests: intake specs each one against the code when its turn comes.
+
+Acceptance:
+- [ ] Private expenses from the bookkeeping tool appear as transactions, can be categorised, and
+      count as private spending without changing a headline number. They go stale with the source,
+      and an answer that would remove all or many of them waits for the owner's confirmation.
+- [ ] The monthly subsidy and allowance are proposed as income sources; an irregular one takes an
+      expected amount per month; each month shows expected against received.
+- [ ] A budget on a category shows spent, left and on-track during the month, with fixed costs
+      already committed; the overview shows budgets near or over their limit.
+- [ ] The monthly review adds up from the transactions page, and says when a month's data is
+      incomplete.
+- [ ] The yearly review shows each month and each category for the year.
+- [ ] The forecast shows the lowest expected private balance in the next three months, and the
+      overview warns when it goes below zero.
+
+Plan issue: #128 (starts after the last M3 row)
+
+## M5: wealth
+**Delivers**: balance history with charts, net worth, investments with the amount put in, debts with
+interest and a student-loan kind, savings goals and runway.
+
+Acceptance:
+- [ ] Every account shows its balance over time; the wealth page shows net worth over time.
+- [ ] An investment account shows value, amount put in and gain or loss.
+- [ ] A student loan with a rate change and a pause shows interest per year and a payoff date that
+      match a hand calculation.
+- [ ] Two goals sharing one savings account each show their progress and the monthly amount needed.
+- [ ] Runway shows how many months private savings cover average spending.
+
+Plan issue: #129 (starts after the last M4 rows)
 
 ## Later
-- M4 Budgets, monthly and yearly review, forecast. Follow-ups waiting for it: #60, #65, #69.
-- M5 Wealth: savings goals, investments, debts and interest, net worth, runway. Follow-up: #42.
 - M6 Notifications, and money advanced for others. Follow-ups: #43, #55.
-- Business costs from the bookkeeping tool: a second small contract, next to the after-tax one, so
-  business fixed costs are listed from the tool that already knows them. Needs the tool to offer
-  them first.
+- Business fixed costs from the bookkeeping tool, through another endpoint. Low priority: they
+  are already reflected in *Business available*.
 - Small polish without a milestone yet: #44, #45, #49, #53, #54, #67, #68.

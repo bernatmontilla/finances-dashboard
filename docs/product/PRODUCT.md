@@ -31,7 +31,9 @@ A single user per installation, on a private network.
   daily and on demand.
 - Manual accounts with a balance that is updated by hand, and transactions imported from CSV.
 - Each account has a scope (private or business) and a kind (current, savings, investment, debt).
-- Transfers between own accounts are recognised and count as neither income nor spending.
+- Transfers between own accounts are recognised and count as neither income nor spending. Money the
+  business pays to the owner (a reimbursement, a salary) is not a transfer: it is income on the
+  private account (see *Income sources*).
 - Search and filter across all transactions; a free-text note per transaction.
 - Export of all data to CSV. Backup to a single file, and restore from it.
 
@@ -41,6 +43,16 @@ A single user per installation, on a private network.
 - This amount replaces the gross balance of the business accounts in *Business available*.
 - The dashboard performs no tax calculation. Without a configured source, the business number is
   not shown.
+
+### Private expenses paid from a business account
+- Private expenses that were paid from a business account (for example with the company card) are
+  read from the bookkeeping tool through a second small contract
+  ([docs/contracts/private-expenses-source.md](../contracts/private-expenses-source.md)).
+- They count as private spending: in categories, budgets and the reviews. They do not change any
+  headline number, *Private free to spend* included; *Business available* already reflects them.
+  They are stored on an account of their own that holds no balance.
+- Like every figure from a source they show their age and go stale (see the contract).
+- The source is optional and read-only; without it nothing about it is shown.
 
 ### Categorisation
 - Transactions are categorised automatically by local rules on counterparty, description or IBAN.
@@ -59,19 +71,28 @@ A single user per installation, on a private network.
   can be edited, rejected or added by hand. Totals are shown per month and per scope.
 - A fixed cost that changes price or does not arrive is flagged.
 
-### Budgets, review and forecast
-- An optional monthly budget per category, with progress during the month.
+### Income, budgets, review and forecast
+- Income comes from several **income sources**, each with its own rhythm: a repeating one (a
+  monthly subsidy or allowance) is proposed from incoming transactions and counts after being
+  confirmed; an irregular one (pay for some months, a transfer from the business) is entered as the
+  amount expected in a given month. The review shows expected against what arrived.
+- An optional monthly budget per private category, with progress during the month. What is left is
+  not carried over.
 - A monthly and a yearly review: income, spending per category compared with the average,
   savings rate and the biggest changes.
-- A forecast of balances to the end of the month and the following months, from known income,
-  fixed costs and reservations.
+- A forecast of private balances to the end of the month and the next three months, from income
+  sources, fixed costs and reservations, showing the lowest expected balance.
 
 ### Savings, investments and debt
 - Savings, investments and debts as balances over time, and net worth.
-- Investments are one value per account, updated by hand or by CSV.
+- Investments are one value per account, updated by hand or by CSV, together with the amount put
+  in, so the gain or loss shows without share prices.
 - A debt has an interest rate and a monthly payment, and shows interest per year, remaining
-  balance and payoff date.
-- Savings goals with a target amount and date, progress and the monthly amount needed.
+  balance and payoff date. Two kinds: a general loan with a fixed monthly payment, and a student
+  loan whose monthly amount is set by the lender, whose rate can change each year, and whose
+  payments can pause.
+- Savings goals with a target amount and date on a savings or investment account (or a share of
+  one, when goals share an account), with progress and the monthly amount needed.
 - Runway: the number of months savings cover average spending, per scope.
 
 ### Notifications
@@ -81,7 +102,7 @@ A single user per installation, on a private network.
 ## What must always hold
 1. **Read-only.** The app never moves money and never starts a payment.
 2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax
-   source and the configured notification channel. No telemetry, no external fonts, scripts or
+   and private-expenses sources and the configured notification channel. No telemetry, no external fonts, scripts or
    images.
 3. **Amounts are integer cents with a currency**, never floating point.
 4. **No figure without its age.** A value whose source failed, expired or is older than its limit
@@ -111,6 +132,7 @@ A single user per installation, on a private network.
 - **Scope**: `private` or `business`. Every account, reservation and fixed cost has one.
 - **Kind**: `current`, `savings`, `investment` or `debt`.
 - **Source**: where an account's data comes from: `bank` (Enable Banking), `csv` or `manual`.
+  Private expenses paid from a business account come from the `bookkeeping` source.
 - **Consent**: the time-limited approval given at a bank for Enable Banking to read an account.
 - **After-tax available**: the amount the external bookkeeping source reports as available after
   estimated taxes.
@@ -118,6 +140,10 @@ A single user per installation, on a private network.
 - **Business available**: after-tax available minus open business reservations.
 - **Reservation**: a virtual pot for an upcoming expense. No money moves.
 - **Fixed cost**: a confirmed repeating expense with an amount and a rhythm.
+- **Income source**: where income comes from: repeating (confirmed from transactions) or irregular
+  (an amount expected in a given month).
+- **Private expense**: a private payment made from a business account, as the bookkeeping tool
+  reports it.
 - **Transfer**: a pair of transactions between two own accounts.
 - **Rule**: a local match on counterparty, description or IBAN that sets a category.
 - **Review inbox**: the transactions without a category.

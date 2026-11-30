@@ -46,7 +46,8 @@ public class CleaningService {
 
     /**
      * Derives every row that is not at the current pattern version, in batches in rows' id order, each batch in its own short
-     * write transaction. A row that a delivery rewrote in between is skipped (it is already current). Safe to run again and
+     * write transaction. A row that a delivery rewrote in between is skipped (it is already current), and so is a row whose delivered
+     * text is no longer the text it was read with (a restore swapped the database in between): the update is bound to that text. Safe to run again and
      * again; returns how many rows it wrote.
      */
     public synchronized int rederive() {
@@ -73,9 +74,11 @@ public class CleaningService {
                                     update transactions set clean_counterparty = ?, clean_counterparty_iban = ?, clean_description = ?,
                                         clean_pattern = ?, clean_version = ?
                                     where id = ? and (clean_version is null or clean_version < ?)
+                                        and counterparty_name is ? and counterparty_iban is ? and description = ?
                                     """)
                             .params(clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(),
-                                    CleanText.VERSION, row.id(), CleanText.VERSION)
+                                    CleanText.VERSION, row.id(), CleanText.VERSION, row.counterpartyName(), row.counterpartyIban(),
+                                    row.description())
                             .update();
                 }
                 return count;

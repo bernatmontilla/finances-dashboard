@@ -22,6 +22,9 @@ class CleaningServiceTest {
     private static final class CountingManager extends DataSourceTransactionManager {
         int begun;
         int commits;
+        /** Runs just before a batch's write transaction begins: what happens between the read of a batch and its write. */
+        Runnable beforeBegin = () -> {
+        };
 
         CountingManager(SQLiteDataSource dataSource) {
             super(dataSource);
@@ -30,6 +33,7 @@ class CleaningServiceTest {
         @Override
         protected void doBegin(Object transaction, TransactionDefinition definition) {
             begun++;
+            beforeBegin.run();
             super.doBegin(transaction, definition);
         }
 
@@ -144,5 +148,19 @@ class CleaningServiceTest {
         }
         assertThat(clean(1)).isEqualTo("Corner Grocery||" + CleanText.VERSION);
         assertThat(clean(2)).isEqualTo("Example Gym|Membership|" + CleanText.VERSION);
+    }
+
+    @Test
+    void aRowWhoseDeliveredTextChangedBetweenTheReadAndTheWriteIsLeftForTheNextPass() {
+        insert(1, null, CARD);
+        insert(2, "Example Landlord", "Rent January");
+        // A restore swaps another database in after the batch was read: the row with the same id is a different transaction.
+        manager.beforeBegin = () -> jdbc.sql("update transactions set counterparty_name = 'Example Gym', description = 'Membership' where id = 2")
+                .update();
+
+        assertThat(new CleaningService(jdbc, manager).rederive()).isEqualTo(1);
+
+        assertThat(clean(1)).isEqualTo("Corner Grocery||" + CleanText.VERSION);
+        assertThat(clean(2)).as("not derived from text it no longer has").isEqualTo("-|-|-");
     }
 }

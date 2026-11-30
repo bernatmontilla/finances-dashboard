@@ -401,4 +401,18 @@ class TransferServiceTest {
         assertThat(everything).doesNotContain(S, P, SHOP, "1234", "777", "Savings", "Everyday");
         assertThat(log.list).as("the log was captured").isNotEmpty();
     }
+
+    @Test
+    void aLargeRunWritesEveryPairWholeAndEveryPointerHasOnePointingBack() {
+        for (int i = 0; i < 300; i++) {
+            tx(1000 + i, 1, "2026-03-02", -(1000 + i), S);
+            tx(5000 + i, 2, "2026-03-03", 1000 + i, null);
+        }
+
+        assertThat(transfers.recognise()).isEqualTo(600);
+
+        assertThat(jdbc.sql("select count(*) from transactions a join transactions b on b.id = a.transfer_with where b.transfer_with = a.id")
+                .query(Integer.class).single()).isEqualTo(600);
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single()).isEqualTo(600);
+    }
 }

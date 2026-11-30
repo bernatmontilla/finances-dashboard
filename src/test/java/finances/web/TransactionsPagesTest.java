@@ -477,7 +477,7 @@ class TransactionsPagesTest {
         String totals = get("/transactions?account=" + current + "&from=2026-08-01&to=2026-08-31").body();
         assertThat(totals).contains("Out: -€12.34").contains("1 transfer, not in the sums");
         assertThat(get("/transactions?account=" + current + "&category=transfers").body()).contains("Move to savings")
-                .doesNotContain("Plain payment");
+                .doesNotContain("Plain payment").doesNotContain("In: €");
         assertThat(get("/transactions?account=" + current + "&category=none").body()).contains("Plain payment").doesNotContain("Move to savings");
         String detail = get("/transactions/" + out).body();
         assertThat(detail).contains("Not a transfer").contains("/transactions/" + out + "/transfer/not").doesNotContain("Choose the category yourself")

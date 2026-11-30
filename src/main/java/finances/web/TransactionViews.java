@@ -388,6 +388,11 @@ final class TransactionViews {
             return transfers > 0;
         }
 
+        /** Everything listed is a transfer, so there is nothing to add up: the page shows no In and Out then. */
+        public boolean isOnlyTransfers() {
+            return count > 0 && transfers == count;
+        }
+
         public String transfersKey() {
             return transfers == 1 ? "transactions.totals.transfer" : "transactions.totals.transfers";
         }

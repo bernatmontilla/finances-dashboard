@@ -144,6 +144,8 @@ class TransactionViewsTest {
         assertThat(one.transfersKey()).isEqualTo("transactions.totals.transfer");
         assertThat(two.transfersKey()).isEqualTo("transactions.totals.transfers");
         assertThat(TransactionViews.totals(new TransactionTotals(1, 0, Money.eur(0), Money.eur(-100))).hasTransfers()).isFalse();
+        assertThat(TransactionViews.totals(new TransactionTotals(2, 0, Money.eur(0), Money.eur(0), 2)).isOnlyTransfers()).isTrue();
+        assertThat(one.isOnlyTransfers()).isFalse();
     }
 
     @Test

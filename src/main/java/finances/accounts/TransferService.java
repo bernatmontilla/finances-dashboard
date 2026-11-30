@@ -239,27 +239,27 @@ public class TransferService {
         return from != null && to != null && !(from.business() && !to.business());
     }
 
-    /** Writes the differences in short batches; each batch starts with a write so the single SQLite writer is taken up front. */
+    /**
+     * Writes the differences in one short transaction, so a pair is never seen half written (one side counted as income while the other is
+     * left out) and the unique index never meets a pointer that moves between batches. The writes are plain updates by id. The first
+     * statement is a write, so the single SQLite writer is taken up front.
+     */
     private void write(List<Row> changed, Map<Long, Want> wanted) {
-        for (int from = 0; from < changed.size(); from += BATCH) {
-            List<Row> batch = changed.subList(from, Math.min(changed.size(), from + BATCH));
-            inTransaction.executeWithoutResult(status -> {
-                jdbc.sql("update transactions set is_transfer = is_transfer where 0").update();
-                // First let go of every pointer that changes, so a pointer that moves never meets the unique index half done.
-                for (Row row : batch) {
-                    jdbc.sql(SET + " set is_transfer = 0, transfer_with = null" + GUARD).param(row.id()).update();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("update transactions set is_transfer = is_transfer where 0").update();
+            // First let go of every pointer that changes, so a pointer that moves never meets the unique index half done.
+            for (Row row : changed) {
+                jdbc.sql(SET + " set is_transfer = 0, transfer_with = null" + GUARD).param(row.id()).update();
+            }
+            for (Row row : changed) {
+                Want want = wanted.get(row.id());
+                if (want.transfer()) {
+                    jdbc.sql(SET + " set is_transfer = 1, transfer_with = ?" + GUARD).params(want.with(), row.id()).update();
                 }
-                for (Row row : batch) {
-                    Want want = wanted.get(row.id());
-                    if (want.transfer()) {
-                        jdbc.sql(SET + " set is_transfer = 1, transfer_with = ?" + GUARD).params(want.with(), row.id()).update();
-                    }
-                }
-            });
-        }
+            }
+        });
     }
 
-    private static final int BATCH = 200;
     private static final String SET = "update transactions";
     /** A row the owner decided about, or one that is no longer booked, is never written here. */
     private static final String GUARD = " where id = ? and status = 'booked' and not exists (select 1 from transfer_choice c where c.transaction_id = transactions.id)";
@@ -348,6 +348,7 @@ public class TransferService {
             throw new TransferException(TransferException.Reason.NOT_BOOKED);
         }
         inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("update transfer_choice set choice = choice where 0").update();
             Long partner = jdbc.sql("select with_transaction_id from transfer_choice where transaction_id = ?").param(id)
                     .query((rs, n) -> {
                         long with = rs.getLong(1);

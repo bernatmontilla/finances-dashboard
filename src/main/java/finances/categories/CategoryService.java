@@ -664,7 +664,11 @@ public class CategoryService {
         Thread thread = new Thread(() -> {
             try {
                 cleaning.rederive();
-                transfers.recognise();
+                try {
+                    transfers.recognise();
+                } catch (RuntimeException e) {
+                    LOG.warn("Recognising transfers failed: {}", e.getClass().getSimpleName());
+                }
                 int count = categoriseNew();
                 if (count > 0) {
                     LOG.info("Looked at the category rules for {} transactions", count);

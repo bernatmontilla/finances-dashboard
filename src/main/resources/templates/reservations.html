@@ -18,7 +18,7 @@
       <p th:if="${group.noNumber}" class="notice" th:text="#{reservation.noBusinessNumber}"></p>
       <p th:unless="${group.hasOpen()}" class="muted" th:text="#{reservations.noneOpen}"></p>
       <ul class="list reservations" th:if="${group.hasOpen()}">
-        <li th:each="row : ${group.open}">
+        <li th:each="row : ${group.open}" th:id="${'reservation-' + row.id}">
           <span th:replace="~{fragments :: reservationDue(${row})}"></span>
           <span class="muted" th:if="${row.hasPerMonth()}" th:text="#{reservation.perMonth(${row.perMonth})}"></span>
           <span class="muted" th:unless="${row.hasPerMonth()}" th:text="#{reservation.isDue}"></span>
@@ -34,7 +34,7 @@
       <th:block th:if="${group.hasClosed()}">
         <h3 th:text="#{reservations.closed}"></h3>
         <ul class="list reservations closed">
-          <li th:each="row : ${group.closed}">
+          <li th:each="row : ${group.closed}" th:id="${'reservation-' + row.id}">
             <strong th:text="${row.name}"></strong>
             <span class="muted" th:text="#{reservation.due(${row.dueDate})}"></span>
             <span th:if="${row.yearly}" class="muted" th:text="#{reservation.yearly.mark}"></span>

@@ -1,0 +1,47 @@
+package finances.accounts;
+
+import java.time.LocalDate;
+
+/**
+ * What narrows the list of transactions (issue #84); every part that is null does not narrow. The parts combine with AND.
+ *
+ * @param text a phrase searched in the clean and the delivered counterparty and description, any case (ASCII letters)
+ * @param accountId one account, archived ones included
+ * @param scope the scope of the account
+ * @param from the first booking day, included
+ * @param to the last booking day, included
+ * @param direction incoming (above zero) or outgoing (below zero)
+ * @param minCents the smallest size of an amount in cents (the sign is ignored), included
+ * @param maxCents the largest size of an amount in cents, included
+ */
+public record TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction,
+        Long minCents, Long maxCents) {
+
+    /** The longest search phrase; a longer one is cut. */
+    public static final int MAX_TEXT_LENGTH = 100;
+
+    public enum Direction {
+        IN,
+        OUT
+    }
+
+    public TransactionFilter {
+        text = text == null ? null : cut(text.strip());
+        if (text != null && text.isEmpty()) {
+            text = null;
+        }
+    }
+
+    public static TransactionFilter none() {
+        return new TransactionFilter(null, null, null, null, null, null, null, null);
+    }
+
+    public boolean isEmpty() {
+        return text == null && accountId == null && scope == null && from == null && to == null && direction == null
+                && minCents == null && maxCents == null;
+    }
+
+    private static String cut(String text) {
+        return text.length() <= MAX_TEXT_LENGTH ? text : text.substring(0, MAX_TEXT_LENGTH).strip();
+    }
+}

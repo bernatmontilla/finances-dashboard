@@ -189,8 +189,7 @@ class AccountsController {
 
     private String detailPage(Model model, Account account, String amount, String date, int page) {
         LocalDate today = accounts.today();
-        model.addAttribute("transactions", TransactionViews.page(transactions.forAccount(account.id(), page)));
-        model.addAttribute("transactionsPath", "/accounts/" + account.id());
+        model.addAttribute("transactions", TransactionViews.page(transactions.forAccount(account.id(), page), "/accounts/" + account.id()));
         model.addAttribute("delivery", transactions.lastDelivered(account.id())
                 .map(at -> AccountViews.delivery(at, transactions.zone(), today))
                 .orElse(null));

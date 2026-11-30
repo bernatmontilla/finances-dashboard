@@ -79,6 +79,12 @@ public class ReservationService {
                 .param(scope.code()).query(ReservationService::map).list();
     }
 
+    /** The reservations closed against this transaction (issue #84), for its page. Read only. */
+    public List<Reservation> closedAgainst(long transactionId) {
+        return jdbc.sql("select " + COLUMNS + " from reservation where transaction_id = ? order by closed_at desc, id desc")
+                .param(transactionId).query(ReservationService::map).list();
+    }
+
     /** The closed reservations of a scope with the payment each was closed against, in the order of {@link #closed}. */
     public List<ClosedReservation> closedWithPayments(Scope scope) {
         List<ClosedReservation> result = new ArrayList<>();

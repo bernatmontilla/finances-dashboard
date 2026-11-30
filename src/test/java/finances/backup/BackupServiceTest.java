@@ -740,6 +740,45 @@ class BackupServiceTest {
         assertThat(restored.count("transaction_split_part")).isZero();
     }
 
+    /**
+     * A backup made by the version before the private-expenses source (database version 18, issue #117) still restores, is migrated to the
+     * newest version and keeps every row; the new source is then accepted by the database.
+     */
+    @Test
+    void aBackupAtDatabaseVersion18RestoresEndsAtTheNewVersionAndKeepsItsRows() throws Exception {
+        Path folder = folder("data");
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.enforceForeignKeys(true);
+        org.sqlite.SQLiteDataSource dataSource = new org.sqlite.SQLiteDataSource(config);
+        dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
+        org.flywaydb.core.Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("18").load().migrate();
+        org.springframework.jdbc.core.simple.JdbcClient old = org.springframework.jdbc.core.simple.JdbcClient.create(dataSource);
+        old.sql("insert into account (id, name, scope, kind, source, iban, created_at) values (1, 'Everyday', 'private', 'current', 'bank', "
+                + "'NL51XMPL0000000001', '2026-06-01T10:00:00Z')").update();
+        old.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_name, description, status, source, reference, "
+                + "fingerprint, raw, first_seen_at, last_seen_at) values (7, 1, '2026-06-15', -1234, 'Corner Grocery', 'groceries', 'booked', 'bank', "
+                + "'ref-7', 'f7', 'raw', '2026-06-16T10:00:00Z', '2026-06-16T10:00:00Z')").update();
+        old.sql("insert into transaction_note (transaction_id, note, updated_at) values (7, 'a note', '2026-06-17T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("v18.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("18");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(20);
+        assertThat(restored.count("account")).isEqualTo(1);
+        assertThat(restored.transactions.all(0).items()).singleElement().satisfies(t -> {
+            assertThat(t.note()).isEqualTo("a note");
+            assertThat(t.amount().cents()).isEqualTo(-1234);
+        });
+        assertThat(restored.accounts.ensureBookkeepingAccount().source()).isEqualTo(finances.accounts.Source.BOOKKEEPING);
+        assertThat(restored.jdbc.sql("pragma integrity_check").query(String.class).list()).containsExactly("ok");
+    }
+
     @Test
     void aBackupWipeRestoreBringsBackOpenAndClosedReservationsWithTheirLinks() throws Exception {
         Path folder = folder("data");

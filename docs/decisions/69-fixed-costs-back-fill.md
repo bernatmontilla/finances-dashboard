@@ -20,6 +20,15 @@ never showed its fixed cost. M4's review and budgets need that link history.
 - No migration, no new text, no template change, no headline number or flag change. A past charge beyond the tolerance is not linked and
   raises no flag (flags look at the previous month only).
 
+## Load
+
+The read of one fixed cost spans its open occurrences. Occurrences outside the span of the stored booked spending (oldest to newest
+booking date) are not read, so an old first charge date does not widen the read beyond the data. A gap in the middle of a long history
+still keeps the range wide: the counterparty test runs in Java, so one run reads the scope's booked spending once per such fixed cost.
+Accepted for now; pushing the IBAN test into SQL is the next step if a sync gets slow on the reference machine.
+
+A month the owner ticked by hand can still get a link (as in #63, a tick still wins); it now reaches all of history.
+
 ## Behaviour change
 
 Existing tests asserted nothing about a month older than the previous one staying unlinked, so none was changed or loosened.

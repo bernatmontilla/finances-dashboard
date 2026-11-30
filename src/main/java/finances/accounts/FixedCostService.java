@@ -438,6 +438,14 @@ public class FixedCostService {
         Set<String> linked = new HashSet<>(jdbc.sql("select fixed_cost_id || ' ' || month from fixed_cost_match").query(String.class).list());
         Set<String> unticked = new HashSet<>(jdbc.sql("select fixed_cost_id || ' ' || month from fixed_cost_unpaid").query(String.class).list());
         Set<String> skipped = new HashSet<>(jdbc.sql("select fixed_cost_id || ' ' || month from fixed_cost_skipped").query(String.class).list());
+        // Months before the oldest stored booked spending (or after the newest) cannot hold a charge: they are not read, so an old
+        // first charge date does not make every sync read the whole history (issue #69).
+        String[] bounds = jdbc.sql("select min(booking_date), max(booking_date) from transactions where status = 'booked' and amount_cents < 0")
+                .query((rs, row) -> new String[] {rs.getString(1), rs.getString(2)}).single();
+        if (bounds[0] == null) {
+            return 0;
+        }
+        LocalDate[] span = {LocalDate.parse(bounds[0]), LocalDate.parse(bounds[1])};
         List<Pair> pairs = new ArrayList<>();
         List<FixedCost> costs = jdbc.sql("select " + COLUMNS + " from fixed_cost where paused_at is null and (counterparty_name is not null "
                 + "or counterparty_iban is not null)").query(FixedCostService::map).list();
@@ -450,7 +458,8 @@ public class FixedCostService {
                 String key = cost.id() + " " + month;
                 Optional<LocalDate> expected = cost.schedule().chargeIn(month);
                 if (expected.isEmpty() || linked.contains(key) || unticked.contains(key) || skipped.contains(key)
-                        || expected.get().minusDays(MATCH_DAYS).isAfter(today)) {
+                        || expected.get().minusDays(MATCH_DAYS).isAfter(today) || expected.get().plusDays(MATCH_DAYS).isBefore(span[0])
+                        || expected.get().minusDays(MATCH_DAYS).isAfter(span[1])) {
                     continue;
                 }
                 occurrences.put(month, expected.get());

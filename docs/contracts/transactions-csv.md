@@ -56,7 +56,8 @@ are listed but never counted, as on the page.
 
 With a *category* filter the page counts only the parts of a split transaction that have that
 category, while the file lists such a transaction whole: read the amounts of its parts from
-`split_parts`.
+`split_parts`. The parts are what the owner entered: when the bank later changed the
+transaction's amount, they may no longer add up to `amount`.
 
 ## Example
 

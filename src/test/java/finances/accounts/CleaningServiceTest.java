@@ -260,7 +260,7 @@ class CleaningServiceTest {
         assertThat(shownName(1)).isEqualTo("Example Gym");
 
         insertOn(3, "Example Gyro", GYM_IBAN, "Lunch", "2026-06-03");
-        assertThat(cleaning.rederive()).isEqualTo(2 + 1 - 1 + 0).as("derives the new row and puts the name back");
+        assertThat(cleaning.rederive()).as("derives the new row and puts the name back").isEqualTo(2);
         assertThat(shownName(1)).isEqualTo("Example Gy");
 
         jdbc.sql("delete from transactions where id in (2, 3)").update();

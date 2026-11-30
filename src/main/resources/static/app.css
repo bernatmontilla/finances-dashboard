@@ -200,6 +200,8 @@ ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min
 .row-amount .rhythm, .row-amount .balance > span > :not(.amount), .row-amount > details { display: block; font-size: 0.875rem; }
 .row-amount details.age { display: block; }
 .row-detail { grid-column: 1 / -1; font-size: 0.875rem; color: var(--muted); min-width: 0; }
+/* The parts of a detail line sit side by side with a gap and wrap, instead of running together. */
+.row-detail, .row-detail .fc-status, .row-detail .payment { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
 .row-detail .pending { color: var(--fg); }
 .row-detail strong { color: var(--fg); }
 ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form { grid-column: 1 / -1; }

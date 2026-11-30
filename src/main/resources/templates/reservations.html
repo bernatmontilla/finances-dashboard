@@ -39,7 +39,7 @@
               <span th:text="#{reservation.due(${row.dueDate})}"></span>
               <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
               <span th:text="#{reservation.closedOn(${row.closedOn})}"></span>
-              <span th:if="${row.hasPayment()}">
+              <span class="payment" th:if="${row.hasPayment()}">
                 <span th:text="#{reservation.paid(${row.payment.paid}, ${row.payment.date}, ${row.payment.account})}"></span>
                 <strong th:if="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}(${row.difference})}"></strong>
                 <strong th:unless="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}}"></strong>

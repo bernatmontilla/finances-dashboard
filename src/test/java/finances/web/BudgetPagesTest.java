@@ -177,6 +177,9 @@ class BudgetPagesTest {
         String page = get("/budgets").body();
 
         assertThat(page).contains("Near the limit").contains("Over the limit").contains("€10.00 over").contains("€80.00 left");
+        assertThat(page).as("each state is a word with a class").contains("pending budget-state near\">Near the limit")
+                .contains("pending budget-state over\">Over the limit");
+        assertThat(page.split("A change applies from this month on", -1).length - 1).as("the hint is shown once, under the list").isEqualTo(1);
     }
 
     @Test
@@ -279,10 +282,10 @@ class BudgetPagesTest {
         String near = get("/").body();
         assertThat(near).contains("id=\"budget-attention\"").contains("1 budget is near or over the limit").contains("Groceries: €320.00 of €400.00")
                 .contains("href=\"/budgets\"").contains("Spending is read from transactions");
-        assertThat(near).doesNotContain("Over the limit");
+        assertThat(near).contains("budget-state near\">Near the limit").doesNotContain("Over the limit");
 
         spend(10000, "Groceries");
-        assertThat(get("/").body()).contains("Groceries: €420.00 of €400.00").contains("Over the limit");
+        assertThat(get("/").body()).contains("Groceries: €420.00 of €400.00").contains("budget-state over\">Over the limit");
 
         post("/budgets/" + category("Groceries") + "/remove", Map.of());
         assertThat(get("/").body()).doesNotContain("id=\"budget-attention\"");

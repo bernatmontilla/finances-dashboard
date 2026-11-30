@@ -276,7 +276,13 @@ public class BudgetService {
         if (category.archived()) {
             throw new BudgetException(Reason.ARCHIVED);
         }
-        write(categoryId, limitCents);
+        String now = Instant.now(clock).toString();
+        YearMonth month = thisMonth();
+        // The check above is repeated inside the statement, so a concurrent archive cannot be slipped past.
+        Integer written = inTransaction.execute(status -> BudgetRows.putIfActive(jdbc, categoryId, month, limitCents, now));
+        if (written == null || written == 0) {
+            throw new BudgetException(Reason.ARCHIVED);
+        }
         LOG.info("Saved a budget");
     }
 

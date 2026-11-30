@@ -3,6 +3,7 @@ package finances.categories;
 import finances.categories.BudgetHistory.Step;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -40,6 +41,22 @@ final class BudgetRows {
     }
 
     /**
+     * Writes the row of {@code from} with a limit only while the category is still active and of the private scope or both, in the same
+     * statement, so a budget cannot slip in behind a concurrent archive. Returns how many rows were written: 0 means the category was
+     * archived (or is business only) and nothing was stored.
+     */
+    static int putIfActive(JdbcClient jdbc, long categoryId, YearMonth from, long limitCents, String now) {
+        return jdbc.sql("""
+                insert into budget (category_id, from_month, limit_cents, currency, set_at)
+                select ?, ?, ?, 'EUR', ? where exists (
+                    select 1 from category where id = ? and archived = 0 and (scope is null or scope = 'private'))
+                on conflict (category_id, from_month) do update set limit_cents = excluded.limit_cents, set_at = excluded.set_at
+                """)
+                .params(categoryId, from.toString(), limitCents, now, categoryId)
+                .update();
+    }
+
+    /**
      * After a merge the spending of {@code from} is the target's, so the target's rows become the combined steps
      * ({@link BudgetHistory#combine}) and the merged category's rows are gone. Nothing happens when the merged category has no row.
      */
@@ -48,8 +65,13 @@ final class BudgetRows {
         if (merged.isEmpty()) {
             return;
         }
-        for (Step step : BudgetHistory.combine(steps(jdbc, to), merged)) {
-            put(jdbc, to, step.from(), step.limitCents(), now);
+        List<Step> mine = steps(jdbc, to);
+        for (Step step : BudgetHistory.combine(mine, merged)) {
+            // Only the months whose limit changed are written: an unchanged row keeps the moment it was set.
+            boolean unchanged = mine.stream().anyMatch(own -> own.from().equals(step.from()) && Objects.equals(own.limitCents(), step.limitCents()));
+            if (!unchanged) {
+                put(jdbc, to, step.from(), step.limitCents(), now);
+            }
         }
         jdbc.sql("delete from budget where category_id = ?").param(from).update();
     }

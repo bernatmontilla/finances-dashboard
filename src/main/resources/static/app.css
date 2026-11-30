@@ -280,3 +280,9 @@ textarea { resize: vertical; }
 .budgets .budget-forms { margin-top: 0.25rem; }
 .budgets .budget-forms input, .budgets .budget-forms button, #budget-add select, #budget-add input, #budget-add button { min-height: 2.75rem; }
 .budgets .budget-forms .expected-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+/* The state of a budget is a word first; its colour only helps (issue #119). Both tokens have a dark-mode value. */
+.budget-state { font-weight: 600; }
+.budget-state.over { color: var(--danger); border-color: var(--danger); }
+.budget-state.near { color: var(--owed); border-color: var(--owed); }
+/* The links to the months before and after are tap targets. */
+.month-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.5rem; }

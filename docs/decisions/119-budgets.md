@@ -13,6 +13,9 @@
 - **Only `BudgetService` writes the table**, through `BudgetRows` (all the SQL on it). The one other caller is `CategoryService.merge`, which
   has to rewrite the rows inside its own transaction (a separate call could leave a half-merged state) and so uses `BudgetRows.merge`. This
   keeps the public constructor of `CategoryService` as it was (five test classes build it by hand).
+- **Setting is guarded inside the statement.** `BudgetRows.putIfActive` writes a limit only `where exists` an active category of the private scope or
+  both, and `BudgetService.set` refuses with `ARCHIVED` when it wrote nothing, so a limit cannot slip in behind a concurrent archive (as the archive's
+  own guard stops the other order). Merge rewrites only the months whose limit changed, so an unchanged row keeps its `set_at`.
 - **Which categories.** Active, and of the private scope or both scopes. A business-only category and an archived one are refused, each with its
   own reason; so are a limit of zero, a negative one, one above 1,000,000,000.00 (so no product of cents can overflow a `long`) and a non-euro
   amount (`BudgetException.Reason`). The web form takes a typed amount, so only the service can see a currency other than euro.
@@ -59,6 +62,12 @@
   show them with the controllers they already have; `BudgetException` is for the budgets page.
 - **The demo** (`DemoData`) gets one grocery payment dated today, so this month always has spending in Groceries and its budget can be made
   to stand at about 90 percent whatever the day of the month is; its limit is worked out from what was spent.
+
+## Known follow-ups from the UI check (not fixed here)
+
+The wording of the stale basis line in the demo, the spacing of the overview notice, and the widths of the budget forms at wider screens. The
+state of a budget is a word (near, over) with a class (`budget-state near|over`, colours from the `--owed` and `--danger` tokens, which both have
+a dark-mode value); the month links are 2.75rem tap targets (`.month-nav a`, which the income page shares).
 
 ## Left out (own issues: #194 to #199)
 

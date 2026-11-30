@@ -75,9 +75,28 @@ class BudgetServiceTest {
         }
     }
 
+    /** Runs a hook just before the next write transaction begins: where a concurrent change is slipped in. */
+    private static final class HookedManager extends DataSourceTransactionManager {
+        Runnable beforeNextBegin;
+
+        HookedManager(SQLiteDataSource dataSource) {
+            super(dataSource);
+        }
+
+        @Override
+        protected void doBegin(Object transaction, org.springframework.transaction.TransactionDefinition definition) {
+            Runnable hook = beforeNextBegin;
+            beforeNextBegin = null;
+            if (hook != null) {
+                hook.run();
+            }
+            super.doBegin(transaction, definition);
+        }
+    }
+
     private final MovingClock clock = new MovingClock();
     private JdbcClient jdbc;
-    private DataSourceTransactionManager manager;
+    private HookedManager manager;
     private AccountService accounts;
     private TransactionService transactions;
     private TransferService transfers;
@@ -100,7 +119,7 @@ class BudgetServiceTest {
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
-        manager = new DataSourceTransactionManager(dataSource);
+        manager = new HookedManager(dataSource);
         accounts = new AccountService(jdbc, clock);
         transactions = new TransactionService(jdbc, clock, manager);
         transfers = new TransferService(jdbc, clock, manager);
@@ -269,6 +288,50 @@ class BudgetServiceTest {
         refuse(Reason.ARCHIVED, () -> budgets.set(archived, 40000, "EUR"));
         refuse(Reason.BUSINESS_ONLY, () -> budgets.set(businessCosts, 40000, "EUR"));
         assertThat(rows()).isZero();
+    }
+
+    @Test
+    void aCategoryArchivedBetweenTheCheckAndTheWriteStopsTheBudgetAndStoresNothing() {
+        long pets = categories.add("Pets", Scope.PRIVATE).id();
+        manager.beforeNextBegin = () -> jdbc.sql("update category set archived = 1 where id = ?").param(pets).update();
+
+        refuse(Reason.ARCHIVED, () -> budgets.set(pets, 5000, "EUR"));
+
+        assertThat(budgets.steps(pets)).isEmpty();
+    }
+
+    @Test
+    void theGuardedWriteStoresARowOnlyForAnActivePrivateOrBothScopeCategory() {
+        String now = "2026-11-10T12:00:00Z";
+        assertThat(BudgetRows.putIfActive(jdbc, groceries, month("2026-11"), 100, now)).isEqualTo(1);
+        assertThat(BudgetRows.putIfActive(jdbc, groceries, month("2026-11"), 200, now)).as("replaces the row of the month").isEqualTo(1);
+        assertThat(budgets.steps(groceries)).containsExactly(new Step(month("2026-11"), 200L));
+        assertThat(BudgetRows.putIfActive(jdbc, businessCosts, month("2026-11"), 100, now)).isZero();
+        jdbc.sql("update category set archived = 1 where id = ?").param(shopping).update();
+        assertThat(BudgetRows.putIfActive(jdbc, shopping, month("2026-11"), 100, now)).isZero();
+        assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
+    void mergingRewritesOnlyTheMonthsWhoseLimitChanged() {
+        clock.set("2026-09-02");
+        budgets.set(groceries, 40000, "EUR");
+        clock.set("2026-11-02");
+        budgets.set(groceries, 30000, "EUR");
+        clock.set("2026-10-02");
+        budgets.set(shopping, 10000, "EUR");
+        jdbc.sql("update budget set set_at = 'untouched'").update();
+
+        categories.merge(shopping, groceries);
+
+        assertThat(jdbc.sql("select from_month || '=' || set_at from budget where category_id = ? order by from_month").param(groceries)
+                .query(String.class).list()).as("2026-09 is the same, 2026-10 is new, 2026-11 changed")
+                .satisfies(list -> {
+                    assertThat(list.get(0)).isEqualTo("2026-09=untouched");
+                    assertThat(list.get(1)).startsWith("2026-10=2026-");
+                    assertThat(list.get(2)).startsWith("2026-11=2026-");
+                });
+        assertThat(budgets.steps(groceries)).extracting(Step::limitCents).containsExactly(40000L, 50000L, 40000L);
     }
 
     @Test

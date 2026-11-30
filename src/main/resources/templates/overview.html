@@ -36,7 +36,7 @@
       <ul class="list">
         <li th:each="row : ${budgetAttention}">
           <span th:text="#{overview.budgets.row(${row.name}, ${row.spent}, ${row.limit})}"></span>
-          <span th:if="${row.over}" class="pending" th:text="#{budgets.state.over}"></span>
+          <span th:if="${row.hasState()}" class="pending budget-state" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')" th:text="#{${row.stateKey}}"></span>
         </li>
       </ul>
       <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>

@@ -8,6 +8,9 @@
   --accent-fg: #ffffff;
   --danger: #b3261e;
   --owed: #8a4b00;
+  --incoming: #1b7a3a;
+  --surface: #f5f7f9;
+  --danger-bg: #fdecea;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +23,9 @@
     --accent-fg: #0b1220;
     --danger: #ff8a80;
     --owed: #ffb870;
+    --incoming: #6fd08c;
+    --surface: #1c2227;
+    --danger-bg: #3a1d1b;
   }
 }
 
@@ -33,7 +39,7 @@ body {
 }
 
 main {
-  max-width: 40rem;
+  max-width: 44rem;
   margin: 0 auto;
   padding: 1rem;
   overflow-wrap: anywhere;
@@ -43,20 +49,53 @@ a { color: var(--accent); }
 
 .muted { color: var(--muted); }
 
-.nav { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.nav { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 1rem; padding: 0 0 0.5rem; border-bottom: 1px solid var(--line); }
+.nav a { padding: 0.5rem 0.75rem; border-radius: 0.375rem; border-bottom: 3px solid transparent; color: var(--fg); text-decoration: none; }
+.nav a:hover { background: var(--surface); }
+/* The current page: a thick rule under it and a boxed background, so it does not depend on colour (issue #78). The weight stays equal, else a label breaks in its cell at 360 px. */
+.nav a[aria-current="page"] { border-bottom-color: var(--accent); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+@media (max-width: 30rem) {
+  /* Six tap targets in a grid of three: no horizontal scrolling at 360 px, no script. */
+  .nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .nav a { text-align: center; padding: 0.625rem 0.25rem; }
+}
+
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.125rem; margin: 1.5rem 0 0.5rem; }
+h3 { font-size: 1rem; margin: 1rem 0 0.25rem; color: var(--muted); }
+.section-title { border-bottom: 1px solid var(--line); padding-bottom: 0.25rem; }
+.footer { margin-top: 2rem; padding-top: 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
+.footer p { margin: 0; }
 
 .list { list-style: none; margin: 0; padding: 0; }
-.list li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.list li { padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
 .list .balance { display: block; }
 
+.amount { font-variant-numeric: tabular-nums; }
 .amount.owed { color: var(--owed); }
+/* Money coming in is shown in its own colour; the figure itself has no extra sign, outgoing money keeps its minus (issue #78). */
+.amount.incoming { color: var(--incoming); }
+.transactions li { border-left: 3px solid transparent; padding-left: 0.5rem; }
+.transactions li.incoming { border-left-color: var(--incoming); }
+/* The age of a figure: one short phrase, the details open on tap or hover. */
+details.age { display: inline-block; vertical-align: top; max-width: 100%; }
+details.age summary { cursor: pointer; display: inline-block; list-style: none; text-decoration: underline dotted; }
+/* An age the bank did not give (it is the fetch time): marked by a star next to the phrase, the note itself opens on tap or hover. */
+details.age.fetched summary::after { content: " * \25BE"; }
+details.age summary::-webkit-details-marker { display: none; }
+details.age[open] { display: block; }
+details.age[open] > span { display: block; margin-top: 0.125rem; font-size: 0.875rem; }
+details.age summary::after { content: " \25BE"; }
 
-label { display: block; font-weight: 600; }
+label { display: block; font-weight: 600; margin-top: 0.75rem; }
+label.check { margin-top: 0.5rem; }
 input, select { width: 100%; font: inherit; padding: 0.5rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 0.25rem; }
 
 button, .button {
   display: inline-block;
+  min-height: 2.5rem;
   font: inherit;
+  font-weight: 600;
   padding: 0.5rem 1rem;
   border: 0;
   border-radius: 0.25rem;
@@ -66,15 +105,19 @@ button, .button {
   cursor: pointer;
 }
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
-button.link { background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+/* A destructive action: filled red, never mistaken for the primary blue or the outlined secondary. */
+button.danger { background: var(--danger); color: var(--bg); border: 1px solid var(--danger); font-weight: 600; }
+button.link { background: none; color: var(--accent); padding: 0; min-height: 0; font-weight: 400; text-decoration: underline; }
+button:focus-visible, .button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 form.inline { display: inline; }
 .actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
 
-.error { color: var(--danger); font-weight: 600; }
-.notice { border: 1px solid var(--line); padding: 0.5rem; border-radius: 0.25rem; }
-.notice.warning { border-color: var(--danger); font-weight: 600; }
+/* One message style: error, notice and warning share the box; the kind differs by border and weight, and a word where there is one. */
+.error, .notice { border: 1px solid var(--line); background: var(--surface); padding: 0.5rem 0.75rem; border-radius: 0.375rem; margin: 0.75rem 0; }
+.error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+.notice.warning { border-color: var(--danger); border-left-width: 4px; font-weight: 600; }
+input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline; }
 .transactions .meta { grid-column: 1 / -1; font-size: 0.875rem; }
@@ -111,13 +154,16 @@ ul.attention li:not(:last-child)::after { content: ","; }
 /* The two headline numbers (issue #19): side by side, also at 360 px; a long amount wraps inside its own column. */
 .headlines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 1rem 0; }
 .headlines.single { grid-template-columns: minmax(0, 1fr); }
-.headline { border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem; min-width: 0; }
-.headline-title { font-size: 1rem; margin: 0 0 0.25rem; }
+.headline { border: 1px solid var(--line); background: var(--surface); border-radius: 0.5rem; padding: 0.75rem; min-width: 0; }
+.headline:has(.negative) { border: 2px solid var(--danger); background: var(--danger-bg); }
+.headline-title { font-size: 1rem; margin: 0 0 0.25rem; color: var(--muted); }
 .headline-amount { font-size: clamp(1rem, 4.8vw, 2.25rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
 .headline-amount a { text-decoration: none; }
 .headline-amount.negative, .buildup-total .negative { color: var(--danger); }
-.headline-negative { margin: 0; font-weight: 600; color: var(--danger); }
+.headline-negative { margin: 0; font-weight: 700; color: var(--danger); }
+.headline-negative::before { content: "\26A0\FE0E "; }
 .headline-age { margin: 0 0 0.5rem; font-size: 0.875rem; }
+details.age.headline-age { display: block; }
 .headline-hidden { margin: 0 0 0.5rem; }
 .headline-stale .stale-parts { margin: 0.25rem 0 0; padding-left: 1.25rem; font-weight: 400; }
 .headline-stale > div { margin-top: 0.25rem; font-size: 0.875rem; }
@@ -125,6 +171,7 @@ ul.attention li:not(:last-child)::after { content: ","; }
 @media (max-width: 30rem) {
   .headlines { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
   .headline { padding: 0.5rem; }
+  main { padding: 0.75rem; }
 }
 .buildup .balance { display: block; }
 .list.nested { margin-left: 1rem; }
@@ -139,3 +186,6 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .fixed-costs li > .fixed-cost-flag { margin: 0.5rem 0; }
 .fixed-costs-glance details > summary { cursor: pointer; font-weight: 600; }
 .fixed-costs-glance details > summary::marker { color: var(--accent, currentColor); }
+
+/* Sync now sits with the accounts it acts on (issue #78). */
+form.sync { margin: 0.5rem 0; }

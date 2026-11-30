@@ -70,6 +70,45 @@ class GuardTest {
     }
 
     @Test
+    void everyPageTakesItsHeadItsNavigationAndItsFooterFromTheSharedFragments() throws IOException {
+        // Issue #78: one layout for every page. A page that writes its own head or navigation drifts from the others.
+        List<String> found = new ArrayList<>();
+        for (Path file : files(TEMPLATES)) {
+            if (file.getFileName().toString().equals("fragments.html")) {
+                continue;
+            }
+            String html = Files.readString(file);
+            for (String needed : List.of("fragments :: pageHead(", "fragments :: nav(", "fragments :: footer")) {
+                if (!html.contains(needed)) {
+                    found.add(file + ": does not use " + needed);
+                }
+            }
+        }
+        assertThat(found).as("pages that do not use the shared layout").isEmpty();
+    }
+
+    @Test
+    void noTemplateHoldsAScriptAndFragmentsHoldExactlyOneNav() throws IOException {
+        // Issue #78: no JavaScript at all. Thymeleaf's "nav" selector also picks every other <nav>, so there must be only one.
+        List<String> found = new ArrayList<>();
+        for (Path file : files(TEMPLATES)) {
+            String html = Files.readString(file);
+            if (html.toLowerCase().contains("<script")) {
+                found.add(file + ": holds a script");
+            }
+        }
+        assertThat(found).as("scripts in templates").isEmpty();
+        String fragments = Files.readString(TEMPLATES.resolve("fragments.html"));
+        assertThat(fragments.split("<nav\\b", -1).length - 1).as("<nav> elements in fragments.html").isEqualTo(1);
+    }
+
+    @Test
+    void theStylesheetKeepsItsDarkModeAndTabularFigures() throws IOException {
+        String css = Files.readString(STATIC.resolve("app.css"));
+        assertThat(css).contains("prefers-color-scheme: dark").contains("font-variant-numeric: tabular-nums");
+    }
+
+    @Test
     void everyMessageKeyUsedInATemplateExists() throws IOException {
         Properties messages = new Properties();
         try (var in = Files.newBufferedReader(MAIN.resolve("resources/messages.properties"))) {

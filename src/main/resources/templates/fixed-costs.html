@@ -1,15 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{fixedcosts.title}"></title>
-  <link rel="stylesheet" th:href="@{/app.css}">
 </head>
 <body>
   <main>
-    <nav th:replace="~{fragments :: nav}"></nav>
+    <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
     <h1 th:text="#{fixedcosts.title}"></h1>
     <p class="muted" th:text="#{fixedcosts.intro}"></p>
     <p class="muted"><span th:text="#{fixedcosts.hint}"></span> <a th:href="@{/reservations}" th:text="#{fixedcosts.toReservations}"></a></p>
@@ -75,6 +71,7 @@
         </li>
       </ul>
     </details>
+    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
 </body>
 </html>

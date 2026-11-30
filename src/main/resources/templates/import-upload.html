@@ -1,15 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{import.title}"></title>
-  <link rel="stylesheet" th:href="@{/app.css}">
 </head>
 <body>
   <main>
-    <nav th:replace="~{fragments :: nav}"></nav>
+    <nav th:replace="~{fragments :: nav('accounts')}"></nav>
     <h1 th:text="#{import.title}"></h1>
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -24,6 +20,7 @@
         <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
       </p>
     </form>
+    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
 </body>
 </html>

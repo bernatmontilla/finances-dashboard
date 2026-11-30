@@ -17,7 +17,13 @@ public class CategoryException extends RuntimeException {
         TEXT_TOO_LONG,
         IBAN_INVALID,
         UNKNOWN_ACCOUNT,
-        UNKNOWN_CATEGORY
+        UNKNOWN_CATEGORY,
+        /** A rule offered from a correction whose counterparty text is too general to match only that counterparty (issue #92). */
+        TOO_BROAD,
+        /** A rule offered from a correction that no longer matches the transaction it was made from (issue #92). */
+        NOT_MATCHING_SOURCE,
+        /** Leaving a transaction out of the review inbox that is pending or already has a category (issue #92). */
+        NOT_SKIPPABLE
     }
 
     private final Reason reason;

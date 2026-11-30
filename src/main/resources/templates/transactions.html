@@ -76,6 +76,7 @@
           </th:block>
         </p>
       </section>
+      <p th:if="${form.category == 'none'}" class="review-link"><a th:href="@{/review}" th:text="#{review.link}"></a></p>
       <th:block th:replace="~{fragments :: transactions(${transactions}, true)}"></th:block>
     </th:block>
     <section th:unless="${groups.empty}">

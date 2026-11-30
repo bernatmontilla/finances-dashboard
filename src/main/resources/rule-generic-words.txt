@@ -1,0 +1,15 @@
+# Generic words that payment terminals and banks put in front of a name (issue #92). A rule offered after a correction must keep
+# at least 3 letters that are not one of these. One lower-case word per line; generic words only, never the name of a company.
+pin
+pinbetaling
+betaalautomaat
+terminal
+pos
+payment
+betaling
+card
+kaart
+sepa
+incasso
+overboeking
+ideal

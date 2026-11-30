@@ -276,4 +276,59 @@ class TransactionSearchTest {
         assertThat(after.shownDescription()).isEqualTo("changed text");
         assertThat(transactions.search(text("birthday"), 0).items()).isEmpty();
     }
+
+    // ----- the review inbox (issue #92)
+
+    private long idOf(String reference) {
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    @Test
+    void theReviewInboxHoldsExactlyTheBookedRowsWithoutAHandChoiceASkipMarkOrARuleCategoryNewestFirst() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "oldest", "I1"),
+                booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "newest", "I2"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "hand", "I3"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "rule", "I4"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "skipped", "I5"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "middle", "I6"));
+        deliver(business, booked(LocalDate.of(2026, 10, 2), 500, "Example Client BV", "other account", "I7"));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 10, 3), null, -100, "EUR",
+                "Corner Grocery", null, "pending", TransactionStatus.PENDING, null, "raw")));
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, 1, '2026-11-01T10:00:00Z')").param(idOf("I3")).update();
+        jdbc.sql("update transactions set rule_category_id = 1, rules_checked = 1 where id = ?").param(idOf("I4")).update();
+        jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) values (?, '2026-11-01T10:00:00Z')").param(idOf("I5")).update();
+
+        TransactionPage inbox = transactions.reviewInbox(0);
+
+        assertThat(inbox.items()).extracting(Transaction::shownDescription).containsExactly("newest", "other account", "middle", "oldest");
+        assertThat(inbox.hasNext()).isFalse();
+        assertThat(transactions.reviewInboxCount()).isEqualTo(4);
+    }
+
+    @Test
+    void theReviewInboxPagesAtThePageSizeAndTheCountIsTheWholeInbox() {
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            rows.add(booked(LocalDate.of(2026, 9, 1).plusDays(i % 20), -100 - i, "Corner Grocery", "row " + i, "P" + i));
+        }
+        deliver(everyday, rows.toArray(DeliveredTransaction[]::new));
+
+        TransactionPage first = transactions.reviewInbox(0);
+        TransactionPage second = transactions.reviewInbox(1);
+
+        assertThat(first.items()).hasSize(50);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(second.items()).hasSize(1);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(second.hasPrevious()).isTrue();
+        assertThat(transactions.reviewInbox(-3).page()).isZero();
+        assertThat(transactions.reviewInboxCount()).isEqualTo(51);
+    }
+
+    @Test
+    void anEmptyReviewInboxHasNoRowsAndCountsZero() {
+        assertThat(transactions.reviewInbox(0).items()).isEmpty();
+        assertThat(transactions.reviewInboxCount()).isZero();
+    }
 }

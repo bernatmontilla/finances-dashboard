@@ -28,6 +28,9 @@
     <p th:if="${fixedCostFlags gt 0}" class="notice" id="fixed-cost-flags">
       <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsFlags(${fixedCostFlags})}"></a>
     </p>
+    <p th:if="${reviewInbox gt 0}" class="notice" id="review-inbox">
+      <a th:href="@{/review}" th:text="#{overview.reviewInbox(${reviewInbox})}"></a>
+    </p>
     <section th:each="group : ${fixedCostsComing}" class="fixed-costs-glance" th:id="${'fixed-costs-' + group.slug}">
       <details>
         <summary th:text="#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}"></summary>

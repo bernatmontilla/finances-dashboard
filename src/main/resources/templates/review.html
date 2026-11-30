@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{review.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+    <h1 th:text="#{review.title}"></h1>
+    <p class="muted" th:text="#{review.intro}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${caught != null}" id="caught" class="notice" role="status" th:text="#{review.caught(${caught})}"></p>
+    <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer})}"></div></th:block>
+
+    <p th:if="${rows.empty and !hasPrevious}" th:text="#{review.empty}"></p>
+    <p th:if="${rows.empty and hasPrevious}" th:text="#{transactions.noMore}"></p>
+    <ul th:unless="${rows.empty}" class="list transactions review">
+      <li th:each="row : ${rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'">
+        <span class="meta muted">
+          <span th:text="${row.date}"></span>
+          <span th:text="${row.accountName}"></span>
+        </span>
+        <span class="who">
+          <a th:href="@{/transactions/{id}(id=${row.id})}">
+            <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
+            <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+          </a>
+          <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
+        </span>
+        <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+        <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">
+          <input type="hidden" name="page" th:value="${page}">
+          <select name="category" required th:aria-label="#{review.choose}">
+            <option value="" th:text="#{transaction.category.placeholder}"></option>
+            <option th:each="o : ${row.options}" th:value="${o.id}" th:text="${o.name}"></option>
+          </select>
+          <button type="submit" th:text="#{review.set}"></button>
+        </form>
+        <form method="post" th:action="@{/review/{id}/skip(id=${row.id})}" class="skip">
+          <input type="hidden" name="page" th:value="${page}">
+          <button type="submit" class="secondary" th:text="#{review.skip}"></button>
+        </form>
+      </li>
+    </ul>
+    <p th:if="${hasPrevious or hasNext}" class="pager">
+      <a th:if="${hasPrevious}" th:href="${newerHref}" th:text="#{transactions.newer}"></a>
+      <a th:if="${hasNext}" th:href="${olderHref}" th:text="#{transactions.older}"></a>
+    </p>
+    <p><a th:href="@{/categories}" th:text="#{review.back}"></a></p>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

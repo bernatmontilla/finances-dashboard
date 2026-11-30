@@ -17,11 +17,9 @@
       <p th:if="${group.reserved != null}"><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
       <p th:if="${group.noNumber}" class="notice" th:text="#{reservation.noBusinessNumber}"></p>
       <p th:unless="${group.hasOpen()}" class="muted" th:text="#{reservations.noneOpen}"></p>
-      <ul class="list reservations" th:if="${group.hasOpen()}">
+      <ul class="list reservations rows" th:if="${group.hasOpen()}">
         <li th:each="row : ${group.open}" th:id="${'reservation-' + row.id}">
-          <span th:replace="~{fragments :: reservationDue(${row})}"></span>
-          <span class="muted" th:if="${row.hasPerMonth()}" th:text="#{reservation.perMonth(${row.perMonth})}"></span>
-          <span class="muted" th:unless="${row.hasPerMonth()}" th:text="#{reservation.isDue}"></span>
+          <th:block th:replace="~{fragments :: reservationDue(${row}, true)}"></th:block>
           <span class="actions">
             <a th:href="@{/reservations/{id}/edit(id=${row.id})}" th:text="#{reservation.edit}"></a>
             <a th:href="@{/reservations/{id}/close(id=${row.id})}" th:text="#{reservation.closeAgainst}"></a>
@@ -33,21 +31,25 @@
       </ul>
       <th:block th:if="${group.hasClosed()}">
         <h3 th:text="#{reservations.closed}"></h3>
-        <ul class="list reservations closed">
+        <ul class="list reservations closed rows">
           <li th:each="row : ${group.closed}" th:id="${'reservation-' + row.id}">
-            <strong th:text="${row.name}"></strong>
-            <span class="muted" th:text="#{reservation.due(${row.dueDate})}"></span>
-            <span th:if="${row.yearly}" class="muted" th:text="#{reservation.yearly.mark}"></span>
-            <span class="amount" th:text="${row.amount}"></span>
-            <span class="muted" th:text="#{reservation.closedOn(${row.closedOn})}"></span>
-            <span class="balance" th:if="${row.hasPayment()}">
-              <span class="muted" th:text="#{reservation.paid(${row.payment.paid}, ${row.payment.date}, ${row.payment.account})}"></span>
-              <strong th:if="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}(${row.difference})}"></strong>
-              <strong th:unless="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}}"></strong>
+            <span class="row-name" th:text="${row.name}"></span>
+            <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
+            <span class="row-detail">
+              <span th:text="#{reservation.due(${row.dueDate})}"></span>
+              <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
+              <span th:text="#{reservation.closedOn(${row.closedOn})}"></span>
+              <span class="payment" th:if="${row.hasPayment()}">
+                <span th:text="#{reservation.paid(${row.payment.paid}, ${row.payment.date}, ${row.payment.account})}"></span>
+                <strong th:if="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}(${row.difference})}"></strong>
+                <strong th:unless="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}}"></strong>
+              </span>
             </span>
-            <form method="post" th:action="@{/reservations/{id}/reopen(id=${row.id})}" class="inline">
-              <button type="submit" class="link" th:text="#{reservation.reopen}"></button>
-            </form>
+            <span class="actions">
+              <form method="post" th:action="@{/reservations/{id}/reopen(id=${row.id})}" class="inline">
+                <button type="submit" class="link" th:text="#{reservation.reopen}"></button>
+              </form>
+            </span>
           </li>
         </ul>
       </th:block>

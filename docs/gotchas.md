@@ -110,6 +110,11 @@ mention the test here.
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).
 
+- Transaction search (#84): the filter is `TransactionFilter` and its `where` is `TransactionService.where` only, shared by the page and the
+  totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
+  booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
+  A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only (#135).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

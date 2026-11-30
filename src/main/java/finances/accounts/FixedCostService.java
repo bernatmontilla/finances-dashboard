@@ -207,6 +207,16 @@ public class FixedCostService {
         return new FixedCostMonth(cost, status, expected, next, overdue, payment, byHand);
     }
 
+    /** The fixed cost and month this transaction was matched to, if any (issue #84), for its page. Read only: a match is written by {@link #matchPayments} only. */
+    public Optional<MatchedFixedCost> matchOf(long transactionId) {
+        return jdbc.sql("""
+                        select f.id, f.name, m.month from fixed_cost_match m join fixed_cost f on f.id = m.fixed_cost_id
+                        where m.transaction_id = ?""")
+                .param(transactionId)
+                .query((rs, row) -> new MatchedFixedCost(rs.getLong("id"), rs.getString("name"), YearMonth.parse(rs.getString("month"))))
+                .optional();
+    }
+
     private Set<Long> idsOfMonth(String table, YearMonth month) {
         return new HashSet<>(jdbc.sql("select fixed_cost_id from " + table + " where month = ?").param(month.toString())
                 .query(Long.class).list());

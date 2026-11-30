@@ -125,7 +125,7 @@
   </span>
 
   <!-- One fixed cost: what it is, where it stands this month (a word, never a colour alone) and what can be done with it. -->
-  <li th:fragment="fixedCost(row)">
+  <li th:fragment="fixedCost(row)" th:id="${'fixed-cost-' + row.id}">
     <strong class="fc-name" th:text="${row.name}"></strong>
     <span class="amount fc-amount" th:text="#{fixedcosts.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
     <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
@@ -191,7 +191,7 @@
     </span>
   </li>
 
-  <th:block th:fragment="transactions(view, showAccount, path)">
+  <th:block th:fragment="transactions(view, showAccount)">
     <p th:if="${view.empty and !view.hasPrevious}" th:text="#{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
@@ -203,8 +203,10 @@
           <span th:if="${row.noLongerReported}" class="pending" th:text="#{transactions.noLongerReported}"></span>
         </span>
         <span class="who">
-          <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
-          <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+          <a th:href="@{/transactions/{id}(id=${row.id})}">
+            <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
+            <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+          </a>
           <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
           <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
           <details th:if="${row.hasDelivered()}" class="as-delivered">
@@ -217,8 +219,8 @@
       </li>
     </ul>
     <p th:if="${view.hasPrevious or view.hasNext}" class="pager">
-      <a th:if="${view.hasPrevious}" th:href="@{${path}(page=${view.previous})}" th:text="#{transactions.newer}"></a>
-      <a th:if="${view.hasNext}" th:href="@{${path}(page=${view.next})}" th:text="#{transactions.older}"></a>
+      <a th:if="${view.hasPrevious}" th:href="${view.newerHref}" th:text="#{transactions.newer}"></a>
+      <a th:if="${view.hasNext}" th:href="${view.olderHref}" th:text="#{transactions.older}"></a>
     </p>
   </th:block>
 </body>

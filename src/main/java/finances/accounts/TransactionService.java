@@ -353,7 +353,94 @@ public class TransactionService {
 
     /** The same, across all accounts, archived ones included: their history is kept. */
     public TransactionPage all(int page) {
-        return page("", List.of(), page);
+        return search(TransactionFilter.none(), page);
+    }
+
+    /**
+     * The transactions that match the filter, newest booking date first, one page. Everything runs in the database with the
+     * values bound as parameters: nothing is loaded that is not on the page.
+     */
+    public TransactionPage search(TransactionFilter filter, int page) {
+        Where where = where(filter);
+        return page(where.sql(), where.params(), page);
+    }
+
+    /** What the filtered set comes to, worked out by the database (issue #84). Only booked transactions are added. */
+    public TransactionTotals totals(TransactionFilter filter) {
+        Where where = where(filter);
+        return jdbc.sql("""
+                        select count(*) as n,
+                               coalesce(sum(case when t.status = 'pending' then 1 else 0 end), 0) as pending,
+                               coalesce(sum(case when t.status = 'booked' and t.amount_cents > 0 then t.amount_cents else 0 end), 0) as incoming,
+                               coalesce(sum(case when t.status = 'booked' and t.amount_cents < 0 then t.amount_cents else 0 end), 0) as outgoing
+                        from transactions t
+                        join account a on a.id = t.account_id
+                        """ + where.sql())
+                .params(where.params())
+                .query((rs, row) -> new TransactionTotals(rs.getLong("n"), rs.getLong("pending"), Money.eur(rs.getLong("incoming")),
+                        Money.eur(rs.getLong("outgoing"))))
+                .single();
+    }
+
+    /** The database's plan for the page query of a filter, for the test that says it uses an index and sorts nothing. */
+    List<String> queryPlan(TransactionFilter filter) {
+        Where where = where(filter);
+        List<Object> params = new ArrayList<>(where.params());
+        params.add(PAGE_SIZE + 1);
+        params.add(0L);
+        return jdbc.sql("explain query plan " + SELECT + where.sql() + PAGE_ORDER)
+                .params(params)
+                .query((rs, row) -> rs.getString("detail"))
+                .list();
+    }
+
+    private record Where(String sql, List<Object> params) {
+    }
+
+    private static final String PAGE_ORDER = " order by t.booking_date desc, t.id desc limit ? offset ?";
+
+    /** The one {@code where} of the page and of the totals: every part of the filter bound as a parameter, never joined into the text. */
+    private static Where where(TransactionFilter filter) {
+        List<String> conditions = new ArrayList<>();
+        List<Object> params = new ArrayList<>();
+        if (filter.text() != null) {
+            String like = "%" + filter.text().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            conditions.add("(t.clean_counterparty like ? escape '\\' or t.clean_description like ? escape '\\'"
+                    + " or t.counterparty_name like ? escape '\\' or t.description like ? escape '\\')");
+            for (int i = 0; i < 4; i++) {
+                params.add(like);
+            }
+        }
+        if (filter.accountId() != null) {
+            conditions.add("t.account_id = ?");
+            params.add(filter.accountId());
+        }
+        if (filter.scope() != null) {
+            conditions.add("a.scope = ?");
+            params.add(filter.scope().code());
+        }
+        if (filter.from() != null) {
+            conditions.add("t.booking_date >= ?");
+            params.add(filter.from().toString());
+        }
+        if (filter.to() != null) {
+            conditions.add("t.booking_date <= ?");
+            params.add(filter.to().toString());
+        }
+        if (filter.direction() == TransactionFilter.Direction.IN) {
+            conditions.add("t.amount_cents > 0");
+        } else if (filter.direction() == TransactionFilter.Direction.OUT) {
+            conditions.add("t.amount_cents < 0");
+        }
+        if (filter.minCents() != null) {
+            conditions.add("abs(t.amount_cents) >= ?");
+            params.add(filter.minCents());
+        }
+        if (filter.maxCents() != null) {
+            conditions.add("abs(t.amount_cents) <= ?");
+            params.add(filter.maxCents());
+        }
+        return new Where(conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions), params);
     }
 
     private TransactionPage page(String where, List<Object> filter, int page) {
@@ -361,7 +448,7 @@ public class TransactionService {
         List<Object> params = new ArrayList<>(filter);
         params.add(PAGE_SIZE + 1);
         params.add((long) number * PAGE_SIZE);
-        List<Transaction> rows = jdbc.sql(SELECT + where + " order by t.booking_date desc, t.id desc limit ? offset ?")
+        List<Transaction> rows = jdbc.sql(SELECT + where + PAGE_ORDER)
                 .params(params)
                 .query((rs, row) -> transaction(rs))
                 .list();

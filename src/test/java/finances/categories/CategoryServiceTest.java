@@ -1313,4 +1313,80 @@ class CategoryServiceTest {
         assertThat(everything).doesNotContain("SecretSplitShop", "SecretSplitCategory", "secretsplitwords", "SecretSplitNote", "987.65", "98765",
                 "500.55", "50055");
     }
+
+    // ----- a repaired cut-off counterparty name (#113)
+
+    /** Every table of what the owner entered, as text: it must not change when a name is repaired. */
+    private String ownerEntries() {
+        return String.join("\n",
+                jdbc.sql("select 'cat ' || transaction_id || ' ' || category_id from transaction_category order by 1").query(String.class).list())
+                + String.join("\n", jdbc.sql("select 'rule ' || id || ' ' || coalesce(counterparty, '') || ' ' || category_id from category_rule order by 1")
+                        .query(String.class).list())
+                + String.join("\n", jdbc.sql("select 'note ' || transaction_id || ' ' || note from transaction_note order by 1").query(String.class).list())
+                + String.join("\n", jdbc.sql("select 'split ' || transaction_id from transaction_split order by 1").query(String.class).list());
+    }
+
+    private void cutOffAndFull() {
+        deliver(everyday, booked(-1500, "Example Gy", "Membership", "C1"), booked(-1500, "Example Gym", "Membership", "C2"));
+    }
+
+    @Test
+    void aRuleOnTheLongNameAlsoCategorisesAnOlderRowWithoutACategoryThatWasCutOff() {
+        deliver(everyday, booked(-1500, "Example Gy", "Membership", "C1"));
+        categories.categoriseNew();
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        assertThat(categories.categoriseNew()).isZero();
+        assertThat(shown("C1")).isEqualTo("-|NONE");
+        deliver(everyday, booked(-1500, "Example Gym", "Membership", "C2"));
+        String before = ownerEntries();
+
+        assertThat(new CleaningService(jdbc, manager).rederive()).isEqualTo(1);
+        categories.categoriseNew();
+
+        assertThat(shown("C1")).isEqualTo("Eating out|RULE");
+        assertThat(ownerEntries()).isEqualTo(before);
+    }
+
+    @Test
+    void aRepairedRowThatAlreadyHadARuleCategoryKeepsIt() {
+        categories.addRule(byCounterparty("example gy", groceries));
+        cutOffAndFull();
+        categories.categoriseNew();
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        assertThat(shown("C1")).isEqualTo("Groceries|RULE");
+
+        new CleaningService(jdbc, manager).rederive();
+        categories.categoriseNew();
+
+        assertThat(shown("C1")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void aRepairedRowWithAHandChoiceKeepsItAndIsNotCheckedAgain() {
+        cutOffAndFull();
+        categories.categoriseNew();
+        categories.setHand(txId("C1"), groceries);
+        String before = ownerEntries();
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(shown("C1")).isEqualTo("Groceries|HAND");
+        assertThat(jdbc.sql("select rules_checked from transactions where reference = 'C1'").query(Integer.class).single()).isEqualTo(1);
+        assertThat(ownerEntries()).isEqualTo(before);
+    }
+
+    @Test
+    void aRepairedRowWithASplitIsNotCheckedAgain() {
+        cutOffAndFull();
+        categories.categoriseNew();
+        categories.setSplit(txId("C1"), List.of(part(groceries, "10.00"), part(eatingOut, "")));
+        String before = ownerEntries();
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(jdbc.sql("select rules_checked from transactions where reference = 'C1'").query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'C1'").query(String.class).single())
+                .isEqualTo("Example Gym");
+        assertThat(ownerEntries()).isEqualTo(before);
+    }
 }

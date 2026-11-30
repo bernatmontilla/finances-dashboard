@@ -123,6 +123,9 @@ mention the test here.
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).
 
+- Cut-off counterparty names (#113): `CleaningService.repairTruncated()` (run at the end of `rederive()`) sets `clean_counterparty` to the one longer name seen for the same
+  clean IBAN, decided by the pure `TruncatedNames`; it starts from `CleanText.derive` again, never from the stored name, so a repair never feeds itself and is undone when its
+  evidence goes. Its only side effect outside `clean_counterparty` is `rules_checked = 0` on a row without any category (`docs/decisions/113-truncated-counterparty-names.md`).
 - Transaction search (#84): the filter is `TransactionFilter` and its `where` is `TransactionService.where` only, shared by the page and the
   totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
   booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".

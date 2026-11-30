@@ -37,7 +37,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * The one place the categories, the rules and a category set by hand are written (issue #88,
  * docs/decisions/88-categories-and-rules.md), and the only writer of the {@code rule_*} columns of {@code transactions}. A delivery never
- * writes any of it (hard rule 10). A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
+ * writes any of it (hard rule 10). One exception, to the check flag only: when a cut-off counterparty name is completed (#113),
+ * {@code CleaningService} sets {@code rules_checked = 0} on a row that has no rule category, no hand choice and no split, so that
+ * {@link #categoriseNew} looks at it again; it never writes a category, a rule id or anything the owner entered. A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
  * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
  * in its own short one, so a small machine never holds a long writer. Methods that write rules or run a pass share one lock, so a pass sees
  * one set of rules. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).

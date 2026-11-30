@@ -147,6 +147,49 @@ class FixedCostServiceTest {
                 .containsExactlyInAnyOrder(Status.STILL_TO_COME, Status.PAUSED, Status.ENDED);
     }
 
+    // ----- the charges still to come (issue #122)
+
+    @Test
+    void chargesToComeListsEveryChargeStillToComeByDateWithTheStatusRulesOfThisMonth() {
+        clock.set(date("2026-06-10"));
+        FixedCost paid = add("Example Energy", Scope.PRIVATE, "80.00", Rhythm.MONTHLY, "2026-01-20");
+        FixedCost skipped = add("Example Telecom", Scope.PRIVATE, "25.00", Rhythm.MONTHLY, "2026-01-21");
+        FixedCost paused = add("Example Gym", Scope.PRIVATE, "30.00", Rhythm.MONTHLY, "2026-01-22");
+        FixedCost late = add("Example Insurance", Scope.PRIVATE, "40.00", Rhythm.MONTHLY, "2026-01-05");
+        add("Example Landlord rent", Scope.PRIVATE, "900.00", Rhythm.YEARLY, "2025-08-15");
+        add("Business hosting", Scope.BUSINESS, "12.00", Rhythm.MONTHLY, "2026-01-25");
+        fixedCosts.tick(paid.id());
+        fixedCosts.skip(skipped.id(), java.time.YearMonth.of(2026, 6));
+        fixedCosts.pause(paused.id());
+
+        List<FixedCostMonth> coming = fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-10"), date("2026-09-30"));
+
+        assertThat(coming).as("June: Energy is ticked, Telecom skipped, Gym paused; Insurance is overdue; a tick or a skip is for one month")
+                .extracting(m -> m.expected().orElseThrow() + " " + m.cost().name()).containsExactly(
+                        "2026-06-05 Example Insurance", "2026-07-05 Example Insurance", "2026-07-20 Example Energy",
+                        "2026-07-21 Example Telecom", "2026-08-05 Example Insurance", "2026-08-15 Example Landlord rent",
+                        "2026-08-20 Example Energy", "2026-08-21 Example Telecom", "2026-09-05 Example Insurance",
+                        "2026-09-20 Example Energy", "2026-09-21 Example Telecom");
+        assertThat(coming.getFirst().cost().id()).isEqualTo(late.id());
+        assertThat(coming.getFirst().overdue()).as("unpaid and dated before today").isTrue();
+        assertThat(coming.get(1).overdue()).isFalse();
+    }
+
+    @Test
+    void chargesToComeStopsAtTheEndDateAndFollowsTheRhythm() {
+        clock.set(date("2026-06-10"));
+        FixedCost ends = add("Example Gym", Scope.PRIVATE, "30.00", Rhythm.MONTHLY, "2026-01-22");
+        fixedCosts.end(ends.id(), date("2026-07-31"));
+        add("Example Insurance", Scope.PRIVATE, "400.00", Rhythm.HALF_YEARLY, "2025-12-15");
+
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-10"), date("2026-12-31")))
+                .extracting(m -> m.expected().orElseThrow() + " " + m.cost().name())
+                .containsExactly("2026-06-15 Example Insurance", "2026-06-22 Example Gym", "2026-07-22 Example Gym",
+                        "2026-12-15 Example Insurance");
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-10"), date("2026-06-21")))
+                .extracting(m -> m.cost().name()).containsExactly("Example Insurance");
+    }
+
     // ----- this month, moving the clock
 
     @Test

@@ -131,6 +131,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .transactions details.as-delivered summary { cursor: pointer; padding: 0.5rem 0; }
 .transactions details.as-delivered[open] > span { display: block; overflow-wrap: anywhere; }
 .pending { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.375rem; }
+summary .pending { white-space: nowrap; }
 .pager { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
 .list .delivered { display: block; }
 .pager a { display: inline-block; padding: 0.5rem 0; }

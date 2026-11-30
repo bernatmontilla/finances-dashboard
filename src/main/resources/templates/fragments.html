@@ -12,7 +12,7 @@
 
   <!--
     The navigation: plain links, no script. The current page carries aria-current and a visible mark (never colour alone). It wraps into
-    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, settings or null.
+    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, forecast, settings or null.
   -->
   <nav th:fragment="nav(current)" class="nav" th:aria-label="#{nav.label}">
     <a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.overview}"></a>
@@ -23,6 +23,7 @@
     <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
     <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
     <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
+    <a th:href="@{/forecast}" th:attr="aria-current=${current == 'forecast'} ? 'page'" th:text="#{nav.forecast}"></a>
     <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
   </nav>
 
@@ -166,6 +167,33 @@
       <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
     </details>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
+  </div>
+
+  <!--
+    What a forecast rests on (issue #122, hard rule 9): the age of the oldest balance it starts from, the stale accounts among them and
+    why, and the age of the transactions its spending and dates rest on, with their own stale mark.
+  -->
+  <div th:fragment="forecastAge(headline, basis)" class="muted forecast-age">
+    <details th:if="${headline.shown()}" class="age muted headline-age" th:title="#{balance.asOf(${headline.oldest.date})}">
+      <summary><span th:text="#{forecast.age.label}"></span> <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
+      <span th:text="#{forecast.age.balances}"></span>
+      <span th:text="#{balance.asOf(${headline.oldest.date})}"></span>
+    </details>
+    <details th:if="${headline.shown() and headline.hasStale()}" class="stale headline-stale">
+      <summary th:text="#{stale.mark}"></summary>
+      <div>
+        <p th:text="#{forecast.stale.intro}"></p>
+        <ul class="stale-parts">
+          <li th:each="part : ${headline.stale}">
+            <strong th:if="${part.hasName()}" th:text="${part.name}"></strong>
+            <strong th:unless="${part.hasName()}" th:text="#{${part.nameKey}}"></strong>
+            <span th:if="${!part.stale.hasDetail()}" th:text="#{${part.stale.key}(${part.stale.arg})}"></span>
+            <span th:if="${part.stale.hasDetail()}" th:text="#{${part.stale.key}(#{${part.stale.detailKey}})}"></span>
+          </li>
+        </ul>
+      </div>
+    </details>
+    <th:block th:if="${basis != null}"><div th:replace="~{fragments :: budgetBasis(${basis})}"></div></th:block>
   </div>
 
   <!-- An open reservation (issue #20): its name, due date and what is reserved so far; the overdue flag is a word, not a colour. -->

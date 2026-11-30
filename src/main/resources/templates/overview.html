@@ -41,6 +41,13 @@
       </ul>
       <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>
     </div>
+    <div th:if="${forecastWarning != null}" class="notice warning" id="forecast-warning">
+      <p>
+        <a th:href="@{/forecast}" th:text="#{overview.forecast(${forecastWarning.lowest.amount}, ${forecastWarning.lowest.date})}"></a>
+        <span class="pending" th:text="${forecastWarning.lowest.negative} ? #{overview.forecast.negative} : #{overview.forecast.threshold(${forecastWarning.threshold})}"></span>
+      </p>
+      <div th:replace="~{fragments :: forecastAge(${forecastWarning.headline}, ${forecastWarning.basis})}"></div>
+    </div>
     <section th:each="group : ${fixedCostsComing}" class="fixed-costs-glance" th:id="${'fixed-costs-' + group.slug}">
       <details>
         <summary th:text="#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}"></summary>

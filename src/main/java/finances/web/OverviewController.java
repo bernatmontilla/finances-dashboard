@@ -11,6 +11,7 @@ import finances.accounts.TransactionService;
 import finances.categories.BudgetService;
 import finances.money.Freshness;
 import finances.sync.BankStatus;
+import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
 import java.util.List;
@@ -42,10 +43,11 @@ class OverviewController {
     private final FixedCostProposalService proposals;
     private final TransactionService transactions;
     private final BudgetService budgets;
+    private final ForecastService forecast;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets) {
+            FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -55,6 +57,7 @@ class OverviewController {
         this.proposals = proposals;
         this.transactions = transactions;
         this.budgets = budgets;
+        this.forecast = forecast;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -84,7 +87,13 @@ class OverviewController {
         List<AccountSummary> active = accounts.list(false);
         Map<Long, Freshness.Stale> stale = freshness.stale(active);
         Map<Long, BankBalanceInfo> banks = accounts.latestBankBalances();
-        model.addAttribute("headlines", HeadlineViews.headlines(headlines.headlines(active, stale), accounts.today(), accounts.zone(), banks));
+        HeadlineService.Headlines both = headlines.headlines(active, stale);
+        model.addAttribute("headlines", HeadlineViews.headlines(both, accounts.today(), accounts.zone(), banks));
+        // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
+        ForecastService.Estimate estimate = forecast.estimate(both);
+        model.addAttribute("forecastWarning", forecast.warns(estimate)
+                ? ForecastViews.page(forecast, estimate, accounts.zone(), accounts.today(), banks, ForecastViews.basis(estimate, accounts, freshness))
+                : null);
         model.addAttribute("reservationGroups", reservationGroups());
         // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top
         // below counts accounts in use only.

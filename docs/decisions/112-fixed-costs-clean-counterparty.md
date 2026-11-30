@@ -35,11 +35,23 @@ At read time (`proposals()`) the name keys of a stored proposal are its `name_ke
 transactions of its run, read in one query. So a fixed cost typed by hand with the delivered name hides a proposal stored under the
 clean name at once. No new column, no migration.
 
+Trade-off: a group's name keys include every delivered name, not only the clean one. If a delivered name is generic (a payment
+processor that several merchants share), a fixed cost or a rejection under that name hides every group that has a charge delivered
+under it. That is the price of keeping old owner entries working without rewriting them; the owner can still add the fixed cost by hand.
+
 ## Matching
 
 `windowCharges` stays the one place that says which transactions are a counterparty's. With an IBAN: the delivered or the clean IBAN
 equals it. Without: the delivered or the clean normalised name equals the cost's. An empty name never matches (it used to match rows
 without a name). Clean values count only when `clean_version` is not null.
+
+## Known limits (found in the own review)
+
+- A name-only rejection or fixed cost made from a proposal holds the clean name of that day. A later `CleanText.VERSION` that tidies the
+  name differently stops it matching the delivered and the new clean name; the proposal may show again. Nothing stored is lost. See #165.
+- The read-time check (`proposals()`) uses the names of the charges of the run; detection uses all charges of the look-back window. A
+  fixed cost typed by hand under a delivered name found only on an older charge hides the proposal at the next `detect()`.
+- A bank sync runs `matchPayments()` before the re-derive, so a charge matched only through its clean values is linked one sync late: #178.
 
 ## Left out
 

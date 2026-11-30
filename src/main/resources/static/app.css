@@ -120,7 +120,9 @@ form.inline { display: inline; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline; }
-.transactions .meta { grid-column: 1 / -1; font-size: 0.875rem; }
+.transactions li > .meta { grid-column: 1 / -1; font-size: 0.875rem; }
+/* The name comes first and the details below it are smaller (issue #108); the review inbox keeps its own order. */
+.transactions:not(.review) .who > :not(a) { font-size: 0.875rem; }
 .transactions .who { display: flex; flex-direction: column; min-width: 0; }
 .transactions .amount { text-align: right; white-space: nowrap; font-weight: 600; }
 .transactions .note { font-style: italic; }
@@ -182,11 +184,25 @@ details.age.headline-age { display: block; }
 .buildup-total { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 1.125rem; border-top: 2px solid var(--line); padding-top: 0.5rem; }
 .notcounted { opacity: 0.85; }
 
-.reservation-due { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+/* The standing of one reservation outside a list (the close page). */
+.reservation-due { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+
+/* The row layout of the list pages (issue #108): the name first, the amount at the right of that line, the details smaller and muted below;
+   actions, flags and opened details take the full width under them. A nested list (the charges of a proposal) is not a row. */
+ul.rows > li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 0 0.75rem; align-items: baseline; }
+ul.rows > li > .row-name { grid-column: 1; grid-row: 1; min-width: 0; font-weight: 600; }
+ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min-width: 0; }
+.row-amount .amount { white-space: nowrap; font-weight: 600; }
+/* Under the figure: what dates or qualifies it (age, type note, stale mark, rhythm), smaller, each on its own line. */
+.row-amount .rhythm, .row-amount .balance > span > :not(.amount), .row-amount > details { display: block; font-size: 0.875rem; }
+.row-amount details.age { display: block; }
+.row-detail { grid-column: 1 / -1; font-size: 0.875rem; color: var(--muted); min-width: 0; }
+.row-detail .pending { color: var(--fg); }
+.row-detail strong { color: var(--fg); }
+ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form { grid-column: 1 / -1; }
+ul.rows > li > .actions { margin-top: 0.25rem; }
 
 /* Fixed costs (issue #21): at phone width the name, the amount and the dates each sit on their own line, so the amount is easy to find. */
-.fixed-costs li > .fc-name, .fixed-costs li > .fc-amount, .fixed-costs li > .balance { display: block; }
-.fixed-costs li > .actions { margin-top: 0.25rem; }
 .fixed-costs li > .fixed-cost-flag { margin: 0.5rem 0; }
 .fixed-costs-glance details > summary { cursor: pointer; font-weight: 600; }
 .fixed-costs-glance details > summary::marker { color: var(--accent, currentColor); }

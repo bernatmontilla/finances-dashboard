@@ -151,27 +151,40 @@
   </div>
 
   <!-- An open reservation (issue #20): its name, due date and what is reserved so far; the overdue flag is a word, not a colour. -->
-  <span th:fragment="reservationDue(row)" class="reservation-due">
-    <strong th:text="${row.name}"></strong>
-    <span class="muted nowrap" th:text="#{reservation.due(${row.dueDate})}"></span>
-    <span th:if="${row.overdue}" class="pending" th:text="#{reservation.overdue}"></span>
-    <span th:if="${row.yearly}" class="muted" th:text="#{reservation.yearly.mark}"></span>
-    <span class="amount" th:text="#{reservation.reservedOf(${row.reserved}, ${row.amount})}"></span>
-  </span>
+  <!-- In a list row (issue #108) it is the name, the amount and the first line of details; `withSchedule` adds the amount to set aside per month (the reservations page). -->
+  <th:block th:fragment="reservationDue(row, withSchedule)">
+    <span class="row-name" th:text="${row.name}"></span>
+    <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
+    <span class="row-detail">
+      <span class="nowrap" th:text="#{reservation.due(${row.dueDate})}"></span>
+      <span th:if="${row.overdue}" class="pending" th:text="#{reservation.overdue}"></span>
+      <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
+      <span th:text="#{reservation.reservedOf(${row.reserved}, ${row.amount})}"></span>
+      <th:block th:if="${withSchedule}">
+        <span th:if="${row.hasPerMonth()}" th:text="#{reservation.perMonth(${row.perMonth})}"></span>
+        <span th:unless="${row.hasPerMonth()}" th:text="#{reservation.isDue}"></span>
+      </th:block>
+    </span>
+  </th:block>
 
   <!-- One fixed cost: what it is, where it stands this month (a word, never a colour alone) and what can be done with it. -->
   <li th:fragment="fixedCost(row)" th:id="${'fixed-cost-' + row.id}">
-    <strong class="fc-name" th:text="${row.name}"></strong>
-    <span class="amount fc-amount" th:text="#{fixedcosts.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
-    <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
-    <span class="muted" th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
-    <span class="balance">
-      <strong th:text="#{'fixedcosts.status.' + ${row.status}}"></strong>
-      <span class="muted nowrap" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
-      <span class="muted" th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOn}, ${row.paidAmount})}"></span>
-      <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
-      <span class="muted nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
-      <span class="muted nowrap" th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOn})}"></span>
+    <span class="row-name" th:text="${row.name}"></span>
+    <span class="row-amount">
+      <span class="amount" th:text="${row.amount}"></span>
+      <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+    </span>
+    <span class="row-detail">
+      <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+      <span th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
+      <span class="fc-status">
+        <strong th:text="#{'fixedcosts.status.' + ${row.status}}"></strong>
+        <span class="nowrap" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
+        <span th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOn}, ${row.paidAmount})}"></span>
+        <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+        <span class="nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
+        <span class="nowrap" th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOn})}"></span>
+      </span>
     </span>
     <div class="notice fixed-cost-flag" th:each="flag : ${row.flags}">
       <p th:if="${flag.priceChange()}" th:text="#{fixedcosts.flag.priceChange(${flag.charged}, ${row.amount}, ${flag.booked})}"></p>
@@ -231,17 +244,17 @@
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
       <li th:each="row : ${view.rows}" th:classappend="${row.hasRemovedExpense()} ? (${row.incoming and !row.hasTransfer()} ? 'incoming removed' : 'removed') : (${row.incoming and !row.hasTransfer()} ? 'incoming')">
-        <span class="meta muted">
-          <span th:text="${row.date}"></span>
-          <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
-          <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
-          <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
-        </span>
         <span class="who">
           <a th:href="@{/transactions/{id}(id=${row.id})}">
             <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
+          <span class="meta muted">
+            <span th:text="${row.date}"></span>
+            <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
+            <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
+            <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
+          </span>
           <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
           <span th:if="${row.hasTransfer()}" class="category transfer">
             <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"

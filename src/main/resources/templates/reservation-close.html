@@ -8,7 +8,7 @@
     <nav th:replace="~{fragments :: nav('reservations')}"></nav>
     <h1 th:text="#{reservation.close.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
-    <p><span th:replace="~{fragments :: reservationDue(${standing})}"></span></p>
+    <p class="reservation-due"><th:block th:replace="~{fragments :: reservationDue(${standing}, false)}"></th:block></p>
     <p class="muted" th:text="#{reservation.close.intro}"></p>
     <p th:if="${candidates.empty}" th:text="#{reservation.close.none}"></p>
     <form th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/close(id=${reservation.id})}">

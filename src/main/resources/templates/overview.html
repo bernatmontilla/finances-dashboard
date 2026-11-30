@@ -34,12 +34,14 @@
     <section th:each="group : ${fixedCostsComing}" class="fixed-costs-glance" th:id="${'fixed-costs-' + group.slug}">
       <details>
         <summary th:text="#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}"></summary>
-        <ul class="list">
+        <ul class="list rows">
           <li th:each="row : ${group.rows}">
-            <strong th:text="${row.name}"></strong>
-            <span class="amount" th:text="${row.amount}"></span>
-            <span class="muted nowrap" th:text="#{fixedcosts.expected(${row.expected})}"></span>
-            <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+            <span class="row-name" th:text="${row.name}"></span>
+            <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
+            <span class="row-detail">
+              <span class="nowrap" th:text="#{fixedcosts.expected(${row.expected})}"></span>
+              <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+            </span>
           </li>
         </ul>
         <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
@@ -51,8 +53,8 @@
       <h2><a th:href="@{/reservations}" th:text="#{overview.reservations(#{${group.labelKey}})}"></a></h2>
       <p><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
       <p th:if="${group.noNumber}" class="muted" th:text="#{reservation.noBusinessNumber}"></p>
-      <ul class="list">
-        <li th:each="row : ${group.open}"><span th:replace="~{fragments :: reservationDue(${row})}"></span></li>
+      <ul class="list rows">
+        <li th:each="row : ${group.open}"><th:block th:replace="~{fragments :: reservationDue(${row}, false)}"></th:block></li>
       </ul>
     </section>
     <h2 class="section-title" th:text="#{overview.accounts}"></h2>
@@ -68,12 +70,14 @@
     </th:block>
     <section th:each="group : ${groups}">
       <h3 th:text="#{${group.labelKey}}"></h3>
-      <ul class="list">
+      <ul class="list rows">
         <li th:each="row : ${group.rows}">
-          <a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a>
-          <span class="muted" th:text="#{${row.kindKey}}"></span>
-          <span th:replace="~{fragments :: balance(${row.balance}, ${row.debt})}"></span>
-          <th:block th:replace="~{fragments :: stale(${row.stale})}"></th:block>
+          <span class="row-name"><a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a></span>
+          <span class="row-amount">
+            <span th:replace="~{fragments :: balance(${row.balance}, ${row.debt})}"></span>
+            <th:block th:replace="~{fragments :: stale(${row.stale})}"></th:block>
+          </span>
+          <span class="row-detail" th:text="#{${row.kindKey}}"></span>
         </li>
       </ul>
     </section>

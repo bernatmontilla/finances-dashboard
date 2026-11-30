@@ -98,7 +98,7 @@ Use the `explorer` subagent for searches across many files, so your own context 
    changes that behaviour; say so in the PR.
 4. **Keep what other things depend on**: the two source contracts
    (`docs/contracts/after-tax-source.md`, `docs/contracts/private-expenses-source.md`), the transactions CSV format
-   (`docs/contracts/transactions-csv.md`), merged database migrations (never edited, only added),
+   (`docs/contracts/transactions-csv.md`), the data export CSV zip (`docs/contracts/data-export-csv.md`), merged database migrations (never edited, only added),
    the backup file format (an older backup always restores), the release asset names
    `finances-dashboard.jar` and `.sha256` that `deploy/update.sh` fetches, the health endpoint,
    the configuration property names and the layout of the data folder. Change them only

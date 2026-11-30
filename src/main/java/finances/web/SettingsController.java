@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.backup.BackupException;
 import finances.backup.BackupService;
+import finances.backup.DataExport;
 import finances.backup.PreparedBackup;
 import finances.backup.RestorePlan;
 import finances.outbound.BankApiException;
@@ -38,13 +39,15 @@ class SettingsController {
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final BackupService backups;
+    private final DataExport export;
     private final BankStatus bank;
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
     private final Clock clock;
 
-    SettingsController(BackupService backups, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock) {
+    SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock) {
         this.backups = backups;
+        this.export = export;
         this.bank = bank;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
@@ -166,6 +169,18 @@ class SettingsController {
                 response.sendRedirect("/settings?failed=" + e.reason().name().toLowerCase(Locale.ROOT));
             }
         }
+    }
+
+    // ----- export to CSV (issue #163)
+
+    /** One zip with one CSV file per table. Streamed: nothing is kept in memory or on disk. A failure half way leaves a broken zip, never a whole one. */
+    @PostMapping("/settings/export")
+    void export(HttpServletResponse response) throws IOException {
+        response.setContentType("application/zip");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + export.fileName() + "\"");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        export.write(response.getOutputStream());
+        response.flushBuffer();
     }
 
     // ----- restore: upload and check, then confirm

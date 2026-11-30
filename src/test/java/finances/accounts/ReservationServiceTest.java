@@ -63,6 +63,15 @@ class ReservationServiceTest {
     // ----- create
 
     @Test
+    void allListsEveryReservationOpenAndClosedInIdOrder() {
+        Reservation first = premium();
+        Reservation second = reservations.create("Example Holiday", Scope.PRIVATE, eur("300.00"), DEC_31, false, null);
+        reservations.close(first.id());
+
+        assertThat(reservations.all()).extracting(Reservation::id).containsExactly(first.id(), second.id());
+    }
+
+    @Test
     void createsAReservationThatStartsAtZeroAndTrimsTheName() {
         Reservation created = reservations.create("  Example Insurance premium  ", Scope.PRIVATE, eur("1.200,00"), DEC_31, false, null);
 

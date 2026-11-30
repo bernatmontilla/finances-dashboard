@@ -70,6 +70,11 @@ public class FixedCostService {
         return find(id).orElseThrow(() -> new FixedCostException(Reason.NOT_FOUND));
     }
 
+    /** Every fixed cost, running, paused and ended, in {@code id} order (the CSV export, issue #163). */
+    public List<FixedCost> all() {
+        return jdbc.sql("select " + COLUMNS + " from fixed_cost order by id").query(FixedCostService::map).list();
+    }
+
     /** Every fixed cost of a scope as it stands this month, by name: the running ones, then paused, then ended. */
     public List<FixedCostMonth> months(Scope scope) {
         LocalDate today = accounts.today();

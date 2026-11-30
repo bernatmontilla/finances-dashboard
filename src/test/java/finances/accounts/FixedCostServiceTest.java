@@ -75,6 +75,17 @@ class FixedCostServiceTest {
     // ----- create and totals
 
     @Test
+    void allListsEveryFixedCostRunningPausedAndEndedInIdOrder() {
+        var running = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        var paused = fixedCosts.create("Example Telecom", Scope.BUSINESS, Money.eur(1500), Rhythm.QUARTERLY, LocalDate.of(2026, 6, 1), null, null, null);
+        fixedCosts.pause(paused.id());
+        var ended = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.eur(9000), Rhythm.YEARLY, LocalDate.of(2026, 6, 1), null, null, null);
+        fixedCosts.end(ended.id(), LocalDate.of(2026, 6, 30));
+
+        assertThat(fixedCosts.all()).extracting(FixedCost::id).containsExactly(running.id(), paused.id(), ended.id());
+    }
+
+    @Test
     void createsAFixedCostTrimsTheNameAndKeepsTheOptionalPartsEmpty() {
         FixedCost created = fixedCosts.create("  Example Telecom  ", Scope.PRIVATE, eur("12,34"), Rhythm.MONTHLY, date("2026-06-03"), " ", "", null);
 

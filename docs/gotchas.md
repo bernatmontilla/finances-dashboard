@@ -138,6 +138,11 @@ mention the test here.
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
   through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
 
+- Income sources (#118): `income_source`, `income_expected` and `income_choice` are written only by `IncomeService`; what was received is never stored but worked out on read
+  from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
+  by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a
+  new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

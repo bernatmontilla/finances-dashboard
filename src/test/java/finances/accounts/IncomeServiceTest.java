@@ -1,0 +1,494 @@
+package finances.accounts;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import finances.accounts.IncomeException.Reason;
+import finances.money.Money;
+import finances.money.Rhythm;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteDataSource;
+
+/** The income rules on a real, migrated SQLite file, without the web layer. Fictional data only. */
+class IncomeServiceTest {
+
+    private static final String SUBSIDY_IBAN = "NL10SHOP0000000101";
+    private static final String ALLOWANCE_IBAN = "NL80SHOP0000000102";
+    private static final String CLIENT_IBAN = "NL53SHOP0000000103";
+    private static final String BUSINESS_IBAN = "NL94XMPL0000000003";
+
+    private IncomeService income;
+    private AccountService accounts;
+    private TransactionService transactions;
+    private JdbcClient jdbc;
+    private Account everyday;
+    private int references;
+
+    @BeforeEach
+    void open(@TempDir Path folder) {
+        SQLiteConfig config = new SQLiteConfig();
+        config.enforceForeignKeys(true);
+        SQLiteDataSource dataSource = new SQLiteDataSource(config);
+        dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+        jdbc = JdbcClient.create(dataSource);
+        Clock clock = new FixedClock(LocalDate.of(2026, 12, 20));
+        accounts = new AccountService(jdbc, clock);
+        transactions = new TransactionService(jdbc, clock, new DataSourceTransactionManager(dataSource));
+        income = new IncomeService(jdbc, clock, accounts, transactions);
+        everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+    }
+
+    private static Money eur(String typed) {
+        return Money.parse(typed);
+    }
+
+    private static LocalDate date(String day) {
+        return LocalDate.parse(day);
+    }
+
+    private static YearMonth month(String text) {
+        return YearMonth.parse(text);
+    }
+
+    private long pay(Account account, String day, String amount, String name, String iban) {
+        return pay(account, day, eur(amount).cents(), TransactionStatus.BOOKED, name, iban);
+    }
+
+    private long pay(Account account, String day, long cents, TransactionStatus status, String name, String iban) {
+        String reference = "ref-" + (++references);
+        transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(date(day), null, cents, "EUR", name, iban,
+                "Fictional payment", status, reference, "raw " + reference)));
+        return jdbc.sql("select id from transactions where reference = ? and account_id = ?").params(reference, account.id())
+                .query(Long.class).single();
+    }
+
+    private IncomeSource subsidy() {
+        return income.create("Monthly subsidy", IncomeKind.REPEATING, eur("1000.00"), Rhythm.MONTHLY, date("2026-01-28"), null, "Example Client BV",
+                SUBSIDY_IBAN);
+    }
+
+    private IncomeSource allowance() {
+        return income.create("Monthly allowance", IncomeKind.REPEATING, eur("100.00"), Rhythm.MONTHLY, date("2026-01-10"), null, null,
+                ALLOWANCE_IBAN);
+    }
+
+    private IncomeSource irregular(String name, String payerName, String payerIban) {
+        return income.create(name, IncomeKind.IRREGULAR, null, null, null, null, payerName, payerIban);
+    }
+
+    private IncomeMonth.SourceMonth row(IncomeMonth month, IncomeSource source) {
+        return month.sources().stream().filter(s -> s.source().id() == source.id()).findFirst().orElseThrow();
+    }
+
+    private void refuse(Reason reason, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(IncomeException.class, e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
+    // ----- one fictional year
+
+    @Test
+    void aFictionalYearAddsUpToTheCentInEveryMonth() {
+        IncomeSource subsidy = subsidy();
+        IncomeSource allowance = allowance();
+        IncomeSource pay = irregular("Pay from Example Client BV", null, CLIENT_IBAN);
+        IncomeSource business = irregular("Business transfers", null, null);
+        for (String m : new String[] {"2026-03", "2026-06", "2026-09", "2026-12"}) {
+            income.setExpected(pay.id(), month(m), eur("1234.56"));
+        }
+        Account businessAccount = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, BUSINESS_IBAN);
+
+        List<Long> incoming = new ArrayList<>();
+        long total = 0;
+        for (int m = 1; m <= 12; m++) {
+            String mm = String.format("2026-%02d", m);
+            // The subsidy is due on the 28th (the 28th of February is a Saturday: it arrives on the 2nd of March).
+            String subsidyDay = m == 2 ? "2026-03-02" : mm + "-28";
+            incoming.add(pay(everyday, subsidyDay, "1000.00", "Example Client BV", SUBSIDY_IBAN));
+            total += 100000;
+            if (m != 7) {
+                incoming.add(pay(everyday, mm + "-10", "100.00", "Sam allowance", ALLOWANCE_IBAN));
+                total += 10000;
+            }
+        }
+        for (String day : new String[] {"2026-03-15", "2026-06-15", "2026-09-15"}) {
+            incoming.add(pay(everyday, day, "1234.56", "Example Client BV", CLIENT_IBAN));
+            total += 123456;
+        }
+        incoming.add(pay(everyday, "2026-12-15", "1300.00", "Example Client BV", CLIENT_IBAN));
+        total += 130000;
+        long aprilBusiness = pay(everyday, "2026-04-20", "500.00", "Example Client BV account", BUSINESS_IBAN);
+        pay(everyday, "2026-08-20", "700.00", "Example Client BV account", BUSINESS_IBAN);
+        long refund = pay(everyday, "2026-11-05", "25.00", "Corner Grocery", null);
+        total += 50000 + 70000 + 2500;
+        // The business account's own row of the same payment is not private income.
+        pay(businessAccount, "2026-04-20", "-500.00", "Sam Voorbeeld", "NL51XMPL0000000001");
+
+        // Before the owner links anything the business payments are other income.
+        IncomeMonth april = income.month(month("2026-04"));
+        assertThat(april.other()).extracting(IncomeMonth.Received::transactionId).containsExactly(aprilBusiness);
+        assertThat(april.otherTotal()).isEqualTo(eur("500.00"));
+        assertThat(row(april, business).received()).isEqualTo(Money.zero());
+
+        income.link(aprilBusiness, business.id(), month("2026-04"));
+
+        assertThat(income.get(business.id()).counterpartyIban()).as("the payer is taken over from the first link").isEqualTo(BUSINESS_IBAN);
+        long allIncome = 0;
+        for (int m = 1; m <= 12; m++) {
+            IncomeMonth month = income.month(YearMonth.of(2026, m));
+            long expected = 0;
+            long received = 0;
+            for (IncomeMonth.SourceMonth source : month.sources()) {
+                long sourceExpected = source.expected().map(Money::cents).orElse(0L);
+                assertThat(source.difference().cents()).as("difference of %s in %d", source.source().name(), m)
+                        .isEqualTo(source.received().cents() - sourceExpected);
+                assertThat(source.received().cents()).isEqualTo(source.rows().stream().mapToLong(r -> r.amount().cents()).sum());
+                expected += sourceExpected;
+                received += source.received().cents();
+            }
+            assertThat(month.expectedTotal().cents()).as("expected total in %d", m).isEqualTo(expected);
+            assertThat(month.receivedFromSources().cents()).isEqualTo(received);
+            assertThat(month.otherTotal().cents()).isEqualTo(month.other().stream().mapToLong(r -> r.amount().cents()).sum());
+            assertThat(month.allIncome().cents()).isEqualTo(received + month.otherTotal().cents());
+            allIncome += month.allIncome().cents();
+        }
+        assertThat(allIncome).as("every incoming row of the year counts once, in some month").isEqualTo(total);
+
+        IncomeMonth february = income.month(month("2026-02"));
+        assertThat(row(february, subsidy).received()).as("paid on 2 March, meant for February").isEqualTo(eur("1000.00"));
+        IncomeMonth march = income.month(month("2026-03"));
+        assertThat(row(march, subsidy).received()).as("the 28th of March only").isEqualTo(eur("1000.00"));
+        assertThat(row(march, pay).expected()).contains(eur("1234.56"));
+        assertThat(row(march, pay).received()).isEqualTo(eur("1234.56"));
+        assertThat(row(march, pay).difference()).isEqualTo(Money.zero());
+        assertThat(march.expectedTotal()).isEqualTo(eur("2334.56"));
+        assertThat(march.receivedFromSources()).isEqualTo(eur("2334.56"));
+
+        IncomeMonth april2 = income.month(month("2026-04"));
+        assertThat(row(april2, business).received()).as("linked by hand").isEqualTo(eur("500.00"));
+        assertThat(row(april2, business).expected()).as("nothing expected").isEmpty();
+        assertThat(row(april2, business).difference()).isEqualTo(eur("500.00"));
+        assertThat(april2.other()).isEmpty();
+
+        IncomeMonth july = income.month(month("2026-07"));
+        assertThat(row(july, allowance).received()).isEqualTo(Money.zero());
+        assertThat(row(july, allowance).difference()).as("the allowance did not arrive").isEqualTo(eur("-100.00"));
+
+        IncomeMonth august = income.month(month("2026-08"));
+        assertThat(row(august, business).received()).as("by payer, with no hand action").isEqualTo(eur("700.00"));
+        assertThat(august.other()).isEmpty();
+
+        IncomeMonth november = income.month(month("2026-11"));
+        assertThat(november.other()).extracting(IncomeMonth.Received::transactionId).containsExactly(refund);
+        assertThat(november.otherTotal()).isEqualTo(eur("25.00"));
+
+        IncomeMonth december = income.month(month("2026-12"));
+        assertThat(row(december, pay).difference()).as("1,300.00 against 1,234.56").isEqualTo(eur("65.44"));
+        assertThat(december.allIncome()).isEqualTo(eur("2400.00"));
+    }
+
+    @Test
+    void aMonthWithNoSourcesAndNoIncomeShowsZeroTotals() {
+        IncomeMonth month = income.month(month("2026-06"));
+
+        assertThat(month.isEmpty()).isTrue();
+        assertThat(month.expectedTotal()).isEqualTo(Money.zero());
+        assertThat(month.allIncome()).isEqualTo(Money.zero());
+        assertThat(month.basis()).as("a private account is in use, never delivered").hasValueSatisfying(b -> assertThat(b.oldestDelivery()).isEmpty());
+    }
+
+    @Test
+    void theBasisIsTheOldestDeliveryOfThePrivateAccounts() {
+        pay(everyday, "2026-06-15", "10.00", "Corner Grocery", null);
+
+        assertThat(income.month(month("2026-06")).basis()).hasValueSatisfying(b -> {
+            assertThat(b.accountIds()).containsExactly(everyday.id());
+            assertThat(b.oldestDelivery()).isPresent();
+        });
+    }
+
+    // ----- what counts as income
+
+    @Test
+    void pendingOutgoingTransferAndBusinessRowsAreNeverIncome() {
+        Account businessAccount = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, BUSINESS_IBAN);
+        pay(everyday, "2026-06-15", 100000, TransactionStatus.PENDING, "Example Client BV", CLIENT_IBAN);
+        pay(everyday, "2026-06-15", "-100.00", "Corner Grocery", null);
+        long transfer = pay(everyday, "2026-06-15", "300.00", "Example Client BV account", BUSINESS_IBAN);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        pay(businessAccount, "2026-06-15", "900.00", "Example Client BV", CLIENT_IBAN);
+
+        IncomeMonth month = income.month(month("2026-06"));
+
+        assertThat(month.other()).as("none of them").isEmpty();
+        assertThat(month.allIncome()).isEqualTo(Money.zero());
+        refuse(Reason.NOT_INCOME, () -> income.unlink(transfer));
+    }
+
+    @Test
+    void aBusinessPaymentToTheOwnerIsOtherIncomeUntilLinkedAndThenByPayer() {
+        IncomeSource business = irregular("Business transfers", null, null);
+        long first = pay(everyday, "2026-06-20", "500.00", "Example Client BV account", BUSINESS_IBAN);
+        long second = pay(everyday, "2026-07-20", "600.00", "Example Client BV account", BUSINESS_IBAN);
+
+        assertThat(income.month(month("2026-06")).other()).hasSize(1);
+        income.link(first, business.id(), month("2026-06"));
+
+        assertThat(income.get(business.id()).counterpartyIban()).isEqualTo(BUSINESS_IBAN);
+        assertThat(row(income.month(month("2026-07")), business).rows()).extracting(IncomeMonth.Received::transactionId).containsExactly(second);
+        assertThat(row(income.month(month("2026-07")), business).rows().get(0).byHand()).isFalse();
+    }
+
+    // ----- hand choices
+
+    @Test
+    void aHandChoiceBeatsThePayerAndLetTheDashboardDecideBringsItBack() {
+        IncomeSource subsidy = subsidy();
+        long paid = pay(everyday, "2026-06-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+
+        assertThat(row(income.month(month("2026-06")), subsidy).received()).isEqualTo(eur("1000.00"));
+
+        income.unlink(paid);
+        IncomeMonth unlinked = income.month(month("2026-06"));
+        assertThat(row(unlinked, subsidy).received()).isEqualTo(Money.zero());
+        assertThat(unlinked.other()).extracting(IncomeMonth.Received::transactionId).containsExactly(paid);
+        assertThat(unlinked.other().get(0).byHand()).isTrue();
+
+        income.decide(paid);
+        assertThat(row(income.month(month("2026-06")), subsidy).received()).isEqualTo(eur("1000.00"));
+        refuse(Reason.NO_CHOICE, () -> income.decide(paid));
+    }
+
+    @Test
+    void aHandLinkToTheNextMonthCountsThereAndOutsideTheNeighbouringMonthsIsRefused() {
+        IncomeSource pay = irregular("Pay", "Example Client BV", null);
+        long paid = pay(everyday, "2026-06-30", "1234.56", "Example Client BV", CLIENT_IBAN);
+
+        income.link(paid, pay.id(), month("2026-07"));
+
+        assertThat(row(income.month(month("2026-07")), pay).received()).isEqualTo(eur("1234.56"));
+        assertThat(row(income.month(month("2026-06")), pay).received()).isEqualTo(Money.zero());
+        refuse(Reason.MONTH_OUT_OF_RANGE, () -> income.link(paid, pay.id(), month("2026-08")));
+        refuse(Reason.MONTH_OUT_OF_RANGE, () -> income.link(paid, pay.id(), month("2026-04")));
+        refuse(Reason.NOT_FOUND, () -> income.link(paid, 9999, month("2026-06")));
+    }
+
+    @Test
+    void aHandLinkStoresNoPayerWhenTheSourceHasOneOrAnotherSourceHasThatPayer() {
+        IncomeSource withPayer = irregular("Has a payer", "Someone Else", null);
+        IncomeSource empty = irregular("Empty", null, null);
+        IncomeSource other = irregular("Other", null, null);
+        long first = pay(everyday, "2026-06-10", "10.00", "Example Client BV", CLIENT_IBAN);
+        long second = pay(everyday, "2026-06-11", "10.00", "Example Client BV", CLIENT_IBAN);
+
+        income.link(first, withPayer.id(), month("2026-06"));
+        assertThat(income.get(withPayer.id()).counterpartyIban()).as("it has a payer already").isNull();
+        assertThat(income.get(withPayer.id()).counterpartyName()).isEqualTo("Someone Else");
+
+        income.link(first, empty.id(), month("2026-06"));
+        assertThat(income.get(empty.id()).counterpartyIban()).isEqualTo(CLIENT_IBAN);
+        income.link(second, other.id(), month("2026-06"));
+        assertThat(income.get(other.id()).hasPayer()).as("the payer belongs to another source").isFalse();
+    }
+
+    @Test
+    void aRowWithoutAnIbanGivesItsNameAsThePayer() {
+        IncomeSource pay = irregular("Pay", null, null);
+        long first = pay(everyday, "2026-06-10", "10.00", "Example  Client BV", null);
+
+        income.link(first, pay.id(), month("2026-06"));
+
+        assertThat(income.get(pay.id()).counterpartyName()).isEqualTo("Example  Client BV");
+        long next = pay(everyday, "2026-07-10", "10.00", "example client bv", null);
+        assertThat(row(income.month(month("2026-07")), pay).rows()).extracting(IncomeMonth.Received::transactionId).containsExactly(next);
+    }
+
+    // ----- sources: rules
+
+    @Test
+    void twoSourcesCannotHaveTheSamePayer() {
+        irregular("One", null, CLIENT_IBAN);
+        irregular("Named", "Example Client BV", null);
+
+        refuse(Reason.PAYER_TAKEN, () -> irregular("Two", null, "nl53 shop 0000 000103"));
+        refuse(Reason.PAYER_TAKEN, () -> irregular("Three", "  example   CLIENT bv ", null));
+        IncomeSource different = irregular("Different", "Example Telecom", null);
+        refuse(Reason.PAYER_TAKEN, () -> income.update(different.id(), "Different", IncomeKind.IRREGULAR, null, null, null, null,
+                "example client bv", null));
+        assertThat(income.update(different.id(), "Different again", IncomeKind.IRREGULAR, null, null, null, null, "Example Telecom", null).name())
+                .as("a source never clashes with itself").isEqualTo("Different again");
+    }
+
+    @Test
+    void addAndEditRefuseWhatIsNotAValidSource() {
+        refuse(Reason.NAME_REQUIRED, () -> income.create("  ", IncomeKind.IRREGULAR, null, null, null, null, null, null));
+        refuse(Reason.NAME_TOO_LONG, () -> income.create("x".repeat(101), IncomeKind.IRREGULAR, null, null, null, null, null, null));
+        refuse(Reason.INVALID_KIND, () -> income.create("Pay", null, null, null, null, null, null, null));
+        refuse(Reason.AMOUNT_REQUIRED, () -> income.create("Pay", IncomeKind.REPEATING, null, Rhythm.MONTHLY, date("2026-01-01"), null, null, null));
+        refuse(Reason.AMOUNT_NOT_POSITIVE,
+                () -> income.create("Pay", IncomeKind.REPEATING, eur("0"), Rhythm.MONTHLY, date("2026-01-01"), null, null, null));
+        refuse(Reason.AMOUNT_TOO_LARGE,
+                () -> income.create("Pay", IncomeKind.REPEATING, eur("100000000.01"), Rhythm.MONTHLY, date("2026-01-01"), null, null, null));
+        refuse(Reason.INVALID_RHYTHM, () -> income.create("Pay", IncomeKind.REPEATING, eur("1.00"), null, date("2026-01-01"), null, null, null));
+        refuse(Reason.FIRST_DUE_REQUIRED, () -> income.create("Pay", IncomeKind.REPEATING, eur("1.00"), Rhythm.MONTHLY, null, null, null, null));
+        refuse(Reason.FIRST_DUE_TOO_FAR,
+                () -> income.create("Pay", IncomeKind.REPEATING, eur("1.00"), Rhythm.MONTHLY, date("2077-01-01"), null, null, null));
+        refuse(Reason.END_BEFORE_FIRST_DUE,
+                () -> income.create("Pay", IncomeKind.REPEATING, eur("1.00"), Rhythm.MONTHLY, date("2026-03-01"), date("2026-02-01"), null, null));
+        refuse(Reason.PAYER_TOO_LONG, () -> income.create("Pay", IncomeKind.IRREGULAR, null, null, null, null, "x".repeat(101), null));
+        assertThatThrownBy(() -> income.create("Pay", IncomeKind.IRREGULAR, null, null, null, null, null, "not an iban"))
+                .isInstanceOf(AccountException.class);
+        // Irregular: no amount, rhythm or dates.
+        refuse(Reason.REPEATING_ONLY_FIELDS, () -> income.create("Pay", IncomeKind.IRREGULAR, eur("1.00"), null, null, null, null, null));
+        refuse(Reason.REPEATING_ONLY_FIELDS, () -> income.create("Pay", IncomeKind.IRREGULAR, null, Rhythm.MONTHLY, null, null, null, null));
+        refuse(Reason.REPEATING_ONLY_FIELDS, () -> income.create("Pay", IncomeKind.IRREGULAR, null, null, date("2026-01-01"), null, null, null));
+        // The kind never changes.
+        IncomeSource repeating = subsidy();
+        refuse(Reason.KIND_FIXED, () -> income.update(repeating.id(), "Subsidy", IncomeKind.IRREGULAR, null, null, null, null, null, null));
+        refuse(Reason.NOT_FOUND, () -> income.update(9999, "Subsidy", IncomeKind.IRREGULAR, null, null, null, null, null, null));
+        assertThat(income.sources()).as("nothing was stored by a refusal").hasSize(1);
+    }
+
+    @Test
+    void anEditKeepsTheExpectedAmountsAndTheChoices() {
+        IncomeSource pay = irregular("Pay", null, CLIENT_IBAN);
+        income.setExpected(pay.id(), month("2026-06"), eur("100.00"));
+        long paid = pay(everyday, "2026-06-10", "10.00", "Example Client BV", CLIENT_IBAN);
+        income.unlink(paid);
+
+        income.update(pay.id(), "Pay renamed", IncomeKind.IRREGULAR, null, null, null, null, null, CLIENT_IBAN);
+
+        assertThat(income.expectedOf(pay.id(), month("2026-06"))).contains(eur("100.00"));
+        assertThat(income.month(month("2026-06")).other()).hasSize(1);
+    }
+
+    // ----- expected amounts of an irregular source
+
+    @Test
+    void anIrregularExpectedAmountIsSetChangedAndDeletedPerMonthAndShowsOnlyThere() {
+        IncomeSource pay = irregular("Pay", null, null);
+
+        income.setExpected(pay.id(), month("2026-06"), eur("1234.56"));
+        assertThat(row(income.month(month("2026-06")), pay).expected()).contains(eur("1234.56"));
+        assertThat(row(income.month(month("2026-06")), pay).difference()).as("nothing received yet").isEqualTo(eur("-1234.56"));
+        assertThat(row(income.month(month("2026-07")), pay).expected()).isEmpty();
+        assertThat(income.month(month("2026-07")).expectedTotal()).isEqualTo(Money.zero());
+
+        income.setExpected(pay.id(), month("2026-06"), eur("1300.00"));
+        assertThat(income.expectedOf(pay.id(), month("2026-06"))).contains(eur("1300.00"));
+
+        income.setExpected(pay.id(), month("2026-06"), null);
+        assertThat(income.expectedOf(pay.id(), month("2026-06"))).isEmpty();
+
+        refuse(Reason.AMOUNT_NOT_POSITIVE, () -> income.setExpected(pay.id(), month("2026-06"), eur("0.00")));
+        refuse(Reason.AMOUNT_NOT_POSITIVE, () -> income.setExpected(pay.id(), month("2026-06"), eur("-5.00")));
+        refuse(Reason.NOT_IRREGULAR, () -> income.setExpected(subsidy().id(), month("2026-06"), eur("5.00")));
+        refuse(Reason.NOT_FOUND, () -> income.setExpected(9999, month("2026-06"), eur("5.00")));
+    }
+
+    @Test
+    void aRepeatingSourceIsExpectedOnlyInTheMonthsOfItsRhythm() {
+        IncomeSource yearly = income.create("Yearly bonus", IncomeKind.REPEATING, eur("2000.00"), Rhythm.YEARLY, date("2025-12-20"), null, null, null);
+
+        assertThat(row(income.month(month("2026-12")), yearly).expected()).contains(eur("2000.00"));
+        assertThat(row(income.month(month("2026-06")), yearly).expected()).isEmpty();
+        assertThat(income.month(month("2026-06")).expectedTotal()).isEqualTo(Money.zero());
+    }
+
+    // ----- removing, and what a delivery never touches
+
+    @Test
+    void removingASourceDeletesItsExpectedAmountsAndChoicesAndChangesNoTransaction() {
+        IncomeSource subsidy = subsidy();
+        IncomeSource pay = irregular("Pay", null, null);
+        income.setExpected(pay.id(), month("2026-06"), eur("100.00"));
+        long paid = pay(everyday, "2026-06-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        income.link(paid, pay.id(), month("2026-06"));
+        long transactionsBefore = count("transactions");
+
+        income.remove(pay.id());
+
+        assertThat(count("income_expected")).isZero();
+        assertThat(count("income_choice")).isZero();
+        assertThat(count("transactions")).isEqualTo(transactionsBefore);
+        assertThat(row(income.month(month("2026-06")), subsidy).received()).as("the payer decides again").isEqualTo(eur("1000.00"));
+        refuse(Reason.NOT_FOUND, () -> income.remove(pay.id()));
+    }
+
+    @Test
+    void aSecondDeliveryOfTheSameRowsChangesNoSourceExpectedAmountOrChoice() {
+        IncomeSource pay = irregular("Pay", null, CLIENT_IBAN);
+        subsidy();
+        income.setExpected(pay.id(), month("2026-06"), eur("100.00"));
+        long paid = pay(everyday, "2026-06-15", "1234.56", "Example Client BV", CLIENT_IBAN);
+        income.unlink(paid);
+        String before = snapshot();
+
+        // The same rows again: through a CSV import and through a bank sync.
+        transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(date("2026-06-15"), null, 123456, "EUR",
+                "Example Client BV", CLIENT_IBAN, "Fictional payment", TransactionStatus.BOOKED, "ref-1", "raw ref-1")));
+        transactions.deliverFromBank(everyday.id(), List.of(new DeliveredTransaction(date("2026-06-15"), null, 123456, "EUR",
+                "Example Client BV", CLIENT_IBAN, "Fictional payment", TransactionStatus.BOOKED, "ref-1", "raw ref-1")), date("2026-06-01"));
+
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(count("transactions")).as("reading the same data twice stores nothing twice").isEqualTo(1);
+    }
+
+    private String snapshot() {
+        StringBuilder all = new StringBuilder();
+        for (String sql : new String[] {"select * from income_source order by id", "select * from income_expected order by source_id, month",
+                "select * from income_choice order by transaction_id"}) {
+            all.append(jdbc.sql(sql).query().listOfRows()).append('\n');
+        }
+        return all.toString();
+    }
+
+    private long count(String table) {
+        return jdbc.sql("select count(*) from " + table).query(Long.class).single();
+    }
+
+    // ----- time
+
+    @Test
+    void thisMonthIsTheCalendarMonthOfTodayInTheApplicationsZone() {
+        assertThat(income.thisMonth()).isEqualTo(YearMonth.of(2026, 12));
+    }
+
+    private static final class FixedClock extends Clock {
+        private final Instant now;
+
+        FixedClock(LocalDate day) {
+            now = day.atTime(12, 0).toInstant(ZoneOffset.UTC);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+}

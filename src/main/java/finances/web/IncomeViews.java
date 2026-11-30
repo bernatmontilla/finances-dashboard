@@ -1,0 +1,118 @@
+package finances.web;
+
+import finances.accounts.FixedCostBasis;
+import finances.accounts.IncomeMonth;
+import finances.accounts.IncomeSource;
+import finances.money.Freshness;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * What the income page shows (issue #118): the figures come from {@code IncomeService}; this class only formats them and picks message
+ * keys. It adds, subtracts and compares no amounts, and nothing here logs.
+ */
+final class IncomeViews {
+
+    private IncomeViews() {
+    }
+
+    /** One incoming transaction. {@code counterparty} is null when it has none; {@code linkMonths} are the months a hand link may name. */
+    record ReceivedRow(long id, String date, String counterparty, long accountId, String accountName, String amount, boolean byHand,
+            List<String> linkMonths) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+    }
+
+    /**
+     * One source this month. {@code expected} is null when nothing is expected; {@code expectedPlain} is the typed form of an irregular
+     * source's expected amount ({@code ""} for none). {@code difference} is received minus expected; {@code differenceCode} is
+     * {@code above}, {@code below} or {@code even}.
+     */
+    record SourceRow(long id, String name, boolean repeating, String amount, String rhythmKey, String payer, String expected,
+            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows) {
+
+        public boolean hasExpected() {
+            return expected != null;
+        }
+
+        public boolean hasPayer() {
+            return payer != null;
+        }
+
+        public boolean hasRows() {
+            return !rows.isEmpty();
+        }
+
+        /** The message key of the difference's sentence. */
+        public String differenceKey() {
+            return "income.difference." + differenceCode;
+        }
+    }
+
+    /** What a source can be picked as, in the link form of an other-income row. */
+    record SourceOption(long id, String name) {
+    }
+
+    record Totals(String expected, String received, String other, String all) {
+    }
+
+    /** What the received figures rest on (hard rule 9): the least current delivery involved and, when one is stale, why. */
+    record Basis(AccountViews.DeliveryView delivery, AccountViews.StaleView stale) {
+    }
+
+    record MonthView(String month, String previous, String next, String current, List<SourceRow> sources, List<ReceivedRow> other,
+            List<SourceOption> options, Totals totals, Basis basis, boolean hasSources) {
+
+        public boolean hasOther() {
+            return !other.isEmpty();
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+
+        public boolean showsCurrent() {
+            return !month.equals(current);
+        }
+    }
+
+    static MonthView month(IncomeMonth income, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
+        List<SourceRow> sources = income.sources().stream().map(IncomeViews::sourceRow).toList();
+        List<SourceOption> options = income.sources().stream().map(s -> new SourceOption(s.source().id(), s.source().name())).toList();
+        return new MonthView(income.month().toString(), income.month().minusMonths(1).toString(), income.month().plusMonths(1).toString(),
+                current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(), options,
+                new Totals(income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),
+                        income.allIncome().format()),
+                basis(income.basis(), zone, today, stale), !sources.isEmpty());
+    }
+
+    private static SourceRow sourceRow(IncomeMonth.SourceMonth month) {
+        IncomeSource source = month.source();
+        String payer = source.counterpartyName() != null ? source.counterpartyName() : source.counterpartyIban();
+        long difference = month.difference().cents();
+        return new SourceRow(source.id(), source.name(), source.isRepeating(), source.amount() == null ? null : source.amount().format(),
+                source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
+                month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
+                month.received().format(), month.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
+                month.rows().stream().map(IncomeViews::received).toList());
+    }
+
+    private static ReceivedRow received(IncomeMonth.Received received) {
+        return new ReceivedRow(received.transactionId(), received.booked().toString(), received.counterparty(), received.accountId(),
+                received.accountName(), received.amount().format(), received.byHand(),
+                received.linkMonths().stream().map(YearMonth::toString).toList());
+    }
+
+    private static Basis basis(Optional<FixedCostBasis> basis, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
+        return basis.map(b -> {
+            Freshness.Stale first = b.accountIds().stream().sorted().map(stale::get).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            return new Basis(b.oldestDelivery().map(at -> AccountViews.delivery(at, zone, today)).orElse(null), AccountViews.stale(first));
+        }).orElse(null);
+    }
+}

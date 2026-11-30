@@ -1,0 +1,307 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.IncomeService;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.money.Money;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The income page through the real application on a temporary data folder (issue #118): the owner's journey from "no sources" to a month
+ * with expected, received and other income, and the hand choices. Dates are built from today, so the test holds on any day. Fictional
+ * data only.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class IncomePagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    private static final String SUBSIDY_IBAN = "NL10SHOP0000000101";
+    private static final String CLIENT_IBAN = "NL53SHOP0000000103";
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.sync.enabled", () -> "false");
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-income");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    Clock clock;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    IncomeService income;
+
+    @BeforeEach
+    void emptyDatabase() {
+        for (String table : new String[] {"income_choice", "income_expected", "income_source", "fixed_cost_paid", "fixed_cost", "reservation",
+                "after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account", "bank_consent", "fixed_cost_proposal",
+                "fixed_cost_rejection", "transactions", "balance", "account"}) {
+            jdbc.sql("delete from " + table).update();
+        }
+    }
+
+    // ----- helpers
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    private YearMonth thisMonth() {
+        return YearMonth.from(today());
+    }
+
+    private long account() {
+        return accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+    }
+
+    private long pay(long account, LocalDate booked, long cents, String name, String iban, String reference) {
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(booked, null, cents, "EUR", name, iban, "Fictional payment",
+                TransactionStatus.BOOKED, reference, "raw " + reference)));
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    private static Map<String, String> source(String name, String kind, String amount, String rhythm, String firstDue) {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("name", name);
+        form.put("kind", kind);
+        form.put("amount", amount);
+        form.put("rhythm", rhythm);
+        form.put("firstDue", firstDue);
+        return form;
+    }
+
+    private long idOf(String name) {
+        return jdbc.sql("select id from income_source where name = ?").param(name).query(Long.class).single();
+    }
+
+    // ----- the journey
+
+    @Test
+    void theOwnerAddsSourcesAndSeesExpectedReceivedAndOtherIncomeAndLinksByHand() throws Exception {
+        long account = account();
+        LocalDate first = thisMonth().atDay(1);
+
+        HttpResponse<String> empty = get("/income");
+        assertThat(empty.statusCode()).isEqualTo(200);
+        assertThat(empty.body()).contains("No income sources yet").contains("No other income this month.").contains("€0.00");
+
+        Map<String, String> subsidy = source("Monthly subsidy", "repeating", "1.000,00", "monthly", first.toString());
+        subsidy.put("iban", SUBSIDY_IBAN);
+        subsidy.put("payer", "Example Client BV");
+        assertThat(post("/income", subsidy).statusCode()).isEqualTo(302);
+        assertThat(post("/income", source("Pay from Example Client BV", "irregular", "", "", "")).statusCode()).isEqualTo(302);
+        long pay = idOf("Pay from Example Client BV");
+
+        pay(account, first, 100000, "Example Client BV", SUBSIDY_IBAN, "REF-1");
+        long payment = pay(account, first, 123456, "Example Client BV", CLIENT_IBAN, "REF-2");
+
+        String page = get("/income").body();
+        assertThat(page).contains("Monthly subsidy").contains("€1,000.00 every month").contains("expected €1,000.00")
+                .contains("received €1,000.00").contains("as expected (€0.00)").contains("Pay from Example Client BV")
+                .contains("comes in some months").contains("nothing expected");
+        assertThat(page).as("the unlinked payment is other income and can be linked").contains("id=\"other-income\"").contains("€1,234.56")
+                .contains("action=\"/income/transactions/" + payment + "/link\"");
+        assertThat(page).contains("Expected").contains("All income");
+
+        // An expected amount for the month; the difference follows.
+        assertThat(post("/income/" + pay + "/expected", Map.of("month", thisMonth().toString(), "amount", "1.234,56")).statusCode())
+                .isEqualTo(302);
+        assertThat(get("/income").body()).contains("expected €1,234.56").contains("received €0.00").contains("↓ -€1,234.56 below");
+
+        // Link the payment by hand: it counts for the source, which takes the payer; the difference closes.
+        HttpResponse<String> linked = post("/income/transactions/" + payment + "/link",
+                Map.of("view", thisMonth().toString(), "source", Long.toString(pay), "month", thisMonth().toString()));
+        assertThat(linked.statusCode()).isEqualTo(302);
+        assertThat(linked.headers().firstValue("Location").orElseThrow()).endsWith("/income?month=" + thisMonth());
+        String after = get("/income").body();
+        assertThat(after).contains("received €1,234.56").contains("as expected (€0.00)").contains("chosen by you").contains("No other income this month.");
+
+        // Not income of this source: the payer would match, the owner's word wins; let the dashboard decide brings it back.
+        assertThat(post("/income/transactions/" + payment + "/unlink", Map.of("view", thisMonth().toString())).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).contains("id=\"other-income\"").contains("action=\"/income/transactions/" + payment + "/decide\"");
+        assertThat(post("/income/transactions/" + payment + "/decide", Map.of("view", thisMonth().toString())).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).contains("No other income this month.").contains("received €1,234.56");
+
+        // Edit and remove.
+        long id = idOf("Monthly subsidy");
+        String edit = get("/income/" + id + "/edit").body();
+        assertThat(edit).contains("value=\"Monthly subsidy\"").contains("value=\"1000.00\"").contains("value=\"" + SUBSIDY_IBAN + "\"")
+                .contains("cannot be changed");
+        assertThat(post("/income/" + id + "/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).doesNotContain("Monthly subsidy");
+    }
+
+    @Test
+    void theMonthPageShowsItsNeighboursAndOnlyThatMonth() throws Exception {
+        long account = account();
+        income.create("Monthly allowance", finances.accounts.IncomeKind.REPEATING, Money.parse("100.00"), finances.money.Rhythm.MONTHLY,
+                LocalDate.of(2026, 1, 10), null, null, SUBSIDY_IBAN);
+        pay(account, LocalDate.of(2026, 3, 10), 10000, "Example Client BV", SUBSIDY_IBAN, "REF-MARCH");
+
+        String march = get("/income?month=2026-03").body();
+        assertThat(march).contains("Income in 2026-03").contains("href=\"/income?month=2026-02\"").contains("href=\"/income?month=2026-04\"")
+                .contains("2026-03-10").contains("received €100.00");
+        String april = get("/income?month=2026-04").body();
+        assertThat(april).contains("Income in 2026-04").contains("expected €100.00").contains("received €0.00").doesNotContain("2026-03-10");
+        assertThat(get("/income?month=2026-03").body()).as("the way back to this month").contains("This month");
+    }
+
+    @Test
+    void anUnreadableMonthShowsItsErrorAndNoTable() throws Exception {
+        income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null);
+
+        HttpResponse<String> response = get("/income?month=2026-13");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"sources\"").doesNotContain("id=\"totals\"")
+                .doesNotContain("Income in ");
+        assertThat(get("/income?month=abc").statusCode()).isEqualTo(400);
+        assertThat(post("/income/transactions/1/decide", Map.of("view", "2026-13")).statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void theNavigationShowsIncomeAndMarksTheCurrentPage() throws Exception {
+        String overview = get("/").body();
+        assertThat(overview).contains("href=\"/income\"").contains(">Income<");
+
+        String page = get("/income").body();
+        assertThat(page).containsPattern("<a href=\"/income\" aria-current=\"page\">Income</a>");
+        assertThat(get("/fixed-costs").body()).doesNotContainPattern("<a href=\"/income\" aria-current=\"page\"");
+        assertThat(get("/income/new").body()).containsPattern("<a href=\"/income\" aria-current=\"page\">Income</a>");
+    }
+
+    @Test
+    void aRefusedFormIsShownAgainFilledInWithStatus400() throws Exception {
+        HttpResponse<String> blank = post("/income", source("  ", "irregular", "", "", ""));
+        assertThat(blank.statusCode()).isEqualTo(400);
+        assertThat(blank.body()).contains("Enter a name.");
+
+        HttpResponse<String> repeatingWithoutAmount = post("/income", source("Subsidy", "repeating", "", "monthly", "2026-01-01"));
+        assertThat(repeatingWithoutAmount.statusCode()).isEqualTo(400);
+        assertThat(repeatingWithoutAmount.body()).contains("Enter the amount.").contains("value=\"Subsidy\"");
+
+        HttpResponse<String> irregularWithAmount = post("/income", source("Pay", "irregular", "5.00", "", ""));
+        assertThat(irregularWithAmount.statusCode()).isEqualTo(400);
+        assertThat(irregularWithAmount.body()).contains("An irregular source has no amount");
+
+        HttpResponse<String> unreadable = post("/income", source("Subsidy", "repeating", "ten euros", "monthly", "2026-01-01"));
+        assertThat(unreadable.statusCode()).isEqualTo(400);
+        assertThat(unreadable.body()).contains("value=\"ten euros\"");
+
+        HttpResponse<String> badDate = post("/income", source("Subsidy", "repeating", "10.00", "monthly", "tomorrow"));
+        assertThat(badDate.statusCode()).isEqualTo(400);
+        assertThat(badDate.body()).contains("This is not a date.");
+
+        long pay = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        HttpResponse<String> kindChange = post("/income/" + pay, source("Pay", "repeating", "5.00", "monthly", "2026-01-01"));
+        assertThat(kindChange.statusCode()).isEqualTo(400);
+        assertThat(kindChange.body()).contains("cannot be changed");
+
+        HttpResponse<String> zeroExpected = post("/income/" + pay + "/expected", Map.of("month", thisMonth().toString(), "amount", "0"));
+        assertThat(zeroExpected.statusCode()).isEqualTo(400);
+        assertThat(zeroExpected.body()).contains("The amount must be more than zero.").contains("Income in " + thisMonth());
+        assertThat(get("/income/9999/edit").statusCode()).isEqualTo(404);
+        assertThat(income.sources()).extracting(s -> s.name()).containsExactly("Pay");
+    }
+
+    @Test
+    void aHandLinkOutsideTheNeighbouringMonthsIsRefusedOnThePage() throws Exception {
+        long account = account();
+        long pay = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        long payment = pay(account, thisMonth().atDay(1), 500, "Example Client BV", CLIENT_IBAN, "REF-FAR");
+
+        HttpResponse<String> response = post("/income/transactions/" + payment + "/link",
+                Map.of("view", thisMonth().toString(), "source", Long.toString(pay), "month", thisMonth().plusMonths(3).toString()));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("its own month, the one before or the one after");
+    }
+
+    @Test
+    void theAgeShowsAndIsMarkedStaleWhenAPrivateAccountIsStale() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        accounts.addBalance(account, Money.eur(1000), today().minusDays(90));
+
+        String page = get("/income").body();
+        assertThat(page).contains("Received income is read from transactions").contains("No transactions delivered yet").contains("Stale")
+                .contains("not updated for 90 days");
+
+        pay(account, today(), 1000, "Example Client BV", CLIENT_IBAN, "REF-AGE");
+        String withDelivery = get("/income").body();
+        assertThat(withDelivery).contains("<summary>Read from transactions (today)</summary>").contains("only as current as the latest delivery")
+                .contains("Stale");
+    }
+}

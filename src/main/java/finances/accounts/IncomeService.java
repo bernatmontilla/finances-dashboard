@@ -1,0 +1,416 @@
+package finances.accounts;
+
+import finances.accounts.IncomeException.Reason;
+import finances.money.Money;
+import finances.money.Reserving;
+import finances.money.Rhythm;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeSet;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Income sources (issue #118, {@code docs/decisions/118-income-sources.md}): where the private income comes from. This is the only code
+ * that writes the {@code income_source}, {@code income_expected} and {@code income_choice} tables, and no sync, import, restore or
+ * migration touches them (hard rule 10). What was received is never stored: {@link #month} reads the booked incoming transactions of the
+ * private accounts and {@link IncomeAttribution} says which source and month each counts for. Nothing here logs: names, IBANs and amounts
+ * are the owner's data (hard rule 11), and a refusal names its reason only.
+ */
+@Service
+public class IncomeService {
+
+    private static final String COLUMNS = """
+            id, name, kind, amount_cents, currency, rhythm, first_due, ended_on, counterparty_name, counterparty_iban, created_at, changed_at""";
+
+    private final JdbcClient jdbc;
+    private final Clock clock;
+    private final AccountService accounts;
+    private final TransactionService transactions;
+
+    public IncomeService(JdbcClient jdbc, Clock clock, AccountService accounts, TransactionService transactions) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+        this.accounts = accounts;
+        this.transactions = transactions;
+    }
+
+    // ----- reading
+
+    /** Every income source by name. */
+    public List<IncomeSource> sources() {
+        return jdbc.sql("select " + COLUMNS + " from income_source order by name collate nocase, id").query(IncomeService::map).list();
+    }
+
+    public Optional<IncomeSource> find(long id) {
+        return jdbc.sql("select " + COLUMNS + " from income_source where id = ?").param(id).query(IncomeService::map).optional();
+    }
+
+    public IncomeSource get(long id) {
+        return find(id).orElseThrow(() -> new IncomeException(Reason.NOT_FOUND));
+    }
+
+    /** The expected amount of an irregular source for a month, empty when none was entered. */
+    public Optional<Money> expectedOf(long sourceId, YearMonth month) {
+        return jdbc.sql("select amount_cents from income_expected where source_id = ? and month = ?").params(sourceId, month.toString())
+                .query(Long.class).optional().map(Money::eur);
+    }
+
+    /** The calendar month of today in the application's own time zone. */
+    public YearMonth thisMonth() {
+        return YearMonth.from(accounts.today());
+    }
+
+    /**
+     * The income of one month. One query, streamed, reads the booked incoming rows of the private accounts from the first day of the
+     * month before to the last day of the month after (a payment is counted for the month it was meant for, and a hand link may name the
+     * month before or after); only what is attributed to {@code month} is kept.
+     */
+    public IncomeMonth month(YearMonth month) {
+        List<IncomeSource> sources = sources();
+        List<IncomeAttribution.Payer> payers = new ArrayList<>();
+        for (IncomeSource source : sources) {
+            if (source.hasPayer()) {
+                payers.add(new IncomeAttribution.Payer(source.id(), source.counterpartyIban(),
+                        source.counterpartyIban() == null ? TransactionService.normalise(source.counterpartyName()) : "", source.schedule()));
+            }
+        }
+        Map<Long, List<IncomeMonth.Received>> bySource = new HashMap<>();
+        List<IncomeMonth.Received> other = new ArrayList<>();
+        jdbc.sql("""
+                select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,
+                       t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month
+                from transactions t
+                join account a on a.id = t.account_id
+                left join income_choice c on c.transaction_id = t.id
+                where a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
+                  and t.booking_date >= ? and t.booking_date <= ?
+                order by t.booking_date, t.id""")
+                .params(month.minusMonths(1).atDay(1).toString(), month.plusMonths(1).atEndOfMonth().toString())
+                .query(rs -> {
+                    LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
+                    Optional<IncomeAttribution.Choice> choice = rs.getObject("chosen") == null ? Optional.empty()
+                            : Optional.of(new IncomeAttribution.Choice(rs.getObject("source_id") == null ? null : rs.getLong("source_id"),
+                                    rs.getString("month") == null ? null : YearMonth.parse(rs.getString("month"))));
+                    IncomeAttribution.Row row = new IncomeAttribution.Row(rs.getLong("id"), booked,
+                            FixedCostService.compactIban(rs.getString("counterparty_iban")),
+                            TransactionService.normalise(rs.getString("counterparty_name")));
+                    IncomeAttribution.Result result = IncomeAttribution.attribute(row, choice, payers);
+                    if (!result.month().equals(month)) {
+                        return;
+                    }
+                    boolean derived = rs.getString("clean_description") != null;
+                    IncomeMonth.Received received = new IncomeMonth.Received(row.id(), booked,
+                            derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
+                            rs.getString("account_name"), Money.of(rs.getLong("amount_cents"), rs.getString("currency")), result.month(),
+                            result.byHand());
+                    if (result.isOther()) {
+                        other.add(received);
+                    } else {
+                        bySource.computeIfAbsent(result.sourceId(), id -> new ArrayList<>()).add(received);
+                    }
+                });
+        List<IncomeMonth.SourceMonth> rows = new ArrayList<>();
+        List<Money> expectedAll = new ArrayList<>();
+        List<Money> receivedAll = new ArrayList<>();
+        for (IncomeSource source : sources) {
+            Optional<Money> expected = source.isRepeating()
+                    ? source.schedule().chargeIn(month).map(date -> source.amount())
+                    : expectedOf(source.id(), month);
+            List<IncomeMonth.Received> received = bySource.getOrDefault(source.id(), List.of());
+            Money receivedTotal = Money.sum(received.stream().map(IncomeMonth.Received::amount).toList());
+            Money expectedMoney = expected.orElse(Money.zero());
+            rows.add(new IncomeMonth.SourceMonth(source, expected, receivedTotal, receivedTotal.minus(expectedMoney), received));
+            expectedAll.add(expectedMoney);
+            receivedAll.add(receivedTotal);
+        }
+        Money receivedFromSources = Money.sum(receivedAll);
+        Money otherTotal = Money.sum(other.stream().map(IncomeMonth.Received::amount).toList());
+        return new IncomeMonth(month, rows, other, Money.sum(expectedAll), receivedFromSources, otherTotal,
+                receivedFromSources.plus(otherTotal), basis());
+    }
+
+    /**
+     * What the received figures rest on (hard rule 9): the private accounts in use and the oldest of their latest deliveries, empty when
+     * there is no such account; the oldest is empty when one of them never had a delivery.
+     */
+    private Optional<FixedCostBasis> basis() {
+        TreeSet<Long> involved = new TreeSet<>();
+        accounts.list(false).stream().filter(s -> s.account().scope() == Scope.PRIVATE).forEach(s -> involved.add(s.account().id()));
+        if (involved.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<Long, Instant> delivered = transactions.lastDelivered();
+        Instant oldest = null;
+        for (long accountId : involved) {
+            Instant at = delivered.get(accountId);
+            if (at == null) {
+                return Optional.of(new FixedCostBasis(involved, Optional.empty()));
+            }
+            if (oldest == null || at.isBefore(oldest)) {
+                oldest = at;
+            }
+        }
+        return Optional.of(new FixedCostBasis(involved, Optional.ofNullable(oldest)));
+    }
+
+    // ----- sources: add, edit, remove
+
+    /**
+     * Adds a source. A repeating one needs an amount, a rhythm and a first expected date (which may be in the past, at most 50 years ahead);
+     * an irregular one takes none of them, nor an end date.
+     */
+    @Transactional
+    public IncomeSource create(String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn,
+            String payerName, String payerIban) {
+        Valid valid = validate(name, kind, amount, rhythm, firstDue, endedOn, payerName, payerIban, null);
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.sql("""
+                insert into income_source (name, kind, amount_cents, rhythm, first_due, ended_on, counterparty_name, counterparty_iban,
+                    created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(valid.name(), kind.code(), cents(amount), code(rhythm), text(firstDue), text(endedOn), valid.payerName(), valid.payerIban(),
+                        now())
+                .update(key);
+        return get(key.getKey().longValue());
+    }
+
+    /** Changes a source. Its kind never changes: remove it and add another. Expected amounts and the owner's choices stay. */
+    @Transactional
+    public IncomeSource update(long id, String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn,
+            String payerName, String payerIban) {
+        IncomeSource current = get(id);
+        if (kind != current.kind()) {
+            throw new IncomeException(Reason.KIND_FIXED);
+        }
+        Valid valid = validate(name, kind, amount, rhythm, firstDue, endedOn, payerName, payerIban, id);
+        jdbc.sql("""
+                update income_source set name = ?, amount_cents = ?, rhythm = ?, first_due = ?, ended_on = ?, counterparty_name = ?,
+                    counterparty_iban = ?, changed_at = ? where id = ?""")
+                .params(valid.name(), cents(amount), code(rhythm), text(firstDue), text(endedOn), valid.payerName(), valid.payerIban(), now(), id)
+                .update();
+        return get(id);
+    }
+
+    /** Removes a source with its expected amounts and the choices that named it; its rows are other income, or another source's. */
+    @Transactional
+    public void remove(long id) {
+        get(id);
+        jdbc.sql("delete from income_source where id = ?").param(id).update();
+    }
+
+    // ----- expected amounts of an irregular source
+
+    /** Sets the expected amount of an irregular source for a month; null removes it. Zero or less is refused. */
+    @Transactional
+    public void setExpected(long sourceId, YearMonth month, Money amount) {
+        IncomeSource source = get(sourceId);
+        if (source.isRepeating()) {
+            throw new IncomeException(Reason.NOT_IRREGULAR);
+        }
+        if (month == null) {
+            throw new IncomeException(Reason.MONTH_INVALID);
+        }
+        if (amount == null) {
+            jdbc.sql("delete from income_expected where source_id = ? and month = ?").params(sourceId, month.toString()).update();
+            return;
+        }
+        checkAmount(amount);
+        jdbc.sql("insert or replace into income_expected (source_id, month, amount_cents, set_at) values (?, ?, ?, ?)")
+                .params(sourceId, month.toString(), amount.cents(), now()).update();
+    }
+
+    // ----- the owner's choices about a transaction
+
+    /**
+     * Counts a booked incoming transaction of a private account for a source in a month (its booking month, the one before or the one
+     * after). A source that has no payer yet and whose transaction's payer belongs to no other source takes that payer (the IBAN, else the
+     * name as delivered), so the next payment of the same payer counts for it without a hand action.
+     */
+    @Transactional
+    public void link(long transactionId, long sourceId, YearMonth month) {
+        IncomeSource source = get(sourceId);
+        Candidate row = candidate(transactionId);
+        if (month == null) {
+            throw new IncomeException(Reason.MONTH_INVALID);
+        }
+        long gap = Math.abs(YearMonth.from(row.booked()).until(month, java.time.temporal.ChronoUnit.MONTHS));
+        if (gap > 1) {
+            throw new IncomeException(Reason.MONTH_OUT_OF_RANGE);
+        }
+        jdbc.sql("insert or replace into income_choice (transaction_id, source_id, month, chosen_at) values (?, ?, ?, ?)")
+                .params(transactionId, sourceId, month.toString(), now()).update();
+        if (!source.hasPayer()) {
+            adoptPayer(source, row);
+        }
+    }
+
+    /** Says a booked incoming transaction is no income of any source, whatever its payer. */
+    @Transactional
+    public void unlink(long transactionId) {
+        candidate(transactionId);
+        jdbc.sql("insert or replace into income_choice (transaction_id, source_id, month, chosen_at) values (?, null, null, ?)")
+                .params(transactionId, now()).update();
+    }
+
+    /** Takes the owner's choice about a transaction away, so the payer decides again. */
+    @Transactional
+    public void decide(long transactionId) {
+        if (jdbc.sql("delete from income_choice where transaction_id = ?").param(transactionId).update() == 0) {
+            throw new IncomeException(Reason.NO_CHOICE);
+        }
+    }
+
+    private record Candidate(LocalDate booked, String iban, String name) {
+    }
+
+    /** Only a booked incoming row of a private account that is not a transfer can be chosen: a pending row can vanish. */
+    private Candidate candidate(long transactionId) {
+        return jdbc.sql("""
+                select t.booking_date, t.counterparty_iban, t.counterparty_name from transactions t join account a on a.id = t.account_id
+                where t.id = ? and a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""")
+                .param(transactionId)
+                .query((rs, n) -> new Candidate(LocalDate.parse(rs.getString("booking_date")),
+                        FixedCostService.compactIban(rs.getString("counterparty_iban")), rs.getString("counterparty_name")))
+                .optional().orElseThrow(() -> new IncomeException(Reason.NOT_INCOME));
+    }
+
+    private void adoptPayer(IncomeSource source, Candidate row) {
+        String iban = row.iban() == null || row.iban().isBlank() ? null : row.iban();
+        String name = row.name() == null || row.name().isBlank() ? null : row.name().strip();
+        if (iban != null) {
+            if (payerTaken(iban, "", source.id())) {
+                return;
+            }
+            jdbc.sql("update income_source set counterparty_iban = ?, changed_at = ? where id = ?").params(iban, now(), source.id()).update();
+        } else if (name != null && name.length() <= AccountService.MAX_NAME_LENGTH) {
+            if (payerTaken(null, TransactionService.normalise(name), source.id())) {
+                return;
+            }
+            jdbc.sql("update income_source set counterparty_name = ?, changed_at = ? where id = ?").params(name, now(), source.id()).update();
+        }
+    }
+
+    // ----- payer and validation
+
+    /** A source with this payer exists already (other than {@code except}): the IBAN, or, with no IBAN, the normalised name. */
+    private boolean payerTaken(String iban, String normalisedName, Long except) {
+        for (IncomeSource other : sources()) {
+            if (except != null && other.id() == except) {
+                continue;
+            }
+            if (iban != null) {
+                if (iban.equals(other.counterpartyIban())) {
+                    return true;
+                }
+            } else if (!normalisedName.isEmpty() && other.counterpartyIban() == null
+                    && normalisedName.equals(TransactionService.normalise(other.counterpartyName()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record Valid(String name, String payerName, String payerIban) {
+    }
+
+    private Valid validate(String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn, String payerName,
+            String payerIban, Long except) {
+        String cleanName = name == null ? "" : name.strip();
+        if (cleanName.isEmpty()) {
+            throw new IncomeException(Reason.NAME_REQUIRED);
+        }
+        if (cleanName.length() > AccountService.MAX_NAME_LENGTH) {
+            throw new IncomeException(Reason.NAME_TOO_LONG);
+        }
+        if (kind == null) {
+            throw new IncomeException(Reason.INVALID_KIND);
+        }
+        if (kind == IncomeKind.REPEATING) {
+            if (amount == null) {
+                throw new IncomeException(Reason.AMOUNT_REQUIRED);
+            }
+            checkAmount(amount);
+            if (rhythm == null) {
+                throw new IncomeException(Reason.INVALID_RHYTHM);
+            }
+            if (firstDue == null) {
+                throw new IncomeException(Reason.FIRST_DUE_REQUIRED);
+            }
+            if (firstDue.isAfter(accounts.today().plusYears(Reserving.MAX_YEARS_AHEAD))) {
+                throw new IncomeException(Reason.FIRST_DUE_TOO_FAR);
+            }
+            if (endedOn != null && endedOn.isBefore(firstDue)) {
+                throw new IncomeException(Reason.END_BEFORE_FIRST_DUE);
+            }
+        } else if (amount != null || rhythm != null || firstDue != null || endedOn != null) {
+            throw new IncomeException(Reason.REPEATING_ONLY_FIELDS);
+        }
+        String cleanPayer = payerName == null ? "" : payerName.strip();
+        if (cleanPayer.length() > AccountService.MAX_NAME_LENGTH) {
+            throw new IncomeException(Reason.PAYER_TOO_LONG);
+        }
+        String storedName = cleanPayer.isEmpty() ? null : cleanPayer;
+        String storedIban = AccountService.cleanIban(payerIban);
+        if (storedIban != null ? payerTaken(storedIban, "", except)
+                : storedName != null && payerTaken(null, TransactionService.normalise(storedName), except)) {
+            throw new IncomeException(Reason.PAYER_TAKEN);
+        }
+        return new Valid(cleanName, storedName, storedIban);
+    }
+
+    private static void checkAmount(Money amount) {
+        if (amount.cents() <= 0) {
+            throw new IncomeException(Reason.AMOUNT_NOT_POSITIVE);
+        }
+        if (amount.cents() > Reserving.MAX_AMOUNT_CENTS) {
+            throw new IncomeException(Reason.AMOUNT_TOO_LARGE);
+        }
+    }
+
+    // ----- helpers
+
+    private String now() {
+        return Instant.now(clock).toString();
+    }
+
+    private static Long cents(Money amount) {
+        return amount == null ? null : amount.cents();
+    }
+
+    private static String code(Rhythm rhythm) {
+        return rhythm == null ? null : rhythm.code();
+    }
+
+    private static String text(LocalDate date) {
+        return date == null ? null : date.toString();
+    }
+
+    private static IncomeSource map(ResultSet rs, int row) throws SQLException {
+        String rhythm = rs.getString("rhythm");
+        String firstDue = rs.getString("first_due");
+        String endedOn = rs.getString("ended_on");
+        long cents = rs.getLong("amount_cents");
+        boolean noAmount = rs.wasNull();
+        String changed = rs.getString("changed_at");
+        return new IncomeSource(rs.getLong("id"), rs.getString("name"), IncomeKind.parse(rs.getString("kind")),
+                noAmount ? null : Money.of(cents, rs.getString("currency")), rhythm == null ? null : Rhythm.parse(rhythm),
+                firstDue == null ? null : LocalDate.parse(firstDue), endedOn == null ? null : LocalDate.parse(endedOn),
+                rs.getString("counterparty_name"), rs.getString("counterparty_iban"), Instant.parse(rs.getString("created_at")),
+                changed == null ? null : Instant.parse(changed));
+    }
+}

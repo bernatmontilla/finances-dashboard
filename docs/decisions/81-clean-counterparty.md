@@ -63,7 +63,7 @@ clean values, without the `<details>` (it sits inside a radio label).
 
 ## Left out on purpose
 
-- Fixed-cost detection and matching still use the delivered fields (#112): moving them changes proposal ids and could bring back
-  rejected proposals or drop matches of confirmed fixed costs.
+- Fixed-cost detection and matching used the delivered fields; done in #112 (`112-fixed-costs-clean-counterparty.md`), where it is
+  explained how proposal ids, rejections and confirmed fixed costs stay right.
 - Truncated names (#113). Showing the `raw` record (#114).
 - Tests: `BackupServiceTest` and `SettingsBackupPagesTest` expect schema version 14, which follows from the added migration.

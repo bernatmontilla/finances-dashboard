@@ -4,6 +4,7 @@ import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
 import finances.accounts.CleaningService;
+import finances.accounts.TransferService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DeliveryReport;
 import finances.accounts.FixedCostProposalService;
@@ -44,17 +45,19 @@ public class CsvImportService {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final CleaningService cleaning;
+    private final TransferService transfers;
     private final CategoryService categories;
     private final JdbcClient jdbc;
     private final Clock clock;
 
     public CsvImportService(AccountService accounts, TransactionService transactions, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, CleaningService cleaning, CategoryService categories, JdbcClient jdbc, Clock clock) {
+            FixedCostProposalService proposals, CleaningService cleaning, TransferService transfers, CategoryService categories, JdbcClient jdbc, Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.cleaning = cleaning;
+        this.transfers = transfers;
         this.categories = categories;
         this.jdbc = jdbc;
         this.clock = clock;
@@ -251,6 +254,11 @@ public class CsvImportService {
             cleaning.rederive();
         } catch (RuntimeException e) {
             LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
+        try {
+            transfers.recognise();
+        } catch (RuntimeException e) {
+            LOG.warn("Recognising transfers failed: {}", e.getClass().getSimpleName());
         }
         try {
             categories.categoriseNew();

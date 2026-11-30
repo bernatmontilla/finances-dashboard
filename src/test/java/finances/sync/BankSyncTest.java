@@ -893,4 +893,57 @@ class BankSyncTest {
                 .doesNotContain("192.0.2.10").doesNotContain("Fictional Browser")
                 .doesNotContain("ZmljdGlvbmFs").doesNotContain("fictional-code");
     }
+
+    // ----- transfers between own accounts (issue #96)
+
+    private void insertStored(long account, String day, long cents, String iban, String key) {
+        h.jdbc.sql("insert into transactions (account_id, booking_date, amount_cents, counterparty_iban, status, source, fingerprint, occurrence, raw, "
+                + "first_seen_at, last_seen_at) values (?, ?, ?, ?, 'booked', 'bank', ?, 1, 'raw line', '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z')")
+                .params(account, day, cents, iban, key).update();
+    }
+
+    @Test
+    void aSyncRecognisesTheTransfersBetweenTheOwnAccountsAndAFailureDoesNotFailItAndLogsOnlyTheClass() {
+        linkBothAsNewAccounts();
+        insertStored(everyday(), "2026-11-10", -12300, "NL24XMPL0000000002", "t-out");
+        insertStored(savings(), "2026-11-11", 12300, null, "t-in");
+        h.bank.forget();
+        nextDay();
+
+        assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+
+        assertThat(h.count("select count(*) from transactions where is_transfer = 1 and transfer_with is not null")).isEqualTo(2);
+
+        h.jdbc.sql("alter table transfer_choice rename to transfer_choice_gone").update();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        Logger logger = (Logger) LoggerFactory.getLogger(BankSyncService.class);
+        logger.addAppender(logs);
+        try {
+            h.bank.forget();
+            nextDay();
+            assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+        } finally {
+            logger.detachAppender(logs);
+        }
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).anyMatch(m -> m.startsWith("Recognising transfers failed: "))
+                .noneMatch(m -> m.contains("NL24") || m.contains("123"));
+    }
+
+    @Test
+    void aSyncKeepsWhatTheOwnerDecidedAboutATransfer() {
+        linkBothAsNewAccounts();
+        insertStored(everyday(), "2026-11-10", -12300, "NL24XMPL0000000002", "t-out");
+        insertStored(savings(), "2026-11-11", 12300, null, "t-in");
+        h.transfers.recognise();
+        long out = h.jdbc.sql("select id from transactions where fingerprint = 't-out'").query(Long.class).single();
+        h.transfers.markNotTransfer(out);
+        h.bank.forget();
+        nextDay();
+
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.count("select count(*) from transactions where fingerprint in ('t-out', 't-in') and is_transfer = 1")).isZero();
+        assertThat(h.count("select count(*) from transfer_choice")).isEqualTo(2);
+    }
 }

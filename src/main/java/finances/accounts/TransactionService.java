@@ -373,14 +373,15 @@ public class TransactionService {
         return jdbc.sql("""
                         select count(*) as n,
                                coalesce(sum(case when t.status = 'pending' then 1 else 0 end), 0) as pending,
-                               coalesce(sum(case when t.status = 'booked' and t.amount_cents > 0 then t.amount_cents else 0 end), 0) as incoming,
-                               coalesce(sum(case when t.status = 'booked' and t.amount_cents < 0 then t.amount_cents else 0 end), 0) as outgoing
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and t.amount_cents > 0 then t.amount_cents else 0 end), 0) as incoming,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 then t.amount_cents else 0 end), 0) as outgoing,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 1 then 1 else 0 end), 0) as transfers
                         from transactions t
                         join account a on a.id = t.account_id
                         """ + where.sql())
                 .params(where.params())
                 .query((rs, row) -> new TransactionTotals(rs.getLong("n"), rs.getLong("pending"), Money.eur(rs.getLong("incoming")),
-                        Money.eur(rs.getLong("outgoing"))))
+                        Money.eur(rs.getLong("outgoing")), rs.getLong("transfers")))
                 .single();
     }
 
@@ -434,7 +435,11 @@ public class TransactionService {
         } else if (filter.direction() == TransactionFilter.Direction.OUT) {
             conditions.add("t.amount_cents < 0");
         }
-        if (filter.categoryId() != null) {
+        if (filter.categoryId() != null && filter.categoryId() == TransactionFilter.TRANSFERS) {
+            conditions.add("t.is_transfer = 1");
+        } else if (filter.categoryId() != null) {
+            // A transfer has no category (issue #96): a category filter never lists one.
+            conditions.add("t.is_transfer = 0");
             String category = "coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id)";
             if (filter.categoryId() == TransactionFilter.NO_CATEGORY) {
                 conditions.add(category + " is null");
@@ -470,11 +475,11 @@ public class TransactionService {
     /**
      * The booked spending (negative amounts) of the accounts of a scope, archived ones included, booked from {@code from} to
      * {@code to} (both days included), newest first, at most {@code limit} of them. What a reservation can be closed against
-     * (issue #51): pending rows are left out, because a bank sync may remove one.
+     * (issue #51): pending rows are left out, because a bank sync may remove one, and so are transfers between own accounts (issue #96).
      */
     public List<Transaction> bookedSpending(Scope scope, LocalDate from, LocalDate to, int limit) {
         return jdbc.sql(SELECT + """
-                 where a.scope = ? and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
+                 where a.scope = ? and t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                  order by t.booking_date desc, t.id desc limit ?""")
                 .params(scope.code(), from.toString(), to.toString(), limit)
                 .query((rs, row) -> transaction(rs))

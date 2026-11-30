@@ -134,4 +134,30 @@ class TransactionViewsTest {
         assertThat(view.hasPending()).isTrue();
         assertThat(TransactionViews.totals(new TransactionTotals(1, 0, Money.eur(0), Money.eur(-100))).countKey()).isEqualTo("transactions.totals.one");
     }
+
+    @Test
+    void transfersAreCountedSeparatelyWithTheirOwnSingularAndPlural() {
+        TransactionViews.TotalsView one = TransactionViews.totals(new TransactionTotals(3, 0, Money.eur(0), Money.eur(-5000), 1));
+        TransactionViews.TotalsView two = TransactionViews.totals(new TransactionTotals(3, 0, Money.eur(0), Money.eur(-5000), 2));
+
+        assertThat(one.hasTransfers()).isTrue();
+        assertThat(one.transfersKey()).isEqualTo("transactions.totals.transfer");
+        assertThat(two.transfersKey()).isEqualTo("transactions.totals.transfers");
+        assertThat(TransactionViews.totals(new TransactionTotals(1, 0, Money.eur(0), Money.eur(-100))).hasTransfers()).isFalse();
+    }
+
+    @Test
+    void aTransferIsLabelledByDirectionAndTheOwnersNotATransferIsOnlyOnTheDetailPage() {
+        var paired = new finances.accounts.Transfer(1, finances.accounts.Transfer.Kind.PAIRED, 2L, "Savings", null, true);
+        var not = new finances.accounts.Transfer(3, finances.accounts.Transfer.Kind.NOT_TRANSFER, null, null, null, false);
+
+        assertThat(TransactionViews.transferView(paired, false, true).key()).isEqualTo("transfer.to");
+        assertThat(TransactionViews.transferView(paired, true, true).key()).isEqualTo("transfer.from");
+        assertThat(TransactionViews.transferView(paired, true, true).crossesScope()).isTrue();
+        assertThat(TransactionViews.transferView(not, false, true)).isNull();
+        assertThat(TransactionViews.transferView(not, false, false).notTransfer()).isTrue();
+        assertThat(TransactionViews.transferView(null, false, true)).isNull();
+        assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "transfers")).filter().categoryId())
+                .isEqualTo(finances.accounts.TransactionFilter.TRANSFERS);
+    }
 }

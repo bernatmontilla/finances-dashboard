@@ -38,6 +38,7 @@ final class CategoryViews {
             case SAME_CATEGORY -> "error.category.same_category";
             case NO_MATCH_FIELD -> "error.rule.no_match_field";
             case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : ".counterparty");
+            case TRANSFER -> "error.category.transfer";
             case IBAN_INVALID -> "error.rule.iban_invalid";
             case UNKNOWN_ACCOUNT -> "error.rule.unknown_account";
             case UNKNOWN_CATEGORY -> "error.rule.unknown_category";

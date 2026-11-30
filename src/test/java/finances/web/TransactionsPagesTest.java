@@ -451,4 +451,57 @@ class TransactionsPagesTest {
 
         assertThat(get("/transactions").body()).contains("Old Savings Choice (archived)");
     }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Autowired
+    finances.accounts.TransferService transfers;
+
+    @Test
+    void aMoveBetweenOwnAccountsShowsAsATransferOnBothSidesCanBeFreedAndGivenBackToTheDashboard() throws Exception {
+        long current = accounts.addManual("Move Current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000091").id();
+        long savings = accounts.addManual("Move Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000092").id();
+        transactions.deliver(current, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 8, 3), null, -10000, "EUR",
+                "Sam Voorbeeld", "NL24XMPL0000000092", "Move to savings", TransactionStatus.BOOKED, "MOVE-OUT", "raw"),
+                booked(LocalDate.of(2026, 8, 4), -1234, "Example Move Shop", "Plain payment", "MOVE-SHOP")));
+        transactions.deliver(savings, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 8, 4), null, 10000, "EUR", "Sam Voorbeeld",
+                null, "Move from current", TransactionStatus.BOOKED, "MOVE-IN", "raw")));
+        transfers.recognise();
+        long out = idOf(current, "MOVE-OUT");
+        long in = idOf(savings, "MOVE-IN");
+        long shop = idOf(current, "MOVE-SHOP");
+
+        String list = get("/transactions?account=" + current).body();
+        assertThat(list).contains("Transfer to Move Savings").contains("href=\"/transactions/" + in + "\"").contains("Plain payment");
+        assertThat(get("/accounts/" + savings).body()).contains("Transfer from Move Current");
+        String totals = get("/transactions?account=" + current + "&from=2026-08-01&to=2026-08-31").body();
+        assertThat(totals).contains("Out: -€12.34").contains("1 transfer, not in the sums");
+        assertThat(get("/transactions?account=" + current + "&category=transfers").body()).contains("Move to savings")
+                .doesNotContain("Plain payment");
+        assertThat(get("/transactions?account=" + current + "&category=none").body()).contains("Plain payment").doesNotContain("Move to savings");
+        String detail = get("/transactions/" + out).body();
+        assertThat(detail).contains("Not a transfer").contains("/transactions/" + out + "/transfer/not").doesNotContain("Choose the category yourself")
+                .doesNotContain("Let the dashboard decide");
+
+        assertThat(post("/transactions/" + out + "/transfer/not", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions?account=" + current).body()).doesNotContain("Transfer to Move Savings");
+        String freed = get("/transactions/" + in).body();
+        assertThat(freed).contains("You said this is not a transfer.").contains("Let the dashboard decide").contains("Choose the category yourself");
+
+        assertThat(post("/transactions/" + in + "/transfer/undo", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions?account=" + current).body()).contains("Transfer to Move Savings");
+        assertThat(get("/transactions/" + shop).body()).contains("Mark as transfer").contains("/transactions/" + shop + "/transfer\"");
+        assertThat(post("/transactions/" + shop + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + shop).body()).contains("Transfer, own account").contains("by hand").contains("Let the dashboard decide");
+        HttpResponse<String> again = post("/transactions/" + shop + "/transfer", Map.of());
+        assertThat(again.statusCode()).isEqualTo(200);
+        assertThat(again.body()).contains("This is already a transfer. Nothing was saved.");
+        assertThat(post("/transactions/" + shop + "/category", Map.of("category", "1")).body())
+                .contains("A transfer between your own accounts has no category. Nothing was saved.");
+        assertThat(post("/transactions/99999999/transfer", Map.of()).statusCode()).isEqualTo(404);
+        assertThat(post("/transactions/99999999/transfer/not", Map.of()).statusCode()).isEqualTo(404);
+        assertThat(post("/transactions/99999999/transfer/undo", Map.of()).statusCode()).isEqualTo(404);
+    }
 }

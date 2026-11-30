@@ -2,6 +2,7 @@ package finances.categories;
 
 import finances.accounts.AccountService;
 import finances.accounts.CleaningService;
+import finances.accounts.TransferService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionFilter;
 import java.nio.charset.StandardCharsets;
@@ -52,18 +53,22 @@ public class CategoryService {
     private final Clock clock;
     private final TransactionTemplate inTransaction;
     private final CleaningService cleaning;
+    private final TransferService transfers;
     private final int batchSize;
 
     @Autowired
-    public CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning) {
-        this(jdbc, clock, transactions, cleaning, BATCH_SIZE);
+    public CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning,
+            TransferService transfers) {
+        this(jdbc, clock, transactions, cleaning, transfers, BATCH_SIZE);
     }
 
-    CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning, int batchSize) {
+    CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning, TransferService transfers,
+            int batchSize) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.inTransaction = new TransactionTemplate(transactions);
         this.cleaning = cleaning;
+        this.transfers = transfers;
         this.batchSize = batchSize;
     }
 
@@ -404,6 +409,10 @@ public class CategoryService {
         if (!category.appliesTo(Scope.parse(scope))) {
             throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
         }
+        // A transfer between own accounts has no category (issue #96); a choice made earlier stays and shows again if it stops being one.
+        if (jdbc.sql("select is_transfer from transactions where id = ?").param(transactionId).query(Integer.class).single() == 1) {
+            throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+        }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> jdbc.sql("""
                         insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
@@ -655,6 +664,7 @@ public class CategoryService {
         Thread thread = new Thread(() -> {
             try {
                 cleaning.rederive();
+                transfers.recognise();
                 int count = categoriseNew();
                 if (count > 0) {
                     LOG.info("Looked at the category rules for {} transactions", count);

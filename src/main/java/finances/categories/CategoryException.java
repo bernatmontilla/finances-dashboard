@@ -17,7 +17,9 @@ public class CategoryException extends RuntimeException {
         TEXT_TOO_LONG,
         IBAN_INVALID,
         UNKNOWN_ACCOUNT,
-        UNKNOWN_CATEGORY
+        UNKNOWN_CATEGORY,
+        /** A transfer between the owner's own accounts has no category (issue #96). */
+        TRANSFER
     }
 
     private final Reason reason;

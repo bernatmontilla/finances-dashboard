@@ -10,6 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.CleaningService;
+import finances.accounts.TransferService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -89,7 +90,8 @@ class CategoryServiceTest {
         manager = new CountingManager(dataSource);
         AccountService accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
-        categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), 500);
+        categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager),
+                new TransferService(jdbc, CLOCK, manager), 500);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
         groceries = id("Groceries");
@@ -534,5 +536,25 @@ class CategoryServiceTest {
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
         assertThat(everything).doesNotContain("secretcounterparty", "secretwords", "SecretCategoryName", "NL10SHOP0000000101", "Corner Grocery",
                 "Example Energy", "12.34", "1234", "BAD IBAN");
+    }
+
+    // ----- transfers have no category (issue #96)
+
+    @Test
+    void aTransferBetweenOwnAccountsHasNoCategoryAndAChoiceMadeBeforeStaysAndShowsAgain() {
+        deliver(everyday, booked(-1234, "Corner Grocery", "Weekly shop", "R1"));
+        long id = txId("R1");
+        categories.setHand(id, groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(id).update();
+
+        assertThatThrownBy(() -> categories.setHand(id, energy)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.TRANSFER));
+        assertThat(jdbc.sql("select category_id from transaction_category where transaction_id = ?").param(id).query(Long.class).single())
+                .isEqualTo(groceries);
+
+        jdbc.sql("update transactions set is_transfer = 0 where id = ?").param(id).update();
+        assertThat(shown("R1")).isEqualTo("Groceries|HAND");
+        categories.setHand(id, energy);
+        assertThat(shown("R1")).isEqualTo("Energy|HAND");
     }
 }

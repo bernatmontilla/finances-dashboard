@@ -224,6 +224,72 @@ class FixedCostProposalServiceTest {
         assertThat(proposals.proposals()).isEmpty();
     }
 
+    // ----- the charges of a proposal (issue #74)
+
+    @Test
+    void aProposalsChargesAreListedNewestFirstWithDateAmountAndAccountAndFollowTheTransactionAsItIsNow() {
+        long first = pay(everyday, "2026-10-03", -1234, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        long second = pay(everyday, "2026-11-03", -1234, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        long third = pay(everyday, "2026-12-03", -1234, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        long id = proposals.proposals().getFirst().id();
+
+        assertThat(proposals.charges().get(id)).extracting(FixedCostProposalCharge::transactionId).containsExactly(third, second, first);
+        assertThat(proposals.charges().get(id)).extracting(FixedCostProposalCharge::bookingDate)
+                .containsExactly(LocalDate.of(2026, 12, 3), LocalDate.of(2026, 11, 3), LocalDate.of(2026, 10, 3));
+        assertThat(proposals.charges().get(id)).extracting(c -> c.amount().format()).containsOnly("€12.34");
+        assertThat(proposals.charges().get(id)).extracting(FixedCostProposalCharge::accountName).containsOnly("Everyday");
+
+        jdbc.sql("update transactions set amount_cents = -1250 where id = ?").param(third).update();
+        assertThat(proposals.charges().get(id).getFirst().amount().format()).isEqualTo("€12.50");
+    }
+
+    @Test
+    void theChargesOfARejectedOrOwnedProposalAreNotListed() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        monthly(10, 12, 5, -3000, "Example Gym", GYM_IBAN);
+        proposals.detect();
+        assertThat(proposals.charges()).hasSize(2);
+
+        long telecom = proposals.proposals().stream().filter(p -> p.name().equals("Example Telecom")).findFirst().orElseThrow().id();
+        long gym = proposals.proposals().stream().filter(p -> p.name().equals("Example Gym")).findFirst().orElseThrow().id();
+        proposals.reject(telecom);
+        fixedCosts.create("Gym", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, LocalDate.of(2026, 12, 5), null, GYM_IBAN, null);
+
+        assertThat(proposals.charges()).doesNotContainKeys(telecom, gym).isEmpty();
+    }
+
+    @Test
+    void chargesOnAnArchivedAccountAreListedWithItsNameAndTwoScopesKeepTheirOwnCharges() {
+        Account business = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        for (String day : new String[] {"2026-10-03", "2026-11-03", "2026-12-03"}) {
+            charge(day, -2000, "Example Telecom", TELECOM_IBAN);
+            pay(business, day, -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        }
+        accounts.archive(business.id());
+        proposals.detect();
+        Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
+        List<FixedCostProposal> open = proposals.proposals();
+
+        assertThat(open).extracting(FixedCostProposal::scope).containsExactly(Scope.PRIVATE, Scope.BUSINESS);
+        assertThat(charges.get(open.get(0).id())).hasSize(3).extracting(FixedCostProposalCharge::accountName).containsOnly("Everyday");
+        assertThat(charges.get(open.get(1).id())).hasSize(3).extracting(FixedCostProposalCharge::accountName).containsOnly("Business");
+    }
+
+    @Test
+    void readingTheChargesChangesNoRow() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        Map<String, Integer> before = ownerTables();
+        int stored = jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single();
+
+        proposals.charges();
+        proposals.charges();
+
+        assertThat(ownerTables()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single()).isEqualTo(stored);
+    }
+
     // ----- what is never proposed
 
     @Test

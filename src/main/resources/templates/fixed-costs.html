@@ -20,6 +20,16 @@
           <span class="amount fc-amount" th:text="#{fixedcosts.amountEvery(${proposal.amount}, #{${proposal.rhythmKey}})}"></span>
           <span class="muted" th:text="#{fixedcosts.proposal.seen(#{${proposal.scopeKey}}, ${proposal.charges})}"></span>
           <span class="muted nowrap" th:text="#{fixedcosts.proposal.latest(${proposal.latestBooked})}"></span>
+          <details th:if="${proposal.hasChargeList()}" class="proposal-charges">
+            <summary th:text="#{fixedcosts.proposal.charges}"></summary>
+            <ul>
+              <li th:each="charge : ${proposal.chargeList}">
+                <span class="nowrap" th:text="${charge.booked}"></span>
+                <span class="amount" th:text="${charge.amount}"></span>
+                <span class="muted" th:text="${charge.account}"></span>
+              </li>
+            </ul>
+          </details>
           <div class="actions">
             <a class="button" th:href="@{/fixed-costs/new(proposal=${proposal.id})}" th:text="#{fixedcosts.proposal.add}"></a>
             <form method="post" th:action="@{/fixed-costs/proposals/{id}/reject(id=${proposal.id})}" class="inline">

@@ -575,6 +575,20 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void aProposalListsItsChargesInACollapsedDetailsAndNoProposalMeansNoList() throws Exception {
+        assertThat(get("/fixed-costs").body()).doesNotContain("proposal-charges");
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+
+        String page = get("/fixed-costs").body();
+        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The charges").contains(today().toString())
+                .contains(today().minusMonths(1).toString()).contains(today().minusMonths(2).toString()).contains("Everyday");
+        assertThat(page.split("class=\"proposal-charges\"")[1].split("</details>")[0].split("<li").length - 1).isEqualTo(3);
+        assertThat(page).doesNotContain("<details open");
+    }
+
+    @Test
     void confirmingAProposalFillsTheAddFormInAndPostingItMakesTheFixedCostAndHidesTheProposal() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         telecomCharges(everyday, "TEL-");

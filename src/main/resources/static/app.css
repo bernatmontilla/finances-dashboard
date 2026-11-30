@@ -193,3 +193,7 @@ details.age.headline-age { display: block; }
 
 /* Sync now sits with the accounts it acts on (issue #78). */
 form.sync { margin: 0.5rem 0; }
+.fixed-costs .proposal-charges { margin: 0.25rem 0; }
+.fixed-costs .proposal-charges > summary { cursor: pointer; }
+.fixed-costs .proposal-charges ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+.fixed-costs .proposal-charges li { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }

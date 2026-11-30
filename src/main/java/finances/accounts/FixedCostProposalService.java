@@ -84,6 +84,32 @@ public class FixedCostProposalService {
         return proposals().stream().filter(p -> p.id() == id).findFirst();
     }
 
+    /**
+     * The charges of the open proposals (issue #74), newest first, keyed by proposal id: date, amount and account of each transaction
+     * as it is now. One query for all proposals; a charge whose transaction is gone is not listed. Changes nothing.
+     */
+    public Map<Long, List<FixedCostProposalCharge>> charges() {
+        Set<Long> open = new HashSet<>();
+        for (FixedCostProposal proposal : proposals()) {
+            open.add(proposal.id());
+        }
+        Map<Long, List<FixedCostProposalCharge>> result = new HashMap<>();
+        jdbc.sql("""
+                select c.proposal_id, t.id, t.booking_date, t.amount_cents, a.name
+                from fixed_cost_proposal_charge c
+                join transactions t on t.id = c.transaction_id
+                join account a on a.id = t.account_id
+                order by c.proposal_id, t.booking_date desc, t.id desc""").query((RowCallbackHandler) rs -> {
+                    long proposalId = rs.getLong(1);
+                    long cents = rs.getLong(4);
+                    if (open.contains(proposalId) && cents != Long.MIN_VALUE) {
+                        result.computeIfAbsent(proposalId, k -> new ArrayList<>()).add(new FixedCostProposalCharge(rs.getLong(2),
+                                LocalDate.parse(rs.getString(3)), Money.eur(-cents), rs.getString(5)));
+                    }
+                });
+        return result;
+    }
+
     public List<FixedCostRejection> rejections() {
         return jdbc.sql("select id, scope, name, counterparty_iban, name_key, amount_cents, rejected_at from fixed_cost_rejection "
                 + "order by name collate nocase, id").query(FixedCostProposalService::mapRejection).list();

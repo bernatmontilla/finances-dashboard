@@ -1,0 +1,98 @@
+package finances.web;
+
+import finances.accounts.AccountService;
+import finances.accounts.BankBalanceInfo;
+import finances.money.Forecast;
+import finances.sync.ForecastService;
+import finances.sync.FreshnessService;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What the forecast page and the overview warning show (issue #122): the figures come from {@code Forecast} through
+ * {@code ForecastService}; this class only formats them and picks message keys. It adds no amounts (it only reads the sign of a figure that
+ * was worked out), and nothing here logs.
+ */
+final class ForecastViews {
+
+    private ForecastViews() {
+    }
+
+    /** One thing that changes the balance in a period: a word for what it is, never only a sign or a colour. */
+    record LineView(String date, String kindKey, String label, String amount, boolean negative, boolean late, boolean spread) {
+    }
+
+    /** One stretch of days: where it starts and ends, and what is in between. {@code id} is the anchor the lowest point links to. */
+    record PeriodView(String id, String end, String start, String balance, boolean balanceNegative, List<LineView> lines, boolean lowest) {
+        public boolean hasLines() {
+            return !lines.isEmpty();
+        }
+    }
+
+    /** The lowest expected balance and when; {@code periodId} is the period that holds that day. */
+    record LowestView(String amount, String date, boolean negative, String periodId) {
+    }
+
+    /**
+     * What the forecast says, or why it says nothing. {@code headline} carries the age of the start balance and every stale account (the
+     * same parts as the headline number); {@code basis} what the spending and the dates rest on. {@code stale} says that either is stale.
+     */
+    record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
+            List<PeriodView> periods, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold) {
+
+        public boolean shown() {
+            return lowest != null;
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+
+        public boolean hasHidden() {
+            return hidden != null;
+        }
+
+        public boolean isStale() {
+            return headline.hasStale() || (basis != null && basis.stale() != null);
+        }
+    }
+
+    static Page page(ForecastService service, ForecastService.Estimate estimate, ZoneId zone, LocalDate today,
+            Map<Long, BankBalanceInfo> banks, IncomeViews.Basis basis) {
+        HeadlineViews.Headline headline = HeadlineViews.privateHeadline(estimate.number(), today, zone, banks);
+        String threshold = service.warnBelow().format();
+        if (!estimate.shown()) {
+            boolean tooLarge = headline.shown();
+            return new Page(today.toString(), null, headline, basis, null, List.of(), tooLarge ? null : headline.hidden(), tooLarge, false,
+                    threshold);
+        }
+        Forecast.Result result = estimate.result();
+        Forecast.Point lowest = result.lowest();
+        Forecast.Period holding = result.periodOf(lowest.date());
+        List<PeriodView> periods = result.periods().stream().map(p -> period(p, p == holding)).toList();
+        return new Page(today.toString(), estimate.start().format(), headline, basis,
+                new LowestView(lowest.amount().format(), lowest.date().toString(), lowest.amount().isNegative(), periodId(holding)), periods,
+                null, false, service.warns(estimate), threshold);
+    }
+
+    private static PeriodView period(Forecast.Period period, boolean lowest) {
+        return new PeriodView(periodId(period), period.end().toString(), period.start().format(), period.balance().format(),
+                period.balance().isNegative(), period.lines().stream().map(ForecastViews::line).toList(), lowest);
+    }
+
+    private static LineView line(Forecast.Line line) {
+        return new LineView(line.date().toString(), "forecast.kind." + line.kind().name().toLowerCase(java.util.Locale.ROOT),
+                line.label(), line.amount().format(), line.amount().isNegative(), line.late(), line.kind() == Forecast.Kind.BUDGET);
+    }
+
+    private static String periodId(Forecast.Period period) {
+        return "period-" + period.end();
+    }
+
+    /** The accounts' stale reasons the page and the overview need: what {@code ForecastController} reads once. */
+    static IncomeViews.Basis basis(ForecastService.Estimate estimate, AccountService accounts, FreshnessService freshness) {
+        return IncomeViews.basis(estimate.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness));
+    }
+}

@@ -63,6 +63,15 @@ class StartupFailureTest {
     }
 
     @Test
+    void aForecastThresholdOutsideZeroToOneMillionEurosStopsTheStartNamingTheProperty() {
+        for (String bad : new String[] {"-1", "1000001", "abc"}) {
+            assertThatThrownBy(() -> new SpringApplicationBuilder(FinancesApplication.class).web(WebApplicationType.NONE)
+                    .run("--finances.data-dir=" + temp, "--finances.forecast.warn-below-euros=" + bad))
+                    .rootCause().hasMessageContaining("finances.forecast.warn-below-euros").hasMessageContaining("0 to 1000000");
+        }
+    }
+
+    @Test
     void anAfterTaxAddressWithAQueryStopsTheStartNamingThePropertyAndNotTheAddress() {
         assertThatThrownBy(() -> new SpringApplicationBuilder(FinancesApplication.class).web(WebApplicationType.NONE)
                 .run("--finances.data-dir=" + temp, "--finances.outbound.after-tax.url=https://example.com/x?key=secret-value"))

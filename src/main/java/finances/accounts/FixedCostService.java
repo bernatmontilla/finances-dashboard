@@ -127,6 +127,36 @@ public class FixedCostService {
     }
 
     /**
+     * Every charge of a scope that is still to come from {@code from} to {@code to}, by date (issue #122): the months it falls in are
+     * read with the same status rules as {@link #months}, so a tick or a match that was not unticked means paid, a skip means skipped,
+     * and a paused or ended fixed cost has none. A charge of {@code from}'s month that is dated before {@code from} and not paid is
+     * overdue and is listed too. The dates come from {@link finances.money.ChargeSchedule}; nothing is worked out twice and nothing
+     * is stored.
+     */
+    public List<FixedCostMonth> chargesToCome(Scope scope, LocalDate from, LocalDate to) {
+        LocalDate today = accounts.today();
+        List<FixedCost> costs = jdbc.sql("select " + COLUMNS + " from fixed_cost where scope = ? order by name collate nocase, id")
+                .param(scope.code()).query(FixedCostService::map).list();
+        List<FixedCostMonth> coming = new ArrayList<>();
+        for (YearMonth month = YearMonth.from(from); !month.isAfter(YearMonth.from(to)); month = month.plusMonths(1)) {
+            Set<Long> ticked = idsOfMonth("fixed_cost_paid", month);
+            Set<Long> unticked = idsOfMonth("fixed_cost_unpaid", month);
+            Set<Long> skipped = idsOfMonth("fixed_cost_skipped", month);
+            Map<Long, Long> links = linksOfMonth(month);
+            for (FixedCost cost : costs) {
+                FixedCostMonth charge = standing(cost, today, month, ticked.contains(cost.id()), unticked.contains(cost.id()),
+                        skipped.contains(cost.id()), links.get(cost.id()));
+                if (charge.isStillToCome() && !charge.expected().orElseThrow().isAfter(to)) {
+                    coming.add(charge);
+                }
+            }
+        }
+        coming.sort(Comparator.comparing((FixedCostMonth m) -> m.expected().orElseThrow())
+                .thenComparing(m -> m.cost().name().toLowerCase(java.util.Locale.ROOT)).thenComparingLong(m -> m.cost().id()));
+        return coming;
+    }
+
+    /**
      * What "still to come" rests on (issue #63, hard rule 9): present when a fixed cost that is still to come, or paid by a match,
      * can be matched at all. Its accounts are its own account when it has one, otherwise every account in use of the scope; the age
      * is the oldest latest delivery among them, so the figure is never read as more current than its least current source. A fixed

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{forecast.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('forecast')}"></nav>
+    <h1 th:text="#{forecast.title}"></h1>
+    <p class="muted" th:text="#{forecast.intro}"></p>
+
+    <th:block th:unless="${page.shown()}">
+      <th:block th:if="${page.hasHidden()}">
+        <p class="headline-hidden" id="forecast-hidden" th:text="#{${page.hidden.textKey}}"></p>
+        <ul th:if="${page.hidden.hasLinks()}" class="attention headline-links">
+          <li th:each="link : ${page.hidden.links}">
+            <a th:href="@{${link.href}}" th:text="${link.hasKey()} ? #{${link.textKey}} : ${link.text}"></a>
+          </li>
+        </ul>
+      </th:block>
+      <p th:if="${page.tooLarge}" class="headline-hidden" id="forecast-hidden" th:text="#{forecast.hidden.tooLarge}"></p>
+    </th:block>
+
+    <th:block th:if="${page.shown()}">
+      <p id="forecast-start" th:text="#{forecast.start(${page.today}, ${page.start})}"></p>
+      <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>
+
+      <p id="forecast-lowest" class="notice" th:classappend="${page.warns} ? 'warning'">
+        <strong th:text="#{forecast.lowest(${page.lowest.amount}, ${page.lowest.date})}"></strong>
+        <a th:href="${'#' + page.lowest.periodId}" th:text="#{forecast.lowest.link}"></a>
+        <span th:if="${page.warns}" class="pending" th:text="${page.lowest.negative} ? #{forecast.lowest.negative} : #{forecast.lowest.threshold(${page.threshold})}"></span>
+      </p>
+
+      <section id="forecast-periods">
+        <h2 th:text="#{forecast.periods}"></h2>
+        <details th:each="period : ${page.periods}" th:id="${period.id}" class="forecast-period" th:open="${period.lowest}">
+          <summary>
+            <span th:text="#{forecast.period.until(${period.end}, ${period.balance})}"></span>
+            <span th:if="${period.lowest}" class="pending" th:text="#{forecast.period.lowest}"></span>
+          </summary>
+          <p class="muted" th:text="#{forecast.period.start(${period.start})}"></p>
+          <p th:unless="${period.hasLines()}" class="muted" th:text="#{forecast.period.none}"></p>
+          <ul th:if="${period.hasLines()}" class="list">
+            <li th:each="line : ${period.lines}">
+              <strong th:text="${line.label}"></strong>
+              <span class="muted" th:text="#{${line.kindKey}}"></span>
+              <span class="muted nowrap" th:text="#{forecast.line(${line.date}, ${line.amount})}"></span>
+              <span th:if="${line.late}" class="pending" th:text="#{forecast.line.late}"></span>
+              <span th:if="${line.spread}" class="muted" th:text="#{forecast.line.spread}"></span>
+            </li>
+          </ul>
+          <p class="muted" th:text="#{forecast.period.end(${period.balance})}"></p>
+        </details>
+      </section>
+    </th:block>
+
+    <section id="forecast-assumed">
+      <h2 th:text="#{forecast.assumed}"></h2>
+      <ul>
+        <li th:text="#{forecast.assumed.reservations}"></li>
+        <li th:text="#{forecast.assumed.income}"></li>
+        <li th:text="#{forecast.assumed.fixedCosts}"></li>
+        <li th:text="#{forecast.assumed.budgets}"></li>
+        <li th:text="#{forecast.assumed.day}"></li>
+      </ul>
+      <p class="muted" th:text="#{forecast.basis.threshold(${page.threshold})}"></p>
+    </section>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

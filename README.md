@@ -35,6 +35,7 @@ a private network is the installer's job.
 | `finances.freshness.after-tax-hours` | The after-tax value is marked stale when the moment the source calculated it (`as_of`) is older than this many hours, default `48`. |
 | `finances.freshness.private-expenses-hours` | The list of private expenses is marked stale when the moment the source calculated it (`as_of`) is older than this many hours, default `48`. |
 | `finances.budgets.near-percent` | A budget is listed on the overview as *near* when what was spent is at least this whole percent of its limit (and not over it), default `80`. A whole number from 1 to 100; any other value stops the application at start with a message. |
+| `finances.forecast.warn-below-euros` | The overview warns when the lowest balance the forecast expects is below zero or below this many whole euros, default `0` (only below zero). A whole number from 0 to 1000000; any other value stops the application at start with a message. |
 | `finances.outbound.after-tax.url` (or `FINANCES_OUTBOUND_AFTER_TAX_URL`) | The address of the after-tax source: an `http` or `https` address of a host, without credentials, query or fragment. Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
 | `finances.outbound.private-expenses.url` (or `FINANCES_OUTBOUND_PRIVATE_EXPENSES_URL`) | The address of the private-expenses source: an `http` or `https` address of a host, without credentials, query or fragment (the dashboard adds the `from` query). Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
 
@@ -106,6 +107,13 @@ for nothing. A budget that is *near* (see `finances.budgets.near-percent`) or ov
 limit this month cannot be archived until the budget is removed, and a category that has budget rows cannot be deleted; merging a category
 adds its limits to the target's, month by month. The figures say how old the transactions behind them are, and are marked stale when an
 account is.
+
+The *Forecast* page estimates the balance of the private current accounts from today's balances: one point per week to the end of this month,
+then one at the end of each of the next three months, and the **lowest expected balance** with its date. It counts the income that is expected
+and not yet received (repeating income on its usual day, irregular income on the last day of its month), the fixed costs still to come, each open
+private reservation in full on its due date, and the rest of each budget as everyday spending. Each period opens to show what it is made of, and the
+page lists what it assumed. It is an estimate: it stores nothing and changes no figure or headline number, and it is marked stale, with the reason,
+when a balance or the transactions behind it are. The overview warns when the lowest point is below zero or below `finances.forecast.warn-below-euros`.
 
 `GET /health` answers `200` with `{"status":"ok","version":"…"}` when the database is reachable, and `503` with `{"status":"unavailable","version":"…"}` otherwise.
 

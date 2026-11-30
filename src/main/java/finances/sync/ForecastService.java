@@ -1,0 +1,254 @@
+package finances.sync;
+
+import finances.accounts.AccountService;
+import finances.accounts.AccountSummary;
+import finances.accounts.FixedCostBasis;
+import finances.accounts.FixedCostMonth;
+import finances.accounts.FixedCostService;
+import finances.accounts.IncomeMonth;
+import finances.accounts.IncomeService;
+import finances.accounts.Reservation;
+import finances.accounts.ReservationService;
+import finances.accounts.Scope;
+import finances.categories.BudgetService;
+import finances.money.AmountFormatException;
+import finances.money.BuildUp;
+import finances.money.Forecast;
+import finances.money.Money;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+/**
+ * The forecast of the private balance (issue #122): gathers what is known to come in and go out and hands it to {@link Forecast}, where
+ * the day-by-day rules are. It decides only <i>which</i> facts count and on which day, and always from the same sources as the pages that
+ * show them: the start balance is the counted lines of <i>Private free to spend</i> ({@link HeadlineService}), fixed costs come from
+ * {@link FixedCostService#chargesToCome} and so from {@code ChargeSchedule}, income from {@link IncomeService}, reservations from
+ * {@link ReservationService}, everyday spending from {@link BudgetService}. How old the figure is, and why it is stale, is what those
+ * sources already say (hard rule 9): no new rule. Read only: it stores nothing, asks nobody for anything, and logs nothing.
+ *
+ * <p>The threshold {@code finances.forecast.warn-below-euros} is a whole number of euros from 0 to 1,000,000; any other value stops the
+ * application at start with a message that names the property.
+ */
+@Service
+public class ForecastService {
+
+    /** The default of {@code finances.forecast.warn-below-euros}. */
+    public static final long DEFAULT_WARN_BELOW_EUROS = 0;
+
+    /** The largest threshold, in euro. */
+    public static final long MAX_WARN_BELOW_EUROS = 1_000_000;
+
+    /** How many months after this one the forecast goes on. */
+    static final int MONTHS_AHEAD = 3;
+
+    /** The days between two points of the weekly part. */
+    static final int STEP_DAYS = 7;
+
+    private final HeadlineService headlines;
+    private final AccountService accounts;
+    private final FixedCostService fixedCosts;
+    private final IncomeService income;
+    private final ReservationService reservations;
+    private final BudgetService budgets;
+    private final long warnBelowEuros;
+
+    ForecastService(HeadlineService headlines, AccountService accounts, FixedCostService fixedCosts, IncomeService income,
+            ReservationService reservations, BudgetService budgets,
+            @Value("${finances.forecast.warn-below-euros:" + DEFAULT_WARN_BELOW_EUROS + "}") String warnBelowEuros) {
+        this.headlines = headlines;
+        this.accounts = accounts;
+        this.fixedCosts = fixedCosts;
+        this.income = income;
+        this.reservations = reservations;
+        this.budgets = budgets;
+        this.warnBelowEuros = parseThreshold(warnBelowEuros);
+    }
+
+    private static long parseThreshold(String text) {
+        String message = "finances.forecast.warn-below-euros must be a whole number of euros from 0 to " + MAX_WARN_BELOW_EUROS + ".";
+        long value;
+        try {
+            value = Long.parseLong(text.strip());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(message);
+        }
+        if (value < 0 || value > MAX_WARN_BELOW_EUROS) {
+            throw new IllegalArgumentException(message);
+        }
+        return value;
+    }
+
+    /**
+     * The forecast, or why there is none. {@code number} is <i>Private free to spend</i>, whose counted lines the start balance was taken
+     * from (they carry the age and the stale reason of every account); {@code basis} is what the spending and the dates rest on, as on
+     * the budgets page. {@code result} is null when the forecast is hidden ({@code hidden} says why, {@code hiddenLabels} names the accounts
+     * without a balance).
+     */
+    public record Estimate(LocalDate today, Money start, Forecast.Result result, BuildUp.Hidden hidden, List<String> hiddenLabels,
+            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis) {
+
+        /** Whether there is a forecast to show (it is hidden when the start balance is unknown or a sum does not fit). */
+        public boolean shown() {
+            return result != null && result.shown();
+        }
+
+        /** Why there is none: the reason of the start balance, or that a sum does not fit. */
+        public BuildUp.Hidden reason() {
+            return hidden != null ? hidden : BuildUp.Hidden.TOO_LARGE;
+        }
+
+        /** Whether the forecast rests on a stale part: a start account or the transactions it reads. */
+        public boolean startStale() {
+            return number.result().isStale();
+        }
+    }
+
+    /** The threshold below which the overview warns, in cents (zero: only below zero). */
+    public Money warnBelow() {
+        return Money.eur(Math.multiplyExact(warnBelowEuros, 100L));
+    }
+
+    /** Whether the lowest expected balance is below zero or strictly below the threshold. A hidden forecast never warns. */
+    public boolean warns(Estimate estimate) {
+        if (!estimate.shown()) {
+            return false;
+        }
+        long lowest = estimate.result().lowest().amount().cents();
+        return lowest < 0 || lowest < warnBelow().cents();
+    }
+
+    public Estimate estimate() {
+        return estimate(headlines.headlines());
+    }
+
+    /** The same for headlines the caller has already read. */
+    public Estimate estimate(HeadlineService.Headlines both) {
+        HeadlineService.PrivateNumber number = both.privateNumber();
+        BuildUp.Result startNumber = number.result();
+        LocalDate today = accounts.today();
+        Optional<FixedCostBasis> basis = budgets.basis();
+        if (!startNumber.shown()) {
+            return new Estimate(today, null, null, startNumber.hidden(), startNumber.hiddenLabels(), number, basis);
+        }
+        try {
+            long counted = 0;
+            for (BuildUp.Line line : startNumber.lines()) {
+                counted = Math.addExact(counted, line.amount().cents());
+            }
+            Money start = Money.eur(counted);
+            YearMonth thisMonth = YearMonth.from(today);
+            LocalDate horizon = thisMonth.plusMonths(MONTHS_AHEAD).atEndOfMonth();
+            Set<Long> countedIds = new HashSet<>();
+            number.counted().stream().map(AccountSummary::account).forEach(a -> countedIds.add(a.id()));
+            List<Forecast.Event> events = new ArrayList<>();
+            incomeEvents(events, today, thisMonth);
+            fixedCostEvents(events, today, horizon, countedIds);
+            reservationEvents(events, today, horizon);
+            budgetEvents(events, today, thisMonth);
+            Forecast.Result result = Forecast.of(today, start, events, periodEnds(today));
+            if (!result.shown()) {
+                return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis);
+            }
+            return new Estimate(today, start, result, null, List.of(), number, basis);
+        } catch (ArithmeticException | AmountFormatException e) {
+            return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis);
+        }
+    }
+
+    /**
+     * The last days of the periods: today plus 7, 14 and so on while before the end of this month, then the end of this month (today
+     * itself when that is today), then the end of each of the next three months.
+     */
+    static List<LocalDate> periodEnds(LocalDate today) {
+        YearMonth thisMonth = YearMonth.from(today);
+        LocalDate endOfMonth = thisMonth.atEndOfMonth();
+        List<LocalDate> ends = new ArrayList<>();
+        for (LocalDate day = today.plusDays(STEP_DAYS); day.isBefore(endOfMonth); day = day.plusDays(STEP_DAYS)) {
+            ends.add(day);
+        }
+        ends.add(endOfMonth);
+        for (int i = 1; i <= MONTHS_AHEAD; i++) {
+            ends.add(thisMonth.plusMonths(i).atEndOfMonth());
+        }
+        return ends;
+    }
+
+    /**
+     * Income of this month and the next three: what is expected and not yet received. A repeating source counts on its own date, an
+     * irregular one on the last day of the month, and a date that has passed counts today. Income that no source claims counts for nothing.
+     */
+    private void incomeEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth) {
+        for (int i = 0; i <= MONTHS_AHEAD; i++) {
+            YearMonth month = thisMonth.plusMonths(i);
+            for (IncomeMonth.SourceMonth row : income.month(month).sources()) {
+                if (row.expected().isEmpty()) {
+                    continue;
+                }
+                long open = Math.subtractExact(row.expected().get().cents(), row.received().cents());
+                if (open <= 0) {
+                    continue;
+                }
+                LocalDate due = row.source().isRepeating() ? row.source().schedule().chargeIn(month).orElse(month.atEndOfMonth())
+                        : month.atEndOfMonth();
+                boolean late = due.isBefore(today);
+                events.add(new Forecast.Event(late ? today : due, Forecast.Kind.INCOME, row.source().name(), Money.eur(open), late));
+            }
+        }
+    }
+
+    /** Private fixed costs still to come; one that leaves from an account that is not counted (savings, investment, debt, archived) is left out. */
+    private void fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted) {
+        for (FixedCostMonth charge : fixedCosts.chargesToCome(Scope.PRIVATE, today, horizon)) {
+            Long account = charge.cost().accountId();
+            if (account != null && !counted.contains(account)) {
+                continue;
+            }
+            LocalDate due = charge.expected().orElseThrow();
+            boolean late = due.isBefore(today);
+            events.add(new Forecast.Event(late ? today : due, Forecast.Kind.FIXED_COST, charge.cost().name(),
+                    charge.amount().negate(), late));
+        }
+    }
+
+    /** An open private reservation leaves the balance in full on its due date (today when that has passed): the forecast is of balances. */
+    private void reservationEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon) {
+        for (Reservation reservation : reservations.open(Scope.PRIVATE)) {
+            boolean late = reservation.dueDate().isBefore(today);
+            LocalDate day = late ? today : reservation.dueDate();
+            if (!day.isAfter(horizon)) {
+                events.add(new Forecast.Event(day, Forecast.Kind.RESERVATION, reservation.name(), reservation.amount().negate(), late));
+            }
+        }
+    }
+
+    /**
+     * Everyday spending from the budgets: what is left of each limit this month is spread over the days from today, and the limit that
+     * applies this month is spread over every later month (a limit cannot be set for a month ahead).
+     */
+    private void budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth) {
+        for (BudgetService.BudgetRow row : budgets.month(thisMonth).rows()) {
+            long left = Math.max(0, Math.subtractExact(row.limitCents(), row.spentCents()));
+            spread(events, row.category().name(), Money.eur(left), today, thisMonth.atEndOfMonth());
+            for (int i = 1; i <= MONTHS_AHEAD; i++) {
+                YearMonth month = thisMonth.plusMonths(i);
+                spread(events, row.category().name(), Money.eur(row.limitCents()), month.atDay(1), month.atEndOfMonth());
+            }
+        }
+    }
+
+    private static void spread(List<Forecast.Event> events, String label, Money total, LocalDate from, LocalDate to) {
+        List<Money> parts = Forecast.spreadDaily(total, from, to);
+        for (int i = 0; i < parts.size(); i++) {
+            if (!parts.get(i).isZero()) {
+                events.add(new Forecast.Event(from.plusDays(i), Forecast.Kind.BUDGET, label, parts.get(i).negate(), false));
+            }
+        }
+    }
+}

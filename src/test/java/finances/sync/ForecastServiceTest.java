@@ -1,0 +1,440 @@
+package finances.sync;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import finances.accounts.Account;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCost;
+import finances.accounts.IncomeKind;
+import finances.accounts.IncomeService;
+import finances.accounts.IncomeSource;
+import finances.accounts.Kind;
+import finances.accounts.ReservationService;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionStatus;
+import finances.categories.BudgetService;
+import finances.money.BuildUp;
+import finances.money.Forecast;
+import finances.money.Freshness;
+import finances.money.Money;
+import finances.money.Rhythm;
+import finances.outbound.AfterTaxClient;
+import finances.outbound.AfterTaxToken;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Which facts feed the forecast and on which day (issue #122), on a real, migrated SQLite file and the clock moved to a fixed day. The
+ * day-by-day rules are {@code ForecastTest}. Fictional data only.
+ */
+class ForecastServiceTest {
+
+    @TempDir
+    Path folder;
+
+    BankHarness h;
+    IncomeService income;
+    ReservationService reservations;
+    BudgetService budgets;
+    HeadlineService headlines;
+    ForecastService forecast;
+    Account everyday;
+    int references;
+
+    @BeforeEach
+    void open() throws Exception {
+        h = new BankHarness(folder.resolve("data"), false);
+        today("2027-03-10");
+        income = new IncomeService(h.jdbc, h.clock, h.accounts, h.transactions);
+        reservations = new ReservationService(h.jdbc, h.clock, h.accounts, h.transactions);
+        budgets = new BudgetService(h.jdbc, h.clock, h.manager, h.accounts, h.transactions, 80);
+        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
+        AfterTaxClient client = new AfterTaxClient(new AfterTaxToken(h.dataFolder), "", Duration.ofSeconds(5));
+        AfterTaxService afterTax = new AfterTaxService(client, new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
+        headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
+        forecast = forecastWith("0");
+        everyday = account("Example Bank current", 100_000);
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        h.close();
+    }
+
+    private ForecastService forecastWith(String threshold) {
+        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, threshold);
+    }
+
+    private void today(String day) {
+        h.clock.set(Instant.parse(day + "T12:00:00Z"));
+    }
+
+    private Account account(String name, long cents) {
+        Account account = h.accounts.addManual(name, Scope.PRIVATE, Kind.CURRENT, null);
+        h.accounts.addBalance(account.id(), Money.eur(cents), LocalDate.parse("2027-03-10"));
+        return account;
+    }
+
+    private static Money eur(String typed) {
+        return Money.parse(typed);
+    }
+
+    private static LocalDate day(String text) {
+        return LocalDate.parse(text);
+    }
+
+    private IncomeSource allowance() {
+        return income.create("Monthly allowance", IncomeKind.REPEATING, eur("1500.00"), Rhythm.MONTHLY, day("2027-01-25"), null, null, null);
+    }
+
+    private FixedCost fixed(String name, String amount, Rhythm rhythm, String firstDue) {
+        return h.fixedCosts.create(name, Scope.PRIVATE, eur(amount), rhythm, day(firstDue), null, null, null);
+    }
+
+    /** The end-of-period balances as {@code date amount}, in order. */
+    private List<String> points(ForecastService.Estimate estimate) {
+        return estimate.result().periods().stream().map(p -> p.end() + " " + p.balance().format()).toList();
+    }
+
+    private ForecastService.Estimate estimate() {
+        ForecastService.Estimate estimate = forecast.estimate();
+        assertThat(estimate.shown()).as("a forecast is shown").isTrue();
+        return estimate;
+    }
+
+    /** What is said of one day by one kind of event, as the periods list it. */
+    private List<Forecast.Event> events(ForecastService.Estimate estimate, Forecast.Kind kind) {
+        return estimate.result().periods().stream().flatMap(p -> p.events().stream()).filter(e -> e.kind() == kind).toList();
+    }
+
+    // ----- the hand-checked case
+
+    @Test
+    void aLowBalanceABigFixedCostAndAReservationGiveTheLowestPointInTheSecondMonth() {
+        allowance();
+        FixedCost landlord = fixed("Example Landlord", "1200.00", Rhythm.MONTHLY, "2027-01-01");
+        h.fixedCosts.tick(landlord.id());
+        fixed("Example Insurance", "900.00", Rhythm.YEARLY, "2026-04-15");
+        reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-04-20"), false, Money.zero());
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(estimate.start().format()).isEqualTo("€1,000.00");
+        assertThat(points(estimate)).containsExactly("2027-03-17 €1,000.00", "2027-03-24 €1,000.00", "2027-03-31 €2,500.00",
+                "2027-04-30 €1,300.00", "2027-05-31 €1,600.00", "2027-06-30 €1,900.00");
+        assertThat(estimate.result().lowest().amount().format()).isEqualTo("-€200.00");
+        assertThat(estimate.result().lowest().date()).isEqualTo(day("2027-04-20"));
+        assertThat(forecast.warns(estimate)).isTrue();
+    }
+
+    @Test
+    void theForecastStoresNothingAndLeavesPrivateFreeToSpendAlone() {
+        allowance();
+        fixed("Example Insurance", "900.00", Rhythm.YEARLY, "2026-04-15");
+        reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-04-20"), false, eur("300.00"));
+        List<Integer> before = rowCounts();
+        Money headline = headlines.headlines().privateNumber().result().total();
+
+        forecast.estimate();
+        forecast.estimate();
+
+        assertThat(rowCounts()).isEqualTo(before);
+        assertThat(headlines.headlines().privateNumber().result().total()).isEqualTo(headline);
+        assertThat(headline.format()).as("the headline holds back the reservation, the forecast does not").isEqualTo("€700.00");
+        assertThat(forecast.estimate().start().format()).isEqualTo("€1,000.00");
+    }
+
+    private List<Integer> rowCounts() {
+        List<String> tables = h.jdbc.sql("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name")
+                .query(String.class).list();
+        return tables.stream().map(t -> h.count("select count(*) from \"" + t + "\"")).toList();
+    }
+
+    // ----- when the points fall
+
+    @Test
+    void theWeeklyPointsStopAtTheEndOfTheMonthAndThreeMonthEndsFollow() {
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(points(estimate)).extracting(p -> p.substring(0, 10)).containsExactly("2027-03-17", "2027-03-24", "2027-03-31", "2027-04-30",
+                "2027-05-31", "2027-06-30");
+    }
+
+    @Test
+    void onTheLastDayOfTheMonthThisMonthHasOnePointAndItIsToday() {
+        today("2027-03-31");
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(points(estimate)).extracting(p -> p.substring(0, 10)).containsExactly("2027-03-31", "2027-04-30", "2027-05-31", "2027-06-30");
+        assertThat(ForecastService.periodEnds(day("2027-03-24"))).containsExactly(day("2027-03-31"), day("2027-04-30"), day("2027-05-31"),
+                day("2027-06-30"));
+    }
+
+    // ----- income
+
+    @Test
+    void incomeDueTodayCountsTodayAndIncomeThatIsLateCountsTodayToo() {
+        today("2027-03-25");
+        allowance();
+        income.create("Late subsidy", IncomeKind.REPEATING, eur("200.00"), Rhythm.MONTHLY, day("2027-03-20"), null, null, null);
+
+        List<Forecast.Event> events = events(estimate(), Forecast.Kind.INCOME);
+
+        assertThat(events).filteredOn(e -> e.label().equals("Monthly allowance")).first().satisfies(e -> {
+            assertThat(e.date()).isEqualTo(day("2027-03-25"));
+            assertThat(e.late()).as("due today is not late").isFalse();
+        });
+        assertThat(events).filteredOn(e -> e.label().equals("Late subsidy")).first().satisfies(e -> {
+            assertThat(e.date()).isEqualTo(day("2027-03-25"));
+            assertThat(e.late()).isTrue();
+        });
+    }
+
+    @Test
+    void aRepeatingIncomePartlyReceivedCountsTheRestAndOneReceivedInFullCountsNothing() {
+        IncomeSource source = allowance();
+        income.create("Example Client BV", IncomeKind.REPEATING, eur("300.00"), Rhythm.MONTHLY, day("2027-01-05"), null, null, null);
+        long part = book(everyday, "2027-03-08", 60_000);
+        income.link(part, source.id(), YearMonth.of(2027, 3));
+        IncomeSource client = income.sources().stream().filter(s -> s.name().equals("Example Client BV")).findFirst().orElseThrow();
+        income.link(book(everyday, "2027-03-05", 30_000), client.id(), YearMonth.of(2027, 3));
+
+        List<Forecast.Event> events = events(estimate(), Forecast.Kind.INCOME);
+
+        assertThat(events).filteredOn(e -> e.label().equals("Monthly allowance") && e.date().getMonthValue() == 3).singleElement()
+                .satisfies(e -> assertThat(e.amount().format()).isEqualTo("€900.00"));
+        assertThat(events).filteredOn(e -> e.label().equals("Example Client BV") && e.date().getMonthValue() == 3)
+                .as("received in full: nothing more is expected this month").isEmpty();
+        assertThat(events).filteredOn(e -> e.label().equals("Example Client BV") && e.date().getMonthValue() == 4).hasSize(1);
+    }
+
+    @Test
+    void anIrregularSourceCountsItsExpectedAmountOnTheLastDayOfTheMonthAndNothingWithoutOne() {
+        IncomeSource bonus = income.create("Yearly bonus", IncomeKind.IRREGULAR, null, null, null, null, null, null);
+        income.setExpected(bonus.id(), YearMonth.of(2027, 5), eur("2000.00"));
+
+        List<Forecast.Event> events = events(estimate(), Forecast.Kind.INCOME);
+
+        assertThat(events).singleElement().satisfies(e -> {
+            assertThat(e.date()).isEqualTo(day("2027-05-31"));
+            assertThat(e.amount().format()).isEqualTo("€2,000.00");
+        });
+    }
+
+    @Test
+    void incomeThatNoSourceClaimsCountsForNothing() {
+        book(everyday, "2027-03-08", 123_400);
+
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).isEmpty();
+    }
+
+    // ----- fixed costs and reservations
+
+    @Test
+    void anOverdueUnpaidFixedCostAndAnOverdueOpenReservationCountToday() {
+        today("2027-03-02");
+        fixed("Example Gym", "30.00", Rhythm.MONTHLY, "2027-02-01");
+        reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-03-20"), false, Money.zero());
+        today("2027-03-25");
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST).getFirst()).satisfies(e -> {
+            assertThat(e.date()).isEqualTo(day("2027-03-25"));
+            assertThat(e.late()).isTrue();
+            assertThat(e.amount().format()).isEqualTo("-€30.00");
+        });
+        assertThat(events(estimate, Forecast.Kind.RESERVATION)).singleElement().satisfies(e -> {
+            assertThat(e.date()).isEqualTo(day("2027-03-25"));
+            assertThat(e.late()).isTrue();
+            assertThat(e.amount().format()).isEqualTo("-€600.00");
+        });
+    }
+
+    @Test
+    void aPaidASkippedAPausedAndAnEndedFixedCostDoNotCountThisMonth() {
+        FixedCost paid = fixed("Example Energy", "80.00", Rhythm.MONTHLY, "2027-03-20");
+        h.fixedCosts.tick(paid.id());
+        FixedCost skipped = fixed("Example Telecom", "25.00", Rhythm.MONTHLY, "2027-03-21");
+        h.fixedCosts.skip(skipped.id(), YearMonth.of(2027, 3));
+        FixedCost paused = fixed("Example Gym", "30.00", Rhythm.MONTHLY, "2027-03-22");
+        h.fixedCosts.pause(paused.id());
+        FixedCost ended = fixed("Example Insurance", "40.00", Rhythm.MONTHLY, "2027-01-23");
+        h.fixedCosts.end(ended.id(), day("2027-03-12"));
+
+        List<Forecast.Event> events = events(estimate(), Forecast.Kind.FIXED_COST);
+
+        assertThat(events).filteredOn(e -> e.date().getMonthValue() == 3).isEmpty();
+        assertThat(events).extracting(Forecast.Event::label).as("a skip is for one month; a pause and an end are for good")
+                .containsExactlyInAnyOrder("Example Energy", "Example Energy", "Example Energy", "Example Telecom", "Example Telecom",
+                        "Example Telecom");
+    }
+
+    @Test
+    void aFixedCostOfAnAccountThatIsNotCountedIsLeftOutAndOneWithoutAnAccountCounts() {
+        Account savings = h.accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, null);
+        h.accounts.addBalance(savings.id(), Money.eur(500_000), day("2027-03-10"));
+        h.fixedCosts.create("Savings plan", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, day("2027-03-15"), null, null, savings.id());
+        h.fixedCosts.create("From the everyday account", Scope.PRIVATE, eur("10.00"), Rhythm.MONTHLY, day("2027-03-16"), null, null,
+                everyday.id());
+        fixed("Example Gym", "30.00", Rhythm.MONTHLY, "2027-03-17");
+
+        assertThat(events(estimate(), Forecast.Kind.FIXED_COST)).extracting(Forecast.Event::label).doesNotContain("Savings plan")
+                .contains("From the everyday account", "Example Gym");
+    }
+
+    @Test
+    void aReservationLeavesInFullOnItsDueDateAndOneBeyondTheHorizonIsLeftOut() {
+        reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-04-20"), false, eur("300.00"));
+        reservations.create("Car", Scope.PRIVATE, eur("5000.00"), day("2027-07-01"), false, Money.zero());
+        reservations.create("Business tax", Scope.BUSINESS, eur("700.00"), day("2027-04-21"), false, Money.zero());
+
+        List<Forecast.Event> events = events(estimate(), Forecast.Kind.RESERVATION);
+
+        assertThat(events).singleElement().satisfies(e -> {
+            assertThat(e.label()).isEqualTo("Holiday");
+            assertThat(e.date()).isEqualTo(day("2027-04-20"));
+            assertThat(e.amount().format()).isEqualTo("-€600.00");
+        });
+    }
+
+    // ----- budgets
+
+    @Test
+    void whatIsLeftOfABudgetIsSpreadOverTheRestOfThisMonthAndTheLimitOverEveryLaterMonth() {
+        today("2027-03-22");
+        long groceries = category("Groceries");
+        budgets.set(groceries, 10_000, "EUR");
+        book(everyday, "2027-03-15", -4_000, groceries);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.BUDGET)).as("10 days left including today").hasSize(10 + 30 + 31 + 30).first()
+                .satisfies(e -> assertThat(e.date()).isEqualTo(day("2027-03-22")));
+        assertThat(points(estimate)).containsExactly("2027-03-29 €952.00", "2027-03-31 €940.00", "2027-04-30 €840.00", "2027-05-31 €740.00",
+                "2027-06-30 €640.00");
+    }
+
+    @Test
+    void aBudgetThatIsAlreadyOverAddsNothingForTheRestOfThisMonthButItsLimitCountsAfter() {
+        today("2027-03-22");
+        long groceries = category("Groceries");
+        budgets.set(groceries, 10_000, "EUR");
+        book(everyday, "2027-03-15", -15_000, groceries);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.BUDGET)).allSatisfy(e -> assertThat(e.date()).isAfter(day("2027-03-31")));
+        assertThat(points(estimate).get(1)).isEqualTo("2027-03-31 €1,000.00");
+    }
+
+    private long category(String name) {
+        return h.categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    // ----- no forecast
+
+    @Test
+    void withoutAPrivateCurrentAccountOrWithoutABalanceThereIsNoForecastAndNeverAWarning() {
+        h.accounts.archive(everyday.id());
+        ForecastService.Estimate none = forecast.estimate();
+        assertThat(none.shown()).isFalse();
+        assertThat(none.reason()).isEqualTo(BuildUp.Hidden.NO_PRIVATE_CURRENT_ACCOUNT);
+        assertThat(forecast.warns(none)).isFalse();
+
+        h.accounts.addManual("Without a balance", Scope.PRIVATE, Kind.CURRENT, null);
+        ForecastService.Estimate noBalance = forecast.estimate();
+        assertThat(noBalance.shown()).isFalse();
+        assertThat(noBalance.reason()).isEqualTo(BuildUp.Hidden.NO_BALANCE_YET);
+        assertThat(noBalance.hiddenLabels()).containsExactly("Without a balance");
+        assertThat(forecast.warns(noBalance)).isFalse();
+    }
+
+    @Test
+    void aSumThatDoesNotFitIsAReasonAndNotAWrappedAroundFigure() {
+        h.accounts.archive(everyday.id());
+        account("Everything", Long.MAX_VALUE - 5);
+        allowance();
+
+        ForecastService.Estimate estimate = forecast.estimate();
+
+        assertThat(estimate.shown()).isFalse();
+        assertThat(estimate.reason()).isEqualTo(BuildUp.Hidden.TOO_LARGE);
+        assertThat(estimate.start()).as("no amount is shown").isNull();
+        assertThat(forecast.warns(estimate)).isFalse();
+    }
+
+    // ----- the threshold
+
+    @Test
+    void theOverviewWarnsBelowZeroAndStrictlyBelowTheThreshold() {
+        reservations.create("Holiday", Scope.PRIVATE, eur("1000.00"), day("2027-03-20"), false, Money.zero());
+        reservations.create("Paid back", Scope.PRIVATE, eur("0.01"), day("2027-03-21"), false, Money.zero());
+
+        assertThat(forecast.warns(estimate())).as("-0.01 is below zero").isTrue();
+
+        ForecastService threshold = forecastWith("1500");
+        assertThat(threshold.warnBelow().format()).isEqualTo("€1,500.00");
+        assertThat(threshold.warns(withLowest("1500.00"))).as("exactly the threshold").isFalse();
+        assertThat(threshold.warns(withLowest("1499.99"))).isTrue();
+        assertThat(forecast.warns(withLowest("0.00"))).as("threshold 0: exactly zero").isFalse();
+        assertThat(forecast.warns(withLowest("-0.01"))).isTrue();
+    }
+
+    /** An estimate whose lowest point is the start balance, which is all that matters to the warning. */
+    private ForecastService.Estimate withLowest(String amount) {
+        Forecast.Result result = Forecast.of(day("2027-03-10"), eur(amount), List.of(), List.of(day("2027-03-31")));
+        return new ForecastService.Estimate(day("2027-03-10"), eur(amount), result, null, List.of(), headlines.headlines().privateNumber(),
+                Optional.empty());
+    }
+
+    @Test
+    void aThresholdThatIsNotAWholeNumberOfEurosFromZeroToAMillionStopsTheStartNamingTheProperty() {
+        for (String bad : new String[] {"-1", "1000001", "abc", "", "1.5"}) {
+            assertThatThrownBy(() -> forecastWith(bad)).as("'" + bad + "'").isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("finances.forecast.warn-below-euros");
+        }
+        assertThat(forecastWith("0").warnBelow().cents()).isZero();
+        assertThat(forecastWith(" 1000000 ").warnBelow().format()).isEqualTo("€1,000,000.00");
+    }
+
+    // ----- age
+
+    @Test
+    void aStaleStartAccountMarksTheForecastStale() {
+        today("2027-03-10");
+        assertThat(estimate().startStale()).as("a balance of today is not stale").isFalse();
+
+        today("2027-09-10");
+
+        assertThat(forecast.estimate().startStale()).as("a balance six months old is stale").isTrue();
+    }
+
+    /** Books an incoming (or outgoing) payment of {@code cents} on the account; returns the transaction id. */
+    private long book(Account account, String date, long cents) {
+        return book(account, date, cents, 0);
+    }
+
+    private long book(Account account, String date, long cents, long category) {
+        String reference = "ref-" + (++references);
+        h.transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(day(date), null, cents, "EUR", "Example Client BV",
+                "NL53SHOP0000000103", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        long id = h.jdbc.sql("select id from transactions where reference = ? and account_id = ?").params(reference, account.id())
+                .query(Long.class).single();
+        if (category != 0) {
+            h.categories.setHand(id, category);
+        }
+        return id;
+    }
+}

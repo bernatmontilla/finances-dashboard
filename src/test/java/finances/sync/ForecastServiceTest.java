@@ -282,6 +282,24 @@ class ForecastServiceTest {
     }
 
     @Test
+    void aFixedCostPaidByAMatchedPaymentDoesNotCountUntilTheOwnerUnticksIt() {
+        FixedCost energy = h.fixedCosts.create("Example Energy", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2027-03-12"), "Example Energy",
+                "NL10SHOP0000000101", null);
+        long payment = book(everyday, "2027-03-09", -8_000, 0, "NL10SHOP0000000101");
+        h.fixedCosts.matchPayments();
+        assertThat(h.fixedCosts.month(energy.id()).isPaidByMatch()).as("the payment was matched").isTrue();
+
+        assertThat(events(estimate(), Forecast.Kind.FIXED_COST)).extracting(Forecast.Event::date)
+                .as("paid by the match: March is not counted").doesNotContain(day("2027-03-12")).contains(day("2027-04-12"));
+
+        h.fixedCosts.untick(energy.id());
+
+        assertThat(events(estimate(), Forecast.Kind.FIXED_COST)).extracting(Forecast.Event::date)
+                .as("unticked after a match: still to come").contains(day("2027-03-12"));
+        assertThat(payment).isPositive();
+    }
+
+    @Test
     void aFixedCostOfAnAccountThatIsNotCountedIsLeftOutAndOneWithoutAnAccountCounts() {
         Account savings = h.accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, null);
         h.accounts.addBalance(savings.id(), Money.eur(500_000), day("2027-03-10"));
@@ -427,9 +445,13 @@ class ForecastServiceTest {
     }
 
     private long book(Account account, String date, long cents, long category) {
+        return book(account, date, cents, category, "NL53SHOP0000000103");
+    }
+
+    private long book(Account account, String date, long cents, long category, String iban) {
         String reference = "ref-" + (++references);
         h.transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(day(date), null, cents, "EUR", "Example Client BV",
-                "NL53SHOP0000000103", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+                iban, "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
         long id = h.jdbc.sql("select id from transactions where reference = ? and account_id = ?").params(reference, account.id())
                 .query(Long.class).single();
         if (category != 0) {

@@ -175,7 +175,7 @@
   -->
   <div th:fragment="forecastAge(headline, basis)" class="muted forecast-age">
     <details th:if="${headline.shown()}" class="age muted headline-age" th:title="#{balance.asOf(${headline.oldest.date})}">
-      <summary><span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
+      <summary><span th:text="#{forecast.age.label}"></span> <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
       <span th:text="#{forecast.age.balances}"></span>
       <span th:text="#{balance.asOf(${headline.oldest.date})}"></span>
     </details>

@@ -42,6 +42,12 @@ final class ForecastViews {
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
             List<PeriodView> periods, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold) {
 
+        /** The overview also warns below a threshold above zero; null when it only warns below zero. */
+        public boolean hasThreshold() {
+            return threshold != null;
+        }
+
+
         public boolean shown() {
             return lowest != null;
         }
@@ -62,7 +68,7 @@ final class ForecastViews {
     static Page page(ForecastService service, ForecastService.Estimate estimate, ZoneId zone, LocalDate today,
             Map<Long, BankBalanceInfo> banks, IncomeViews.Basis basis) {
         HeadlineViews.Headline headline = HeadlineViews.privateHeadline(estimate.number(), today, zone, banks);
-        String threshold = service.warnBelow().format();
+        String threshold = service.warnBelow().isZero() ? null : service.warnBelow().format();
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
             return new Page(today.toString(), null, headline, basis, null, List.of(), tooLarge ? null : headline.hidden(), tooLarge, false,

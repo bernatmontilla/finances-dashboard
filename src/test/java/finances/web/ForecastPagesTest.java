@@ -169,6 +169,21 @@ class ForecastPagesTest {
     }
 
     @Test
+    void aStaleTransactionBasisAloneMarksTheForecastStaleWhileTheStartIsFresh() throws Exception {
+        everyday(10_000, today());
+        long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        accounts.addBalance(savings, Money.eur(500_000), today().minusDays(400));
+        reservations.create("Holiday", Scope.PRIVATE, Money.eur(60_000), today().plusDays(10), false, Money.zero());
+
+        String page = get("/forecast").body();
+        String overview = get("/").body();
+
+        assertThat(page).as("the start is fresh, so no start reason").doesNotContain("This forecast starts from a figure that may be out of date");
+        assertThat(page).contains("Spending is read from transactions").contains("Stale");
+        assertThat(overview).contains("id=\"forecast-warning\"").contains("Spending is read from transactions").contains("Stale");
+    }
+
+    @Test
     void loadingThePagesStoresNothingAndLogsNoNameOrAmount() throws Exception {
         everyday(123_456, today());
         fixedCosts.create("SecretFixedCost", Scope.PRIVATE, Money.eur(98_765), Rhythm.MONTHLY, today().plusDays(2), null, null, null);

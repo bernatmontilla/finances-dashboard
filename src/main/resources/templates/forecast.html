@@ -63,7 +63,8 @@
         <li th:text="#{forecast.assumed.budgets}"></li>
         <li th:text="#{forecast.assumed.day}"></li>
       </ul>
-      <p class="muted" th:text="#{forecast.basis.threshold(${page.threshold})}"></p>
+      <p class="muted" th:unless="${page.hasThreshold()}" th:text="#{forecast.basis.zero}"></p>
+      <p class="muted" th:if="${page.hasThreshold()}" th:text="#{forecast.basis.threshold(${page.threshold})}"></p>
     </section>
     <footer th:replace="~{fragments :: footer}"></footer>
   </main>

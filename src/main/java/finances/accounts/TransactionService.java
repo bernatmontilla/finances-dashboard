@@ -436,6 +436,49 @@ public class TransactionService {
                 .list();
     }
 
+    /** Where the last batch of an export stopped: the next one starts after this booking day and id, in the page's order. */
+    public record ExportCursor(LocalDate bookingDate, long id) {
+    }
+
+    /**
+     * The next {@code limit} transactions that match the filter, in the page's order (newest booking date first, then the highest id), after
+     * {@code after} (null for the first batch). Keyset paging: the batches stay right when many rows share a booking day, and no offset is
+     * counted. The same {@code where} as the page and the totals, with every value bound (the export of issue #103).
+     */
+    public List<Transaction> exportBatch(TransactionFilter filter, ExportCursor after, int limit) {
+        Where where = batchWhere(filter, after, limit);
+        return jdbc.sql(SELECT + where.sql() + BATCH_ORDER)
+                .params(where.params())
+                .query((rs, row) -> transaction(rs))
+                .list();
+    }
+
+    /** The database's plan for {@link #exportBatch}, for the test that says it uses an index and sorts nothing. */
+    List<String> exportBatchPlan(TransactionFilter filter, ExportCursor after, int limit) {
+        Where where = batchWhere(filter, after, limit);
+        return jdbc.sql("explain query plan " + SELECT + where.sql() + BATCH_ORDER)
+                .params(where.params())
+                .query((rs, row) -> rs.getString("detail"))
+                .list();
+    }
+
+    private static final String BATCH_ORDER = " order by t.booking_date desc, t.id desc limit ?";
+
+    /** The filter's {@code where} plus the keyset condition; the last parameter is the limit. */
+    private static Where batchWhere(TransactionFilter filter, ExportCursor after, int limit) {
+        Where where = where(filter);
+        List<Object> params = new ArrayList<>(where.params());
+        String sql = where.sql();
+        if (after != null) {
+            sql += (sql.isEmpty() ? " where " : " and ") + "(t.booking_date < ? or (t.booking_date = ? and t.id < ?))";
+            params.add(after.bookingDate().toString());
+            params.add(after.bookingDate().toString());
+            params.add(after.id());
+        }
+        params.add(limit);
+        return new Where(sql, params);
+    }
+
     private record Where(String sql, List<Object> params) {
     }
 

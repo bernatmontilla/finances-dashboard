@@ -252,6 +252,17 @@ class TransactionSearchTest {
     }
 
     @Test
+    void theExportBatchQueryRunsOnAnIndexWithoutSorting() {
+        TransactionService.ExportCursor after = new TransactionService.ExportCursor(LocalDate.of(2026, 10, 20), 500L);
+        List<String> byAccount = transactions.exportBatchPlan(new TransactionFilter(null, everyday.id(), null, LocalDate.of(2026, 10, 1),
+                OCTOBER_END, null, null, null), after, 200);
+        List<String> first = transactions.exportBatchPlan(TransactionFilter.none(), null, 200);
+
+        assertThat(String.join("; ", byAccount)).contains("transactions_by_account_date").doesNotContain("TEMP B-TREE");
+        assertThat(String.join("; ", first)).doesNotContain("TEMP B-TREE");
+    }
+
+    @Test
     void aCategoryFilterWithADateFilterStillRunsOnAnIndexWithoutSorting() {
         // Issue #88: the category is looked up per row by its primary key, so the date index still drives the page.
         List<String> byCategory = transactions.queryPlan(new TransactionFilter(null, null, null, LocalDate.of(2026, 10, 1), OCTOBER_END, null,

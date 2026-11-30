@@ -77,6 +77,21 @@
             <span th:each="chip : ${summary}" class="chip" th:text="#{${chip.key}(${chip.value})}"></span>
           </th:block>
         </p>
+        <form method="post" th:action="@{/transactions/export}" class="export-form">
+          <input type="hidden" name="q" th:value="${form.q}">
+          <input type="hidden" name="account" th:value="${form.account}">
+          <input type="hidden" name="scope" th:value="${form.scope}">
+          <input type="hidden" name="from" th:value="${form.from}">
+          <input type="hidden" name="to" th:value="${form.to}">
+          <input type="hidden" name="direction" th:value="${form.direction}">
+          <input type="hidden" name="min" th:value="${form.min}">
+          <input type="hidden" name="max" th:value="${form.max}">
+          <input type="hidden" name="category" th:value="${form.category}">
+          <p class="actions">
+            <button type="submit" class="secondary" th:text="#{transactions.export}"></button>
+            <span class="muted" th:text="#{transactions.export.hint}"></span>
+          </p>
+        </form>
       </section>
       <p th:if="${form.category == 'none'}" class="review-link"><a th:href="@{/review}" th:text="#{review.link}"></a></p>
       <th:block th:replace="~{fragments :: transactions(${transactions}, true)}"></th:block>

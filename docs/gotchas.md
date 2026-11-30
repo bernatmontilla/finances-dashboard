@@ -134,6 +134,10 @@ mention the test here.
   place that deletes a transaction must keep one that has a split. "Needs review" is `transactions.amount_cents <> transaction_split.amount_cents`, worked
   out when read and never stored. Amounts of parts are typed without a sign and parsed by `SplitParts` only (`docs/decisions/99-splits.md`).
 
+- Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
+  streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
+  through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

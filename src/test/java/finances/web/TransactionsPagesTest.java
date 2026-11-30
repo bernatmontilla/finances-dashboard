@@ -722,4 +722,69 @@ class TransactionsPagesTest {
         assertThat(get("/transactions/" + id + "/split").body()).contains("name=\"color-scheme\"").contains("class=\"split");
         assertThat(get("/app.css").body()).contains(".split");
     }
+
+    // ----- the CSV export (issue #103)
+
+    private HttpResponse<String> postExport(Map<String, String> form, String... headers) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/transactions/export"))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body));
+        if (headers.length > 0) {
+            request.header(headers[0], headers[1]);
+        }
+        return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void twoExportRows() {
+        long id = accounts.addManual("Export Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.of(2026, 10, 3), -1234, "Corner Grocery", "Weekly groceries", "E1"),
+                booked(LocalDate.of(2026, 10, 4), -2000, "Example Gym", "Membership", "E2")));
+    }
+
+    @Test
+    void theExportIsACsvAttachmentOfOnlyTheRowsTheFilterListsAndIsNeverCached() throws Exception {
+        twoExportRows();
+
+        HttpResponse<String> response = postExport(Map.of("q", "Corner"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("text/csv;charset=UTF-8");
+        assertThat(response.headers().firstValue("Content-Disposition")).hasValue("attachment; filename=\"transactions-" + accounts.today() + ".csv\"");
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(response.body()).contains("Corner Grocery").contains("-12.34,-1234,EUR").doesNotContain("Example Gym");
+    }
+
+    @Test
+    void anExportWithAFilterThatCannotBeReadWritesNoFileAndSendsYouBackToThePage() throws Exception {
+        twoExportRows();
+
+        HttpResponse<String> response = postExport(Map.of("from", "2026-13-01"));
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location").orElse("")).endsWith("/transactions?from=2026-13-01");
+        assertThat(response.headers().firstValue("Content-Type").orElse("")).doesNotContain("csv");
+    }
+
+    @Test
+    void aPageOfAnotherSiteCannotStartAnExportAndAGetDoesNotReturnACsv() throws Exception {
+        twoExportRows();
+
+        assertThat(postExport(Map.of(), "Sec-Fetch-Site", "cross-site").statusCode()).isEqualTo(403);
+        HttpResponse<String> get = get("/transactions/export");
+        assertThat(get.headers().firstValue("Content-Type").orElse("")).doesNotContain("csv");
+        assertThat(get.body()).doesNotContain("booking_date");
+    }
+
+    @Test
+    void thePageOffersTheExportWithTheTypedFilterAndNotWhenTheFilterIsInvalid() throws Exception {
+        String valid = get("/transactions?q=Corner&account=&from=2026-10-01").body();
+        String invalid = get("/transactions?from=2026-13-01").body();
+
+        assertThat(valid).contains("Export to CSV").contains("action=\"/transactions/export\"")
+                .contains("name=\"q\" value=\"Corner\"").contains("name=\"from\" value=\"2026-10-01\"");
+        assertThat(invalid).doesNotContain("Export to CSV");
+    }
 }

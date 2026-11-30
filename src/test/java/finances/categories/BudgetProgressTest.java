@@ -1,0 +1,118 @@
+package finances.categories;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import finances.categories.BudgetProgress.Pace;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import org.junit.jupiter.api.Test;
+
+/** The arithmetic of a budget: whole cents, no web layer, no database. Fictional amounts only. */
+class BudgetProgressTest {
+
+    private static final YearMonth NOVEMBER = YearMonth.of(2026, 11); // 30 days
+    private static final LocalDate THE_10TH = LocalDate.of(2026, 11, 10);
+    private static final LocalDate THE_25TH = LocalDate.of(2026, 11, 25);
+    private static final long LIMIT = 40000;
+
+    private static BudgetProgress on(long spent, LocalDate today) {
+        return BudgetProgress.of(spent, LIMIT, 80, NOVEMBER, today);
+    }
+
+    @Test
+    void whatIsLeftIsTheLimitMinusWhatWasSpentAndMayBeNegative() {
+        assertThat(on(10000, THE_10TH).leftCents()).isEqualTo(30000);
+        assertThat(on(40000, THE_10TH).leftCents()).isZero();
+        assertThat(on(40001, THE_10TH).leftCents()).isEqualTo(-1);
+        assertThat(on(-1234, THE_10TH).leftCents()).as("a refund can lift it above the limit").isEqualTo(41234);
+    }
+
+    @Test
+    void overStartsAboveTheLimitNotAtIt() {
+        assertThat(on(40000, THE_25TH).over()).isFalse();
+        assertThat(on(40001, THE_25TH).over()).isTrue();
+    }
+
+    @Test
+    void nearStartsAtThePercentExactlyAndEndsAtTheLimit() {
+        assertThat(on(31999, THE_25TH).near()).isFalse();
+        assertThat(on(32000, THE_25TH).near()).isTrue();
+        assertThat(on(40000, THE_25TH).near()).as("at the limit: near, not over").isTrue();
+        assertThat(on(40001, THE_25TH).near()).as("over is not also near").isFalse();
+    }
+
+    @Test
+    void aHigherNearPercentMovesTheLine() {
+        assertThat(BudgetProgress.of(32000, LIMIT, 90, NOVEMBER, THE_25TH).near()).isFalse();
+        assertThat(BudgetProgress.of(36000, LIMIT, 90, NOVEMBER, THE_25TH).near()).isTrue();
+        assertThat(BudgetProgress.of(40000, LIMIT, 100, NOVEMBER, THE_25TH).near()).isTrue();
+        assertThat(BudgetProgress.of(39999, LIMIT, 100, NOVEMBER, THE_25TH).near()).isFalse();
+    }
+
+    @Test
+    void spendingBelowZeroIsNeitherNearNorOver() {
+        BudgetProgress progress = on(-500, THE_10TH);
+        assertThat(progress.near()).isFalse();
+        assertThat(progress.over()).isFalse();
+        assertThat(progress.percent()).isZero();
+        assertThat(progress.pace()).isEqualTo(Pace.ON_TRACK);
+    }
+
+    @Test
+    void onTheTenthOfAThirtyDayMonthTheLineOfThePaceIsAThirdOfTheLimit() {
+        assertThat(on(10000, THE_10TH).pace()).isEqualTo(Pace.ON_TRACK);
+        assertThat(on(14000, THE_10TH).pace()).isEqualTo(Pace.AHEAD);
+    }
+
+    @Test
+    void thePaceIsDecidedWithIntegersAtTheBoundary() {
+        // 400.00 x 10 / 30 is 133.33 and a third: with integers the test is spent x 30 <= limit x 10.
+        assertThat(on(13333, THE_10TH).pace()).as("133.33 x 30 = 399990 <= 400000").isEqualTo(Pace.ON_TRACK);
+        assertThat(on(13334, THE_10TH).pace()).as("133.34 x 30 = 400020 > 400000").isEqualTo(Pace.AHEAD);
+        // A limit where the line falls on a whole cent: 300.00 x 10 / 30 = 100.00 exactly, and equality is on track.
+        assertThat(BudgetProgress.of(10000, 30000, 80, NOVEMBER, THE_10TH).pace()).isEqualTo(Pace.ON_TRACK);
+        assertThat(BudgetProgress.of(10001, 30000, 80, NOVEMBER, THE_10TH).pace()).isEqualTo(Pace.AHEAD);
+    }
+
+    @Test
+    void paceUsesTheLengthOfTheMonth() {
+        YearMonth february = YearMonth.of(2027, 2); // 28 days
+        LocalDate fourteenth = LocalDate.of(2027, 2, 14);
+        assertThat(BudgetProgress.of(20000, 40000, 80, february, fourteenth).pace()).isEqualTo(Pace.ON_TRACK);
+        assertThat(BudgetProgress.of(20001, 40000, 80, february, fourteenth).pace()).isEqualTo(Pace.AHEAD);
+    }
+
+    @Test
+    void aPastMonthHasNoPaceAndStillSaysOverOrUnder() {
+        YearMonth october = YearMonth.of(2026, 10);
+        BudgetProgress under = BudgetProgress.of(38000, LIMIT, 80, october, THE_10TH);
+        BudgetProgress over = BudgetProgress.of(41000, LIMIT, 80, october, THE_10TH);
+        assertThat(under.pace()).isEqualTo(Pace.NONE);
+        assertThat(under.over()).isFalse();
+        assertThat(under.leftCents()).isEqualTo(2000);
+        assertThat(over.pace()).isEqualTo(Pace.NONE);
+        assertThat(over.over()).isTrue();
+        assertThat(over.leftCents()).isEqualTo(-1000);
+    }
+
+    @Test
+    void thePercentIsOnlyForDisplayAndRoundsDown() {
+        assertThat(on(38000, THE_25TH).percent()).isEqualTo(95);
+        assertThat(on(39999, THE_25TH).percent()).isEqualTo(99);
+        assertThat(on(40000, THE_25TH).percent()).isEqualTo(100);
+        assertThat(on(60000, THE_25TH).percent()).isEqualTo(150);
+        assertThat(on(0, THE_25TH).percent()).isZero();
+    }
+
+    @Test
+    void aLimitThatIsNotPositiveIsNotABudget() {
+        assertThatThrownBy(() -> BudgetProgress.of(1, 0, 80, NOVEMBER, THE_10TH)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> BudgetProgress.of(1, -5, 80, NOVEMBER, THE_10TH)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void hugeAmountsFailLoudlyInsteadOfWrappingAround() {
+        assertThatThrownBy(() -> BudgetProgress.of(Long.MAX_VALUE / 2, LIMIT, 80, NOVEMBER, THE_25TH)).isInstanceOf(ArithmeticException.class);
+    }
+}

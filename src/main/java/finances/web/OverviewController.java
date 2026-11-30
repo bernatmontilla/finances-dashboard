@@ -8,6 +8,7 @@ import finances.accounts.FixedCostService;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionService;
+import finances.categories.BudgetService;
 import finances.money.Freshness;
 import finances.sync.BankStatus;
 import finances.sync.FreshnessService;
@@ -40,10 +41,11 @@ class OverviewController {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final TransactionService transactions;
+    private final BudgetService budgets;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, TransactionService transactions) {
+            FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -52,6 +54,7 @@ class OverviewController {
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.transactions = transactions;
+        this.budgets = budgets;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -90,6 +93,12 @@ class OverviewController {
         model.addAttribute("fixedCostFlags", fixedCosts.flags().size() + proposals.proposals().size());
         // The transactions waiting in the review inbox (issue #92): a count of rows, no figure from a source, so no age.
         model.addAttribute("reviewInbox", transactions.reviewInboxCount());
+        // The budgets of this month that are near or over their limit (issue #119), with the age of what they rest on (hard rule 9).
+        var budgetMonth = budgets.month(budgets.thisMonth());
+        var budgetAttention = BudgetViews.attention(budgetMonth);
+        model.addAttribute("budgetAttention", budgetAttention);
+        model.addAttribute("budgetBasis", budgetAttention.isEmpty() ? null
+                : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness)));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         model.addAttribute("attention", active.stream().filter(s -> stale.containsKey(s.account().id()))
                 .map(s -> new AttentionRow(s.account().id(), s.account().name())).toList());

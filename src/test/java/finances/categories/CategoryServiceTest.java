@@ -450,6 +450,88 @@ class CategoryServiceTest {
         assertThat(categories.usage(shop).byHand()).isEqualTo(1);
     }
 
+    // ----- budgets (issue #119): merge, archive and delete
+
+    private BudgetService budgets() {
+        AccountService accounts = new AccountService(jdbc, CLOCK);
+        return new BudgetService(jdbc, CLOCK, manager, accounts, transactions, 80);
+    }
+
+    @Test
+    void mergingCombinesTheBudgetLimitsInTheSameTransactionAsEverythingElse() {
+        BudgetService budgets = budgets();
+        budgets.set(groceries, 40000, "EUR");
+        long shop = categories.add("Shop", Scope.PRIVATE).id();
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2026-10', 10000, 'EUR', 'x')").param(shop).update();
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2026-09', 30000, 'EUR', 'x')").param(groceries).update();
+        int begun = manager.begun;
+        int committed = manager.commits;
+
+        categories.merge(shop, groceries);
+
+        assertThat(manager.begun - begun).as("one transaction").isEqualTo(1);
+        assertThat(manager.commits - committed).isEqualTo(1);
+        assertThat(budgets.steps(groceries)).containsExactly(new BudgetHistory.Step(java.time.YearMonth.of(2026, 9), 30000L),
+                new BudgetHistory.Step(java.time.YearMonth.of(2026, 10), 40000L), new BudgetHistory.Step(java.time.YearMonth.of(2026, 11), 50000L));
+        assertThat(budgets.steps(shop)).isEmpty();
+    }
+
+    @Test
+    void aMergeThatCannotHappenLeavesTheBudgetsAlone() {
+        BudgetService budgets = budgets();
+        budgets.set(groceries, 40000, "EUR");
+        long shop = categories.add("Shop", Scope.PRIVATE).id();
+        budgets.set(shop, 10000, "EUR");
+
+        assertThatThrownBy(() -> categories.merge(shop, businessCosts)).isInstanceOf(CategoryException.class);
+
+        assertThat(budgets.steps(groceries)).hasSize(1);
+        assertThat(budgets.steps(shop)).hasSize(1);
+    }
+
+    @Test
+    void archivingIsRefusedWhileABudgetLimitAppliesThisMonthAndOnlyThen() {
+        BudgetService budgets = budgets();
+        budgets.set(groceries, 40000, "EUR");
+
+        assertThat(categories.hasBudgetNow(groceries)).isTrue();
+        assertThatThrownBy(() -> categories.archive(groceries)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.BUDGET_CURRENT));
+        assertThat(categories.category(groceries).archived()).isFalse();
+
+        // Removed this month, so no limit applies from now on: archiving is allowed, and the row stays.
+        budgets.remove(groceries);
+        categories.archive(groceries);
+        assertThat(categories.category(groceries).archived()).isTrue();
+        assertThat(categories.budgetRows(groceries)).isEqualTo(1);
+    }
+
+    @Test
+    void aCategoryWithABudgetOnlyInThePastCanBeArchivedButNotDeleted() {
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2026-06', 40000, 'EUR', 'x')").param(energy).update();
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2026-08', null, 'EUR', 'x')").param(energy).update();
+
+        assertThat(categories.hasBudgetNow(energy)).isFalse();
+        assertThatThrownBy(() -> categories.delete(energy)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.BUDGET_HISTORY));
+        categories.archive(energy);
+        assertThat(categories.category(energy).archived()).isTrue();
+    }
+
+    @Test
+    void theDeleteStatementItselfRefusesACategoryThatHasBudgetRows() {
+        long pets = categories.add("Pets", Scope.PRIVATE).id();
+        assertThat(categories.budgetRows(pets)).isZero();
+        // A row that appears between the check and the delete: the statement's own guard (and the foreign key) still stop it.
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = () -> jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2026-11', 100, 'EUR', 'x')")
+                .param(pets).update();
+
+        assertThatThrownBy(() -> categories.delete(pets)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.IN_USE));
+        assertThat(categories.categories()).extracting(Category::id).contains(pets);
+    }
+
     // ----- rules
 
     @Test

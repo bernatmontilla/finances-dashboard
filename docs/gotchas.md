@@ -154,6 +154,11 @@ mention the test here.
   from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
   by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a
   new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
+- Budgets (#119): `budget` is written only by `BudgetService` (its SQL is `BudgetRows`; `CategoryService.merge` calls `BudgetRows.merge` inside its own transaction), and
+  a row means "from this month on", written for the current month only, so an earlier month never changes. What was spent is never stored but worked out on read by
+  `BudgetService.spent` (booked, private, `is_transfer = 0`, `no_longer_reported_at is null`, a split row by its parts); a new sum of spending per category must not use
+  `TransactionService.totals` (its outgoing ignores refunds) and must add the same four conditions. Near, over and pace are `BudgetProgress` only, never decided in a view or
+  a template. A category with a limit this month cannot be archived and one with any budget row cannot be deleted (`docs/decisions/119-budgets.md`).
 
 ## The target machine
 

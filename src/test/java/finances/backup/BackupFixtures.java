@@ -132,6 +132,11 @@ final class BackupFixtures {
                 .collect(Collectors.joining("\n"));
     }
 
+    /** Every budget row, as text, so two databases can be compared exactly (issue #119). */
+    String budgetRows() {
+        return jdbc.sql("select * from budget order by 1, 2").query().listOfRows().stream().map(Object::toString).collect(Collectors.joining("\n"));
+    }
+
     /** Every reservation row, as text, so two databases can be compared exactly. */
     String reservationRows() {
         return jdbc.sql("select * from reservation order by id").query().listOfRows().stream().map(Object::toString)

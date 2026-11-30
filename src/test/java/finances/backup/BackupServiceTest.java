@@ -116,7 +116,7 @@ class BackupServiceTest {
             assertThat(zip.stream().map(ZipEntry::getName).toList()).containsExactly("manifest.properties", "finances.db");
             String manifest = new String(zip.getInputStream(zip.getEntry("manifest.properties")).readAllBytes(), StandardCharsets.UTF_8);
             assertThat(manifest).contains("format=finances-backup").contains("formatVersion=1").contains("applicationVersion=1.2.3")
-                    .contains("schemaVersion=21").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
+                    .contains("schemaVersion=22").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
         }
         assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)).as("no secret in the file").doesNotContain("not-a-real-key");
         assertNothingStaged(folder);
@@ -769,7 +769,7 @@ class BackupServiceTest {
 
         BackupFixtures restored = BackupFixtures.open(folder);
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(21);
+                .isEqualTo(22);
         assertThat(restored.count("account")).isEqualTo(1);
         assertThat(restored.transactions.all(0).items()).singleElement().satisfies(t -> {
             assertThat(t.note()).isEqualTo("a note");
@@ -777,6 +777,56 @@ class BackupServiceTest {
         });
         assertThat(restored.accounts.ensureBookkeepingAccount().source()).isEqualTo(finances.accounts.Source.BOOKKEEPING);
         assertThat(restored.jdbc.sql("pragma integrity_check").query(String.class).list()).containsExactly("ok");
+    }
+
+    /**
+     * A backup made by the version before budgets (database version 21, issue #119) still restores, is migrated to the newest version, keeps
+     * its categories and gets an empty budget table; a budget set afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion21RestoresAndGetsAnEmptyBudgetTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "21");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v21.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("21");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(22);
+        assertThat(restored.count("budget")).as("an old backup holds no budgets").isZero();
+        assertThat(restored.count("category")).isGreaterThan(10);
+        assertThat(restored.count("transaction_split_part")).isEqualTo(2);
+        restored.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
+                + "'2026-06', 40000, '2026-06-15T10:00:00Z')").update();
+        assertThat(restored.count("budget")).isEqualTo(1);
+    }
+
+    @Test
+    void budgetsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
+                + "'2026-05', 40000, '2026-05-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
+                + "'2026-06', null, '2026-06-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Eating out'), "
+                + "'2026-06', 15000, '2026-06-02T10:00:00Z')").update();
+        String before = original.budgetRows();
+        assertThat(before).contains("40000").contains("15000");
+        Path file = backup(folder, temp.resolve("budgets.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        assertThat(BackupFixtures.open(folder).budgetRows()).isEqualTo(before);
     }
 
     @Test

@@ -34,6 +34,7 @@ a private network is the installer's job.
 | `finances.freshness.debt-days` | The same for a *debt*, default `100`. |
 | `finances.freshness.after-tax-hours` | The after-tax value is marked stale when the moment the source calculated it (`as_of`) is older than this many hours, default `48`. |
 | `finances.freshness.private-expenses-hours` | The list of private expenses is marked stale when the moment the source calculated it (`as_of`) is older than this many hours, default `48`. |
+| `finances.budgets.near-percent` | A budget is listed on the overview as *near* when what was spent is at least this whole percent of its limit (and not over it), default `80`. A whole number from 1 to 100; any other value stops the application at start with a message. |
 | `finances.outbound.after-tax.url` (or `FINANCES_OUTBOUND_AFTER_TAX_URL`) | The address of the after-tax source: an `http` or `https` address of a host, without credentials, query or fragment. Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
 | `finances.outbound.private-expenses.url` (or `FINANCES_OUTBOUND_PRIVATE_EXPENSES_URL`) | The address of the private-expenses source: an `http` or `https` address of a host, without credentials, query or fragment (the dashboard adds the `from` query). Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
 
@@ -92,6 +93,19 @@ early or late. Whatever you choose by hand (*Link*, *Not income of this source*)
 choice away. Linking a payment to a source that has no payer yet gives it that payer, so the next one counts by itself. Transfers between your
 own accounts are never income; a payment from your business account is. Like everything on the dashboard, the figures say how old the
 transactions behind them are, and are marked stale when an account is.
+
+### Budgets
+
+The *Budgets* page gives a private category (or one for both scopes) an optional **monthly limit**, and shows one calendar month at a
+time. For the current month each budget shows what was spent so far, the limit, what is left and whether spending is *on track* for the day
+of the month; past months show what was spent against the limit that applied then, and what is left over is never carried into the next
+month. A limit set or changed on the page applies from the current month on: earlier months keep the limit they had, and removing a budget
+ends it from this month on. Only booked money on your private accounts counts (the private-expenses account too): a payment adds to its
+category, a refund takes away from it, a split payment counts each part in its own category, and a move between your own accounts counts
+for nothing. A budget that is *near* (see `finances.budgets.near-percent`) or over its limit is listed on the overview. A category with a
+limit this month cannot be archived until the budget is removed, and a category that has budget rows cannot be deleted; merging a category
+adds its limits to the target's, month by month. The figures say how old the transactions behind them are, and are marked stale when an
+account is.
 
 `GET /health` answers `200` with `{"status":"ok","version":"…"}` when the database is reachable, and `503` with `{"status":"unavailable","version":"…"}` otherwise.
 

@@ -123,6 +123,8 @@ class DemoDataTest {
         assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
         assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym");
         assertThat(page("/income")).contains("Salary");
+        assertThat(page("/budgets")).contains("Groceries").contains("Eating out").contains("Subscriptions").contains("Near the limit");
+        assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries:");
         assertThat(page("/categories")).contains("Groceries");
         assertThat(page("/rules")).contains("Corner Grocery");
         assertThat(page("/review")).contains("Example Insurance");

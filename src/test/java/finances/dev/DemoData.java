@@ -15,6 +15,7 @@ import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.accounts.TransferService;
+import finances.categories.BudgetService;
 import finances.categories.Category;
 import finances.categories.CategoryService;
 import finances.money.Money;
@@ -63,6 +64,7 @@ public final class DemoData {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final IncomeService income;
+    private final BudgetService budgets;
     private final TransferService transfers;
     private final LocalDate today;
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
@@ -78,6 +80,7 @@ public final class DemoData {
         this.fixedCosts = context.getBean(FixedCostService.class);
         this.proposals = context.getBean(FixedCostProposalService.class);
         this.income = context.getBean(IncomeService.class);
+        this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
         this.today = LocalDate.now(context.getBean(Clock.class));
     }
@@ -128,6 +131,27 @@ public final class DemoData {
         reservations.create("Accountant", Scope.BUSINESS, Money.eur(60_000), today.plusDays(200), true, Money.eur(15_000));
 
         categories.apply(categories.preview().fingerprint());
+        budget();
+    }
+
+    /**
+     * Three budgets (issue #119): Groceries is made to stand at about 90 percent of its limit this month, so the page shows a budget that is
+     * near and the overview lists it; Eating out and Subscriptions have room left. The limit of Groceries is worked out from what was spent
+     * this month, in whole euros, so the demo is the same on any day of the month.
+     */
+    private void budget() {
+        long groceries = categoryId("Groceries");
+        budgets.set(groceries, 1_000_000, Money.EUR);
+        long spent = budgets.month(budgets.thisMonth()).rows().stream().filter(row -> row.category().id() == groceries).findFirst().orElseThrow()
+                .spentCents();
+        // 90 percent: the limit is the spending and a ninth more, up to the next whole euro.
+        budgets.set(groceries, Math.max(100, (spent * 100 / 90 / 100 + 1) * 100), Money.EUR);
+        budgets.set(categoryId("Eating out"), 15_000, Money.EUR);
+        budgets.set(categoryId("Subscriptions"), 4_000, Money.EUR);
+    }
+
+    private long categoryId(String name) {
+        return categories.categories().stream().filter(candidate -> candidate.name().equals(name)).findFirst().orElseThrow().id();
     }
 
     /** The starter categories exist already (migration 15): the demo only adds rules, and leaves the insurance rows to the review inbox. */
@@ -168,6 +192,8 @@ public final class DemoData {
             everyday.add(row(today.minusDays(1 + (i * 3) / 2), -GROCERY_CENTS[i % GROCERY_CENTS.length], "Corner Grocery", null,
                     "Groceries"));
         }
+        // One grocery payment today, so this month has spending in Groceries whatever the day of the month is (the budget of the demo).
+        everyday.add(row(today, -9_000, "Corner Grocery", null, "Groceries"));
         // The worst cases of a page: a name and a description far too long for a row, and an amount with many digits.
         everyday.add(row(today.minusDays(30), -9_999, LONG_NAME, null,
                 "Policy premium " + "for a fictional insurance with a very long description that must be cut by the page and not by the data "

@@ -128,6 +128,7 @@ class CategoriesController {
         model.addAttribute("category", category);
         model.addAttribute("scopeKey", CategoryViews.scopeKey(category.scope()));
         model.addAttribute("usage", usage);
+        model.addAttribute("budgetRows", categories.budgetRows(id));
         model.addAttribute("targets", targets);
         model.addAttribute("error", error);
         return "category-merge";

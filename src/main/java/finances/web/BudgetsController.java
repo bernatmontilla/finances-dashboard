@@ -1,0 +1,126 @@
+package finances.web;
+
+import finances.accounts.AccountService;
+import finances.categories.BudgetException;
+import finances.categories.BudgetService;
+import finances.money.AmountFormatException;
+import finances.money.Money;
+import finances.sync.FreshnessService;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.DateTimeException;
+import java.time.YearMonth;
+import java.util.Locale;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+/**
+ * The budgets page (issue #119). The rules live in {@code BudgetService}, {@code BudgetProgress} and {@code BudgetHistory}; this class
+ * reads the forms, calls them and shows what they refuse as message keys. A refused form is shown again with status 400. An unreadable
+ * month shows its error and no table, never another month. Nothing here adds or compares amounts.
+ */
+@Controller
+class BudgetsController {
+
+    private final BudgetService budgets;
+    private final AccountService accounts;
+    private final FreshnessService freshness;
+
+    BudgetsController(BudgetService budgets, AccountService accounts, FreshnessService freshness) {
+        this.budgets = budgets;
+        this.accounts = accounts;
+        this.freshness = freshness;
+    }
+
+    @GetMapping("/budgets")
+    String month(@RequestParam(required = false) String month, Model model, HttpServletResponse response) {
+        YearMonth wanted;
+        try {
+            wanted = month == null || month.isBlank() ? budgets.thisMonth() : readMonth(month);
+        } catch (DateTimeException e) {
+            return refused(response, model, "error.budget.month_invalid");
+        }
+        return page(wanted, model, null, "", "");
+    }
+
+    /** Sets or changes a limit from this month on: the form of the category list and the form below it both come here. */
+    @PostMapping("/budgets")
+    String add(@RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String amount, Model model,
+            HttpServletResponse response) {
+        return save(category, amount, model, response);
+    }
+
+    @PostMapping("/budgets/{category}/limit")
+    String change(@PathVariable long category, @RequestParam(defaultValue = "") String amount, Model model, HttpServletResponse response) {
+        return save(String.valueOf(category), amount, model, response);
+    }
+
+    @PostMapping("/budgets/{category}/remove")
+    String remove(@PathVariable long category, Model model, HttpServletResponse response) {
+        try {
+            budgets.remove(category);
+            return "redirect:/budgets";
+        } catch (BudgetException e) {
+            return refusedPage(response, model, errorKey(e), "", "");
+        }
+    }
+
+    private String save(String category, String amount, Model model, HttpServletResponse response) {
+        try {
+            budgets.set(parseId(category), Money.parse(amount).cents(), Money.EUR);
+            return "redirect:/budgets";
+        } catch (BudgetException | AmountFormatException e) {
+            return refusedPage(response, model, errorKey(e), category, amount);
+        }
+    }
+
+    private String page(YearMonth month, Model model, String error, String typedCategory, String typedAmount) {
+        model.addAttribute("view", BudgetViews.month(budgets.month(month), accounts.zone(), accounts.today(),
+                BudgetViews.staleOf(accounts, freshness)));
+        model.addAttribute("typedCategory", typedCategory);
+        model.addAttribute("typedAmount", typedAmount);
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        return "budgets";
+    }
+
+    private String refusedPage(HttpServletResponse response, Model model, String error, String typedCategory, String typedAmount) {
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        return page(budgets.thisMonth(), model, error, typedCategory, typedAmount);
+    }
+
+    private static String refused(HttpServletResponse response, Model model, String error) {
+        model.addAttribute("error", error);
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        return "budgets";
+    }
+
+    static String errorKey(RuntimeException e) {
+        if (e instanceof BudgetException budget) {
+            return "error.budget." + budget.reason().name().toLowerCase(Locale.ROOT);
+        }
+        return AccountsController.errorKey(e);
+    }
+
+    private static long parseId(String id) {
+        try {
+            return Long.parseLong(id.strip());
+        } catch (NumberFormatException e) {
+            throw new BudgetException(BudgetException.Reason.NOT_FOUND);
+        }
+    }
+
+    /** A month as {@code 2026-06}; a year outside 0001 to 9999 is not read (the neighbouring months and the stored form need four digits). */
+    private static YearMonth readMonth(String text) {
+        YearMonth month = YearMonth.parse(text.strip());
+        if (month.getYear() < 1 || month.getYear() > 9998) {
+            throw new DateTimeException("month out of range");
+        }
+        return month;
+    }
+}

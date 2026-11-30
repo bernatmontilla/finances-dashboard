@@ -272,3 +272,11 @@ textarea { resize: vertical; }
 .link-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.25rem; }
 .link-form select, .expected-form input { min-height: 2.75rem; }
 .month-nav { justify-content: space-between; }
+
+/* Budgets (issue #119): each part of a budget sits on its own line at phone width; controls are at least 2.75rem high. */
+.budgets li { overflow-wrap: anywhere; }
+.budgets li > .fc-name, .budgets li > .balance, .budgets li > .budget-forms { display: block; }
+.budgets .balance > span, .budgets .balance > strong { margin-right: 0.5rem; }
+.budgets .budget-forms { margin-top: 0.25rem; }
+.budgets .budget-forms input, .budgets .budget-forms button, #budget-add select, #budget-add input, #budget-add button { min-height: 2.75rem; }
+.budgets .budget-forms .expected-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }

@@ -41,7 +41,11 @@ public class CategoryException extends RuntimeException {
         SPLIT_TRANSACTION_ZERO,
         SPLIT_NOTE_TOO_LONG,
         /** A transfer between the owner's own accounts has no category (issue #96). */
-        TRANSFER
+        TRANSFER,
+        /** Archiving a category a budget limit applies to this month (issue #119): the owner removes the budget first. */
+        BUDGET_CURRENT,
+        /** Deleting a category that has budget rows, a removed budget and past months included (issue #119). */
+        BUDGET_HISTORY
     }
 
     private final Reason reason;

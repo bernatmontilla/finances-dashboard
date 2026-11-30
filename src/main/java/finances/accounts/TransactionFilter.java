@@ -13,16 +13,27 @@ import java.time.LocalDate;
  * @param direction incoming (above zero) or outgoing (below zero)
  * @param minCents the smallest size of an amount in cents (the sign is ignored), included
  * @param maxCents the largest size of an amount in cents, included
+ * @param categoryId the category a transaction has (the owner's choice, else what a rule gave it, issue #88), or {@link #NO_CATEGORY}
+ *     for the ones that have none
  */
 public record TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction,
-        Long minCents, Long maxCents) {
+        Long minCents, Long maxCents, Long categoryId) {
 
     /** The longest search phrase; a longer one is cut. */
     public static final int MAX_TEXT_LENGTH = 100;
 
+    /** What {@code categoryId} is for "no category" (a real id is never negative). */
+    public static final long NO_CATEGORY = -1L;
+
     public enum Direction {
         IN,
         OUT
+    }
+
+    /** A filter without a category part. */
+    public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
+            Long maxCents) {
+        this(text, accountId, scope, from, to, direction, minCents, maxCents, null);
     }
 
     public TransactionFilter {
@@ -33,12 +44,12 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
     }
 
     public static TransactionFilter none() {
-        return new TransactionFilter(null, null, null, null, null, null, null, null);
+        return new TransactionFilter(null, null, null, null, null, null, null, null, null);
     }
 
     public boolean isEmpty() {
         return text == null && accountId == null && scope == null && from == null && to == null && direction == null
-                && minCents == null && maxCents == null;
+                && minCents == null && maxCents == null && categoryId == null;
     }
 
     private static String cut(String text) {

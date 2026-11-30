@@ -41,6 +41,13 @@
           <option th:value="'in'" th:selected="${form.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
           <option th:value="'out'" th:selected="${form.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
         </select>
+        <label for="category" th:text="#{transactions.filter.category}"></label>
+        <select id="category" name="category">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:value="'none'" th:selected="${form.category == 'none'}" th:text="#{transactions.filter.noCategory}"></option>
+          <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
+                  th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
+        </select>
         <label for="min" th:text="#{transactions.filter.min}"></label>
         <input id="min" name="min" type="text" inputmode="decimal" autocomplete="off" th:value="${form.min}">
         <label for="max" th:text="#{transactions.filter.max}"></label>

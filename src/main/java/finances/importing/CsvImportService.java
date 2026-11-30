@@ -12,6 +12,7 @@ import finances.accounts.ImportedBalance;
 import finances.accounts.Kind;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
+import finances.categories.CategoryService;
 import finances.money.Money;
 import java.time.Clock;
 import java.time.Instant;
@@ -43,16 +44,18 @@ public class CsvImportService {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final CleaningService cleaning;
+    private final CategoryService categories;
     private final JdbcClient jdbc;
     private final Clock clock;
 
     public CsvImportService(AccountService accounts, TransactionService transactions, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, CleaningService cleaning, JdbcClient jdbc, Clock clock) {
+            FixedCostProposalService proposals, CleaningService cleaning, CategoryService categories, JdbcClient jdbc, Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.cleaning = cleaning;
+        this.categories = categories;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -239,12 +242,20 @@ public class CsvImportService {
                 refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance);
     }
 
-    /** Fills in the clean fields of rows that have none (issue #81), whatever this file added: a failure here must not fail the import. */
+    /**
+     * Fills in the clean fields of rows that have none (issue #81), whatever this file added, and lets the category rules look at the
+     * new rows (issue #88): a failure here must not fail the import.
+     */
     private void deriveCleanFields() {
         try {
             cleaning.rederive();
         } catch (RuntimeException e) {
             LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
+        try {
+            categories.categoriseNew();
+        } catch (RuntimeException e) {
+            LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
         }
     }
 

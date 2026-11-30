@@ -12,12 +12,13 @@
 
   <!--
     The navigation: plain links, no script. The current page carries aria-current and a visible mark (never colour alone). It wraps into
-    a grid of tap targets at phone width. `current` is overview, accounts, transactions, reservations, fixedCosts, settings or null.
+    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, settings or null.
   -->
   <nav th:fragment="nav(current)" class="nav" th:aria-label="#{nav.label}">
     <a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.overview}"></a>
     <a th:href="@{/accounts}" th:attr="aria-current=${current == 'accounts'} ? 'page'" th:text="#{nav.accounts}"></a>
     <a th:href="@{/transactions}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{nav.transactions}"></a>
+    <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.categories}"></a>
     <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
     <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
     <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
@@ -208,6 +209,13 @@
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
           <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
+          <span class="category">
+            <a th:if="${row.category.hasCategory()}" th:href="@{/transactions(category=${row.category.categoryId})}"
+               th:text="${row.category.name}"></a>
+            <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
+            <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
+            <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
+          </span>
           <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
           <details th:if="${row.hasDelivered()}" class="as-delivered">
             <summary th:text="#{transactions.asDelivered}"></summary>

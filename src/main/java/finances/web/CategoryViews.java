@@ -1,0 +1,270 @@
+package finances.web;
+
+import finances.accounts.Account;
+import finances.accounts.AccountException;
+import finances.accounts.Scope;
+import finances.accounts.TransactionFilter;
+import finances.categories.ApplyPreview;
+import finances.categories.Assignment;
+import finances.categories.Category;
+import finances.categories.CategoryException;
+import finances.categories.CategoryRule;
+import finances.categories.CategoryService;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * What the categories and rules pages show (issue #88): texts are message keys in the templates; the rule's own texts are data and
+ * are only ever shown, never put into a key. A page never decides which rule matches or what a number is.
+ */
+final class CategoryViews {
+
+    private CategoryViews() {
+    }
+
+    /** The message key that says why a category or rule action was refused. */
+    static String errorKey(CategoryException e) {
+        String field = e.field() == null ? "" : "." + e.field();
+        return switch (e.reason()) {
+            case IN_USE -> "error.category.in_use";
+            case NAME_REQUIRED -> "error.category.name_required";
+            case NAME_TOO_LONG -> "error.category.name_too_long";
+            case NAME_TAKEN -> "error.category.name_taken";
+            case ARCHIVED -> "error.category.archived";
+            case SCOPE_CONFLICT -> "error.category.scope_conflict" + (field.equals(".account") || field.equals(".scope") ? field : "");
+            case SAME_CATEGORY -> "error.category.same_category";
+            case NO_MATCH_FIELD -> "error.rule.no_match_field";
+            case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : ".counterparty");
+            case IBAN_INVALID -> "error.rule.iban_invalid";
+            case UNKNOWN_ACCOUNT -> "error.rule.unknown_account";
+            case UNKNOWN_CATEGORY -> "error.rule.unknown_category";
+            case NOT_FOUND -> "error.category.not_found";
+        };
+    }
+
+    // ----- how a transaction got its category (lists and the transaction page)
+
+    /**
+     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code rule} or {@code none}, the end of a message key.
+     */
+    record Label(Long categoryId, String name, boolean archived, String how, Long ruleId) {
+
+        public boolean hasCategory() {
+            return name != null;
+        }
+
+        public boolean byRule() {
+            return "rule".equals(how);
+        }
+
+        public boolean hasRule() {
+            return ruleId != null;
+        }
+
+        public String howKey() {
+            return "category.how." + how;
+        }
+    }
+
+    static Label label(Assignment assignment) {
+        if (assignment == null || !assignment.has()) {
+            return new Label(null, null, false, "none", null);
+        }
+        return new Label(assignment.categoryId(), assignment.categoryName(), assignment.archived(), assignment.how() == Assignment.How.HAND ? "hand" : "rule",
+                assignment.ruleId());
+    }
+
+    // ----- a rule, in words
+
+    /** One piece of a rule's summary: a message key and its value, like the chips of the transaction filters. */
+    record Part(String key, String value) {
+    }
+
+    /** The parts of a rule in words, in the order they are tried: what it matches, then what narrows it. */
+    static List<Part> parts(CategoryRule rule, Function<Long, String> accountName) {
+        List<Part> parts = new ArrayList<>();
+        if (rule.counterparty() != null) {
+            parts.add(new Part("rule.part.counterparty", rule.counterparty()));
+        }
+        if (rule.counterpartyIban() != null) {
+            parts.add(new Part("rule.part.iban", rule.counterpartyIban()));
+        }
+        if (rule.descriptionWords() != null) {
+            parts.add(new Part("rule.part.words", rule.descriptionWords()));
+        }
+        if (rule.accountId() != null) {
+            parts.add(new Part("rule.part.account", accountName.apply(rule.accountId())));
+        }
+        if (rule.scope() != null) {
+            parts.add(new Part("rule.part.scope." + rule.scope().code(), ""));
+        }
+        if (rule.direction() != null) {
+            parts.add(new Part("rule.part." + (rule.direction() == TransactionFilter.Direction.IN ? "in" : "out"), ""));
+        }
+        return parts;
+    }
+
+    // ----- the categories page
+
+    record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, boolean canDelete,
+            boolean canArchive) {
+
+        public boolean hasRules() {
+            return rules > 0;
+        }
+    }
+
+    static List<CategoryRow> categoryRows(List<Category> categories, CategoryService service) {
+        return categories.stream().map(c -> {
+            CategoryService.Usage usage = service.usage(c.id());
+            return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
+                    usage.unused(), usage.rules() == 0);
+        }).toList();
+    }
+
+    /** The message key of a category's scope: private, business or both. */
+    static String scopeKey(Scope scope) {
+        return scope == null ? "category.scope.both" : "scope." + scope.code();
+    }
+
+    // ----- the choice of a category (the transaction page, the filter, a rule)
+
+    record Option(long id, String name, boolean archived, boolean selected) {
+    }
+
+    /** The categories a transaction of this account scope can be given by hand: active ones that fit, and the current one even if archived. */
+    static List<Option> optionsFor(List<Category> categories, Scope accountScope, Long current) {
+        return categories.stream()
+                .filter(c -> c.appliesTo(accountScope) && (!c.archived() || (current != null && c.id() == current)))
+                .map(c -> new Option(c.id(), c.name(), c.archived(), current != null && c.id() == current))
+                .toList();
+    }
+
+    /** Every category, archived ones marked: for the filter of the transactions page, which also lists history. */
+    static List<Option> filterOptions(List<Category> categories, String selected) {
+        return categories.stream().map(c -> new Option(c.id(), c.name(), c.archived(), String.valueOf(c.id()).equals(selected))).toList();
+    }
+
+    /** The categories a rule can set: active ones. */
+    static List<Option> ruleOptions(List<Category> categories, String selected) {
+        return categories.stream().filter(c -> !c.archived())
+                .map(c -> new Option(c.id(), c.name(), false, String.valueOf(c.id()).equals(selected))).toList();
+    }
+
+    // ----- the rules page
+
+    record RuleRow(long id, int number, List<Part> parts, String categoryName, boolean first, boolean last) {
+    }
+
+    static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName) {
+        List<RuleRow> rows = new ArrayList<>();
+        for (int i = 0; i < rules.size(); i++) {
+            CategoryRule rule = rules.get(i);
+            rows.add(new RuleRow(rule.id(), i + 1, parts(rule, accountName), categoryNames.getOrDefault(rule.categoryId(), ""), i == 0,
+                    i == rules.size() - 1));
+        }
+        return rows;
+    }
+
+    static Map<Long, String> categoryNames(List<Category> categories) {
+        return categories.stream().collect(Collectors.toMap(Category::id, Category::name));
+    }
+
+    static Function<Long, String> accountNames(List<Account> accounts) {
+        Map<Long, String> names = accounts.stream().collect(Collectors.toMap(Account::id, Account::name));
+        return id -> names.getOrDefault(id, "#" + id);
+    }
+
+    // ----- the form of a rule
+
+    /** What the rule form posted, as typed (stripped, never null): it goes back into the form when something is refused. */
+    record RuleForm(String counterparty, String iban, String words, String account, String scope, String direction, String category) {
+
+        static final RuleForm EMPTY = new RuleForm("", "", "", "", "", "", "");
+
+        RuleForm {
+            counterparty = tidy(counterparty);
+            iban = tidy(iban);
+            words = tidy(words);
+            account = tidy(account);
+            scope = tidy(scope);
+            direction = tidy(direction);
+            category = tidy(category);
+        }
+
+        static RuleForm of(CategoryRule rule) {
+            return new RuleForm(rule.counterparty() == null ? "" : rule.counterparty(), rule.counterpartyIban() == null ? "" : rule.counterpartyIban(),
+                    rule.descriptionWords() == null ? "" : rule.descriptionWords(), rule.accountId() == null ? "" : String.valueOf(rule.accountId()),
+                    rule.scope() == null ? "" : rule.scope().code(),
+                    rule.direction() == null ? "" : rule.direction() == TransactionFilter.Direction.IN ? "in" : "out",
+                    String.valueOf(rule.categoryId()));
+        }
+
+        private static String tidy(String text) {
+            return text == null ? "" : text.strip();
+        }
+    }
+
+    /** The rule read from the form, or the message key of what could not be read. */
+    record ParsedRule(CategoryService.RuleInput input, String error) {
+
+        boolean valid() {
+            return error == null;
+        }
+    }
+
+    static ParsedRule parseRule(RuleForm form) {
+        Long account = null;
+        if (!form.account().isEmpty()) {
+            try {
+                account = Long.parseLong(form.account());
+            } catch (NumberFormatException e) {
+                return new ParsedRule(null, "error.rule.unknown_account");
+            }
+        }
+        Scope scope = null;
+        if (!form.scope().isEmpty()) {
+            try {
+                scope = Scope.parse(form.scope());
+            } catch (AccountException e) {
+                return new ParsedRule(null, "error.category.scope_conflict.scope");
+            }
+        }
+        TransactionFilter.Direction direction = null;
+        if (form.direction().equals("in")) {
+            direction = TransactionFilter.Direction.IN;
+        } else if (form.direction().equals("out")) {
+            direction = TransactionFilter.Direction.OUT;
+        } else if (!form.direction().isEmpty()) {
+            return new ParsedRule(null, "error.rule.direction");
+        }
+        long category;
+        try {
+            category = Long.parseLong(form.category());
+        } catch (NumberFormatException e) {
+            return new ParsedRule(null, "error.rule.unknown_category");
+        }
+        return new ParsedRule(new CategoryService.RuleInput(form.counterparty(), form.iban(), form.words(), account, scope, direction, category), null);
+    }
+
+    // ----- applying the rules
+
+    record PreviewView(long added, long changed, long removed, long otherRule, long keptByHand, long total, String fingerprint) {
+
+        public boolean hasChanges() {
+            return total > 0;
+        }
+
+        public boolean hasKept() {
+            return keptByHand > 0;
+        }
+    }
+
+    static PreviewView preview(ApplyPreview preview) {
+        return new PreviewView(preview.added(), preview.changed(), preview.removed(), preview.otherRule(), preview.keptByHand(), preview.total(),
+                preview.fingerprint());
+    }
+}

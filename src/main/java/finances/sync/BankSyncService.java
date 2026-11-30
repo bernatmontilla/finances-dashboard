@@ -9,6 +9,7 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.DeliveryReport;
 import finances.accounts.TransactionService;
+import finances.categories.CategoryService;
 import finances.outbound.BankApiException;
 import finances.outbound.EnableBankingClient;
 import java.time.Clock;
@@ -71,13 +72,14 @@ public class BankSyncService {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final CleaningService cleaning;
+    private final CategoryService categories;
     private final Clock clock;
     private final TransactionTemplate inTransaction;
     private final int overlapDays;
     private final ReentrantLock running = new ReentrantLock();
 
     public BankSyncService(EnableBankingClient client, BankStore store, SessionFiles sessions, AccountService accounts,
-            TransactionService transactions, FixedCostService fixedCosts, FixedCostProposalService proposals, CleaningService cleaning, Clock clock, PlatformTransactionManager transactionManager,
+            TransactionService transactions, FixedCostService fixedCosts, FixedCostProposalService proposals, CleaningService cleaning, CategoryService categories, Clock clock, PlatformTransactionManager transactionManager,
             @Value("${finances.sync.overlap-days:7}") int overlapDays) {
         this.client = client;
         this.store = store;
@@ -87,6 +89,7 @@ public class BankSyncService {
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.cleaning = cleaning;
+        this.categories = categories;
         this.clock = clock;
         this.inTransaction = new TransactionTemplate(transactionManager);
         this.overlapDays = Math.max(1, overlapDays);
@@ -220,10 +223,20 @@ public class BankSyncService {
         } catch (RuntimeException e) {
             LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
         }
+        categoriseNew();
         try {
             proposals.detect();
         } catch (RuntimeException e) {
             LOG.warn("Proposing fixed costs failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** Lets the category rules look at the transactions just stored (issue #88); like the steps around it it never fails the sync. */
+    private void categoriseNew() {
+        try {
+            categories.categoriseNew();
+        } catch (RuntimeException e) {
+            LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
         }
     }
 

@@ -107,7 +107,7 @@ public class TransactionService {
      * which would otherwise stay pending and be counted as spending for ever. Of the pending ones dated on or
      * after {@code coveredFrom} (the start of the period the fetch covered; null when it reached back as far
      * as the bank allows) that neither arrived again nor became one of the booked ones just delivered, the
-     * ones without a note of the owner are removed and the others are kept and marked as no longer reported
+     * ones without a note or a category of the owner are removed and the others are kept and marked as no longer reported
      * (hard rule 10). Call it only after a complete fetch: a failed or partial one removes nothing, so it
      * must not call this. This is the only place that deletes a transaction, and only a pending one of source
      * bank; {@link #deliver} never deletes.
@@ -133,8 +133,10 @@ public class TransactionService {
                 return new BankDeliveryReport(tally.report(), 0, 0);
             }
             List<PendingRow> pending = jdbc.sql("""
-                            select t.id, t.no_longer_reported_at, n.transaction_id is not null as has_note
+                            select t.id, t.no_longer_reported_at,
+                                   (n.transaction_id is not null or h.transaction_id is not null) as has_note
                             from transactions t left join transaction_note n on n.transaction_id = t.id
+                                 left join transaction_category h on h.transaction_id = t.id
                             where t.account_id = ? and t.status = 'pending' and t.source = 'bank' and t.booking_date >= ?
                             """)
                     .params(accountId, coveredFrom == null ? "0000-01-01" : coveredFrom.toString())
@@ -431,6 +433,15 @@ public class TransactionService {
             conditions.add("t.amount_cents > 0");
         } else if (filter.direction() == TransactionFilter.Direction.OUT) {
             conditions.add("t.amount_cents < 0");
+        }
+        if (filter.categoryId() != null) {
+            String category = "coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id)";
+            if (filter.categoryId() == TransactionFilter.NO_CATEGORY) {
+                conditions.add(category + " is null");
+            } else {
+                conditions.add(category + " = ?");
+                params.add(filter.categoryId());
+            }
         }
         if (filter.minCents() != null) {
             conditions.add("abs(t.amount_cents) >= ?");

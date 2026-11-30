@@ -399,6 +399,45 @@ class BankSyncTest {
     }
 
     @Test
+    void aSyncCategorisesTheNewRowsByTheRulesAndALaterSyncKeepsWhatTheOwnerChose() {
+        long energy = h.categories.categories().stream().filter(c -> c.name().equals("Energy")).findFirst().orElseThrow().id();
+        long eatingOut = h.categories.categories().stream().filter(c -> c.name().equals("Eating out")).findFirst().orElseThrow().id();
+        h.categories.addRule(new finances.categories.CategoryService.RuleInput("example energy", null, null, null, null, null, energy));
+        linkBothAsNewAccounts();
+        long id = h.jdbc.sql("select id from transactions where reference = 'E-0002'").query(Long.class).single();
+
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Energy");
+        assertThat(h.categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.RULE);
+        h.categories.setHand(id, eatingOut);
+        h.bank.forget();
+        nextDay();
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Eating out");
+        assertThat(h.categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(h.count("select count(*) from transactions where rules_checked = 0")).isZero();
+    }
+
+    @Test
+    void aFailureOfTheCategoryRulesDoesNotFailTheSyncAndLogsOnlyTheClass() {
+        linkBothAsNewAccounts();
+        h.jdbc.sql("update transactions set rules_checked = 0").update();
+        h.jdbc.sql("alter table category_rule rename to category_rule_gone").update();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        Logger logger = (Logger) LoggerFactory.getLogger(BankSyncService.class);
+        logger.addAppender(logs);
+        try {
+            nextDay();
+            assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+        } finally {
+            logger.detachAppender(logs);
+        }
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).anyMatch(m -> m.startsWith("Categorising transactions failed: "))
+                .noneMatch(m -> m.contains("Example") || m.contains("NL80") || m.contains("100"));
+    }
+
+    @Test
     void aSecondSyncAddsNothingAndStartsAtTheLastSuccessMinusTheOverlap() {
         linkBothAsNewAccounts();
         int transactionsBefore = h.count("select count(*) from transactions");

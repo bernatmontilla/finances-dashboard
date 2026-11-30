@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{rule.delete.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+    <h1 th:text="#{rule.delete.title}"></h1>
+    <p>
+      <span th:each="part : ${parts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
+    </p>
+    <p th:text="#{rule.delete.sets(${setCount})}"></p>
+    <p class="notice warning" th:text="#{rule.delete.warning}"></p>
+    <form method="post" th:action="@{/rules/{id}/delete(id=${ruleId})}">
+      <p class="actions">
+        <button type="submit" class="danger" th:text="#{rule.delete.confirm}"></button>
+        <a th:href="@{/rules}" th:text="#{rule.cancel}"></a>
+      </p>
+    </form>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

@@ -66,6 +66,35 @@
       </ul>
     </section>
 
+    <section id="category">
+      <h2 th:text="#{transaction.category}"></h2>
+      <p th:if="${categoryError != null}" class="error" role="alert" th:text="#{${categoryError}}"></p>
+      <p>
+        <strong th:if="${category.hasCategory()}" th:text="${category.name}"></strong>
+        <span th:unless="${category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
+        <span th:if="${category.hasCategory()}" class="muted" th:text="#{${category.howKey()}}"></span>
+        <span th:if="${category.hasCategory() and category.archived}" class="pending" th:text="#{categories.archived}"></span>
+      </p>
+      <p th:if="${category.byRule() and category.hasRule()}">
+        <a th:href="@{/rules} + ${'#rule-' + category.ruleId}" th:text="#{transaction.category.rule}"></a>
+        <span th:each="part : ${ruleParts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
+      </p>
+      <form method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
+        <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
+        <select id="categoryChoice" name="category" required>
+          <option value="" th:text="#{transaction.category.placeholder}"></option>
+          <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
+                  th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
+        </select>
+        <p class="actions">
+          <button type="submit" th:text="#{transaction.category.set}"></button>
+        </p>
+      </form>
+      <form th:if="${category.how == 'hand'}" method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
+      </form>
+    </section>
+
     <section>
       <h2 th:text="#{transaction.note}"></h2>
       <p th:replace="~{fragments :: error}"></p>

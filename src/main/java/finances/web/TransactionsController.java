@@ -8,9 +8,14 @@ import finances.accounts.ReservationService;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
 import finances.accounts.TransactionService;
+import finances.categories.Assignment;
+import finances.categories.Category;
+import finances.categories.CategoryException;
+import finances.categories.CategoryService;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -33,9 +38,11 @@ class TransactionsController {
     private final TransactionService transactions;
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
+    private final CategoryService categories;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
-            FixedCostService fixedCosts) {
+            FixedCostService fixedCosts, CategoryService categories) {
+        this.categories = categories;
         this.accounts = accounts;
         this.transactions = transactions;
         this.reservations = reservations;
@@ -47,9 +54,9 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
-            @RequestParam(defaultValue = "0") String page, Model model) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "0") String page, Model model) {
         LocalDate today = accounts.today();
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
         TransactionViews.Parsed parsed = TransactionViews.parse(form);
         List<Account> everyAccount = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
         everyAccount.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
@@ -57,14 +64,20 @@ class TransactionsController {
         model.addAttribute("errors", parsed.errors());
         model.addAttribute("accountOptions", TransactionViews.accountOptions(everyAccount, form.account()));
         model.addAttribute("quick", TransactionViews.quickChoices(form, today));
+        List<Category> everyCategory = categories.categories();
+        model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
         model.addAttribute("clearPath", PATH);
         model.addAttribute("filtersOpen", form.hasMore());
         if (parsed.valid()) {
             String accountName = everyAccount.stream().filter(a -> parsed.filter().accountId() != null && a.id() == parsed.filter().accountId())
                     .map(Account::name).findFirst().orElse(null);
-            model.addAttribute("transactions", TransactionViews.page(transactions.search(parsed.filter(), TransactionViews.pageNumber(page)), PATH, form));
+            String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
+                    .map(Category::name).findFirst().orElse(null);
+            var found = transactions.search(parsed.filter(), TransactionViews.pageNumber(page));
+            Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, assignments));
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
-            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName));
+            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
         }
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
@@ -90,7 +103,34 @@ class TransactionsController {
         return "redirect:" + PATH + "/" + id;
     }
 
+    @PostMapping(PATH + "/{id}/category")
+    String setCategory(@PathVariable long id, @RequestParam(defaultValue = "") String category, Model model) {
+        try {
+            categories.setHand(id, Long.parseLong(category.strip()));
+        } catch (NumberFormatException e) {
+            showOne(id, model, null, null, "error.rule.unknown_category");
+            return "transaction";
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            showOne(id, model, null, null, CategoryViews.errorKey(e));
+            return "transaction";
+        }
+        return "redirect:" + PATH + "/" + id;
+    }
+
+    @PostMapping(PATH + "/{id}/category/remove")
+    String removeCategory(@PathVariable long id) {
+        categories.removeHand(id);
+        return "redirect:" + PATH + "/" + id;
+    }
+
     private void showOne(long id, Model model, String error, String typedNote) {
+        showOne(id, model, error, typedNote, null);
+    }
+
+    private void showOne(long id, Model model, String error, String typedNote, String categoryError) {
         Transaction transaction;
         String raw;
         try {
@@ -101,9 +141,27 @@ class TransactionsController {
         }
         model.addAttribute("transaction", TransactionViews.detail(transaction, raw, reservations.closedAgainst(id),
                 fixedCosts.matchOf(id).orElse(null), transactions.zone()));
+        Assignment assignment = categories.assignment(id);
+        CategoryViews.Label label = CategoryViews.label(assignment);
+        model.addAttribute("category", label);
+        model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
+        model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
+                assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
+        model.addAttribute("categoryError", categoryError);
         model.addAttribute("noteText", typedNote != null ? typedNote : transaction.note() == null ? "" : transaction.note());
         if (error != null) {
             model.addAttribute("error", error);
+        }
+    }
+
+    /** The words of the rule that set a transaction's category; empty if the rule is gone. */
+    private List<CategoryViews.Part> ruleParts(long ruleId) {
+        try {
+            List<Account> every = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
+            every.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
+            return CategoryViews.parts(categories.rule(ruleId), CategoryViews.accountNames(every));
+        } catch (CategoryException e) {
+            return List.of();
         }
     }
 }

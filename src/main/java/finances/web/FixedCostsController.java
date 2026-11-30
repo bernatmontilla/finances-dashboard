@@ -98,7 +98,8 @@ class FixedCostsController {
                 FixedCostProposal p = open.get();
                 return form(model, null, p.name(), p.scope().code(), AccountsController.plainAmount(p.amount()), p.rhythm().code(),
                         p.firstDue().toString(), p.counterpartyName() == null ? "" : p.counterpartyName(),
-                        p.counterpartyIban() == null ? "" : p.counterpartyIban(), "");
+                        p.counterpartyIban() == null ? "" : p.counterpartyIban(),
+                        proposals.proposedAccount(proposal).map(Object::toString).orElse(""));
             }
             return refused(response, model, new FixedCostException(FixedCostException.Reason.PROPOSAL_NOT_OPEN),
                     form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", ""));

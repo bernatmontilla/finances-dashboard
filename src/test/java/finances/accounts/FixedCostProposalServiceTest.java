@@ -290,6 +290,67 @@ class FixedCostProposalServiceTest {
         assertThat(jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single()).isEqualTo(stored);
     }
 
+    // ----- the proposed account (issue #73)
+
+    private long onlyProposal() {
+        return proposals.proposals().getFirst().id();
+    }
+
+    @Test
+    void theAccountOfChargesAllOnOneAccountInUseIsProposed() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+
+        assertThat(proposals.proposedAccount(onlyProposal())).contains(everyday.id());
+    }
+
+    @Test
+    void chargesSplitAcrossTwoAccountsProposeNoAccount() {
+        Account joint = accounts.addManual("Joint", Scope.PRIVATE, Kind.CURRENT, null);
+        pay(everyday, "2026-10-03", -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        pay(joint, "2026-11-03", -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        pay(joint, "2026-12-03", -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+
+        assertThat(proposals.proposedAccount(onlyProposal())).isEmpty();
+    }
+
+    @Test
+    void chargesOnAnArchivedAccountProposeNoAccount() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        long id = onlyProposal();
+        accounts.archive(everyday.id());
+
+        assertThat(proposals.proposedAccount(id)).isEmpty();
+    }
+
+    @Test
+    void aProposalThatIsNotOpenProposesNoAccount() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        long id = onlyProposal();
+
+        assertThat(proposals.proposedAccount(4711)).isEmpty();
+        proposals.reject(id);
+        assertThat(proposals.proposedAccount(id)).isEmpty();
+    }
+
+    @Test
+    void readingTheProposedAccountChangesNoRow() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        Map<String, Integer> before = ownerTables();
+        int stored = jdbc.sql("select count(*) from fixed_cost_proposal").query(Integer.class).single();
+        int charges = jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single();
+
+        proposals.proposedAccount(onlyProposal());
+
+        assertThat(ownerTables()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal").query(Integer.class).single()).isEqualTo(stored);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single()).isEqualTo(charges);
+    }
+
     // ----- what is never proposed
 
     @Test

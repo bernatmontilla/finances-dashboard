@@ -22,6 +22,7 @@ risk:high:
           - src/*/java/finances/web/**
           - src/*/java/finances/data/**
           - src/main/resources/db/migration/**
+          - src/main/java/db/migration/**
           - src/main/resources/application*
           - src/main/resources/templates/**
           - src/main/resources/static/**

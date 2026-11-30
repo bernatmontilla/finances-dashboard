@@ -613,7 +613,7 @@ class FixedCostsPagesTest {
     }
 
     @Test
-    void confirmingAProposalSelectsTheAccountTheChargesWereBookedOnAndPostingItKeepsTheLinkOrThePostedValueWins() throws Exception {
+    void confirmingAProposalSelectsTheAccountTheChargesWereBookedOnAndPostingItMakesTheFixedCostOnThatAccountAndAPostedOtherAccountWins() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
         long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
         telecomCharges(everyday, "TEL-");
@@ -633,7 +633,21 @@ class FixedCostsPagesTest {
     }
 
     @Test
-    void aProposalWhoseChargesAreOnTwoAccountsOrAnArchivedOneLeavesTheAccountBlank() throws Exception {
+    void theAccountTheOwnerPostsInsteadOfTheProposedOneIsTheOneStored() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        assertThat(get("/fixed-costs/new?proposal=" + proposalId()).body()).containsPattern("value=\"" + everyday + "\"\\s+selected");
+
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        create.put("account", Long.toString(other));
+        assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select account_id from fixed_cost").query(Long.class).single()).isEqualTo(other);
+    }
+
+    @Test
+    void aProposalWhoseChargesAreOnTwoAccountsLeavesTheAccountBlank() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
         telecomCharges(everyday, "TEL-");

@@ -140,7 +140,6 @@ class ImportPagesTest {
         assertThat(page).contains("<td>" + shortCell + "</td>");
         assertThat(page).contains("<th><details class=\"clip\"><summary><span class=\"clip-text\">" + longHeader + "</span></summary></details></th>");
         assertThat(page).contains("<th>Date</th>");
-        assertThat(page).contains(longHeader);
     }
 
     @Test

@@ -146,6 +146,7 @@ details.clip > summary { display: flex; align-items: flex-start; gap: 0.25rem; c
 details.clip > summary::-webkit-details-marker { display: none; }
 details.clip > summary::after { content: "\25BE"; flex: none; }
 details.clip[open] > summary::after { content: "\25B4"; }
+.transactions details.clip > summary { padding: 0.25rem 0; }
 details.clip .clip-text { flex: 1 1 auto; min-width: 0; }
 details.clip:not([open]) .clip-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 details.clip[open] .clip-text { white-space: normal; overflow-wrap: anywhere; }

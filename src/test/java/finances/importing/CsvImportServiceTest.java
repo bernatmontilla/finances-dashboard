@@ -149,6 +149,18 @@ class CsvImportServiceTest {
         assertThat(stored()).isEqualTo(4);
     }
 
+    @Test
+    void anImportDerivesTheCleanFieldsOfRowsThatHaveNone() throws IOException {
+        byte[] bytes = file("comma-signed.csv");
+        importing.importFile(csv.id(), bytes, CsvDetector.detect(bytes).toBuilder().reference(5).build());
+        jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null").update();
+
+        importing.importFile(csv.id(), bytes, CsvDetector.detect(bytes).toBuilder().reference(5).build());
+
+        assertThat(jdbc.sql("select count(*) from transactions where clean_version is null").query(Integer.class).single()).isZero();
+    }
+
     // ----- fixed costs matched after an import (issue #63)
 
     @Test

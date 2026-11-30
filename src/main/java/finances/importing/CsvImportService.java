@@ -214,6 +214,7 @@ public class CsvImportService {
         DeliveryReport delivery = new DeliveryReport(0, 0, 0, 0);
         if (!parsed.transactions().isEmpty()) {
             delivery = transactions.deliver(accountId, Source.CSV, parsed.transactions());
+            deriveCleanFields();
             if (delivery.added() > 0 || delivery.updated() > 0) {
                 matchFixedCosts();
             }
@@ -238,6 +239,15 @@ public class CsvImportService {
                 refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance);
     }
 
+    /** Fills in the clean fields of rows that have none (issue #81), whatever this file added: a failure here must not fail the import. */
+    private void deriveCleanFields() {
+        try {
+            cleaning.rederive();
+        } catch (RuntimeException e) {
+            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
     /**
      * Marks the fixed costs the stored rows pay (issue #63). The rows are stored already, so a failure here must not fail the
      * import: it is logged by its class only (hard rule 11) and the next delivery tries again.
@@ -247,11 +257,6 @@ public class CsvImportService {
             fixedCosts.matchPayments();
         } catch (RuntimeException e) {
             LOG.warn("Matching fixed costs failed: {}", e.getClass().getSimpleName());
-        }
-        try {
-            cleaning.rederive();
-        } catch (RuntimeException e) {
-            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
         }
         try {
             proposals.detect();

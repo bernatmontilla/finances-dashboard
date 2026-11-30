@@ -23,7 +23,7 @@ final class CleanText {
     private static final Pattern TERMINAL = Pattern.compile("^(BEA|GEA)[, ](.*?)\\bNR:");
     private static final Pattern LABEL = Pattern.compile("(?<![^\\s])(IBAN|BIC|Naam|Omschrijving|Kenmerk|Machtiging|Incassant):");
     private static final Pattern SLASH_KEY = Pattern.compile("/(TRTP|IBAN|BIC|NAME|REMI|EREF|CSID|MARF)/");
-    private static final Pattern VIA = Pattern.compile("^(.+?)\\s+via\\s+\\S.*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VIA = Pattern.compile("^(.+?)\\s+via\\s+\\S.*$");
 
     private CleanText() {
     }

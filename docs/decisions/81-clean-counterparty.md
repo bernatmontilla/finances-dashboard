@@ -43,7 +43,7 @@ next label, so the order does not matter. One pattern covers transfers, iDEAL an
 - A card or cash text whose merchant is missing or shorter than two characters, or that has no `NR:`, is `none` as a whole.
 - An empty `Naam:`, or a missing label, leaves that field as delivered. Description of a recognised pattern is what the label says,
   never the delivered full text: that text is the labelled noise this removes; it stays under "As delivered".
-- "`<name> via <processor>`" becomes `<name>` when `<name>` has at least two characters. This also applies to a delivered name, in every
+- "`<name> via <processor>`" (lower case 'via' only, so "Pizza Via Roma" stays) becomes `<name>` when `<name>` has at least two characters. This also applies to a delivered name, in every
   pattern (the `pattern` column says which pattern read the description).
 - Truncated names are left as they are: repairing them needs a lookup or a merge (filed as a separate issue).
 

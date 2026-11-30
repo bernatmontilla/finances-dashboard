@@ -31,7 +31,9 @@ A single user per installation, on a private network.
   daily and on demand.
 - Manual accounts with a balance that is updated by hand, and transactions imported from CSV.
 - Each account has a scope (private or business) and a kind (current, savings, investment, debt).
-- Transfers between own accounts are recognised and count as neither income nor spending.
+- Transfers between own accounts are recognised and count as neither income nor spending. Money the
+  business pays to the owner (a reimbursement, a salary) is not a transfer: it is income on the
+  private account (see *Income sources*).
 - Search and filter across all transactions; a free-text note per transaction.
 - Export of all data to CSV. Backup to a single file, and restore from it.
 
@@ -47,7 +49,9 @@ A single user per installation, on a private network.
   read from the bookkeeping tool through a second small contract
   ([docs/contracts/private-expenses-source.md](../contracts/private-expenses-source.md)).
 - They count as private spending: in categories, budgets and the reviews. They do not change any
-  headline number; *Business available* already reflects them.
+  headline number, *Private free to spend* included; *Business available* already reflects them.
+  They are stored on an account of their own that holds no balance.
+- Like every figure from a source they show their age and go stale (see the contract).
 - The source is optional and read-only; without it nothing about it is shown.
 
 ### Categorisation

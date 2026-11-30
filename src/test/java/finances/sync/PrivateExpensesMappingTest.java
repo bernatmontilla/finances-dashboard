@@ -120,6 +120,15 @@ class PrivateExpensesMappingTest {
         assertRefused(parseWithExpenses("[{\"id\": 7, \"booking_date\": \"2026-09-03\", \"amount_cents\": 5}]"), PrivateExpensesReason.INVALID_FIELD, "id");
     }
 
+    @Test
+    void anIdWithLeadingOrTrailingWhiteSpaceIsRefusedBecauseTheStoreWouldReadItAsAnother() {
+        for (String id : new String[] {" a", "a ", "\\ta", "a\\n"}) {
+            assertRefused(parseWithExpenses("[{\"id\": \"" + id + "\", \"booking_date\": \"2026-09-03\", \"amount_cents\": 5}]"),
+                    PrivateExpensesReason.INVALID_FIELD, "id");
+        }
+        assertThat(parseWithExpenses("[{\"id\": \"a b\", \"booking_date\": \"2026-09-03\", \"amount_cents\": 5}]").valid()).isTrue();
+    }
+
     // ----- dates
 
     @Test

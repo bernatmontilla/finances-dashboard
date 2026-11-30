@@ -212,7 +212,7 @@
     <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
-      <li th:each="row : ${view.rows}" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'">
+      <li th:each="row : ${view.rows}" th:classappend="${row.hasRemovedExpense()} ? (${row.incoming and !row.hasTransfer()} ? 'incoming removed' : 'removed') : (${row.incoming and !row.hasTransfer()} ? 'incoming')">
         <span class="meta muted">
           <span th:text="${row.date}"></span>
           <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>

@@ -100,7 +100,7 @@
       </th:block>
     </section>
 
-    <section>
+    <section id="private-expenses">
       <h2 th:text="#{privateexpenses.title}"></h2>
       <p th:text="#{privateexpenses.intro}"></p>
       <p th:if="${privateExpenses.hasNotice()}" class="notice" role="status" th:text="#{${privateExpenses.noticeKey}}"></p>
@@ -128,9 +128,13 @@
           <span class="muted" th:text="#{privateexpenses.fetch.counts(${privateExpenses.last.added}, ${privateExpenses.last.updated}, ${privateExpenses.last.removed}, ${privateExpenses.last.restored})}"></span>
           <span th:if="${privateExpenses.last.olderNote}" class="muted" th:text="#{${privateExpenses.last.reasonKey}}"></span>
         </p>
-        <p th:if="${privateExpenses.hasLast() and !privateExpenses.last.ok()}">
+        <p th:if="${privateExpenses.hasLast() and privateExpenses.last.guarded()}">
           <span class="muted" th:text="${privateExpenses.last.when}"></span>
-          <strong class="error" th:text="#{privateexpenses.fetch.failed(#{${privateExpenses.last.reasonKey}})}"></strong>
+          <strong class="error source-status" th:text="#{privateexpenses.fetch.guarded(${privateExpenses.last.wouldRemove})}"></strong>
+        </p>
+        <p th:if="${privateExpenses.hasLast() and privateExpenses.last.failed()}">
+          <span class="muted" th:text="${privateExpenses.last.when}"></span>
+          <strong class="error source-status" th:text="#{privateexpenses.fetch.failed(#{${privateExpenses.last.reasonKey}})}"></strong>
           <span th:if="${privateExpenses.last.hasField()}" class="muted" th:text="#{privateexpenses.fetch.field(${privateExpenses.last.field})}"></span>
         </p>
         <p th:if="${privateExpenses.hasHeldBack()}" class="notice warning" role="status"
@@ -144,8 +148,8 @@
             <span class="muted" th:text="#{${fetch.triggerKey}}"></span>
             <strong th:if="${fetch.ok()}" th:text="#{privateexpenses.fetch.ok}"></strong>
             <span th:if="${fetch.ok() and fetch.olderNote}" class="muted" th:text="#{${fetch.reasonKey}}"></span>
-            <strong th:if="${fetch.guarded()}" class="error" th:text="#{privateexpenses.fetch.guarded(${fetch.wouldRemove})}"></strong>
-            <strong th:if="${fetch.failed()}" class="error" th:text="#{privateexpenses.fetch.failed(#{${fetch.reasonKey}})}"></strong>
+            <strong th:if="${fetch.guarded()}" class="error source-status" th:text="#{privateexpenses.fetch.guarded(${fetch.wouldRemove})}"></strong>
+            <strong th:if="${fetch.failed()}" class="error source-status" th:text="#{privateexpenses.fetch.failed(#{${fetch.reasonKey}})}"></strong>
             <span th:if="${fetch.failed() and fetch.hasField()}" class="muted" th:text="#{privateexpenses.fetch.field(${fetch.field})}"></span>
           </li>
         </ul>

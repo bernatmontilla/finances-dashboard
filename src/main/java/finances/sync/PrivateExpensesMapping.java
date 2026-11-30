@@ -208,7 +208,8 @@ public final class PrivateExpensesMapping {
         if (idNode == null) {
             throw new Refused(PrivateExpensesReason.MISSING_FIELD, "id");
         }
-        if (!idNode.isString() || idNode.stringValue().isBlank()) {
+        // An id with white space at its ends would be stored stripped (the reference) and so collapse into another expense: refused.
+        if (!idNode.isString() || idNode.stringValue().isBlank() || !idNode.stringValue().equals(idNode.stringValue().strip())) {
             throw new Refused(PrivateExpensesReason.INVALID_FIELD, "id");
         }
         String id = idNode.stringValue();

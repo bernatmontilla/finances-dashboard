@@ -47,6 +47,11 @@ final class TransactionViews {
             return transfer != null;
         }
 
+        /** An expense the bookkeeping tool removed (issue #117): kept, not counted, shown dimmed. */
+        public boolean hasRemovedExpense() {
+            return noLongerReported && "transactions.removedInBookkeeping".equals(noLongerReportedKey);
+        }
+
         /** The bank's text differs from the clean text shown, so it is offered under "As delivered". */
         public boolean hasDelivered() {
             return !Objects.equals(collapse(deliveredCounterparty), collapse(counterparty))

@@ -239,13 +239,18 @@ class PrivateExpensesPagesTest {
         assertThat(transactions).contains("Stale").contains("the last answer would remove 3 expenses").contains("Corner Grocery")
                 .doesNotContain("removed in the bookkeeping tool");
         assertNoSecretsIn(held);
+        assertThat(held).as("the guarded fetch reads the same in Last fetch and in the list").doesNotContain("confirm it in the settings")
+                .contains("id=\"private-expenses\"");
+        HttpResponse<String> again = post("/settings/private-expenses/test");
+        assertThat(again.headers().firstValue("Location").orElseThrow()).as("the notice is shown at the section")
+                .contains("privateExpenses=").endsWith("#private-expenses");
 
         String confirmed = press("confirm");
 
         assertThat(confirmed).contains("The source answered and the list was applied.").contains("0 added, 0 updated, 3 marked removed, 0 restored")
                 .doesNotContain("Confirm removal of").doesNotContain("Stale");
         String after = get("/transactions").body();
-        assertThat(after).contains("removed in the bookkeeping tool").contains("Out: €0.00").contains("Corner Grocery");
+        assertThat(after).containsPattern("<li class=\"[^\"]*removed\"").contains("removed in the bookkeeping tool").contains("Out: €0.00").contains("Corner Grocery");
         assertThat(get("/transactions/" + transactionId("exp-1")).body()).contains("removed in the bookkeeping tool").contains("for the party");
         assertThat(get("/review").body()).as("a removed expense is not in the inbox").doesNotContain("Example Gym");
 

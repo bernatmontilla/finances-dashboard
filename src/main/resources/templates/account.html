@@ -7,7 +7,7 @@
   <main>
     <nav th:replace="~{fragments :: nav('accounts')}"></nav>
     <h1 th:text="${account.name}"></h1>
-    <p>
+    <p class="meta-line">
       <span th:text="#{${scopeKey}}"></span>
       <span class="muted" th:text="#{${kindKey}}"></span>
       <span class="muted" th:text="#{${sourceKey}}"></span>

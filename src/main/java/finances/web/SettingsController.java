@@ -144,9 +144,9 @@ class SettingsController {
 
     private static String privateExpensesDone(PrivateExpensesService.Result result) {
         return "redirect:/settings" + switch (result) {
-            case OK -> "?privateExpenses=ok";
-            case FAILED -> "?privateExpenses=failed";
-            case BUSY -> "?privateExpenses=busy";
+            case OK -> "?privateExpenses=ok#private-expenses";
+            case FAILED -> "?privateExpenses=failed#private-expenses";
+            case BUSY -> "?privateExpenses=busy#private-expenses";
             case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "";
         };
     }

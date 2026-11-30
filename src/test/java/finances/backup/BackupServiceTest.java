@@ -62,7 +62,8 @@ class BackupServiceTest {
         BackupFixtures original = BackupFixtures.open(folder).fill();
         String before = original.content();
         assertThat(before).contains(BackupFixtures.NOTE).contains("Corner Grocery").contains("NL51XMPL0000000001")
-                .contains("counterparty=corner grocery").contains("transaction_category: {transaction_id=");
+                .contains("counterparty=corner grocery").contains("transaction_category: {transaction_id=")
+                .contains("transaction_split: {transaction_id=").contains("note=Fruit and bread");
         Path file = backup(folder, temp.resolve("backup.zip"));
         assertThat(file).exists();
 
@@ -114,7 +115,7 @@ class BackupServiceTest {
             assertThat(zip.stream().map(ZipEntry::getName).toList()).containsExactly("manifest.properties", "finances.db");
             String manifest = new String(zip.getInputStream(zip.getEntry("manifest.properties")).readAllBytes(), StandardCharsets.UTF_8);
             assertThat(manifest).contains("format=finances-backup").contains("formatVersion=1").contains("applicationVersion=1.2.3")
-                    .contains("schemaVersion=16").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
+                    .contains("schemaVersion=17").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
         }
         assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)).as("no secret in the file").doesNotContain("not-a-real-key");
         assertNothingStaged(folder);
@@ -734,6 +735,8 @@ class BackupServiceTest {
                 .anySatisfy(t -> assertThat(t.counterpartyName()).isEqualTo("Example Energy"));
         assertThat(restored.accounts.history(1)).extracting(b -> b.amount().cents()).containsExactly(100000L, 123456L);
         assertThat(restored.count("reservation")).as("an old backup holds no reservations").isZero();
+        assertThat(restored.count("transaction_split")).as("an old backup holds no splits").isZero();
+        assertThat(restored.count("transaction_split_part")).isZero();
     }
 
     @Test

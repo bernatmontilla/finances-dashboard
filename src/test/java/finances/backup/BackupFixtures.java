@@ -94,6 +94,13 @@ final class BackupFixtures {
                 + "where description = 'Coffee'").update();
         jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, (select id from category where name = 'Eating out'), "
                 + "'2026-06-06T10:00:00Z')").param(noted).update();
+        // A split of the owner (issue #99): its parts and their notes are part of the backup too.
+        long split = transactions.all(0).items().stream().filter(t -> "REF-1".equals(t.reference())).findFirst().orElseThrow().id();
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -1234, '2026-06-07T10:00:00Z')").param(split).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id, note) values (?, 1, -1000, "
+                + "(select id from category where name = 'Groceries'), 'Fruit and bread')").param(split).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 2, -234, "
+                + "(select id from category where name = 'Shopping'))").param(split).update();
         return this;
     }
 
@@ -104,7 +111,8 @@ final class BackupFixtures {
 
     /** Every row the owner could see, as text, so two databases can be compared exactly. */
     String content() {
-        return Stream.of("account", "balance", "transactions", "transaction_note", "category", "category_rule", "transaction_category")
+        return Stream.of("account", "balance", "transactions", "transaction_note", "category", "category_rule", "transaction_category",
+                "transaction_split", "transaction_split_part")
                 .map(table -> table + ": " + jdbc.sql("select * from " + table + " order by 1").query().listOfRows().stream()
                         .map(Object::toString).collect(Collectors.joining(" | ")))
                 .collect(Collectors.joining("\n"));

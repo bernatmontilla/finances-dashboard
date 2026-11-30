@@ -13,6 +13,7 @@
       <li th:text="#{merge.moves.rules(${usage.rules})}"></li>
       <li th:text="#{merge.moves.hand(${usage.byHand})}"></li>
       <li th:text="#{merge.moves.rule(${usage.byRule})}"></li>
+      <li th:if="${usage.bySplit gt 0}" th:text="#{merge.moves.split(${usage.bySplit})}"></li>
     </ul>
     <p class="notice warning" th:text="#{merge.warning(${category.name})}"></p>
     <p th:if="${targets.empty}" th:text="#{merge.noTarget}"></p>

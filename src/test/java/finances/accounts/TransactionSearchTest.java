@@ -261,6 +261,58 @@ class TransactionSearchTest {
         assertThat(String.join("; ", none)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
     }
 
+    // ----- a transaction split over categories (issue #99)
+
+    private void split(long id, long cents, long... categoryAndAmount) {
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, ?, '2026-11-01T10:00:00Z')").params(id, cents).update();
+        for (int i = 0; i < categoryAndAmount.length; i += 2) {
+            jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, ?, ?, ?)")
+                    .params(id, i / 2 + 1, categoryAndAmount[i + 1], categoryAndAmount[i]).update();
+        }
+    }
+
+    private static TransactionFilter category(long id) {
+        return new TransactionFilter(null, null, null, null, null, null, null, null, id);
+    }
+
+    @Test
+    void aSplitRowMatchesTheCategoryFilterOfEachPartOnceAndTotalsAddOnlyThatPartAndNoCategoryNeverMatchesIt() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -10000, "Corner Grocery", "split", "X1"),
+                booked(LocalDate.of(2026, 10, 2), -2000, "Example Gym", "plain", "X2"));
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, 1, '2026-11-01T10:00:00Z')").param(idOf("X1")).update();
+        split(idOf("X1"), -10000, 2, -6000, 5, -3000, 6, -1000);
+        jdbc.sql("update transactions set rule_category_id = 2, rules_checked = 1 where id = ?").param(idOf("X2")).update();
+
+        // Category 1 is the hand choice under the split and does not count while the split exists.
+        assertThat(found(category(1))).isEmpty();
+        assertThat(found(category(2))).containsExactlyInAnyOrder("split", "plain");
+        assertThat(transactions.totals(category(2)).outgoing()).isEqualTo(Money.eur(-8000));
+        assertThat(transactions.totals(category(5)).outgoing()).isEqualTo(Money.eur(-3000));
+        assertThat(transactions.totals(category(6)).count()).isEqualTo(1);
+        assertThat(found(category(TransactionFilter.NO_CATEGORY))).isEmpty();
+        assertThat(transactions.totals(TransactionFilter.none()).outgoing()).isEqualTo(Money.eur(-12000));
+    }
+
+    @Test
+    void theCategoryAndDateFilterWithASplitInTheDatabaseStillRunsOnTheDateIndexWithoutSorting() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -10000, "Corner Grocery", "split", "X1"));
+        split(idOf("X1"), -10000, 2, -6000, 5, -4000);
+
+        List<String> plan = transactions.queryPlan(new TransactionFilter(null, null, null, LocalDate.of(2026, 10, 1), OCTOBER_END, null, null, null, 2L));
+
+        assertThat(String.join("; ", plan)).contains("transactions_by_date").doesNotContain("TEMP B-TREE");
+    }
+
+    @Test
+    void aSplitRowIsNotInTheReviewInboxOrItsCount() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -10000, "Corner Grocery", "split", "X1"),
+                booked(LocalDate.of(2026, 10, 2), -2000, "Example Gym", "plain", "X2"));
+        split(idOf("X1"), -10000, 2, -6000, 5, -4000);
+
+        assertThat(transactions.reviewInbox(0).items()).extracting(Transaction::shownDescription).containsExactly("plain");
+        assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+    }
+
     // ----- what the owner entered
 
     @Test

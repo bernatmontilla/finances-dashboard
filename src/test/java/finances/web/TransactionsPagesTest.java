@@ -513,4 +513,156 @@ class TransactionsPagesTest {
         assertThat(get("/transactions/" + id).body()).doesNotContain("Left out of the review inbox");
         assertThat(post("/transactions/999999/skip/remove", Map.of()).statusCode()).isEqualTo(404);
     }
+
+    // ----- splitting a transaction over several categories (issue #99)
+
+    /** Posts a form whose fields repeat, as the rows of the split form do: pairs of name and value. */
+    private HttpResponse<String> postPairs(String path, String... pairs) throws Exception {
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < pairs.length; i += 2) {
+            body.append(body.isEmpty() ? "" : "&").append(URLEncoder.encode(pairs[i], StandardCharsets.UTF_8)).append('=')
+                    .append(URLEncoder.encode(pairs[i + 1], StandardCharsets.UTF_8));
+        }
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long splitAccount;
+
+    private long groceryPayment(String reference) {
+        splitAccount = accounts.addManual("Split Account " + reference, Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(splitAccount, Source.CSV, List.of(bookedWithout(null, -10000, "Corner Grocery", "Big shop " + reference, reference)));
+        return idOf(splitAccount, reference);
+    }
+
+    private HttpResponse<String> postSplit(long id, String firstAmount, String secondAmount) throws Exception {
+        return postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Groceries")), "amount", firstAmount, "note", "food",
+                "category", String.valueOf(categoryByName("Shopping")), "amount", secondAmount, "note", "",
+                "category", String.valueOf(categoryByName("Eating out")), "amount", "", "note", "",
+                "category", "", "amount", "", "note", "");
+    }
+
+    @Test
+    void theSplitFormShowsThreeRowsAndMorePartsAddsOneUpToTen() throws Exception {
+        long id = groceryPayment("SP-1");
+
+        String page = get("/transactions/" + id + "/split").body();
+
+        assertThat(page).contains("Split this transaction").contains("name=\"viewport\"").contains("action=\"/transactions/" + id + "/split\"");
+        assertThat(page.split("name=\"amount\"", -1)).hasSize(4);
+        assertThat(get("/transactions/" + id + "/split?rows=4").body().split("name=\"amount\"", -1)).hasSize(5);
+        assertThat(get("/transactions/" + id + "/split?rows=99").body().split("name=\"amount\"", -1)).hasSize(11);
+        assertThat(get("/transactions/" + id + "/split?rows=-4").body().split("name=\"amount\"", -1)).hasSize(4);
+        assertThat(page).contains("formmethod=\"get\"").contains("More parts");
+        assertThat(get("/transactions/999999/split").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theMorePartsButtonKeepsWhatWasTypedAndAddsARow() throws Exception {
+        long id = groceryPayment("SP-2");
+
+        String page = get("/transactions/" + id + "/split?rows=4&category=" + categoryByName("Groceries") + "&amount=12.34&note=bread&category=&amount=&note=")
+                .body();
+
+        assertThat(page).contains("value=\"12.34\"").contains("value=\"bread\"");
+        assertThat(page.split("name=\"amount\"", -1)).hasSize(5);
+    }
+
+    @Test
+    void aSplitIsSavedAndShownOnThePageInTheListAndInEachCategoryTotal() throws Exception {
+        long id = groceryPayment("SP-3");
+
+        HttpResponse<String> saved = postSplit(id, "60.00", "30.00");
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + id + "#split");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("-€60.00").contains("-€30.00").contains("-€10.00").contains("food").contains("Edit split")
+                .contains("Remove split").contains("action=\"/transactions/" + id + "/split/remove\"");
+        assertThat(page).doesNotContain("was made for");
+        String list = get("/accounts/" + splitAccount).body();
+        assertThat(list).contains(">Split<").doesNotContain("check split").contains("-€100.00");
+        String groceries = get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Groceries")).body();
+        assertThat(groceries).contains("Big shop SP-3").contains("Out: -€60.00");
+        assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Shopping")).body()).contains("Out: -€30.00");
+        assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Eating out")).body()).contains("Out: -€10.00");
+        assertThat(get("/transactions?category=none&account=" + splitAccount).body()).doesNotContain("Big shop SP-3");
+        assertThat(get("/transactions?account=" + splitAccount).body()).contains("Big shop SP-3").contains("-€100.00");
+    }
+
+    @Test
+    void aRefusedSplitShowsTheFormAgainWithWhatWasTypedTheDifferenceAndStoresNothing() throws Exception {
+        long id = groceryPayment("SP-4");
+
+        HttpResponse<String> refused = postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Groceries")), "amount", "60.00", "note", "keep me",
+                "category", String.valueOf(categoryByName("Shopping")), "amount", "39.99", "note", "",
+                "category", "", "amount", "", "note", "");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("role=\"alert\"").contains("€0.01").contains("value=\"60.00\"").contains("value=\"keep me\"")
+                .contains("Nothing was saved");
+        assertThat(categories.split(id)).isEmpty();
+        HttpResponse<String> minus = postSplit(id, "-60.00", "40.00");
+        assertThat(minus.statusCode()).isEqualTo(200);
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(postSplit(999999, "60.00", "40.00").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aSplitIsEditedWithItsPartsPrefilledAndRemovedWhichBringsBackTheEarlierCategory() throws Exception {
+        long id = groceryPayment("SP-5");
+        categories.setHand(id, categoryByName("Energy"));
+        postSplit(id, "60.00", "30.00");
+
+        String edit = get("/transactions/" + id + "/split").body();
+        assertThat(edit).contains("value=\"60.00\"").contains("value=\"30.00\"").contains("value=\"10.00\"");
+        assertThat(edit.split("name=\"amount\"", -1)).hasSize(5);
+        assertThat(postSplit(id, "70.00", "20.00").statusCode()).isEqualTo(302);
+        assertThat(categories.split(id).orElseThrow().parts()).hasSize(3);
+
+        HttpResponse<String> removed = post("/transactions/" + id + "/split/remove", Map.of());
+
+        assertThat(removed.statusCode()).isEqualTo(302);
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(get("/transactions/" + id).body()).contains("Energy").contains("Split this transaction").doesNotContain("Remove split");
+        assertThat(post("/transactions/999999/split/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void whenTheAmountChangesTheListAndThePageSayCheckSplitUntilItIsSavedAgain() throws Exception {
+        long id = groceryPayment("SP-6");
+        postSplit(id, "60.00", "30.00");
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(id).update();
+
+        assertThat(get("/accounts/" + splitAccount).body()).contains("check split");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("was made for").contains("-€100.00").contains("-€100.50");
+
+        assertThat(postSplit(id, "60.00", "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/accounts/" + splitAccount).body()).doesNotContain("check split");
+        assertThat(get("/transactions/" + id).body()).doesNotContain("was made for");
+    }
+
+    @Test
+    void aTransactionOfZeroOffersNoSplitForm() throws Exception {
+        long account = accounts.addManual("Zero Split Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, 0, "Example Gym", "free", "SP-0")));
+        long id = idOf(account, "SP-0");
+
+        String page = get("/transactions/" + id + "/split").body();
+
+        assertThat(page).contains("cannot be split").doesNotContain("name=\"amount\"");
+    }
+
+    @Test
+    void theSplitPageFitsAPhoneAndSupportsDarkMode() throws Exception {
+        long id = groceryPayment("SP-7");
+
+        assertThat(get("/transactions/" + id + "/split").body()).contains("name=\"color-scheme\"").contains("class=\"split");
+        assertThat(get("/app.css").body()).contains(".split");
+    }
 }

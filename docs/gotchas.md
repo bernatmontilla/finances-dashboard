@@ -125,6 +125,12 @@ mention the test here.
   inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic
   payment words only (`rule-generic-words.txt`), never a company name (`docs/decisions/92-review-inbox.md`).
 
+- Splits (#99): a split (`transaction_split`, `transaction_split_part`) is written only by `CategoryService` and decides the category of its row; the hand
+  choice and the rule columns stay underneath it, so removing the split brings them back. The category of a row is no longer `coalesce(hand, rule)` alone: a
+  new place that filters, groups or totals by category must go through `TransactionService.where`/`totals` (a split row counts once per part), and a new
+  place that deletes a transaction must keep one that has a split. "Needs review" is `transactions.amount_cents <> transaction_split.amount_cents`, worked
+  out when read and never stored. Amounts of parts are typed without a sign and parsed by `SplitParts` only (`docs/decisions/99-splits.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

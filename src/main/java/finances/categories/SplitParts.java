@@ -1,0 +1,145 @@
+package finances.categories;
+
+import static finances.categories.CategoryException.Reason;
+
+import finances.money.AmountFormatException;
+import finances.money.Money;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Checks and builds the parts of a split from what the form posted (issue #99, docs/decisions/99-splits.md). Pure: it does not touch the
+ * database, so it does not know whether a category exists; {@link CategoryService#setSplit} checks that. All amounts are integer cents through
+ * {@link Money#parse}. Amounts are typed as sizes without a sign; the sign of the parts is the sign of the transaction. A refusal carries a
+ * reason and never a value in its message (hard rule 11); the difference of a sum that does not add up is in {@link CategoryException#count()}.
+ */
+public final class SplitParts {
+
+    public static final int MIN_PARTS = 2;
+    public static final int MAX_PARTS = 10;
+    public static final int MAX_NOTE_LENGTH = 200;
+
+    private SplitParts() {
+    }
+
+    /** One row of the form as typed: the category id, the size of the part and an optional note. */
+    public record Row(String category, String amount, String note) {
+
+        public Row {
+            category = category == null ? "" : category.strip();
+            amount = amount == null ? "" : amount.strip();
+            note = note == null ? "" : note.strip();
+        }
+
+        /** A row with neither a category nor an amount is ignored (a note alone does not make it a part). */
+        boolean used() {
+            return !category.isEmpty() || !amount.isEmpty();
+        }
+    }
+
+    /**
+     * A part ready to be stored.
+     *
+     * @param amountCents signed like the transaction, never 0
+     * @param note null when there is none
+     */
+    public record Part(long categoryId, long amountCents, String note) {
+    }
+
+    /**
+     * Builds the parts of a transaction of {@code transactionCents} from the rows of the form. The last used row may leave its amount empty and
+     * then takes the remainder; when every row has an amount they must add up to the size of the transaction exactly.
+     *
+     * @throws CategoryException the reason is one of the {@code SPLIT_*} ones, or {@code UNKNOWN_CATEGORY} for a row whose category is missing or
+     *     not a number
+     */
+    public static List<Part> build(long transactionCents, List<Row> rows) {
+        if (transactionCents == 0) {
+            throw new CategoryException(Reason.SPLIT_TRANSACTION_ZERO);
+        }
+        List<Row> used = rows.stream().filter(Row::used).toList();
+        if (used.size() < MIN_PARTS) {
+            throw new CategoryException(Reason.SPLIT_TOO_FEW);
+        }
+        if (used.size() > MAX_PARTS) {
+            throw new CategoryException(Reason.SPLIT_TOO_MANY);
+        }
+        long size = Math.abs(transactionCents);
+        long sign = Long.signum(transactionCents);
+        long[] sizes = new long[used.size()];
+        long[] categories = new long[used.size()];
+        long others = 0;
+        boolean remainder = false;
+        for (int i = 0; i < used.size(); i++) {
+            Row row = used.get(i);
+            categories[i] = category(row.category());
+            if (row.note().length() > MAX_NOTE_LENGTH) {
+                throw new CategoryException(Reason.SPLIT_NOTE_TOO_LONG, "note");
+            }
+            if (row.amount().isEmpty()) {
+                if (i != used.size() - 1) {
+                    throw new CategoryException(Reason.SPLIT_AMOUNT_MISSING, "amount");
+                }
+                remainder = true;
+                continue;
+            }
+            sizes[i] = size(row.amount());
+            try {
+                others = Math.addExact(others, sizes[i]);
+            } catch (ArithmeticException e) {
+                throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount");
+            }
+        }
+        int last = used.size() - 1;
+        if (remainder) {
+            long left = size - others;
+            if (left == 0) {
+                throw new CategoryException(Reason.SPLIT_REMAINDER_ZERO, "amount");
+            }
+            if (left < 0) {
+                throw new CategoryException(Reason.SPLIT_REMAINDER_NEGATIVE, "amount");
+            }
+            sizes[last] = left;
+        } else if (others != size) {
+            throw new CategoryException(others < size ? Reason.SPLIT_SUM_SHORT : Reason.SPLIT_SUM_OVER, "amount", Math.abs(size - others));
+        }
+        List<Part> parts = new ArrayList<>();
+        for (int i = 0; i < used.size(); i++) {
+            String note = used.get(i).note();
+            parts.add(new Part(categories[i], sign * sizes[i], note.isEmpty() ? null : note));
+        }
+        return List.copyOf(parts);
+    }
+
+    private static long category(String text) {
+        try {
+            long id = Long.parseLong(text);
+            if (id > 0) {
+                return id;
+            }
+        } catch (NumberFormatException e) {
+            // falls through to the refusal
+        }
+        throw new CategoryException(Reason.UNKNOWN_CATEGORY, "category");
+    }
+
+    /** The size of a part in cents: more than zero, read by {@link Money#parse}, no sign typed. */
+    private static long size(String text) {
+        if (text.charAt(0) == '-') {
+            throw new CategoryException(Reason.SPLIT_NEGATIVE_AMOUNT, "amount");
+        }
+        if (text.charAt(0) == '+') {
+            throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount");
+        }
+        long cents;
+        try {
+            cents = Money.parse(text).cents();
+        } catch (AmountFormatException e) {
+            throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount");
+        }
+        if (cents == 0) {
+            throw new CategoryException(Reason.SPLIT_PART_ZERO, "amount");
+        }
+        return cents;
+    }
+}

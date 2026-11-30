@@ -107,7 +107,7 @@ public class TransactionService {
      * which would otherwise stay pending and be counted as spending for ever. Of the pending ones dated on or
      * after {@code coveredFrom} (the start of the period the fetch covered; null when it reached back as far
      * as the bank allows) that neither arrived again nor became one of the booked ones just delivered, the
-     * ones without a note or a category of the owner are removed and the others are kept and marked as no longer reported
+     * ones without a note, a category or a split of the owner are removed and the others are kept and marked as no longer reported
      * (hard rule 10). Call it only after a complete fetch: a failed or partial one removes nothing, so it
      * must not call this. This is the only place that deletes a transaction, and only a pending one of source
      * bank; {@link #deliver} never deletes.
@@ -134,9 +134,10 @@ public class TransactionService {
             }
             List<PendingRow> pending = jdbc.sql("""
                             select t.id, t.no_longer_reported_at,
-                                   (n.transaction_id is not null or h.transaction_id is not null) as has_note
+                                   (n.transaction_id is not null or h.transaction_id is not null or sp.transaction_id is not null) as has_note
                             from transactions t left join transaction_note n on n.transaction_id = t.id
                                  left join transaction_category h on h.transaction_id = t.id
+                                 left join transaction_split sp on sp.transaction_id = t.id
                             where t.account_id = ? and t.status = 'pending' and t.source = 'bank' and t.booking_date >= ?
                             """)
                     .params(accountId, coveredFrom == null ? "0000-01-01" : coveredFrom.toString())
@@ -367,31 +368,49 @@ public class TransactionService {
         return page(where.sql(), where.params(), page);
     }
 
-    /** What the filtered set comes to, worked out by the database (issue #84). Only booked transactions are added. */
+    /**
+     * What the filtered set comes to, worked out by the database (issue #84). Only booked transactions are added. With a category filter, a
+     * split row (issue #99) adds only the parts that have that category (the same category in two parts adds both); every other row adds its
+     * amount. Each row is counted once.
+     */
     public TransactionTotals totals(TransactionFilter filter) {
         Where where = where(filter);
+        List<Object> params = new ArrayList<>();
+        String amount = "t.amount_cents";
+        if (filter.categoryId() != null && filter.categoryId() != TransactionFilter.NO_CATEGORY) {
+            amount = "case when exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+                    + " then (select coalesce(sum(p.amount_cents), 0) from transaction_split_part p where p.transaction_id = t.id and p.category_id = ?)"
+                    + " else t.amount_cents end";
+            // The expression stands four times in the query, each with its own bound value.
+            for (int i = 0; i < 4; i++) {
+                params.add(filter.categoryId());
+            }
+        }
+        params.addAll(where.params());
         return jdbc.sql("""
                         select count(*) as n,
                                coalesce(sum(case when t.status = 'pending' then 1 else 0 end), 0) as pending,
-                               coalesce(sum(case when t.status = 'booked' and t.amount_cents > 0 then t.amount_cents else 0 end), 0) as incoming,
-                               coalesce(sum(case when t.status = 'booked' and t.amount_cents < 0 then t.amount_cents else 0 end), 0) as outgoing
+                               coalesce(sum(case when t.status = 'booked' and AMOUNT > 0 then AMOUNT else 0 end), 0) as incoming,
+                               coalesce(sum(case when t.status = 'booked' and AMOUNT < 0 then AMOUNT else 0 end), 0) as outgoing
                         from transactions t
                         join account a on a.id = t.account_id
-                        """ + where.sql())
-                .params(where.params())
+                        """.replace("AMOUNT", "(" + amount + ")") + where.sql())
+                .params(params)
                 .query((rs, row) -> new TransactionTotals(rs.getLong("n"), rs.getLong("pending"), Money.eur(rs.getLong("incoming")),
                         Money.eur(rs.getLong("outgoing"))))
                 .single();
     }
 
     /**
-     * What is in the review inbox (issue #92): booked, no category chosen by the owner, none from a rule and not left out by the owner. A
+     * What is in the review inbox (issue #92): booked, no category chosen by the owner, none from a rule, no split (issue #99) and not left out
+     * by the owner. A
      * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
      * remembered rule ({@code CategoryService}), on the alias {@code t}.
      */
     public static final String REVIEW_INBOX_WHERE = """
             t.status = 'booked' and t.rule_category_id is null
               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
 
     /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */
@@ -455,11 +474,15 @@ public class TransactionService {
             conditions.add("t.amount_cents < 0");
         }
         if (filter.categoryId() != null) {
+            // A split decides the category of its row (issue #99): the row matches when any part has it; "no category" never matches a split row.
+            String split = "exists (select 1 from transaction_split sp where sp.transaction_id = t.id)";
             String category = "coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id)";
             if (filter.categoryId() == TransactionFilter.NO_CATEGORY) {
-                conditions.add(category + " is null");
+                conditions.add("(not " + split + " and " + category + " is null)");
             } else {
-                conditions.add(category + " = ?");
+                conditions.add("(exists (select 1 from transaction_split_part p where p.transaction_id = t.id and p.category_id = ?)"
+                        + " or (not " + split + " and " + category + " = ?))");
+                params.add(filter.categoryId());
                 params.add(filter.categoryId());
             }
         }

@@ -148,6 +148,26 @@ class CategoriesPagesTest {
         assertThat(categories.assignment(tx).categoryName()).isEqualTo("Page merge to");
     }
 
+    @Test
+    void aCategoryOfASplitPartShowsItsUseCannotBeDeletedAndMergingShowsAndMovesThePart() throws Exception {
+        long used = categories.add("Page split used", Scope.PRIVATE).id();
+        long to = categories.add("Page split target", null).id();
+        long account = accounts.addManual("Split Merge Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long tx = deliverOne(account, "Corner Grocery", "split me", -1000, "SPLIT-1");
+        categories.setSplit(tx, List.of(new finances.categories.SplitParts.Row(String.valueOf(used), "4.00", ""),
+                new finances.categories.SplitParts.Row(String.valueOf(categoryId("Groceries")), "", "")));
+
+        String page = get("/categories").body();
+        assertThat(page).contains("Parts of splits: 1");
+        assertThat(page).doesNotContain("href=\"/categories/" + used + "/delete\"").doesNotContain("action=\"/categories/" + used + "/delete\"");
+        assertThat(post("/categories/" + used + "/delete", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(get("/categories/" + used + "/merge").body()).contains("Parts of splits that move: 1");
+
+        assertThat(post("/categories/" + used + "/merge", Map.of("target", String.valueOf(to))).statusCode()).isEqualTo(302);
+
+        assertThat(categories.split(tx).orElseThrow().parts().getFirst().categoryName()).isEqualTo("Page split target");
+    }
+
     // ----- rules
 
     @Test

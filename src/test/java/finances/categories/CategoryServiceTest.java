@@ -918,4 +918,365 @@ class CategoryServiceTest {
         assertThat(everything).doesNotContain("SecretInboxShop", "SecretLeftOut", "SecretInboxCategory", "NL80SHOP0000000102", "secretinboxwords",
                 "SecretPin", "987.65", "98765");
     }
+
+    // ----- splitting a transaction over several categories (issue #99)
+
+    private static SplitParts.Row part(long category, String amount) {
+        return new SplitParts.Row(String.valueOf(category), amount, "");
+    }
+
+    private long shopping() {
+        return id("Shopping");
+    }
+
+    /** A Corner Grocery payment of -100.00 split in three, as the owner would do it. */
+    private long splitGrocery() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        long id = txId("S1");
+        categories.setSplit(id, List.of(new SplitParts.Row(String.valueOf(groceries), "60.00", "food"), part(shopping(), "30.00"),
+                part(eatingOut, "")));
+        return id;
+    }
+
+    private long splitRows() {
+        return jdbc.sql("select count(*) from transaction_split").query(Long.class).single()
+                + jdbc.sql("select count(*) from transaction_split_part").query(Long.class).single();
+    }
+
+    @Test
+    void aSplitStoresItsPartsInOrderWithTheAmountItWasMadeForAndTheTransactionKeepsItsAmount() {
+        long id = splitGrocery();
+
+        Split split = categories.split(id).orElseThrow();
+
+        assertThat(split.parts()).extracting(Split.Part::amountCents).containsExactly(-6000L, -3000L, -1000L);
+        assertThat(split.parts()).extracting(Split.Part::categoryName).containsExactly("Groceries", "Shopping", "Eating out");
+        assertThat(split.parts()).extracting(Split.Part::note).containsExactly("food", null, null);
+        assertThat(split.parts()).extracting(Split.Part::position).containsExactly(1, 2, 3);
+        assertThat(split.madeForCents()).isEqualTo(-10000);
+        assertThat(split.needsReview()).isFalse();
+        assertThat(transactions.get(id).amount().cents()).isEqualTo(-10000);
+        assertThat(categories.split(txId("S1")).isPresent()).isTrue();
+    }
+
+    @Test
+    void aTransactionWithoutASplitHasNone() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+
+        assertThat(categories.split(txId("S1"))).isEmpty();
+    }
+
+    @Test
+    void afterASplitTheAssignmentIsSplitAndRemovingItBringsBackTheHandChoice() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        long id = txId("S1");
+        categories.setHand(id, eatingOut);
+
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.SPLIT);
+        assertThat(categories.assignment(id).has()).isFalse();
+        assertThat(categories.assignments(List.of(id)).get(id).how()).isEqualTo(Assignment.How.SPLIT);
+        categories.removeSplit(id);
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.HAND);
+        assertThat(categories.assignment(id).categoryName()).isEqualTo("Eating out");
+        assertThat(splitRows()).isZero();
+    }
+
+    @Test
+    void removingASplitWithoutAHandChoiceBringsBackTheRuleCategory() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.categoriseNew();
+        long id = txId("S1");
+
+        categories.setSplit(id, List.of(part(energy, "10.00"), part(shopping(), "")));
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.SPLIT);
+        categories.categoriseNew();
+        categories.removeSplit(id);
+
+        assertThat(shown("S1")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void aSplitCanBeEditedAndPartsKeepTheirIdWhileTheirPositionStays() {
+        long id = splitGrocery();
+        long firstPart = categories.split(id).orElseThrow().parts().getFirst().id();
+
+        categories.setSplit(id, List.of(part(groceries, "70.00"), part(shopping(), "")));
+
+        Split edited = categories.split(id).orElseThrow();
+        assertThat(edited.parts()).extracting(Split.Part::amountCents).containsExactly(-7000L, -3000L);
+        assertThat(edited.parts().getFirst().id()).isEqualTo(firstPart);
+        assertThat(jdbc.sql("select count(*) from transaction_split_part").query(Long.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void aSplitIsRefusedForAnUnknownArchivedOrOtherScopeCategoryAndAnUnknownTransactionAndNothingIsStored() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        deliver(company, booked(-5000, "Example Client BV", "Costs", "S2"));
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+        long id = txId("S1");
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "50.00"), part(99999, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.UNKNOWN_CATEGORY));
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "50.00"), part(archived, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ARCHIVED));
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "50.00"), part(businessCosts, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.SCOPE_CONFLICT));
+        assertThatThrownBy(() -> categories.setSplit(txId("S2"), List.of(part(groceries, "25.00"), part(businessCosts, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.SCOPE_CONFLICT));
+        assertThatThrownBy(() -> categories.setSplit(987654, List.of(part(groceries, "50.00"), part(energy, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.NOT_FOUND));
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "50.00"), part(energy, "60.00"))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.SPLIT_SUM_OVER));
+        assertThat(splitRows()).isZero();
+    }
+
+    @Test
+    void aRefusedEditLeavesTheEarlierSplitAsItWas() {
+        long id = splitGrocery();
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "10.00"), part(energy, "10.00"))))
+                .isInstanceOf(CategoryException.class);
+
+        assertThat(categories.split(id).orElseThrow().parts()).extracting(Split.Part::amountCents).containsExactly(-6000L, -3000L, -1000L);
+    }
+
+    @Test
+    void anArchivedCategoryAlreadyInTheSplitCanStayWhenTheSplitIsEdited() {
+        long id = splitGrocery();
+        categories.archive(eatingOut);
+
+        categories.setSplit(id, List.of(part(groceries, "50.00"), part(shopping(), "30.00"), part(eatingOut, "")));
+
+        assertThat(categories.split(id).orElseThrow().parts().getLast().archived()).isTrue();
+    }
+
+    @Test
+    void aSplitRowIsNotInTheReviewInboxAndIsNotCountedByIt() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"), booked(-500, "Example Gym", "Visit", "S2"));
+        categories.categoriseNew();
+        assertThat(transactions.reviewInboxCount()).isEqualTo(2);
+
+        categories.setSplit(txId("S1"), List.of(part(groceries, "60.00"), part(shopping(), "")));
+
+        assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactly("S2");
+    }
+
+    @Test
+    void applyingTheRulesAndRememberingARuleDoNotChangeASplitRowOrItsParts() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"), booked(-300, "Corner Grocery", "Snack", "S2"));
+        long id = txId("S1");
+        categories.categoriseNew();
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+        String before = jdbc.sql("select rule_category_id, rule_id, rules_checked from transactions where id = ?").param(id).query().singleRow().toString();
+        String partsBefore = jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString();
+
+        categories.addRule(byCounterparty("corner grocery", energy));
+        ApplyPreview preview = categories.preview();
+        assertThat(preview.total()).as("only the plain row would change").isEqualTo(1);
+        categories.apply(preview.fingerprint());
+        assertThat(shown("S2")).isEqualTo("Energy|RULE");
+        categories.setHand(txId("S2"), eatingOut);
+        long caught = categories.rememberRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, shopping()), txId("S2"));
+
+        assertThat(caught).isZero();
+        assertThat(jdbc.sql("select rule_category_id, rule_id, rules_checked from transactions where id = ?").param(id).query().singleRow().toString())
+                .isEqualTo(before);
+        assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.SPLIT);
+    }
+
+    @Test
+    void theCategoryFilterListsASplitRowOnceUnderEachPartsCategoryAndTheTotalsAddOnlyThatPart() {
+        long id = splitGrocery();
+        deliver(everyday, booked(-2000, "Example Gym", "Visit", "S2"));
+
+        TransactionFilter groceriesFilter = new TransactionFilter(null, null, null, null, null, null, null, null, groceries);
+        assertThat(transactions.search(groceriesFilter, 0).items()).extracting(t -> t.id()).containsExactly(id);
+        assertThat(transactions.totals(groceriesFilter).outgoing().cents()).isEqualTo(-6000);
+        assertThat(transactions.totals(groceriesFilter).count()).isEqualTo(1);
+        TransactionFilter shoppingFilter = new TransactionFilter(null, null, null, null, null, null, null, null, shopping());
+        assertThat(transactions.totals(shoppingFilter).outgoing().cents()).isEqualTo(-3000);
+        TransactionFilter eatingFilter = new TransactionFilter(null, null, null, null, null, null, null, null, eatingOut);
+        assertThat(transactions.totals(eatingFilter).outgoing().cents()).isEqualTo(-1000);
+        TransactionFilter none = new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.NO_CATEGORY);
+        assertThat(transactions.search(none, 0).items()).extracting(t -> t.reference()).containsExactly("S2");
+        assertThat(transactions.totals(none).outgoing().cents()).isEqualTo(-2000);
+        assertThat(transactions.totals(TransactionFilter.none()).outgoing().cents()).isEqualTo(-12000);
+        assertThat(transactions.search(TransactionFilter.none(), 0).items()).hasSize(2);
+    }
+
+    @Test
+    void aCategoryUsedTwiceInOneSplitAddsBothPartsAndListsTheRowOnce() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        long id = txId("S1");
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(groceries, "10.00"), part(shopping(), "")));
+
+        TransactionFilter filter = new TransactionFilter(null, null, null, null, null, null, null, null, groceries);
+
+        assertThat(transactions.search(filter, 0).items()).hasSize(1);
+        assertThat(transactions.totals(filter).outgoing().cents()).isEqualTo(-7000);
+    }
+
+    @Test
+    void aSplitOnAnIncomingTransactionAddsItsPartsToTheIncomingTotal() {
+        deliver(company, booked(100000, "Example Client BV", "Invoice", "S3"));
+        long id = txId("S3");
+        categories.setSplit(id, List.of(part(income, "400.00"), part(categories.add("Other income", null).id(), "")));
+
+        TransactionFilter filter = new TransactionFilter(null, null, null, null, null, null, null, null, income);
+
+        assertThat(transactions.totals(filter).incoming().cents()).isEqualTo(40000);
+        assertThat(transactions.totals(filter).outgoing().cents()).isZero();
+    }
+
+    @Test
+    void aPendingSplitPartIsCountedButNotAdded() {
+        DeliveredTransaction pending = new DeliveredTransaction(DAY, null, -10000, "EUR", "Corner Grocery", null, "pending shop",
+                TransactionStatus.PENDING, "P1", "raw");
+        transactions.deliverFromBank(everyday.id(), List.of(pending), null);
+        long id = txId("P1");
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+
+        TransactionFilter filter = new TransactionFilter(null, null, null, null, null, null, null, null, groceries);
+
+        assertThat(transactions.totals(filter).count()).isEqualTo(1);
+        assertThat(transactions.totals(filter).pendingCount()).isEqualTo(1);
+        assertThat(transactions.totals(filter).outgoing().cents()).isZero();
+    }
+
+    @Test
+    void deliveringTheSameBatchAgainLeavesTheSplitAndItsPartsUnchanged() {
+        long id = splitGrocery();
+        String before = jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()
+                + jdbc.sql("select * from transaction_split").query().listOfRows();
+
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        categories.categoriseNew();
+
+        assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()
+                + jdbc.sql("select * from transaction_split").query().listOfRows()).isEqualTo(before);
+        assertThat(categories.split(id).orElseThrow().needsReview()).isFalse();
+    }
+
+    @Test
+    void aPendingSplitRowTheBankNoLongerReportsIsKeptAndMarkedNotDeleted() {
+        DeliveredTransaction pending = new DeliveredTransaction(DAY, null, -10000, "EUR", "Corner Grocery", null, "pending shop",
+                TransactionStatus.PENDING, "P1", "raw");
+        transactions.deliverFromBank(everyday.id(), List.of(pending), null);
+        long id = txId("P1");
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+
+        var report = transactions.deliverFromBank(everyday.id(), List.of(), null);
+
+        assertThat(report.pendingRemoved()).isZero();
+        assertThat(report.pendingKept()).isEqualTo(1);
+        assertThat(transactions.get(id).noLongerReported()).isTrue();
+        assertThat(categories.split(id)).isPresent();
+    }
+
+    @Test
+    void whenTheBankChangesTheAmountTheSplitIsFlaggedNotAdjustedAndSavingItAgainClearsTheFlag() {
+        DeliveredTransaction pending = new DeliveredTransaction(DAY, null, -10000, "EUR", "Corner Grocery", null, "shop", TransactionStatus.PENDING,
+                "P1", "raw");
+        transactions.deliverFromBank(everyday.id(), List.of(pending), null);
+        long id = txId("P1");
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+        assertThat(categories.split(id).orElseThrow().needsReview()).isFalse();
+
+        DeliveredTransaction booked = new DeliveredTransaction(DAY, null, -10050, "EUR", "Corner Grocery", null, "shop", TransactionStatus.BOOKED,
+                "P1", "raw");
+        transactions.deliverFromBank(everyday.id(), List.of(booked), null);
+
+        Split flagged = categories.split(id).orElseThrow();
+        assertThat(flagged.needsReview()).isTrue();
+        assertThat(flagged.madeForCents()).isEqualTo(-10000);
+        assertThat(flagged.parts()).extracting(Split.Part::amountCents).containsExactly(-6000L, -4000L);
+        assertThat(categories.assignment(id).splitNeedsReview()).isTrue();
+        assertThat(categories.assignments(List.of(id)).get(id).splitNeedsReview()).isTrue();
+
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+
+        Split saved = categories.split(id).orElseThrow();
+        assertThat(saved.needsReview()).isFalse();
+        assertThat(saved.parts()).extracting(Split.Part::amountCents).containsExactly(-6000L, -4050L);
+        assertThat(categories.assignment(id).splitNeedsReview()).isFalse();
+    }
+
+    @Test
+    void removingASplitClearsTheReviewFlagWithItAndAnotherTransactionIsUntouched() {
+        long id = splitGrocery();
+        deliver(everyday, booked(-500, "Example Gym", "Visit", "S2"));
+        long other = txId("S2");
+        categories.setHand(other, eatingOut);
+
+        categories.removeSplit(id);
+
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(categories.assignment(other).how()).isEqualTo(Assignment.How.HAND);
+        assertThatThrownBy(() -> categories.removeSplit(987654)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_FOUND));
+    }
+
+    @Test
+    void aCategoryUsedOnlyByASplitPartIsInUseCannotBeDeletedAndMergingMovesThePart() {
+        long id = splitGrocery();
+        long shop = categories.add("Household", null).id();
+
+        assertThat(categories.usage(shopping()).bySplit()).isEqualTo(1);
+        assertThat(categories.usage(shopping()).unused()).isFalse();
+        assertThatThrownBy(() -> categories.delete(shopping())).isInstanceOfSatisfying(CategoryException.class, e -> {
+            assertThat(e.reason()).isEqualTo(Reason.IN_USE);
+            assertThat(e.count()).isEqualTo(1);
+        });
+
+        categories.merge(shopping(), shop);
+
+        assertThat(categories.split(id).orElseThrow().parts()).extracting(Split.Part::categoryName).containsExactly("Groceries", "Household", "Eating out");
+        assertThat(categories.usage(shop).bySplit()).isEqualTo(1);
+        assertThat(categories.categories()).extracting(Category::name).doesNotContain("Shopping");
+    }
+
+    @Test
+    void archivingACategoryOfASplitPartIsAllowedAndThePartKeepsShowingIt() {
+        long id = splitGrocery();
+
+        categories.archive(shopping());
+
+        Split.Part part = categories.split(id).orElseThrow().parts().get(1);
+        assertThat(part.archived()).isTrue();
+        assertThat(part.categoryName()).isEqualTo("Shopping");
+    }
+
+    @Test
+    void noAmountNoteOrCategoryNameIsWrittenToTheLogWhileSplittingEditingOrRemoving() {
+        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Level before = root.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        root.setLevel(Level.DEBUG);
+        try {
+            long secret = categories.add("SecretSplitCategory", null).id();
+            deliver(everyday, booked(-98765, "SecretSplitShop", "secretsplitwords", "L1"));
+            long id = txId("L1");
+            categories.setSplit(id, List.of(new SplitParts.Row(String.valueOf(secret), "500.55", "SecretSplitNote"), part(groceries, "")));
+            categories.setSplit(id, List.of(new SplitParts.Row(String.valueOf(secret), "400.00", "SecretSplitNote"), part(groceries, "")));
+            assertThatThrownBy(() -> categories.setSplit(id, List.of(part(secret, "1.00"), part(groceries, "2.00"))))
+                    .isInstanceOf(CategoryException.class);
+            categories.removeSplit(id);
+        } finally {
+            root.detachAppender(log);
+            root.setLevel(before);
+        }
+
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).doesNotContain("SecretSplitShop", "SecretSplitCategory", "secretsplitwords", "SecretSplitNote", "987.65", "98765",
+                "500.55", "50055");
+    }
 }

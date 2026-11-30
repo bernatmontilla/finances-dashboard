@@ -23,7 +23,23 @@ public class CategoryException extends RuntimeException {
         /** A rule offered from a correction that no longer matches the transaction it was made from (issue #92). */
         NOT_MATCHING_SOURCE,
         /** Leaving a transaction out of the review inbox that is pending or already has a category (issue #92). */
-        NOT_SKIPPABLE
+        NOT_SKIPPABLE,
+        /** A split (issue #99): fewer than 2 or more than 10 parts. */
+        SPLIT_TOO_FEW,
+        SPLIT_TOO_MANY,
+        /** A typed minus sign: the sign of a part comes from the transaction. */
+        SPLIT_NEGATIVE_AMOUNT,
+        SPLIT_AMOUNT_INVALID,
+        SPLIT_PART_ZERO,
+        /** A row other than the last used one has no amount. */
+        SPLIT_AMOUNT_MISSING,
+        SPLIT_REMAINDER_ZERO,
+        SPLIT_REMAINDER_NEGATIVE,
+        /** Every row has an amount and they add up to less (more) than the transaction; {@link #count()} is the difference in cents. */
+        SPLIT_SUM_SHORT,
+        SPLIT_SUM_OVER,
+        SPLIT_TRANSACTION_ZERO,
+        SPLIT_NOTE_TOO_LONG
     }
 
     private final Reason reason;
@@ -54,7 +70,7 @@ public class CategoryException extends RuntimeException {
         return field;
     }
 
-    /** How many rules or transactions stand in the way, when that is what the reason is about. */
+    /** How many rules or transactions stand in the way, or the difference in cents of a split that does not add up. Never in the message. */
     public long count() {
         return count;
     }

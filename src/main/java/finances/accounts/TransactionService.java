@@ -50,7 +50,8 @@ public class TransactionService {
     private static final String SELECT = """
             select t.id, t.account_id, a.name as account_name, t.booking_date, t.value_date, t.amount_cents, t.currency,
                    t.counterparty_name, t.counterparty_iban, t.description, t.status, t.source, t.reference,
-                   t.first_seen_at, t.last_seen_at, t.no_longer_reported_at, n.note
+                   t.first_seen_at, t.last_seen_at, t.no_longer_reported_at, n.note,
+                   t.clean_counterparty, t.clean_counterparty_iban, t.clean_description
             from transactions t
             join account a on a.id = t.account_id
             left join transaction_note n on n.transaction_id = t.id
@@ -106,7 +107,7 @@ public class TransactionService {
      * which would otherwise stay pending and be counted as spending for ever. Of the pending ones dated on or
      * after {@code coveredFrom} (the start of the period the fetch covered; null when it reached back as far
      * as the bank allows) that neither arrived again nor became one of the booked ones just delivered, the
-     * ones without a note of the owner are removed and the others are kept and marked as no longer reported
+     * ones without a note, a category or a split of the owner are removed and the others are kept and marked as no longer reported
      * (hard rule 10). Call it only after a complete fetch: a failed or partial one removes nothing, so it
      * must not call this. This is the only place that deletes a transaction, and only a pending one of source
      * bank; {@link #deliver} never deletes.
@@ -132,8 +133,11 @@ public class TransactionService {
                 return new BankDeliveryReport(tally.report(), 0, 0);
             }
             List<PendingRow> pending = jdbc.sql("""
-                            select t.id, t.no_longer_reported_at, n.transaction_id is not null as has_note
+                            select t.id, t.no_longer_reported_at,
+                                   (n.transaction_id is not null or h.transaction_id is not null or sp.transaction_id is not null) as has_note
                             from transactions t left join transaction_note n on n.transaction_id = t.id
+                                 left join transaction_category h on h.transaction_id = t.id
+                                 left join transaction_split sp on sp.transaction_id = t.id
                             where t.account_id = ? and t.status = 'pending' and t.source = 'bank' and t.booking_date >= ?
                             """)
                     .params(accountId, coveredFrom == null ? "0000-01-01" : coveredFrom.toString())
@@ -222,17 +226,21 @@ public class TransactionService {
             stored = byFingerprint(accountId, fingerprint, occurrence);
         }
 
+        // The clean layer of what is delivered now (issue #81); never part of the identity above.
+        Cleaned clean = CleanText.derive(fields.counterpartyName(), fields.counterpartyIban(), fields.description());
         if (stored == null) {
             KeyHolder key = new GeneratedKeyHolder();
             jdbc.sql("""
                             insert into transactions (account_id, booking_date, value_date, amount_cents, counterparty_name,
                                 counterparty_iban, description, status, source, reference, fingerprint, occurrence, raw,
-                                first_seen_at, last_seen_at, dated_by_fetch)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                first_seen_at, last_seen_at, dated_by_fetch,
+                                clean_counterparty, clean_counterparty_iban, clean_description, clean_pattern, clean_version)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """)
                     .params(accountId, fields.bookingDate(), fields.valueDate(), fields.amountCents(), fields.counterpartyName(),
                             fields.counterpartyIban(), fields.description(), fields.status(), fields.source(), fields.reference(),
-                            fingerprint, occurrence, fields.raw(), now, now, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0)
+                            fingerprint, occurrence, fields.raw(), now, now, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
+                            clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION)
                     .update(key);
             tally.touched.add(key.getKey().longValue());
             tally.added++;
@@ -261,12 +269,14 @@ public class TransactionService {
                         update transactions set booking_date = ?, value_date = ?, amount_cents = ?, counterparty_name = ?,
                             counterparty_iban = ?, description = ?, status = ?, source = ?, reference = ?, fingerprint = ?,
                             raw = ?, last_seen_at = ?, claimed_pending = max(claimed_pending, ?),
-                            dated_by_fetch = case when ? = 1 then dated_by_fetch else 0 end
+                            dated_by_fetch = case when ? = 1 then dated_by_fetch else 0 end,
+                            clean_counterparty = ?, clean_counterparty_iban = ?, clean_description = ?, clean_pattern = ?, clean_version = ?
                         where id = ?
                         """)
                 .params(wanted.bookingDate(), wanted.valueDate(), wanted.amountCents(), wanted.counterpartyName(),
                         wanted.counterpartyIban(), wanted.description(), wanted.status(), wanted.source(), wanted.reference(),
-                        fingerprint, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0, stored.id())
+                        fingerprint, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
+                        clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION, stored.id())
                 .update();
         tally.updated++;
         return true;
@@ -346,7 +356,193 @@ public class TransactionService {
 
     /** The same, across all accounts, archived ones included: their history is kept. */
     public TransactionPage all(int page) {
-        return page("", List.of(), page);
+        return search(TransactionFilter.none(), page);
+    }
+
+    /**
+     * The transactions that match the filter, newest booking date first, one page. Everything runs in the database with the
+     * values bound as parameters: nothing is loaded that is not on the page.
+     */
+    public TransactionPage search(TransactionFilter filter, int page) {
+        Where where = where(filter);
+        return page(where.sql(), where.params(), page);
+    }
+
+    /**
+     * What the filtered set comes to, worked out by the database (issue #84). Only booked transactions are added. With a category filter, a
+     * split row (issue #99) adds only the parts that have that category (the same category in two parts adds both); every other row adds its
+     * amount. Each row is counted once.
+     */
+    public TransactionTotals totals(TransactionFilter filter) {
+        Where where = where(filter);
+        List<Object> params = new ArrayList<>();
+        String amount = "t.amount_cents";
+        if (filter.categoryId() != null && filter.categoryId() != TransactionFilter.NO_CATEGORY) {
+            amount = "case when exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+                    + " then (select coalesce(sum(p.amount_cents), 0) from transaction_split_part p where p.transaction_id = t.id and p.category_id = ?)"
+                    + " else t.amount_cents end";
+            // The expression stands four times in the query, each with its own bound value.
+            for (int i = 0; i < 4; i++) {
+                params.add(filter.categoryId());
+            }
+        }
+        params.addAll(where.params());
+        return jdbc.sql("""
+                        select count(*) as n,
+                               coalesce(sum(case when t.status = 'pending' then 1 else 0 end), 0) as pending,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and AMOUNT > 0 then AMOUNT else 0 end), 0) as incoming,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 0 and AMOUNT < 0 then AMOUNT else 0 end), 0) as outgoing,
+                               coalesce(sum(case when t.status = 'booked' and t.is_transfer = 1 then 1 else 0 end), 0) as transfers
+                        from transactions t
+                        join account a on a.id = t.account_id
+                        """.replace("AMOUNT", "(" + amount + ")") + where.sql())
+                .params(params)
+                .query((rs, row) -> new TransactionTotals(rs.getLong("n"), rs.getLong("pending"), Money.eur(rs.getLong("incoming")),
+                        Money.eur(rs.getLong("outgoing")), rs.getLong("transfers")))
+                .single();
+    }
+
+    /**
+     * What is in the review inbox (issue #92): booked, no category chosen by the owner, none from a rule, no split (issue #99) and not left out
+     * by the owner. A
+     * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
+     * remembered rule ({@code CategoryService}), on the alias {@code t}.
+     */
+    public static final String REVIEW_INBOX_WHERE = """
+            t.status = 'booked' and t.rule_category_id is null
+              and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+              and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
+
+    /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */
+    public TransactionPage reviewInbox(int page) {
+        return page(" where " + REVIEW_INBOX_WHERE, List.of(), page);
+    }
+
+    /** How many transactions wait in the review inbox: the same {@code where} as the page, worked out by the database. */
+    public long reviewInboxCount() {
+        return jdbc.sql("select count(*) from transactions t where " + REVIEW_INBOX_WHERE).query(Long.class).single();
+    }
+
+    /** The database's plan for the page query of a filter, for the test that says it uses an index and sorts nothing. */
+    List<String> queryPlan(TransactionFilter filter) {
+        Where where = where(filter);
+        List<Object> params = new ArrayList<>(where.params());
+        params.add(PAGE_SIZE + 1);
+        params.add(0L);
+        return jdbc.sql("explain query plan " + SELECT + where.sql() + PAGE_ORDER)
+                .params(params)
+                .query((rs, row) -> rs.getString("detail"))
+                .list();
+    }
+
+    /** Where the last batch of an export stopped: the next one starts after this booking day and id, in the page's order. */
+    public record ExportCursor(LocalDate bookingDate, long id) {
+    }
+
+    /**
+     * The next {@code limit} transactions that match the filter, in the page's order (newest booking date first, then the highest id), after
+     * {@code after} (null for the first batch). Keyset paging: the batches stay right when many rows share a booking day, and no offset is
+     * counted. The same {@code where} as the page and the totals, with every value bound (the export of issue #103).
+     */
+    public List<Transaction> exportBatch(TransactionFilter filter, ExportCursor after, int limit) {
+        Where where = batchWhere(filter, after, limit);
+        return jdbc.sql(SELECT + where.sql() + BATCH_ORDER)
+                .params(where.params())
+                .query((rs, row) -> transaction(rs))
+                .list();
+    }
+
+    /** The database's plan for {@link #exportBatch}, for the test that says it uses an index and sorts nothing. */
+    List<String> exportBatchPlan(TransactionFilter filter, ExportCursor after, int limit) {
+        Where where = batchWhere(filter, after, limit);
+        return jdbc.sql("explain query plan " + SELECT + where.sql() + BATCH_ORDER)
+                .params(where.params())
+                .query((rs, row) -> rs.getString("detail"))
+                .list();
+    }
+
+    private static final String BATCH_ORDER = " order by t.booking_date desc, t.id desc limit ?";
+
+    /** The filter's {@code where} plus the keyset condition; the last parameter is the limit. */
+    private static Where batchWhere(TransactionFilter filter, ExportCursor after, int limit) {
+        Where where = where(filter);
+        List<Object> params = new ArrayList<>(where.params());
+        String sql = where.sql();
+        if (after != null) {
+            sql += (sql.isEmpty() ? " where " : " and ") + "(t.booking_date < ? or (t.booking_date = ? and t.id < ?))";
+            params.add(after.bookingDate().toString());
+            params.add(after.bookingDate().toString());
+            params.add(after.id());
+        }
+        params.add(limit);
+        return new Where(sql, params);
+    }
+
+    private record Where(String sql, List<Object> params) {
+    }
+
+    private static final String PAGE_ORDER = " order by t.booking_date desc, t.id desc limit ? offset ?";
+
+    /** The one {@code where} of the page and of the totals: every part of the filter bound as a parameter, never joined into the text. */
+    private static Where where(TransactionFilter filter) {
+        List<String> conditions = new ArrayList<>();
+        List<Object> params = new ArrayList<>();
+        if (filter.text() != null) {
+            String like = "%" + filter.text().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            conditions.add("(t.clean_counterparty like ? escape '\\' or t.clean_description like ? escape '\\'"
+                    + " or t.counterparty_name like ? escape '\\' or t.description like ? escape '\\')");
+            for (int i = 0; i < 4; i++) {
+                params.add(like);
+            }
+        }
+        if (filter.accountId() != null) {
+            conditions.add("t.account_id = ?");
+            params.add(filter.accountId());
+        }
+        if (filter.scope() != null) {
+            conditions.add("a.scope = ?");
+            params.add(filter.scope().code());
+        }
+        if (filter.from() != null) {
+            conditions.add("t.booking_date >= ?");
+            params.add(filter.from().toString());
+        }
+        if (filter.to() != null) {
+            conditions.add("t.booking_date <= ?");
+            params.add(filter.to().toString());
+        }
+        if (filter.direction() == TransactionFilter.Direction.IN) {
+            conditions.add("t.amount_cents > 0");
+        } else if (filter.direction() == TransactionFilter.Direction.OUT) {
+            conditions.add("t.amount_cents < 0");
+        }
+        if (filter.categoryId() != null && filter.categoryId() == TransactionFilter.TRANSFERS) {
+            conditions.add("t.is_transfer = 1");
+        } else if (filter.categoryId() != null) {
+            // A transfer has no category (issue #96): a category filter never lists one.
+            conditions.add("t.is_transfer = 0");
+            // A split decides the category of its row (issue #99): the row matches when any part has it; "no category" never matches a split row.
+            String split = "exists (select 1 from transaction_split sp where sp.transaction_id = t.id)";
+            String category = "coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id)";
+            if (filter.categoryId() == TransactionFilter.NO_CATEGORY) {
+                conditions.add("(not " + split + " and " + category + " is null)");
+            } else {
+                conditions.add("(exists (select 1 from transaction_split_part p where p.transaction_id = t.id and p.category_id = ?)"
+                        + " or (not " + split + " and " + category + " = ?))");
+                params.add(filter.categoryId());
+                params.add(filter.categoryId());
+            }
+        }
+        if (filter.minCents() != null) {
+            conditions.add("abs(t.amount_cents) >= ?");
+            params.add(filter.minCents());
+        }
+        if (filter.maxCents() != null) {
+            conditions.add("abs(t.amount_cents) <= ?");
+            params.add(filter.maxCents());
+        }
+        return new Where(conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions), params);
     }
 
     private TransactionPage page(String where, List<Object> filter, int page) {
@@ -354,7 +550,7 @@ public class TransactionService {
         List<Object> params = new ArrayList<>(filter);
         params.add(PAGE_SIZE + 1);
         params.add((long) number * PAGE_SIZE);
-        List<Transaction> rows = jdbc.sql(SELECT + where + " order by t.booking_date desc, t.id desc limit ? offset ?")
+        List<Transaction> rows = jdbc.sql(SELECT + where + PAGE_ORDER)
                 .params(params)
                 .query((rs, row) -> transaction(rs))
                 .list();
@@ -365,11 +561,11 @@ public class TransactionService {
     /**
      * The booked spending (negative amounts) of the accounts of a scope, archived ones included, booked from {@code from} to
      * {@code to} (both days included), newest first, at most {@code limit} of them. What a reservation can be closed against
-     * (issue #51): pending rows are left out, because a bank sync may remove one.
+     * (issue #51): pending rows are left out, because a bank sync may remove one, and so are transfers between own accounts (issue #96).
      */
     public List<Transaction> bookedSpending(Scope scope, LocalDate from, LocalDate to, int limit) {
         return jdbc.sql(SELECT + """
-                 where a.scope = ? and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
+                 where a.scope = ? and t.status = 'booked' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                  order by t.booking_date desc, t.id desc limit ?""")
                 .params(scope.code(), from.toString(), to.toString(), limit)
                 .query((rs, row) -> transaction(rs))
@@ -540,6 +736,9 @@ public class TransactionService {
                 Instant.parse(rs.getString("first_seen_at")),
                 Instant.parse(rs.getString("last_seen_at")),
                 rs.getString("no_longer_reported_at") != null,
-                rs.getString("note"));
+                rs.getString("note"),
+                rs.getString("clean_counterparty"),
+                rs.getString("clean_counterparty_iban"),
+                rs.getString("clean_description"));
     }
 }

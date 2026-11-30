@@ -87,6 +87,34 @@ final class BackupFixtures {
                 booked(LocalDate.of(2026, 6, 6), -250, "Corner Grocery", "Coffee", null)));
         long noted = transactions.all(0).items().stream().filter(t -> "REF-2".equals(t.reference())).findFirst().orElseThrow().id();
         transactions.setNote(noted, NOTE);
+        // Categories (issue #88): a rule, what it gave a row, and a category the owner chose by hand are part of the backup too.
+        jdbc.sql("insert into category_rule (position, counterparty, category_id, updated_at) values (1, 'corner grocery', "
+                + "(select id from category where name = 'Groceries'), '2026-06-06T10:00:00Z')").update();
+        jdbc.sql("update transactions set rule_id = 1, rule_category_id = (select id from category where name = 'Groceries'), rules_checked = 1 "
+                + "where description = 'Coffee'").update();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, (select id from category where name = 'Eating out'), "
+                + "'2026-06-06T10:00:00Z')").param(noted).update();
+        // A split of the owner (issue #99): its parts and their notes are part of the backup too.
+        long split = transactions.all(0).items().stream().filter(t -> "REF-1".equals(t.reference())).findFirst().orElseThrow().id();
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -1234, '2026-06-07T10:00:00Z')").param(split).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id, note) values (?, 1, -1000, "
+                + "(select id from category where name = 'Groceries'), 'Fruit and bread')").param(split).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 2, -234, "
+                + "(select id from category where name = 'Shopping'))").param(split).update();
+        // Transfers (issue #96): a pair, a row the owner marked by hand, and a broken pair the owner decided about are part of the backup too.
+        jdbc.sql("update transactions set is_transfer = 1, transfer_with = (select id from transactions where description = 'Invoice 1') "
+                + "where description = 'Energy bill'").update();
+        jdbc.sql("update transactions set is_transfer = 1, transfer_with = (select id from transactions where description = 'Energy bill') "
+                + "where description = 'Invoice 1'").update();
+        jdbc.sql("insert into transfer_choice (transaction_id, choice, set_at) select id, 'transfer', '2026-06-06T10:00:00Z' from transactions "
+                + "where description = 'Groceries'").update();
+        jdbc.sql("update transactions set is_transfer = 1 where description = 'Groceries'").update();
+        jdbc.sql("insert into transfer_choice (transaction_id, choice, with_transaction_id, set_at) select a.id, 'not_transfer', b.id, "
+                + "'2026-06-06T10:00:00Z' from transactions a join transactions b on b.description = 'Coffee' and b.id > a.id "
+                + "where a.description = 'Coffee'").update();
+        jdbc.sql("insert into transfer_choice (transaction_id, choice, with_transaction_id, set_at) select b.id, 'not_transfer', a.id, "
+                + "'2026-06-06T10:00:00Z' from transactions a join transactions b on b.description = 'Coffee' and b.id > a.id "
+                + "where a.description = 'Coffee'").update();
         return this;
     }
 
@@ -97,7 +125,8 @@ final class BackupFixtures {
 
     /** Every row the owner could see, as text, so two databases can be compared exactly. */
     String content() {
-        return Stream.of("account", "balance", "transactions", "transaction_note")
+        return Stream.of("account", "balance", "transactions", "transaction_note", "category", "category_rule", "transaction_category",
+                "transaction_split", "transaction_split_part", "transfer_choice")
                 .map(table -> table + ": " + jdbc.sql("select * from " + table + " order by 1").query().listOfRows().stream()
                         .map(Object::toString).collect(Collectors.joining(" | ")))
                 .collect(Collectors.joining("\n"));

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{rules.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+    <h1 th:text="#{rules.title}"></h1>
+    <p class="muted" th:text="#{rules.intro}"></p>
+    <p class="actions">
+      <a th:href="@{/rules/new}" th:text="#{rules.new}"></a>
+      <a th:href="@{/rules/apply}" th:text="#{rules.apply}"></a>
+      <a th:href="@{/categories}" th:text="#{rules.categories}"></a>
+    </p>
+    <p th:if="${rules.empty}" th:text="#{rules.none}"></p>
+    <ol th:unless="${rules.empty}" class="list rules">
+      <li th:each="row : ${rules}" th:id="${'rule-' + row.id}">
+        <span class="who">
+          <span>
+            <span th:each="part : ${row.parts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
+          </span>
+          <strong th:text="#{rules.sets(${row.categoryName})}"></strong>
+        </span>
+        <span class="actions">
+          <form method="post" th:unless="${row.first}" th:action="@{/rules/{id}/up(id=${row.id})}" class="inline">
+            <button type="submit" class="link" th:text="#{rules.up}"></button>
+          </form>
+          <form method="post" th:unless="${row.last}" th:action="@{/rules/{id}/down(id=${row.id})}" class="inline">
+            <button type="submit" class="link" th:text="#{rules.down}"></button>
+          </form>
+          <a th:href="@{/rules/{id}/edit(id=${row.id})}" th:text="#{rules.edit}"></a>
+          <a th:href="@{/rules/{id}/delete(id=${row.id})}" th:text="#{rules.delete}"></a>
+        </span>
+      </li>
+    </ol>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

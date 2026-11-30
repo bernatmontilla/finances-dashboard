@@ -121,16 +121,26 @@ final class FixedCostViews {
      * A proposal (issue #71): what repeating transactions suggest. {@code latestBooked} is the booking date of its latest charge, its
      * age (hard rule 9); {@code scopeKey} is the message key of its scope.
      */
-    record ProposalRow(long id, String name, String amount, String rhythmKey, String scopeKey, int charges, String latestBooked) {
+    record ProposalRow(long id, String name, String amount, String rhythmKey, String scopeKey, int charges, String latestBooked,
+            List<ChargeRow> chargeList) {
+
+        public boolean hasChargeList() {
+            return !chargeList.isEmpty();
+        }
+    }
+
+    /** One charge of a proposal's run (issue #74): its booking date, the amount paid and the account it was booked on. */
+    record ChargeRow(String booked, String amount, String account) {
     }
 
     /** A rejected proposal, kept until the owner undoes it. */
     record RejectionRow(long id, String name, String amount, String scopeKey) {
     }
 
-    static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal) {
+    static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges) {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
-                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString());
+                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(),
+                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
     }
 
     static RejectionRow rejectionRow(finances.accounts.FixedCostRejection rejection) {

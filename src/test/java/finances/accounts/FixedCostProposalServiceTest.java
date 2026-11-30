@@ -36,6 +36,7 @@ class FixedCostProposalServiceTest {
     private Clock clock;
     private FixedCostProposalService proposals;
     private FixedCostService fixedCosts;
+    private TransferService transfers;
     private AccountService accounts;
     private TransactionService transactions;
     private JdbcClient jdbc;
@@ -56,6 +57,7 @@ class FixedCostProposalServiceTest {
         transactions = new TransactionService(jdbc, clock, manager);
         fixedCosts = new FixedCostService(jdbc, clock, accounts, transactions);
         proposals = new FixedCostProposalService(jdbc, clock, accounts, manager);
+        transfers = new TransferService(jdbc, clock, manager);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -63,6 +65,8 @@ class FixedCostProposalServiceTest {
         String reference = "REF-" + references++;
         transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.parse(day), null, cents, "EUR", name, iban,
                 "Fictional payment", status, reference, "raw " + reference)));
+        // A sync and an import recognise the transfers between own accounts before they look for fixed costs (issue #96).
+        transfers.recognise();
         return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
     }
 
@@ -224,6 +228,133 @@ class FixedCostProposalServiceTest {
         assertThat(proposals.proposals()).isEmpty();
     }
 
+    // ----- the charges of a proposal (issue #74)
+
+    @Test
+    void aProposalsChargesAreListedNewestFirstWithDateAmountAndAccountAndFollowTheTransactionAsItIsNow() {
+        long first = pay(everyday, "2026-10-03", -1234, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        long second = pay(everyday, "2026-11-03", -1234, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        long third = pay(everyday, "2026-12-03", -1234, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        long id = proposals.proposals().getFirst().id();
+
+        assertThat(proposals.charges().get(id)).extracting(FixedCostProposalCharge::transactionId).containsExactly(third, second, first);
+        assertThat(proposals.charges().get(id)).extracting(FixedCostProposalCharge::bookingDate)
+                .containsExactly(LocalDate.of(2026, 12, 3), LocalDate.of(2026, 11, 3), LocalDate.of(2026, 10, 3));
+        assertThat(proposals.charges().get(id)).extracting(c -> c.amount().format()).containsOnly("€12.34");
+        assertThat(proposals.charges().get(id)).extracting(FixedCostProposalCharge::accountName).containsOnly("Everyday");
+
+        jdbc.sql("update transactions set amount_cents = -1250 where id = ?").param(third).update();
+        assertThat(proposals.charges().get(id).getFirst().amount().format()).isEqualTo("€12.50");
+    }
+
+    @Test
+    void theChargesOfARejectedOrOwnedProposalAreNotListed() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        monthly(10, 12, 5, -3000, "Example Gym", GYM_IBAN);
+        proposals.detect();
+        assertThat(proposals.charges()).hasSize(2);
+
+        long telecom = proposals.proposals().stream().filter(p -> p.name().equals("Example Telecom")).findFirst().orElseThrow().id();
+        long gym = proposals.proposals().stream().filter(p -> p.name().equals("Example Gym")).findFirst().orElseThrow().id();
+        proposals.reject(telecom);
+        fixedCosts.create("Gym", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, LocalDate.of(2026, 12, 5), null, GYM_IBAN, null);
+
+        assertThat(proposals.charges()).doesNotContainKeys(telecom, gym).isEmpty();
+    }
+
+    @Test
+    void chargesOnAnArchivedAccountAreListedWithItsNameAndTwoScopesKeepTheirOwnCharges() {
+        Account business = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        for (String day : new String[] {"2026-10-03", "2026-11-03", "2026-12-03"}) {
+            charge(day, -2000, "Example Telecom", TELECOM_IBAN);
+            pay(business, day, -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        }
+        accounts.archive(business.id());
+        proposals.detect();
+        Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
+        List<FixedCostProposal> open = proposals.proposals();
+
+        assertThat(open).extracting(FixedCostProposal::scope).containsExactly(Scope.PRIVATE, Scope.BUSINESS);
+        assertThat(charges.get(open.get(0).id())).hasSize(3).extracting(FixedCostProposalCharge::accountName).containsOnly("Everyday");
+        assertThat(charges.get(open.get(1).id())).hasSize(3).extracting(FixedCostProposalCharge::accountName).containsOnly("Business");
+    }
+
+    @Test
+    void readingTheChargesChangesNoRow() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        Map<String, Integer> before = ownerTables();
+        int stored = jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single();
+
+        proposals.charges();
+        proposals.charges();
+
+        assertThat(ownerTables()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single()).isEqualTo(stored);
+    }
+
+    // ----- the proposed account (issue #73)
+
+    private long onlyProposal() {
+        return proposals.proposals().getFirst().id();
+    }
+
+    @Test
+    void theAccountOfChargesAllOnOneAccountInUseIsProposed() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+
+        assertThat(proposals.proposedAccount(onlyProposal())).contains(everyday.id());
+    }
+
+    @Test
+    void chargesSplitAcrossTwoAccountsProposeNoAccount() {
+        Account joint = accounts.addManual("Joint", Scope.PRIVATE, Kind.CURRENT, null);
+        pay(everyday, "2026-10-03", -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        pay(joint, "2026-11-03", -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        pay(joint, "2026-12-03", -2000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+
+        assertThat(proposals.proposedAccount(onlyProposal())).isEmpty();
+    }
+
+    @Test
+    void chargesOnAnArchivedAccountProposeNoAccount() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        long id = onlyProposal();
+        accounts.archive(everyday.id());
+
+        assertThat(proposals.proposedAccount(id)).isEmpty();
+    }
+
+    @Test
+    void aProposalThatIsNotOpenProposesNoAccount() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        long id = onlyProposal();
+
+        assertThat(proposals.proposedAccount(4711)).isEmpty();
+        proposals.reject(id);
+        assertThat(proposals.proposedAccount(id)).isEmpty();
+    }
+
+    @Test
+    void readingTheProposedAccountChangesNoRow() {
+        monthly(10, 12, 3, -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        Map<String, Integer> before = ownerTables();
+        int stored = jdbc.sql("select count(*) from fixed_cost_proposal").query(Integer.class).single();
+        int charges = jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single();
+
+        proposals.proposedAccount(onlyProposal());
+
+        assertThat(ownerTables()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal").query(Integer.class).single()).isEqualTo(stored);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal_charge").query(Integer.class).single()).isEqualTo(charges);
+    }
+
     // ----- what is never proposed
 
     @Test
@@ -346,6 +477,156 @@ class FixedCostProposalServiceTest {
         assertThat(proposals.proposals()).isEmpty();
     }
 
+    // ----- the clean counterparty (issue #112)
+
+    private static final String CARD_TEXT = "BEA, Example Pay*Example Gym NR:XX123456, 05.10.26/12:00 Exampletown";
+
+    /** Sets the clean layer of a stored transaction as CleaningService would have written it; a null version means "not derived yet". */
+    private void clean(long transactionId, String name, String iban, Integer version) {
+        jdbc.sql("update transactions set clean_counterparty = ?, clean_counterparty_iban = ?, clean_version = ? where id = ?")
+                .params(name, iban, version, transactionId).update();
+    }
+
+    private void monthlyCleaned(int fromMonth, int toMonth, long cents, String delivered, String deliveredIban, String cleanName, String cleanIban) {
+        for (int month = fromMonth; month <= toMonth; month++) {
+            long id = pay(everyday, String.format("2026-%02d-05", month), cents, TransactionStatus.BOOKED, delivered, deliveredIban);
+            clean(id, cleanName, cleanIban, CleanText.VERSION);
+        }
+    }
+
+    @Test
+    void cardChargesWithNoDeliveredCounterpartyAreProposedUnderTheCleanMerchantName() {
+        for (int month = 8; month <= 12; month++) {
+            transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, month, 5), null, -3000, "EUR",
+                    null, null, CARD_TEXT, TransactionStatus.BOOKED, "CARD-" + month, "raw " + month)));
+        }
+        jdbc.sql("update transactions set clean_counterparty = 'Example Gym', clean_counterparty_iban = null, clean_version = ?")
+                .param(CleanText.VERSION).update();
+
+        assertThat(proposals.detect()).isEqualTo(1);
+
+        assertThat(proposals.proposals()).singleElement().satisfies(p -> {
+            assertThat(p.name()).isEqualTo("Example Gym");
+            assertThat(p.counterpartyName()).isEqualTo("Example Gym");
+            assertThat(p.rhythm()).isEqualTo(Rhythm.MONTHLY);
+            assertThat(p.charges()).isEqualTo(5);
+        });
+    }
+
+    @Test
+    void chargesDeliveredAsAProcessorAndAsTheMerchantFormOneProposal() {
+        monthlyCleaned(8, 10, -3000, "Example Gym via Example Pay", null, "Example Gym", null);
+        monthlyCleaned(11, 12, -3000, "Example Gym", null, "Example Gym", null);
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).singleElement().satisfies(p -> {
+            assertThat(p.name()).isEqualTo("Example Gym");
+            assertThat(p.charges()).isEqualTo(5);
+        });
+    }
+
+    @Test
+    void aRowWhoseIbanIsOnlyInTheTextGroupsWithRowsThatDeliverTheSameIban() {
+        monthly(8, 9, 5, -3000, "Example Gym", GYM_IBAN);
+        monthlyCleaned(10, 12, -3000, null, null, "Example Gym", GYM_IBAN);
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).singleElement().satisfies(p -> {
+            assertThat(p.counterpartyIban()).isEqualTo(GYM_IBAN);
+            assertThat(p.charges()).isEqualTo(5);
+        });
+    }
+
+    @Test
+    void aProposalWhoseCleanValuesEqualTheDeliveredOnesKeepsItsIdWhileOneThatIsReKeyedGetsANewOne() {
+        monthlyCleaned(8, 12, -2000, "Example Telecom", TELECOM_IBAN, "Example Telecom", TELECOM_IBAN);
+        monthlyCleaned(8, 12, -3000, "Example Gym via Example Pay", null, "Example Gym", null);
+        jdbc.sql("update transactions set clean_version = null where counterparty_name like 'Example Gym%'").update();
+        proposals.detect();
+        Map<String, Long> before = proposals.proposals().stream().collect(Collectors.toMap(FixedCostProposal::name, FixedCostProposal::id));
+        assertThat(before).containsOnlyKeys("Example Telecom", "Example Gym via Example Pay");
+
+        jdbc.sql("update transactions set clean_version = ? where counterparty_name like 'Example Gym%'").param(CleanText.VERSION).update();
+        proposals.detect();
+
+        Map<String, Long> after = proposals.proposals().stream().collect(Collectors.toMap(FixedCostProposal::name, FixedCostProposal::id));
+        assertThat(after).containsOnlyKeys("Example Telecom", "Example Gym");
+        assertThat(after.get("Example Telecom")).isEqualTo(before.get("Example Telecom"));
+    }
+
+    private void oldRejection(String nameKey, String amount) {
+        jdbc.sql("insert into fixed_cost_rejection (scope, counterparty_iban, name_key, name, amount_cents, rejected_at) values (?, null, ?, ?, ?, ?)")
+                .params("private", nameKey, nameKey, eur(amount).cents(), "2026-11-01T10:00:00Z").update();
+    }
+
+    @Test
+    void aRejectionMadeBeforeTheCleanValuesKeyedOnADeliveredNameStillHidesTheProposal() {
+        oldRejection("example gym via example pay", "30.00");
+        monthlyCleaned(8, 12, -3000, "Example Gym via Example Pay", null, "Example Gym", null);
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).as("grouped on a clean name that differs from the delivered one").isEmpty();
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void aRejectionByDeliveredNameStillHidesAGroupNowKeyedOnAnIbanFoundInTheTextAndAPriceBeyondTheToleranceProposesItAgain() {
+        oldRejection("example gym", "30.00");
+        monthlyCleaned(8, 12, -3000, "Example Gym", null, "Example Gym", GYM_IBAN);
+        proposals.detect();
+        assertThat(proposals.proposals()).isEmpty();
+
+        jdbc.sql("delete from fixed_cost_rejection").update();
+        oldRejection("example gym", "20.00");
+        proposals.detect();
+        assertThat(proposals.proposals()).as("a run at a price beyond the tolerance of the rejected one").singleElement()
+                .satisfies(p -> assertThat(p.counterpartyIban()).isEqualTo(GYM_IBAN));
+    }
+
+    @Test
+    void aRejectionWithAnIbanDoesNotHideAGroupWithAnotherIbanButAnOldRejectionHidesTheListedProposalAtOnce() {
+        monthlyCleaned(8, 12, -3000, "Example Gym", null, "Example Gym", GYM_IBAN);
+        proposals.detect();
+        jdbc.sql("insert into fixed_cost_rejection (scope, counterparty_iban, name_key, name, amount_cents, rejected_at) values "
+                + "('private', ?, 'example gym', 'Example Gym', 3000, '2026-11-01T10:00:00Z')").param(TELECOM_IBAN).update();
+        assertThat(proposals.proposals()).hasSize(1);
+
+        jdbc.sql("delete from fixed_cost_rejection").update();
+        oldRejection("example gym", "30.00");
+        assertThat(proposals.proposals()).as("hidden when read, without a new detect()").isEmpty();
+    }
+
+    @Test
+    void aFixedCostCreatedByHandWithTheDeliveredNameHidesAProposalStoredUnderTheCleanNameAtOnce() {
+        monthlyCleaned(8, 12, -3000, "Example Gym via Example Pay", null, "Example Gym", null);
+        proposals.detect();
+        assertThat(proposals.proposals()).singleElement().satisfies(p -> assertThat(p.nameKey()).isEqualTo("example gym"));
+
+        fixedCosts.create("Gym", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, LocalDate.of(2026, 12, 5), "Example Gym via Example Pay", null,
+                null);
+
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void aRowThatIsNotDerivedGroupsOnItsDeliveredFieldsOnlyAndDetectingTwiceChangesNoOwnerTable() {
+        monthlyCleaned(8, 12, -3000, "Example Gym", null, "Something Else", GYM_IBAN);
+        jdbc.sql("update transactions set clean_version = null").update();
+        Map<String, Integer> owner = ownerTables();
+
+        proposals.detect();
+        proposals.detect();
+
+        assertThat(proposals.proposals()).singleElement().satisfies(p -> {
+            assertThat(p.name()).isEqualTo("Example Gym");
+            assertThat(p.counterpartyIban()).isNull();
+        });
+        assertThat(ownerTables()).isEqualTo(owner);
+    }
+
     // ----- the clock
 
     private void clockAt(String day) {
@@ -378,5 +659,22 @@ class FixedCostProposalServiceTest {
         public Instant instant() {
             return now;
         }
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Test
+    void threeMonthlyTransfersToOwnSavingsAreNotProposedButTheSamePaymentsTheOwnerCalledNotATransferAre() {
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
+        monthly(10, 12, 25, -10000, "Sam Voorbeeld savings", SAVINGS_IBAN);
+
+        assertThat(proposals.detect()).isZero();
+
+        for (long id : jdbc.sql("select id from transactions").query(Long.class).list()) {
+            transfers.markNotTransfer(id);
+        }
+
+        assertThat(proposals.detect()).isEqualTo(1);
+        assertThat(summary()).containsExactly("Sam Voorbeeld savings:monthly:€100.00");
     }
 }

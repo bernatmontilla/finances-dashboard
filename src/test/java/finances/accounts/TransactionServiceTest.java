@@ -41,6 +41,7 @@ class TransactionServiceTest {
     private final MovableClock clock = new MovableClock(Instant.parse("2026-06-15T10:00:00Z"));
     private AccountService accounts;
     private TransactionService transactions;
+    private CleaningService cleaning;
     private JdbcClient jdbc;
     private Account everyday;
 
@@ -54,6 +55,7 @@ class TransactionServiceTest {
         jdbc = JdbcClient.create(dataSource);
         accounts = new AccountService(jdbc, clock);
         transactions = new TransactionService(jdbc, clock, new DataSourceTransactionManager(dataSource));
+        cleaning = new CleaningService(jdbc, new DataSourceTransactionManager(dataSource));
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
     }
 
@@ -444,6 +446,13 @@ class TransactionServiceTest {
             transactions.deliver(everyday.id(), Source.BANK, List.of(booked(DAY, -999, "Example Gym", "Gym", null)));
             assertThatThrownBy(() -> transactions.deliver(9999, Source.BANK, List.of(booked(DAY, -999, "Example Gym", "Gym", null))))
                     .isInstanceOf(TransactionException.class);
+            // The clean layer (issue #81): a card payment is derived on delivery, and the background pass derives an older row.
+            transactions.deliver(everyday.id(), Source.BANK, List.of(
+                    new DeliveredTransaction(DAY, null, -4321, "EUR", null, null,
+                            "BEA, Example Pay*Corner Grocery NR:XX123456, 01.01.26/12:00 Exampletown KAARTNUMMER: **1234",
+                            TransactionStatus.BOOKED, "REF-CARD", "raw")));
+            jdbc.sql("update transactions set clean_version = null").update();
+            cleaning.rederive();
             accounts.archive(everyday.id());
             assertThatThrownBy(() -> deliver(booked(DAY, -555, "Example Gym", "Gym", null))).isInstanceOf(TransactionException.class);
         } finally {
@@ -458,6 +467,84 @@ class TransactionServiceTest {
                 .toList());
         assertThat(everything).doesNotContain("Landlord", "Gym", "Grocery", SHOP_IBAN, PRIVATE_IBAN, "1234", "999", "777", "Rent", "REF-");
         assertThat(log.list).as("the log was captured").isNotEmpty();
+    }
+
+    // ----- the clean layer next to what the source delivered (issue #81)
+
+    private static final String CARD_TEXT = "BEA, Example Pay*Corner Grocery NR:XX123456, 01.01.26/12:00 Exampletown KAARTNUMMER: **1234";
+
+    private Transaction onlyRow() {
+        return stored().getFirst();
+    }
+
+    @Test
+    void aDeliveryStoresTheCleanFieldsAtTheCurrentVersionAndKeepsTheDeliveredOnes() {
+        deliver(new DeliveredTransaction(DAY, null, -1234, "EUR", null, null, CARD_TEXT, TransactionStatus.BOOKED, "REF-CARD", "raw card"));
+
+        Transaction t = onlyRow();
+        assertThat(t.cleanCounterparty()).isEqualTo("Corner Grocery");
+        assertThat(t.cleanDescription()).isEmpty();
+        assertThat(t.counterpartyName()).isNull();
+        assertThat(t.description()).isEqualTo(CARD_TEXT);
+        assertThat(t.shownCounterparty()).isEqualTo("Corner Grocery");
+        assertThat(jdbc.sql("select clean_pattern || clean_version from transactions").query(String.class).single())
+                .isEqualTo("card" + CleanText.VERSION);
+        assertThat(transactions.raw(t.id())).isEqualTo("raw card");
+    }
+
+    @Test
+    void deliveringTheSameBatchAgainKeepsIdentityAndStoresNothingTwice() {
+        DeliveredTransaction card = new DeliveredTransaction(DAY, null, -1234, "EUR", null, null, CARD_TEXT, TransactionStatus.BOOKED, null, "raw card");
+        deliver(card);
+        var before = jdbc.sql("select id, fingerprint, reference, occurrence, clean_counterparty, clean_version from transactions").query().listOfRows();
+
+        assertThat(deliver(card)).isEqualTo(new DeliveryReport(0, 0, 1, 0));
+
+        assertThat(jdbc.sql("select id, fingerprint, reference, occurrence, clean_counterparty, clean_version from transactions").query().listOfRows())
+                .isEqualTo(before);
+        assertThat(count()).isEqualTo(1);
+    }
+
+    @Test
+    void aRowWithoutCleanFieldsShowsTheDeliveredOnesUntilItIsDerived() {
+        deliver(new DeliveredTransaction(DAY, null, -1234, "EUR", "Example Gym via Example Pay", null, "Membership", TransactionStatus.BOOKED, "R", "raw"));
+        jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null").update();
+
+        assertThat(onlyRow().shownCounterparty()).isEqualTo("Example Gym via Example Pay");
+        assertThat(onlyRow().shownDescription()).isEqualTo("Membership");
+
+        assertThat(cleaning.rederive()).isEqualTo(1);
+        assertThat(onlyRow().shownCounterparty()).isEqualTo("Example Gym");
+    }
+
+    @Test
+    void aPendingRowTakenOverByTheBookedOneKeepsItsIdAndNoteAndRefreshesTheCleanFields() {
+        deliverBank(pendingWithReference(DAY, -800, "Example Gym via Example Pay", "Day pass", "R1"));
+        long id = onlyRow().id();
+        transactions.setNote(id, "With Alex Sample");
+        jdbc.sql("update transactions set clean_counterparty = 'stale', clean_version = 0 where id = ?").param(id).update();
+
+        deliverBank(booked(DAY, -800, "Example Gym via Example Pay", "Day pass", "B1"));
+
+        assertThat(stored()).hasSize(1);
+        Transaction t = onlyRow();
+        assertThat(t.id()).isEqualTo(id);
+        assertThat(t.status()).isEqualTo(TransactionStatus.BOOKED);
+        assertThat(t.note()).isEqualTo("With Alex Sample");
+        assertThat(t.cleanCounterparty()).isEqualTo("Example Gym");
+        assertThat(jdbc.sql("select clean_version from transactions").query(Integer.class).single()).isEqualTo(CleanText.VERSION);
+    }
+
+    @Test
+    void aDeliveryNeverWritesTheNoteOfTheOwner() {
+        deliver(booked(DAY, -1234, "Example Gym via Example Pay", "Gym", "REF-1"));
+        transactions.setNote(onlyRow().id(), "mine");
+
+        deliver(booked(DAY, -1234, "Example Gym", "Gym", "REF-1"));
+
+        assertThat(onlyRow().note()).isEqualTo("mine");
+        assertThat(onlyRow().cleanCounterparty()).isEqualTo("Example Gym");
     }
 
     // ----- a pending transaction that is booked under a new reference (issue #10)
@@ -663,6 +750,30 @@ class TransactionServiceTest {
         assertThat(transactions.pendingBankDate(everyday.id(), -800, "Example Gym", "Other pass")).contains(DAY.plusDays(2));
         assertThat(transactions.pendingBankDate(everyday.id(), -801, "Example Gym", "Day pass")).isEmpty();
         assertThat(transactions.pendingBankDate(everyday.id(), -800, "Example Gym", "Month pass")).isEmpty();
+    }
+
+    // ----- a pending row with a split of the owner (issue #99)
+
+    private void splitInTwo(long id, long cents) {
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, ?, '2026-06-15T10:00:00Z')").params(id, cents).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 1, ?, 1)")
+                .params(id, cents / 2).update();
+        jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 2, ?, 5)")
+                .params(id, cents - cents / 2).update();
+    }
+
+    @Test
+    void aPendingRowWithASplitIsKeptAndMarkedWhenTheBankNoLongerReportsItAndItsPartsStay() {
+        deliverBank(pending(DAY, -800, "Example Gym", "Day pass"), pending(DAY, -900, "Example Gym", "Other pass"));
+        long split = stored().stream().filter(t -> t.shownDescription().equals("Day pass")).findFirst().orElseThrow().id();
+        splitInTwo(split, -800);
+
+        BankDeliveryReport report = transactions.deliverFromBank(everyday.id(), List.of(), null);
+
+        assertThat(report.pendingRemoved()).isEqualTo(1);
+        assertThat(report.pendingKept()).isEqualTo(1);
+        assertThat(transactions.get(split).noLongerReported()).isTrue();
+        assertThat(jdbc.sql("select count(*) from transaction_split_part where transaction_id = ?").param(split).query(Long.class).single()).isEqualTo(2);
     }
 
     // ----- pending rows the bank no longer reports (issue #10)

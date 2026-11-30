@@ -102,4 +102,27 @@ class AccountViewsTest {
         }
         assertThat(messages.containsKey("stale.reason.unknown")).isTrue();
     }
+
+    @Test
+    void theNoteThatSaysWhereTheAgeComesFromBelongsWithTheAgeAndTheTypeNoteStaysBesideTheAmount() {
+        AccountViews.BalanceView fetched = view(new BankBalanceInfo(Money.eur(123456), TODAY, "CLBD", FETCHED, AsOfBasis.FETCHED));
+        AccountViews.BalanceView other = view(new BankBalanceInfo(Money.eur(123456), TODAY, "ITAV", FETCHED, AsOfBasis.FETCHED));
+
+        assertThat(fetched.hasAgeNote()).isTrue();
+        assertThat(fetched.hasTypeNote()).isFalse();
+        assertThat(other.hasAgeNote()).isFalse();
+        assertThat(other.hasTypeNote()).isTrue();
+        assertThat(view(null).hasAgeNote()).isFalse();
+        assertThat(view(null).hasTypeNote()).isFalse();
+    }
+
+    @Test
+    void aDeliveryIsAgedInDaysWithTodayAndYesterdayAsEdges() {
+        assertThat(AccountViews.delivery(Instant.parse("2026-11-26T08:00:00Z"), ZoneOffset.UTC, TODAY).ageKey()).isEqualTo("age.today");
+        assertThat(AccountViews.delivery(Instant.parse("2026-11-25T08:00:00Z"), ZoneOffset.UTC, TODAY).ageKey()).isEqualTo("age.yesterday");
+        AccountViews.DeliveryView old = AccountViews.delivery(Instant.parse("2026-11-23T08:00:00Z"), ZoneOffset.UTC, TODAY);
+        assertThat(old.ageKey()).isEqualTo("age.days");
+        assertThat(old.ageDays()).isEqualTo(3);
+        assertThat(old.date()).isEqualTo("2026-11-23");
+    }
 }

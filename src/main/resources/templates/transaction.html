@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{transaction.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+    <h1 th:if="${transaction.hasCounterparty()}" th:text="${transaction.counterparty}"></h1>
+    <h1 th:unless="${transaction.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></h1>
+    <p th:if="${transaction.hasDescription()}" th:text="${transaction.description}"></p>
+    <p><a th:href="@{/transactions}" th:text="#{transaction.back}"></a></p>
+    <dl class="fields">
+      <dt th:text="#{transaction.amount}"></dt>
+      <dd class="amount" th:classappend="${transaction.incoming} ? 'incoming'" th:text="${transaction.amount}"></dd>
+      <dt th:text="#{transaction.account}"></dt>
+      <dd><a th:href="@{/accounts/{id}(id=${transaction.accountId})}" th:text="${transaction.accountName}"></a></dd>
+      <dt th:text="#{transaction.bookingDate}"></dt>
+      <dd th:text="${transaction.date}"></dd>
+      <dt th:if="${transaction.hasValueDate()}" th:text="#{transaction.valueDate}"></dt>
+      <dd th:if="${transaction.hasValueDate()}" th:text="${transaction.valueDate}"></dd>
+      <dt th:text="#{transaction.status}"></dt>
+      <dd>
+        <span th:if="${transaction.pending}" class="pending" th:text="#{transactions.pending}"></span>
+        <span th:unless="${transaction.pending}" th:text="#{transaction.booked}"></span>
+        <span th:if="${transaction.noLongerReported}" class="pending" th:text="#{transactions.noLongerReported}"></span>
+      </dd>
+      <dt th:text="#{transaction.source}"></dt>
+      <dd th:text="#{${transaction.sourceKey}}"></dd>
+      <dt th:if="${transaction.hasReference()}" th:text="#{transaction.reference}"></dt>
+      <dd th:if="${transaction.hasReference()}" class="wrap" th:text="${transaction.reference}"></dd>
+      <dt th:text="#{transaction.firstSeen}"></dt>
+      <dd th:text="${transaction.firstSeen}"></dd>
+      <dt th:text="#{transaction.lastSeen}"></dt>
+      <dd th:text="${transaction.lastSeen}"></dd>
+    </dl>
+
+    <section>
+      <h2 th:text="#{transaction.delivered}"></h2>
+      <dl class="fields">
+        <dt th:if="${transaction.hasDeliveredCounterparty()}" th:text="#{transaction.counterparty}"></dt>
+        <dd th:if="${transaction.hasDeliveredCounterparty()}" class="wrap" th:text="${transaction.deliveredCounterparty}"></dd>
+        <dt th:if="${transaction.hasDeliveredIban()}" th:text="#{transaction.iban}"></dt>
+        <dd th:if="${transaction.hasDeliveredIban()}" class="wrap" th:text="${transaction.deliveredIban}"></dd>
+        <dt th:if="${transaction.hasCleanIban()}" th:text="#{transaction.cleanIban}"></dt>
+        <dd th:if="${transaction.hasCleanIban()}" class="wrap" th:text="${transaction.cleanIban}"></dd>
+        <dt th:if="${transaction.hasDeliveredDescription()}" th:text="#{transaction.description}"></dt>
+        <dd th:if="${transaction.hasDeliveredDescription()}" class="wrap" th:text="${transaction.deliveredDescription}"></dd>
+      </dl>
+      <details class="raw">
+        <summary th:text="#{transaction.raw}"></summary>
+        <pre th:text="${transaction.raw}"></pre>
+      </details>
+    </section>
+
+    <section th:if="${transaction.hasLinks()}">
+      <h2 th:text="#{transaction.links}"></h2>
+      <ul class="list">
+        <li th:each="link : ${transaction.reservations}">
+          <a th:href="@{/reservations} + ${'#reservation-' + link.id}" th:text="#{transaction.reservation(${link.name})}"></a>
+        </li>
+        <li th:if="${transaction.hasFixedCost()}">
+          <a th:href="@{/fixed-costs} + ${'#fixed-cost-' + transaction.fixedCost.id}"
+             th:text="#{transaction.fixedCost(${transaction.fixedCost.name}, ${transaction.fixedCost.month})}"></a>
+        </li>
+      </ul>
+    </section>
+
+    <section id="transfer">
+      <h2 th:text="#{transaction.transfer}"></h2>
+      <p th:if="${transferError != null}" class="error" role="alert" th:text="#{${transferError}}"></p>
+      <p th:if="${categoryError != null and transaction.transferred}" class="error" role="alert" th:text="#{${categoryError}}"></p>
+      <p th:if="${transaction.transferred}">
+        <a th:if="${transaction.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${transaction.transfer.otherId})}"
+           th:text="#{${transaction.transfer.key}(${transaction.transfer.account})}"></a>
+        <strong th:unless="${transaction.transfer.hasOther()}" th:text="#{${transaction.transfer.key}}"></strong>
+        <span th:if="${transaction.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+        <span th:if="${transaction.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+      </p>
+      <p th:if="${transaction.transferred}" class="muted" th:text="#{transaction.transfer.counts}"></p>
+      <p th:if="${transaction.hasTransfer() and !transaction.transferred}" class="muted" th:text="#{transaction.transfer.notByHand}"></p>
+      <p th:unless="${transaction.hasTransfer()}" class="muted" th:text="#{transaction.transfer.none}"></p>
+      <form th:if="${!transaction.pending and !transaction.transferred}" method="post"
+            th:action="@{/transactions/{id}/transfer(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.mark}"></button></p>
+      </form>
+      <form th:if="${!transaction.pending and transaction.transferred}" method="post"
+            th:action="@{/transactions/{id}/transfer/not(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.not}"></button></p>
+      </form>
+      <form th:if="${!transaction.pending and transaction.hasTransfer() and transaction.transfer.byHand}" method="post"
+            th:action="@{/transactions/{id}/transfer/undo(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.undo}"></button></p>
+      </form>
+    </section>
+
+    <section id="category" th:unless="${transaction.transferred}">
+      <h2 th:text="#{transaction.category}"></h2>
+      <p th:if="${categoryError != null}" class="error" role="alert" th:text="#{${categoryError}}"></p>
+      <p>
+        <strong th:if="${category.hasCategory()}" th:text="${category.name}"></strong>
+        <span th:unless="${category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
+        <span th:if="${category.hasCategory()}" class="muted" th:text="#{${category.howKey()}}"></span>
+        <span th:if="${category.hasCategory() and category.archived}" class="pending" th:text="#{categories.archived}"></span>
+      </p>
+      <p th:if="${split != null}" class="muted" th:text="#{transaction.category.split}"></p>
+      <p th:if="${category.byRule() and category.hasRule()}">
+        <a th:href="@{/rules} + ${'#rule-' + category.ruleId}" th:text="#{transaction.category.rule}"></a>
+        <span th:each="part : ${ruleParts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
+      </p>
+      <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer})}"></div></th:block>
+      <th:block th:if="${skipped}">
+        <p class="muted" id="left-out" th:text="#{transaction.skipped}"></p>
+        <form method="post" th:action="@{/transactions/{id}/skip/remove(id=${transaction.id})}">
+          <p><button type="submit" class="secondary" th:text="#{transaction.skipped.remove}"></button></p>
+        </form>
+      </th:block>
+      <form th:unless="${split != null}" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
+        <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
+        <select id="categoryChoice" name="category" required>
+          <option value="" th:text="#{transaction.category.placeholder}"></option>
+          <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
+                  th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
+        </select>
+        <p class="actions">
+          <button type="submit" th:text="#{transaction.category.set}"></button>
+        </p>
+      </form>
+      <form th:if="${category.how == 'hand'}" method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
+      </form>
+    </section>
+
+    <section id="split">
+      <h2 th:text="#{transaction.split}"></h2>
+      <th:block th:if="${split != null}">
+        <p th:if="${split.needsReview}" class="notice warning" role="status" th:text="#{transaction.split.review(${split.madeFor}, ${split.now})}"></p>
+        <p class="muted" th:text="#{transaction.split.intro}"></p>
+        <ul class="list split-parts">
+          <li th:each="part : ${split.parts}">
+            <a th:href="@{/transactions(category=${part.categoryId})}" th:text="${part.name}"></a>
+            <span th:if="${part.archived}" class="pending" th:text="#{categories.archived}"></span>
+            <span class="amount" th:classappend="${part.incoming} ? 'incoming'" th:text="${part.amount}"></span>
+            <span th:if="${part.hasNote()}" class="note" th:text="${part.note}"></span>
+          </li>
+        </ul>
+        <p class="actions">
+          <a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
+        </p>
+        <form method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
+          <p><button type="submit" class="danger" th:text="#{transaction.split.remove}"></button></p>
+        </form>
+      </th:block>
+      <th:block th:if="${split == null and canSplit}">
+        <p class="muted" th:text="#{transaction.split.none}"></p>
+        <p><a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.start}"></a></p>
+      </th:block>
+    </section>
+
+    <section>
+      <h2 th:text="#{transaction.note}"></h2>
+      <p th:replace="~{fragments :: error}"></p>
+      <form method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
+        <label for="note" th:text="#{transaction.note.label}"></label>
+        <textarea id="note" name="note" rows="4" maxlength="1000" th:text="${noteText}"></textarea>
+        <p class="actions">
+          <button type="submit" th:text="#{transaction.note.save}"></button>
+        </p>
+      </form>
+      <form th:if="${transaction.hasNote()}" method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
+        <input type="hidden" name="note" value="">
+        <p><button type="submit" class="danger" th:text="#{transaction.note.remove}"></button></p>
+      </form>
+    </section>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

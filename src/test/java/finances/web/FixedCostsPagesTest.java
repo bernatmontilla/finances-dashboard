@@ -293,11 +293,16 @@ class FixedCostsPagesTest {
 
         assertThat(get("/fixed-costs").body()).contains("Matched against transactions").contains("No transactions delivered yet");
         assertThat(get("/").body()).contains("No transactions delivered yet");
+        assertThat(get("/fixed-costs").body()).doesNotContain("<summary>Matched against transactions");
 
         deliverEnergy(account, today().minusDays(30), -999, "REF-OLD");
 
         assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + today()).contains("(today)");
         assertThat(get("/").body()).contains("Transactions delivered " + today()).contains("(today)");
+        // One short phrase (issue #110); the sentence and the date open on tap.
+        assertThat(get("/fixed-costs").body()).contains("<summary>Matched against transactions (today)</summary>")
+                .contains("only as current as the latest delivery");
+        assertThat(get("/").body()).contains("<summary>Matched against transactions (today)</summary>");
     }
 
     @Test
@@ -308,6 +313,13 @@ class FixedCostsPagesTest {
 
         String page = get("/fixed-costs").body();
         assertThat(page).contains("Matched against transactions").contains("Stale").contains("not updated for 90 days");
+        deliverEnergy(account, today().minusDays(30), -999, "REF-STALE");
+        // The stale mark stays visible beside the phrase, not inside the details of the age (issue #110).
+        String withDelivery = get("/fixed-costs").body();
+        int age = withDelivery.indexOf("<summary>Matched against transactions (today)</summary>");
+        assertThat(age).isPositive();
+        assertThat(withDelivery.substring(age, withDelivery.indexOf("</details>", age))).doesNotContain("Stale");
+        assertThat(withDelivery).contains("Stale").contains("not updated for 90 days");
         assertThat(get("/").body()).contains("not updated for 90 days");
     }
 
@@ -575,6 +587,20 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void aProposalListsItsChargesInACollapsedDetailsAndNoProposalMeansNoList() throws Exception {
+        assertThat(get("/fixed-costs").body()).doesNotContain("proposal-charges");
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+
+        String page = get("/fixed-costs").body();
+        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The charges").contains(today().toString())
+                .contains(today().minusMonths(1).toString()).contains(today().minusMonths(2).toString()).contains("Everyday");
+        assertThat(page.split("class=\"proposal-charges\"")[1].split("</details>")[0].split("<li").length - 1).isEqualTo(3);
+        assertThat(page).doesNotContain("<details open");
+    }
+
+    @Test
     void confirmingAProposalFillsTheAddFormInAndPostingItMakesTheFixedCostAndHidesTheProposal() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         telecomCharges(everyday, "TEL-");
@@ -596,6 +622,70 @@ class FixedCostsPagesTest {
         String page = get("/fixed-costs").body();
         assertThat(page).doesNotContain("Found in your transactions").contains("Paid this month");
         assertThat(get("/").body()).doesNotContain("need a look").doesNotContain("needs a look");
+    }
+
+    @Test
+    void confirmingAProposalSelectsTheAccountTheChargesWereBookedOnAndPostingItMakesTheFixedCostOnThatAccountAndAPostedOtherAccountWins() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        long id = proposalId();
+
+        String filled = get("/fixed-costs/new?proposal=" + id).body();
+        assertThat(filled).containsPattern("value=\"" + everyday + "\"\\s+selected").doesNotContainPattern("value=\"" + other + "\"\\s+selected");
+
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        create.put("counterparty", "Example Telecom");
+        create.put("iban", "NL80SHOP0000000102");
+        create.put("account", Long.toString(everyday));
+        assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select account_id from fixed_cost").query(Long.class).single()).isEqualTo(everyday);
+        assertThat(get("/fixed-costs").body()).doesNotContain("Found in your transactions");
+    }
+
+    @Test
+    void theAccountTheOwnerPostsInsteadOfTheProposedOneIsTheOneStored() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        assertThat(get("/fixed-costs/new?proposal=" + proposalId()).body()).containsPattern("value=\"" + everyday + "\"\\s+selected");
+
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        create.put("account", Long.toString(other));
+        assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select account_id from fixed_cost").query(Long.class).single()).isEqualTo(other);
+    }
+
+    @Test
+    void aProposalWhoseChargesAreOnTwoAccountsLeavesTheAccountBlank() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        transactions.deliver(other, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(3), null, -2000, "EUR", "Example Telecom",
+                "NL80SHOP0000000102", "Fictional payment", TransactionStatus.BOOKED, "TEL-X", "raw TEL-X")));
+        proposals.detect();
+        long id = proposalId();
+        assertThat(get("/fixed-costs/new?proposal=" + id).body()).containsPattern("value=\"\"\\s+selected")
+                .doesNotContainPattern("value=\"" + everyday + "\"\\s+selected").doesNotContainPattern("value=\"" + other + "\"\\s+selected");
+    }
+
+    @Test
+    void aProposalWhoseChargesAreOnAnArchivedAccountLeavesTheAccountBlankAndPostingItIsNotRefused() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        long id = proposalId();
+        accounts.archive(everyday);
+
+        String filled = get("/fixed-costs/new?proposal=" + id).body();
+        assertThat(filled).containsPattern("value=\"\"\\s+selected").doesNotContain("value=\"" + everyday + "\"");
+
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        create.put("account", "");
+        assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select account_id from fixed_cost").query(Long.class).optional()).isEmpty();
     }
 
     @Test

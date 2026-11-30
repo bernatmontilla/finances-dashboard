@@ -1,0 +1,165 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.Scope;
+import finances.accounts.TransactionFilter;
+import finances.accounts.TransactionTotals;
+import finances.money.Money;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** Which way money moves is decided here, never in a template (issue #78). */
+class TransactionViewsTest {
+
+    @Test
+    void moneyComingInIsIncoming() {
+        assertThat(TransactionViews.isIncoming(Money.eur(1234))).isTrue();
+    }
+
+    @Test
+    void moneyGoingOutIsNot() {
+        assertThat(TransactionViews.isIncoming(Money.eur(-1234))).isFalse();
+    }
+
+    @Test
+    void zeroIsNeither() {
+        assertThat(TransactionViews.isIncoming(Money.eur(0))).isFalse();
+    }
+
+    // ----- the filters of the address (issue #84)
+
+    private static TransactionViews.FilterForm form(String q, String account, String scope, String from, String to, String direction,
+            String min, String max) {
+        return new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max);
+    }
+
+    @Test
+    void anEmptyFormIsNoFilterAndEverythingReadableBecomesAPartOfTheFilter() {
+        assertThat(TransactionViews.parse(TransactionViews.FilterForm.EMPTY).filter().isEmpty()).isTrue();
+
+        TransactionViews.Parsed parsed = TransactionViews.parse(form(" corner ", "7", "business", "2026-10-01", "2026-10-31", "out", "10", "1.234,50"));
+
+        assertThat(parsed.valid()).isTrue();
+        assertThat(parsed.filter()).isEqualTo(new TransactionFilter("corner", 7L, Scope.BUSINESS, LocalDate.of(2026, 10, 1),
+                LocalDate.of(2026, 10, 31), TransactionFilter.Direction.OUT, 1000L, 123450L));
+    }
+
+    @Test
+    void whatCannotBeReadNamesItsFieldAndIsNeverGuessed() {
+        assertThat(TransactionViews.parse(form("", "", "", "2026-13-01", "", "", "", "")).errors()).containsExactly("transactions.filter.error.from");
+        assertThat(TransactionViews.parse(form("", "", "", "", "tomorrow", "", "", "")).errors()).containsExactly("transactions.filter.error.to");
+        assertThat(TransactionViews.parse(form("", "", "", "2026-10-31", "2026-10-01", "", "", "")).errors()).containsExactly("transactions.filter.error.dates");
+        assertThat(TransactionViews.parse(form("", "", "", "", "", "", "abc", "")).errors()).containsExactly("transactions.filter.error.min");
+        assertThat(TransactionViews.parse(form("", "", "", "", "", "", "", "-5")).errors()).containsExactly("transactions.filter.error.max");
+        assertThat(TransactionViews.parse(form("", "", "", "", "", "", "50", "10")).errors()).containsExactly("transactions.filter.error.amounts");
+        assertThat(TransactionViews.parse(form("", "", "other", "", "", "", "", "")).errors()).containsExactly("transactions.filter.error.scope");
+        assertThat(TransactionViews.parse(form("", "", "", "", "", "sideways", "", "")).errors()).containsExactly("transactions.filter.error.direction");
+        assertThat(TransactionViews.parse(form("", "x", "", "", "", "", "", "")).errors()).containsExactly("transactions.filter.error.account");
+        assertThat(TransactionViews.parse(form("", "", "", "", "", "", "1,5", "")).valid()).isTrue();
+    }
+
+    @Test
+    void theAddressKeepsEveryFilterAndOnlyTheFiltersThatAreSet() {
+        TransactionViews.FilterForm both = form("corner & co", "", "private", "2026-10-01", "", "", "", "");
+
+        assertThat(TransactionViews.href("/transactions", both, 0)).isEqualTo("/transactions?q=corner%20%26%20co&scope=private&from=2026-10-01");
+        assertThat(TransactionViews.href("/transactions", both, 2)).isEqualTo("/transactions?q=corner%20%26%20co&scope=private&from=2026-10-01&page=2");
+        assertThat(TransactionViews.href("/accounts/5", TransactionViews.FilterForm.EMPTY, 1)).isEqualTo("/accounts/5?page=1");
+        assertThat(TransactionViews.href("/transactions", TransactionViews.FilterForm.EMPTY, 0)).isEqualTo("/transactions");
+    }
+
+    @Test
+    void theCategoryFilterTakesAnIdOrNoneAndRefusesAnythingElseWithoutGuessing() {
+        TransactionViews.FilterForm byId = new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "12");
+        TransactionViews.FilterForm none = new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "none");
+
+        assertThat(TransactionViews.parse(byId).filter().categoryId()).isEqualTo(12L);
+        assertThat(TransactionViews.parse(none).filter().categoryId()).isEqualTo(TransactionFilter.NO_CATEGORY);
+        assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "abc")).errors())
+                .containsExactly("transactions.filter.error.category");
+        assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "-5")).errors())
+                .containsExactly("transactions.filter.error.category");
+        assertThat(byId.hasMore()).isTrue();
+        assertThat(TransactionViews.href("/transactions", byId, 0)).isEqualTo("/transactions?category=12");
+        assertThat(TransactionViews.href("/transactions", none, 1)).isEqualTo("/transactions?category=none&page=1");
+    }
+
+    @Test
+    void theSummaryNamesTheCategoryOfTheFilter() {
+        TransactionFilter byCategory = new TransactionFilter(null, null, null, null, null, null, null, null, 12L);
+        TransactionFilter none = new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.NO_CATEGORY);
+
+        assertThat(TransactionViews.summary(byCategory, null, "Groceries")).containsExactly(new TransactionViews.Chip("transactions.filter.summary.category", "Groceries"));
+        assertThat(TransactionViews.summary(none, null, null)).containsExactly(new TransactionViews.Chip("transactions.filter.summary.noCategory", ""));
+    }
+
+    @Test
+    void theQuickChoicesAreWholePeriodsFromTheClockAndKeepTheOtherFilters() {
+        List<TransactionViews.Quick> choices = TransactionViews.quickChoices(form("corner", "", "", "2020-01-01", "", "out", "", ""),
+                LocalDate.of(2026, 11, 15));
+
+        assertThat(choices).extracting(TransactionViews.Quick::key).containsExactly("transactions.filter.thisMonth",
+                "transactions.filter.lastMonth", "transactions.filter.thisYear");
+        assertThat(choices).extracting(TransactionViews.Quick::href).containsExactly(
+                "/transactions?q=corner&from=2026-11-01&to=2026-11-30&direction=out",
+                "/transactions?q=corner&from=2026-10-01&to=2026-10-31&direction=out",
+                "/transactions?q=corner&from=2026-01-01&to=2026-12-31&direction=out");
+        assertThat(TransactionViews.quickChoices(TransactionViews.FilterForm.EMPTY, LocalDate.of(2027, 1, 20)).get(1).href())
+                .isEqualTo("/transactions?from=2026-12-01&to=2026-12-31");
+    }
+
+    @Test
+    void theSummaryNamesEveryFilterTheTotalsCover() {
+        assertThat(TransactionViews.summary(TransactionFilter.none(), null)).isEmpty();
+
+        List<TransactionViews.Chip> chips = TransactionViews.summary(new TransactionFilter("corner", 3L, Scope.PRIVATE, LocalDate.of(2026, 10, 1),
+                LocalDate.of(2026, 10, 31), TransactionFilter.Direction.IN, 1000L, 123456L), "Everyday");
+
+        assertThat(chips).extracting(TransactionViews.Chip::key).containsExactly("transactions.filter.summary.q",
+                "transactions.filter.summary.account", "transactions.filter.summary.scope.private", "transactions.filter.summary.from",
+                "transactions.filter.summary.to", "transactions.filter.summary.in", "transactions.filter.summary.min", "transactions.filter.summary.max");
+        assertThat(chips).extracting(TransactionViews.Chip::value).containsExactly("corner", "Everyday", "", "2026-10-01", "2026-10-31", "", "€10.00",
+                "€1,234.56");
+    }
+
+    @Test
+    void totalsAreShownInCentsFormattedAndPickSingularOrPlural() {
+        TransactionViews.TotalsView view = TransactionViews.totals(new TransactionTotals(4, 1, Money.eur(10000), Money.eur(-124690)));
+
+        assertThat(view.countKey()).isEqualTo("transactions.totals.many");
+        assertThat(view.incoming()).isEqualTo("€100.00");
+        assertThat(view.outgoing()).isEqualTo("-€1,246.90");
+        assertThat(view.hasPending()).isTrue();
+        assertThat(TransactionViews.totals(new TransactionTotals(1, 0, Money.eur(0), Money.eur(-100))).countKey()).isEqualTo("transactions.totals.one");
+    }
+
+    @Test
+    void transfersAreCountedSeparatelyWithTheirOwnSingularAndPlural() {
+        TransactionViews.TotalsView one = TransactionViews.totals(new TransactionTotals(3, 0, Money.eur(0), Money.eur(-5000), 1));
+        TransactionViews.TotalsView two = TransactionViews.totals(new TransactionTotals(3, 0, Money.eur(0), Money.eur(-5000), 2));
+
+        assertThat(one.hasTransfers()).isTrue();
+        assertThat(one.transfersKey()).isEqualTo("transactions.totals.transfer");
+        assertThat(two.transfersKey()).isEqualTo("transactions.totals.transfers");
+        assertThat(TransactionViews.totals(new TransactionTotals(1, 0, Money.eur(0), Money.eur(-100))).hasTransfers()).isFalse();
+        assertThat(TransactionViews.totals(new TransactionTotals(2, 0, Money.eur(0), Money.eur(0), 2)).isOnlyTransfers()).isTrue();
+        assertThat(one.isOnlyTransfers()).isFalse();
+    }
+
+    @Test
+    void aTransferIsLabelledByDirectionAndTheOwnersNotATransferIsOnlyOnTheDetailPage() {
+        var paired = new finances.accounts.Transfer(1, finances.accounts.Transfer.Kind.PAIRED, 2L, "Savings", null, true);
+        var not = new finances.accounts.Transfer(3, finances.accounts.Transfer.Kind.NOT_TRANSFER, null, null, null, false);
+
+        assertThat(TransactionViews.transferView(paired, false, true).key()).isEqualTo("transfer.to");
+        assertThat(TransactionViews.transferView(paired, true, true).key()).isEqualTo("transfer.from");
+        assertThat(TransactionViews.transferView(paired, true, true).crossesScope()).isTrue();
+        assertThat(TransactionViews.transferView(not, false, true)).isNull();
+        assertThat(TransactionViews.transferView(not, false, false).notTransfer()).isTrue();
+        assertThat(TransactionViews.transferView(null, false, true)).isNull();
+        assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "transfers")).filter().categoryId())
+                .isEqualTo(finances.accounts.TransactionFilter.TRANSFERS);
+    }
+}

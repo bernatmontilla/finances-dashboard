@@ -97,7 +97,8 @@ mention the test here.
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
-  are a counterparty's is `windowCharges` only; the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
+  are a counterparty's is `windowCharges` only (a transaction is the cost's when its delivered or, once derived, its clean IBAN, else name, is the
+  cost's: the owner entered delivered values, #112); the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
   overview includes archived accounts (`FixedCostViews.staleOfAll`) but the overview's top line does not (`docs/decisions/22-fixed-cost-flags.md`).
 
 - Fixed cost proposals (#71): the rule is `RepeatingCharges` (pure, no database) and only `FixedCostProposalService` writes `fixed_cost_proposal`
@@ -105,6 +106,45 @@ mention the test here.
   its undo deletes it, so never delete it from a sync, an import or a migration. Dates and amounts use `FixedCostService.MATCH_DAYS` and
   `ReservationService.amountClose`, no second threshold. `detect()` reads outside any write transaction and runs after `matchPayments()`, in
   its own try (`docs/decisions/71-fixed-cost-proposals.md`). A kept price stores its amount (`fixed_cost_price_kept.amount_cents`).
+  Detection groups on the clean IBAN, else the clean name (delivered while `clean_version` is null, #112); a fixed cost or a rejection hides a
+  group when it matches any delivered or clean name of its charges or its IBAN, so old rejections keep working (`docs/decisions/112-fixed-costs-clean-counterparty.md`).
+
+- Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
+  the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
+  is derived again (`docs/decisions/81-clean-counterparty.md`).
+
+- Transaction search (#84): the filter is `TransactionFilter` and its `where` is `TransactionService.where` only, shared by the page and the
+  totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
+  booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
+  A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only (#135).
+- Categories (#88): categories, rules and a category the owner chose (`transaction_category`) are written only by `CategoryService`, never by a delivery, an
+  import, a sync or a migration; what rules gave a row is `rule_category_id`, `rule_id` and `rules_checked` on `transactions`, also written only there. The category
+  of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply
+  rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), also when its delivered
+  fields or the clean text change later (#143). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
+  (`docs/decisions/88-categories-and-rules.md`).
+- Transfers between own accounts (#96): `is_transfer` and `transfer_with` on `transactions` are derived data written only by `TransferService.recognise()` and the three
+  hand actions (`transfer_choice` is the owner's and is never written by a delivery, sync, import or recognition); a new sum of spending or income must add
+  `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`).
+- Review inbox (#92): what is in it is `TransactionService.REVIEW_INBOX_WHERE` only (page, overview count and every write of a remembered rule use it); "left
+  uncategorised" is `transaction_review_skip`, written only by `CategoryService` and never a category; a remembered rule's catch writes only rows still in the
+  inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic
+  payment words only (`rule-generic-words.txt`), never a company name (`docs/decisions/92-review-inbox.md`).
+
+- Splits (#99): a split (`transaction_split`, `transaction_split_part`) is written only by `CategoryService` and decides the category of its row; the hand
+  choice and the rule columns stay underneath it, so removing the split brings them back. The category of a row is no longer `coalesce(hand, rule)` alone: a
+  new place that filters, groups or totals by category must go through `TransactionService.where`/`totals` (a split row counts once per part), and a new
+  place that deletes a transaction must keep one that has a split. "Needs review" is `transactions.amount_cents <> transaction_split.amount_cents`, worked
+  out when read and never stored. Amounts of parts are typed without a sign and parsed by `SplitParts` only (`docs/decisions/99-splits.md`).
+
+- Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
+  streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
+  through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
+
+- Income sources (#118): `income_source`, `income_expected` and `income_choice` are written only by `IncomeService`; what was received is never stored but worked out on read
+  from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
+  by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a
+  new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
 
 ## The target machine
 

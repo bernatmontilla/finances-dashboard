@@ -1,31 +1,301 @@
 package finances.web;
 
+import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.AccountSummary;
+import finances.accounts.FixedCostService;
+import finances.accounts.ReservationService;
+import finances.accounts.Transaction;
+import finances.accounts.TransactionException;
 import finances.accounts.TransactionService;
+import finances.accounts.Transfer;
+import finances.accounts.TransferException;
+import finances.accounts.TransferService;
+import finances.backup.TransactionExport;
+import finances.categories.Assignment;
+import finances.categories.Category;
+import finances.categories.CategoryException;
+import finances.categories.CategoryService;
+import finances.money.Money;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
 
-/** The page of all transactions across accounts, newest first, paged. Read only. */
+/**
+ * The page of all transactions across accounts, newest first, paged, with search and filters in the address (issue #84), and the page of
+ * one transaction with its note. Everything is read in the database; the only things written are the owner's note, category and split.
+ */
 @Controller
 class TransactionsController {
 
+    private static final String PATH = "/transactions";
+
     private final AccountService accounts;
     private final TransactionService transactions;
+    private final ReservationService reservations;
+    private final FixedCostService fixedCosts;
+    private final CategoryService categories;
+    private final TransferService transfers;
+    private final TransactionExport export;
 
-    TransactionsController(AccountService accounts, TransactionService transactions) {
+    TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
+            FixedCostService fixedCosts, CategoryService categories, TransferService transfers,
+            TransactionExport export) {
+        this.export = export;
+        this.categories = categories;
+        this.transfers = transfers;
         this.accounts = accounts;
         this.transactions = transactions;
+        this.reservations = reservations;
+        this.fixedCosts = fixedCosts;
     }
 
-    @GetMapping("/transactions")
-    String list(@RequestParam(defaultValue = "0") String page, Model model) {
+    @GetMapping(PATH)
+    String list(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
+            @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "0") String page, Model model) {
         LocalDate today = accounts.today();
-        model.addAttribute("transactions", TransactionViews.page(transactions.all(TransactionViews.pageNumber(page))));
-        model.addAttribute("transactionsPath", "/transactions");
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
+        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+        List<Account> everyAccount = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
+        everyAccount.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
+        model.addAttribute("form", form);
+        model.addAttribute("errors", parsed.errors());
+        model.addAttribute("accountOptions", TransactionViews.accountOptions(everyAccount, form.account()));
+        model.addAttribute("quick", TransactionViews.quickChoices(form, today));
+        List<Category> everyCategory = categories.categories();
+        model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
+        model.addAttribute("clearPath", PATH);
+        model.addAttribute("filtersOpen", form.hasMore());
+        if (parsed.valid()) {
+            String accountName = everyAccount.stream().filter(a -> parsed.filter().accountId() != null && a.id() == parsed.filter().accountId())
+                    .map(Account::name).findFirst().orElse(null);
+            String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
+                    .map(Category::name).findFirst().orElse(null);
+            var found = transactions.search(parsed.filter(), TransactionViews.pageNumber(page));
+            Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
+            Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, assignments, transferViews));
+            model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
+            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
+        }
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
+    }
+
+    /**
+     * The transactions the page lists for a filter, as a CSV download (issue #103). A POST like the backup download, so a page of another site
+     * cannot start it. A filter that cannot be read writes no file: the page shows what is wrong (never "no filter" instead).
+     */
+    @PostMapping(PATH + "/export")
+    void export(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
+            @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
+            @RequestParam(defaultValue = "") String category, HttpServletResponse response) throws IOException {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
+        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+        if (!parsed.valid()) {
+            response.sendRedirect(TransactionViews.href(PATH, form, 0));
+            return;
+        }
+        response.setContentType("text/csv; charset=UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"transactions-" + accounts.today() + ".csv\"");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        export.write(parsed.filter(), response.getOutputStream());
+        response.flushBuffer();
+    }
+
+    @GetMapping(PATH + "/{id}")
+    String one(@PathVariable long id, @RequestParam(required = false) String offer, Model model) {
+        showOne(id, model, null, null);
+        if (offer != null) {
+            // After a hand choice: the rule to remember for this counterparty, counted but not saved (issue #92).
+            categories.offer(id).ifPresent(offered -> model.addAttribute("offer",
+                    CategoryViews.offer(categories, transactions.get(id), CategoryViews.offerForm(offered), 0)));
+        }
+        return "transaction";
+    }
+
+    @PostMapping(PATH + "/{id}/note")
+    String saveNote(@PathVariable long id, @RequestParam(defaultValue = "") String note, Model model) {
+        try {
+            transactions.setNote(id, note);
+        } catch (TransactionException e) {
+            if (e.reason() == TransactionException.Reason.NOTE_TOO_LONG) {
+                showOne(id, model, "error.transaction.note_too_long", note);
+                return "transaction";
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + PATH + "/" + id;
+    }
+
+    @PostMapping(PATH + "/{id}/category")
+    String setCategory(@PathVariable long id, @RequestParam(defaultValue = "") String category, Model model) {
+        try {
+            categories.setHand(id, Long.parseLong(category.strip()));
+        } catch (NumberFormatException e) {
+            showOne(id, model, null, null, "error.rule.unknown_category");
+            return "transaction";
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            showOne(id, model, null, null, CategoryViews.errorKey(e));
+            return "transaction";
+        }
+        return "redirect:" + PATH + "/" + id + "?offer=1#category";
+    }
+
+    @PostMapping(PATH + "/{id}/category/remove")
+    String removeCategory(@PathVariable long id) {
+        categories.removeHand(id);
+        return "redirect:" + PATH + "/" + id;
+    }
+
+    @PostMapping(PATH + "/{id}/transfer")
+    String markTransfer(@PathVariable long id, Model model) {
+        return transferAction(id, model, transfers::markTransfer);
+    }
+
+    @PostMapping(PATH + "/{id}/transfer/not")
+    String markNotTransfer(@PathVariable long id, Model model) {
+        return transferAction(id, model, transfers::markNotTransfer);
+    }
+
+    @PostMapping(PATH + "/{id}/transfer/undo")
+    String undoTransfer(@PathVariable long id, Model model) {
+        return transferAction(id, model, transfers::undoChoice);
+    }
+
+    private String transferAction(long id, Model model, java.util.function.LongConsumer action) {
+        try {
+            action.accept(id);
+        } catch (TransferException e) {
+            if (e.reason() == TransferException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            showOne(id, model, null, null, null);
+            model.addAttribute("transferError", e.reason() == TransferException.Reason.NOT_BOOKED ? "error.transfer.not_booked"
+                    : "error.transfer.already");
+            return "transaction";
+        }
+        return "redirect:" + PATH + "/" + id;
+    }
+
+    /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
+    @PostMapping(PATH + "/{id}/skip/remove")
+    String putBack(@PathVariable long id) {
+        try {
+            categories.unskip(id);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + PATH + "/" + id + "#category";
+    }
+
+    // ----- a split over several categories (issue #99)
+
+    /** The split form: what was typed when there is any (the "More parts" button sends it back as it is), else the parts of the split, else empty rows. */
+    @GetMapping(PATH + "/{id}/split")
+    String splitForm(@PathVariable long id, @RequestParam(defaultValue = "0") String rows, @RequestParam(required = false) List<String> category,
+            @RequestParam(required = false) List<String> amount, @RequestParam(required = false) List<String> note, Model model) {
+        showSplitForm(id, model, new CategoryViews.Typed(category, amount, note), TransactionViews.pageNumber(rows), null, "");
+        return "transaction-split";
+    }
+
+    @PostMapping(PATH + "/{id}/split")
+    String saveSplit(@PathVariable long id, @RequestParam(required = false) List<String> category, @RequestParam(required = false) List<String> amount,
+            @RequestParam(required = false) List<String> note, Model model) {
+        CategoryViews.Typed typed = new CategoryViews.Typed(category, amount, note);
+        try {
+            categories.setSplit(id, typed.rows());
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND && "transaction".equals(e.field())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            boolean hasDifference = e.reason() == CategoryException.Reason.SPLIT_SUM_SHORT || e.reason() == CategoryException.Reason.SPLIT_SUM_OVER;
+            showSplitForm(id, model, typed, 0, CategoryViews.errorKey(e), hasDifference ? Money.eur(e.count()).format() : "");
+            return "transaction-split";
+        }
+        return "redirect:" + PATH + "/" + id + "#split";
+    }
+
+    @PostMapping(PATH + "/{id}/split/remove")
+    String removeSplit(@PathVariable long id) {
+        try {
+            categories.removeSplit(id);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + PATH + "/" + id + "#category";
+    }
+
+    private void showSplitForm(long id, Model model, CategoryViews.Typed typed, int wanted, String error, String errorValue) {
+        Transaction transaction;
+        try {
+            transaction = transactions.get(id);
+        } catch (TransactionException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        model.addAttribute("form", CategoryViews.splitForm(transaction, accounts.get(transaction.accountId()).scope(), categories.categories(),
+                categories.split(id).orElse(null), typed, wanted, error, errorValue));
+    }
+
+    private void showOne(long id, Model model, String error, String typedNote) {
+        showOne(id, model, error, typedNote, null);
+    }
+
+    private void showOne(long id, Model model, String error, String typedNote, String categoryError) {
+        Transaction transaction;
+        String raw;
+        try {
+            transaction = transactions.get(id);
+            raw = transactions.raw(id);
+        } catch (TransactionException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        model.addAttribute("transaction", TransactionViews.detail(transaction, raw, reservations.closedAgainst(id),
+                fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
+        Assignment assignment = categories.assignment(id);
+        CategoryViews.Label label = CategoryViews.label(assignment);
+        model.addAttribute("category", label);
+        model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
+        model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
+                assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
+        model.addAttribute("categoryError", categoryError);
+        model.addAttribute("skipped", categories.skipped(id));
+        model.addAttribute("split", categories.split(id).map(CategoryViews::splitView).orElse(null));
+        model.addAttribute("canSplit", !transaction.amount().isZero());
+        model.addAttribute("noteText", typedNote != null ? typedNote : transaction.note() == null ? "" : transaction.note());
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+    }
+
+    /** The words of the rule that set a transaction's category; empty if the rule is gone. */
+    private List<CategoryViews.Part> ruleParts(long ruleId) {
+        try {
+            List<Account> every = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
+            every.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
+            return CategoryViews.parts(categories.rule(ruleId), CategoryViews.accountNames(every));
+        } catch (CategoryException e) {
+            return List.of();
+        }
     }
 }

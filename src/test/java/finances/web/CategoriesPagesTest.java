@@ -1,0 +1,287 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.categories.Category;
+import finances.categories.CategoryService;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/** The categories, rules and apply pages and the category on the transaction pages, through the real application. Fictional data only. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class CategoriesPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
+
+    @DynamicPropertySource
+    static void dataFolder(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-categories");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    CategoryService categories;
+
+    private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long categoryId(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).map(Category::id).findFirst().orElseThrow();
+    }
+
+    private long deliverOne(long account, String counterparty, String description, long cents, String reference) {
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 10, 10), null, cents, "EUR", counterparty,
+                "NL10SHOP0000000101", description, TransactionStatus.BOOKED, reference, "raw")));
+        return transactions.forAccount(account, 0).items().stream().filter(t -> reference.equals(t.reference())).findFirst().orElseThrow().id();
+    }
+
+    // ----- categories
+
+    @Test
+    void theCategoriesPageListsTheStarterSetAndANewCategoryCanBeAddedRenamedArchivedAndDeleted() throws Exception {
+        String page = get("/categories").body();
+        assertThat(page).contains("Groceries").contains("Eating out").contains("Business costs").contains("Both scopes");
+        assertThat(get("/").body()).contains("href=\"/categories\"");
+
+        assertThat(post("/categories", Map.of("name", "Page pets", "scope", "private")).statusCode()).isEqualTo(302);
+        long id = categoryId("Page pets");
+        assertThat(get("/categories").body()).contains("Page pets");
+        assertThat(post("/categories/" + id + "/rename", Map.of("name", "Page pet care")).statusCode()).isEqualTo(302);
+        assertThat(post("/categories/" + id + "/archive", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/categories").body()).contains("Page pet care").contains("archived");
+        assertThat(post("/categories/" + id + "/unarchive", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(post("/categories/" + id + "/delete", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(categories.categories()).extracting(Category::name).doesNotContain("Page pet care");
+    }
+
+    @Test
+    void aTakenNameAndAnArchivingThatARuleBlocksShowTheirReasonAndChangeNothing() throws Exception {
+        HttpResponse<String> taken = post("/categories", Map.of("name", "GROCERIES", "scope", ""));
+        assertThat(taken.statusCode()).isEqualTo(200);
+        assertThat(taken.body()).contains("Another category already has this name");
+
+        long id = categories.add("Page blocked", null).id();
+        categories.addRule(new CategoryService.RuleInput("pageblocked", null, null, null, null, null, id));
+        HttpResponse<String> blocked = post("/categories/" + id + "/archive", Map.of());
+        assertThat(blocked.statusCode()).isEqualTo(200);
+        assertThat(blocked.body()).contains("still used");
+        assertThat(categories.category(id).archived()).isFalse();
+        assertThat(get("/categories").body()).doesNotContain("href=\"/categories/" + id + "/delete\"");
+    }
+
+    @Test
+    void mergingShowsWhatMovesRefusesTheOtherScopeAndMovesTheRest() throws Exception {
+        long from = categories.add("Page merge from", Scope.PRIVATE).id();
+        long to = categories.add("Page merge to", null).id();
+        long account = accounts.addManual("Merge Account", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004").id();
+        long tx = deliverOne(account, "Corner Grocery", "merge me", -100, "MERGE-1");
+        categories.setHand(tx, from);
+
+        String page = get("/categories/" + from + "/merge").body();
+        assertThat(page).contains("Merge a category").contains("Transactions you gave this category that move: 1").contains("Page merge to");
+        assertThat(page).doesNotContain("Business costs");
+
+        assertThat(post("/categories/" + from + "/merge", Map.of("target", String.valueOf(categoryId("Business costs")))).statusCode()).isEqualTo(200);
+        assertThat(categories.category(from).name()).isEqualTo("Page merge from");
+        assertThat(post("/categories/" + from + "/merge", Map.of("target", String.valueOf(to))).statusCode()).isEqualTo(302);
+        assertThat(categories.assignment(tx).categoryName()).isEqualTo("Page merge to");
+    }
+
+    @Test
+    void aCategoryOfASplitPartShowsItsUseCannotBeDeletedAndMergingShowsAndMovesThePart() throws Exception {
+        long used = categories.add("Page split used", Scope.PRIVATE).id();
+        long to = categories.add("Page split target", null).id();
+        long account = accounts.addManual("Split Merge Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long tx = deliverOne(account, "Corner Grocery", "split me", -1000, "SPLIT-1");
+        categories.setSplit(tx, List.of(new finances.categories.SplitParts.Row(String.valueOf(used), "4.00", ""),
+                new finances.categories.SplitParts.Row(String.valueOf(categoryId("Groceries")), "", "")));
+
+        String page = get("/categories").body();
+        assertThat(page).contains("Parts of splits: 1");
+        assertThat(page).doesNotContain("href=\"/categories/" + used + "/delete\"").doesNotContain("action=\"/categories/" + used + "/delete\"");
+        assertThat(post("/categories/" + used + "/delete", Map.of()).statusCode()).isEqualTo(200);
+        assertThat(get("/categories/" + used + "/merge").body()).contains("Parts of splits that move: 1");
+
+        assertThat(post("/categories/" + used + "/merge", Map.of("target", String.valueOf(to))).statusCode()).isEqualTo(302);
+
+        assertThat(categories.split(tx).orElseThrow().parts().getFirst().categoryName()).isEqualTo("Page split target");
+    }
+
+    // ----- rules
+
+    @Test
+    void aRuleCanBeAddedEditedMovedAndDeletedThroughItsPagesAndAnInvalidOneStoresNothing() throws Exception {
+        long before = categories.rules().size();
+        long groceries = categoryId("Groceries");
+
+        HttpResponse<String> bad = post("/rules", Map.of("counterparty", "", "iban", "NOT AN IBAN", "words", "", "category", String.valueOf(groceries)));
+        assertThat(bad.statusCode()).isEqualTo(200);
+        assertThat(bad.body()).contains("not an IBAN");
+        HttpResponse<String> empty = post("/rules", Map.of("counterparty", "", "iban", "", "words", "", "category", String.valueOf(groceries)));
+        assertThat(empty.body()).contains("Fill in at least one");
+        assertThat(categories.rules()).hasSize((int) before);
+
+        HttpResponse<String> added = post("/rules", Map.of("counterparty", "pagerule shop", "iban", "", "words", "weekly", "account", "", "scope", "",
+                "direction", "out", "category", String.valueOf(groceries)));
+        assertThat(added.statusCode()).isEqualTo(302);
+        long id = categories.rules().getLast().id();
+        assertThat(added.headers().firstValue("Location").orElse("")).endsWith("/rules#rule-" + id);
+        String page = get("/rules").body();
+        assertThat(page).contains("id=\"rule-" + id + "\"").contains("counterparty contains &quot;pagerule shop&quot;")
+                .contains("description has all the words &quot;weekly&quot;").contains("outgoing").contains("sets Groceries");
+
+        assertThat(get("/rules/" + id + "/edit").body()).contains("pagerule shop");
+        assertThat(post("/rules/" + id, Map.of("counterparty", "pagerule store", "iban", "", "words", "", "direction", "",
+                "category", String.valueOf(groceries))).statusCode()).isEqualTo(302);
+        assertThat(categories.rule(id).counterparty()).isEqualTo("pagerule store");
+
+        long other = categories.addRule(new CategoryService.RuleInput("pagerule other", null, null, null, null, null, groceries)).id();
+        assertThat(post("/rules/" + other + "/up", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(categories.rules().stream().map(r -> r.id()).toList()).containsSubsequence(other, id);
+
+        assertThat(get("/rules/" + id + "/delete").body()).contains("This rule set the category of 0 transactions");
+        assertThat(post("/rules/" + id + "/delete", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/rules/" + id + "/edit").statusCode()).isEqualTo(404);
+    }
+
+    // ----- a category on the transaction pages
+
+    @Test
+    void aTransactionShowsItsCategoryAndHowItWasSetAndTheOwnerCanChooseAndRemoveIt() throws Exception {
+        long account = accounts.addManual("Category Account", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        long rule = categories.addRule(new CategoryService.RuleInput("pagecat shop", null, null, null, null, null, categoryId("Groceries"))).id();
+        long ruled = deliverOne(account, "Pagecat Shop", "from a rule", -1234, "CAT-1");
+        long plain = deliverOne(account, "Pagecat Other", "no rule", -500, "CAT-2");
+        categories.categoriseNew();
+
+        String ruledPage = get("/transactions/" + ruled).body();
+        assertThat(ruledPage).contains("Groceries").contains("set by a rule").contains("href=\"/rules#rule-" + rule + "\"")
+                .contains("counterparty contains &quot;pagecat shop&quot;");
+        String plainPage = get("/transactions/" + plain).body();
+        assertThat(plainPage).contains("No category");
+        assertThat(plainPage).contains("Eating out").doesNotContain("Business costs");
+
+        assertThat(post("/transactions/" + plain + "/category", Map.of("category", String.valueOf(categoryId("Eating out")))).statusCode()).isEqualTo(302);
+        String chosen = get("/transactions/" + plain).body();
+        assertThat(chosen).contains("Eating out").contains("set by you").contains("Remove my choice");
+        String list = get("/accounts/" + account).body();
+        assertThat(list).contains("set by you").contains("set by a rule");
+
+        HttpResponse<String> refused = post("/transactions/" + plain + "/category", Map.of("category", String.valueOf(categoryId("Business costs"))));
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("does not fit here");
+        assertThat(categories.assignment(plain).categoryName()).isEqualTo("Eating out");
+        assertThat(post("/transactions/" + plain + "/category", Map.of("category", "abc")).body()).contains("choose a category");
+
+        assertThat(post("/transactions/" + plain + "/category/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + plain).body()).contains("No category");
+        assertThat(post("/transactions/999999/category", Map.of("category", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theCategoryFilterListsAndTotalsExactlyTheMatchingRowsAndAnUnreadableValueShowsItsErrorAndNoList() throws Exception {
+        long account = accounts.addManual("Filter Account", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002").id();
+        long marker = categories.add("Page filter marker", null).id();
+        long one = deliverOne(account, "Pagefilter Alpha", "alpha row", -100, "FIL-1");
+        deliverOne(account, "Pagefilter Beta", "beta row", -200, "FIL-2");
+        categories.setHand(one, marker);
+
+        String byCategory = get("/transactions?category=" + marker).body();
+        assertThat(byCategory).contains("Pagefilter Alpha").doesNotContain("Pagefilter Beta").contains("1 transaction").contains("category Page filter marker");
+        String none = get("/transactions?category=none&q=Pagefilter").body();
+        assertThat(none).contains("Pagefilter Beta").doesNotContain("Pagefilter Alpha").contains("no category");
+        HttpResponse<String> unreadable = get("/transactions?category=abc");
+        assertThat(unreadable.statusCode()).isEqualTo(200);
+        assertThat(unreadable.body()).contains("Category: choose a category").doesNotContain("Pagefilter");
+        assertThat(get("/transactions?category=999999").body()).doesNotContain("Pagefilter");
+        assertThat(get("/transactions").body()).contains("name=\"category\"").contains("Page filter marker");
+    }
+
+    // ----- applying the rules
+
+    @Test
+    void applyingShowsAPreviewFirstWritesNothingOnAGetAndRefusesAStalePreview() throws Exception {
+        long account = accounts.addManual("Apply Account", Scope.PRIVATE, Kind.CURRENT, "NL94XMPL0000000003").id();
+        long tx = deliverOne(account, "Pageapply Shop", "apply row", -300, "APP-1");
+        categories.categoriseNew();
+        long rule = categories.addRule(new CategoryService.RuleInput("pageapply shop", null, null, null, null, null, categoryId("Shopping"))).id();
+
+        String preview = get("/rules/apply").body();
+        assertThat(preview).contains("What would change").contains("Get a category:").contains("Left alone, categorised by you:");
+        assertThat(categories.assignment(tx).has()).isFalse();
+        String fingerprint = categories.preview().fingerprint();
+        assertThat(preview).contains(fingerprint);
+
+        categories.addRule(new CategoryService.RuleInput("pageapply nothing", null, null, null, null, null, categoryId("Shopping")));
+        HttpResponse<String> stale = post("/rules/apply", Map.of("fingerprint", fingerprint));
+        assertThat(stale.statusCode()).isEqualTo(200);
+        assertThat(stale.body()).contains("The rules changed since this preview");
+        assertThat(categories.assignment(tx).has()).isFalse();
+
+        HttpResponse<String> done = post("/rules/apply", Map.of("fingerprint", categories.preview().fingerprint()));
+        assertThat(done.body()).contains("transactions were changed");
+        assertThat(categories.assignment(tx).categoryName()).isEqualTo("Shopping");
+        assertThat(categories.assignment(tx).ruleId()).isEqualTo(rule);
+    }
+}

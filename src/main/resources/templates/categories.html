@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{categories.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+    <h1 th:text="#{categories.title}"></h1>
+    <p class="muted" th:text="#{categories.intro}"></p>
+    <p>
+      <a th:href="@{/rules}" th:text="#{categories.rules(${ruleCount})}"></a>
+    </p>
+    <p>
+      <a th:href="@{/review}" th:text="#{review.link}"></a>
+    </p>
+    <p th:replace="~{fragments :: error}"></p>
+
+    <ul class="list categories">
+      <li th:each="row : ${categories}" th:id="${'category-' + row.id}">
+        <span class="who">
+          <strong th:text="${row.name}"></strong>
+          <span class="muted">
+            <span th:text="#{${row.scopeKey}}"></span>
+            <span th:if="${row.archived}" class="pending" th:text="#{categories.archived}"></span>
+          </span>
+          <span class="muted" th:text="#{categories.usage(${row.rules}, ${row.byHand}, ${row.byRule})}"></span>
+          <span th:if="${row.hasSplits()}" class="muted" th:text="#{categories.usage.split(${row.bySplit})}"></span>
+        </span>
+        <details class="rename-details">
+          <summary th:text="#{categories.rename}"></summary>
+          <form method="post" th:action="@{/categories/{id}/rename(id=${row.id})}" class="rename">
+            <label th:for="${'name-' + row.id}" th:text="#{categories.rename.label}"></label>
+            <input th:id="${'name-' + row.id}" name="name" type="text" maxlength="60" required th:value="${row.name}">
+            <button type="submit" class="secondary" th:text="#{categories.rename}"></button>
+          </form>
+        </details>
+        <span class="actions">
+          <form method="post" th:unless="${row.archived}" th:action="@{/categories/{id}/archive(id=${row.id})}" class="inline">
+            <button type="submit" class="link" th:text="#{categories.archive}"></button>
+          </form>
+          <form method="post" th:if="${row.archived}" th:action="@{/categories/{id}/unarchive(id=${row.id})}" class="inline">
+            <button type="submit" class="link" th:text="#{categories.unarchive}"></button>
+          </form>
+          <a th:href="@{/categories/{id}/merge(id=${row.id})}" th:text="#{categories.merge}"></a>
+          <form method="post" th:if="${row.canDelete}" th:action="@{/categories/{id}/delete(id=${row.id})}" class="inline">
+            <button type="submit" class="link danger" th:text="#{categories.delete}"></button>
+          </form>
+        </span>
+      </li>
+    </ul>
+
+    <h2 th:text="#{categories.add}"></h2>
+    <form method="post" th:action="@{/categories}">
+      <p>
+        <label for="name" th:text="#{categories.field.name}"></label>
+        <input id="name" name="name" type="text" maxlength="60" required th:value="${name}">
+      </p>
+      <p>
+        <label for="scope" th:text="#{categories.field.scope}"></label>
+        <select id="scope" name="scope">
+          <option value="" th:selected="${scope == ''}" th:text="#{category.scope.both}"></option>
+          <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
+        </select>
+      </p>
+      <p class="actions">
+        <button type="submit" th:text="#{categories.add.save}"></button>
+      </p>
+    </form>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

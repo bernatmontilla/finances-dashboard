@@ -1224,6 +1224,95 @@ class FixedCostServiceTest {
                 .containsExactlyInAnyOrder("Example Gym:PRICE_CHANGE:2026-06", "Example Energy:MISSING:2026-06");
     }
 
+    // ----- the clean counterparty (issue #112)
+
+    /** Sets the clean layer of a stored transaction, as CleaningService would have written it; a null version means "not derived yet". */
+    private void clean(long transactionId, String name, String iban, Integer version) {
+        jdbc.sql("update transactions set clean_counterparty = ?, clean_counterparty_iban = ?, clean_version = ? where id = ?")
+                .params(name, iban, version, transactionId).update();
+    }
+
+    private FixedCost energyByName(String name) {
+        clock.set(date("2026-06-12"));
+        return fixedCosts.create("Energy", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"), name, null, null);
+    }
+
+    private void aChargeDeliveredAsAProcessorIsMatchedByCostNamed(String costName) {
+        Account account = everyday();
+        long payment = pay(account, "2026-06-15", -10000, TransactionStatus.BOOKED, "Example Energy via Example Pay", null, "REF-1");
+        clean(payment, "Example Energy", null, CleanText.VERSION);
+
+        // Creating a fixed cost matches at once.
+        FixedCost cost = energyByName(costName);
+
+        assertThat(links()).isEqualTo(1);
+        assertThat(fixedCosts.month(cost.id()).payment()).hasValueSatisfying(t -> assertThat(t.id()).isEqualTo(payment));
+        assertThat(fixedCosts.matchPayments()).isZero();
+    }
+
+    @Test
+    void aFixedCostWithTheDeliveredNameMatchesAChargeWhoseCleanNameDiffers() {
+        aChargeDeliveredAsAProcessorIsMatchedByCostNamed("example  energy VIA Example Pay");
+    }
+
+    @Test
+    void aFixedCostWithTheCleanNameMatchesAChargeWhoseDeliveredNameDiffers() {
+        aChargeDeliveredAsAProcessorIsMatchedByCostNamed("Example Energy");
+    }
+
+    @Test
+    void aFixedCostWithAnIbanMatchesAChargeWhoseIbanIsOnlyFoundInTheText() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        long payment = pay(account, "2026-06-15", -10000, TransactionStatus.BOOKED, null, null, "REF-1");
+        clean(payment, "Example Energy", ENERGY_IBAN, CleanText.VERSION);
+
+        assertThat(fixedCosts.matchPayments()).isEqualTo(1);
+
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+    }
+
+    @Test
+    void aFixedCostWithTheDeliveredIbanStillMatchesWhenTheCleanIbanIsAnother() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        long payment = paidEnergy(account, "2026-06-15", -10000, "REF-1");
+        clean(payment, "Example Energy", "NL80SHOP0000000102", CleanText.VERSION);
+
+        fixedCosts.matchPayments();
+
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+    }
+
+    @Test
+    void aRowThatIsNotDerivedMatchesOnItsDeliveredFieldsOnlyAndStaleCleanColumnsAreIgnored() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        long payment = pay(account, "2026-06-15", -10000, TransactionStatus.BOOKED, "Example Telecom", "NL80SHOP0000000102", "REF-1");
+        clean(payment, "Example Energy", ENERGY_IBAN, null);
+
+        assertThat(fixedCosts.matchPayments()).isZero();
+        assertThat(status(cost)).isEqualTo(Status.STILL_TO_COME);
+
+        long own = paidEnergy(account, "2026-05-15", -10000, "REF-2");
+        clean(own, "Something Else", "NL80SHOP0000000102", null);
+        assertThat(fixedCosts.matchPayments()).as("delivered IBAN matches although the stale clean columns say otherwise").isEqualTo(1);
+    }
+
+    @Test
+    void matchingWithCleanValuesTwiceStoresNothingTwice() {
+        Account account = everyday();
+        energy();
+        long payment = pay(account, "2026-06-15", -10000, TransactionStatus.BOOKED, null, null, "REF-1");
+        clean(payment, "Example Energy", ENERGY_IBAN, CleanText.VERSION);
+
+        fixedCosts.matchPayments();
+        int links = links();
+        assertThat(fixedCosts.matchPayments()).isZero();
+
+        assertThat(links()).isEqualTo(links).isEqualTo(1);
+    }
+
     /** A clock the test can move, one day at a time. */
     private static final class TestClock extends Clock {
         private volatile Instant now;

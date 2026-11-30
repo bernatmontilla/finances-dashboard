@@ -1,17 +1,101 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{transactions.all.title}"></title>
-  <link rel="stylesheet" th:href="@{/app.css}">
 </head>
 <body>
   <main>
-    <nav th:replace="~{fragments :: nav}"></nav>
+    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
     <h1 th:text="#{transactions.all.title}"></h1>
-    <th:block th:replace="~{fragments :: transactions(${transactions}, true, ${transactionsPath})}"></th:block>
+    <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
+    <form method="get" th:action="@{/transactions}" class="filter-form" role="search">
+      <p class="search">
+        <label for="q" th:text="#{transactions.filter.q}"></label>
+        <input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${form.q}">
+        <button type="submit" th:text="#{transactions.filter.apply}"></button>
+      </p>
+      <details class="filters" th:attr="open=${filtersOpen} ? 'open'">
+        <summary th:text="#{transactions.filter.more}"></summary>
+        <label for="account" th:text="#{transactions.filter.account}"></label>
+        <select id="account" name="account">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:each="o : ${accountOptions}" th:value="${o.id}" th:selected="${o.selected}"
+                  th:text="${o.archived} ? #{transactions.filter.accountArchived(${o.name})} : ${o.name}"></option>
+        </select>
+        <label for="scope" th:text="#{transactions.filter.scope}"></label>
+        <select id="scope" name="scope">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:value="'private'" th:selected="${form.scope == 'private'}" th:text="#{scope.private}"></option>
+          <option th:value="'business'" th:selected="${form.scope == 'business'}" th:text="#{scope.business}"></option>
+        </select>
+        <label for="from" th:text="#{transactions.filter.from}"></label>
+        <input id="from" name="from" type="date" th:value="${form.from}">
+        <label for="to" th:text="#{transactions.filter.to}"></label>
+        <input id="to" name="to" type="date" th:value="${form.to}">
+        <p class="quick">
+          <a th:each="choice : ${quick}" th:href="${choice.href}" th:text="#{${choice.key}}"></a>
+        </p>
+        <label for="direction" th:text="#{transactions.filter.direction}"></label>
+        <select id="direction" name="direction">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:value="'in'" th:selected="${form.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
+          <option th:value="'out'" th:selected="${form.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
+        </select>
+        <label for="category" th:text="#{transactions.filter.category}"></label>
+        <select id="category" name="category">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:value="'none'" th:selected="${form.category == 'none'}" th:text="#{transactions.filter.noCategory}"></option>
+          <option th:value="'transfers'" th:selected="${form.category == 'transfers'}" th:text="#{transactions.filter.transfers}"></option>
+          <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
+                  th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
+        </select>
+        <label for="min" th:text="#{transactions.filter.min}"></label>
+        <input id="min" name="min" type="text" inputmode="decimal" autocomplete="off" th:value="${form.min}">
+        <label for="max" th:text="#{transactions.filter.max}"></label>
+        <input id="max" name="max" type="text" inputmode="decimal" autocomplete="off" th:value="${form.max}">
+      </details>
+      <p class="actions">
+        <button type="submit" class="secondary" th:text="#{transactions.filter.apply}"></button>
+        <a th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>
+      </p>
+    </form>
+    <th:block th:if="${errors.empty}">
+      <section class="totals" aria-live="polite">
+        <p>
+          <strong th:text="#{${totals.countKey}(${totals.count})}"></strong>
+          <span th:if="${totals.hasPending()}" class="muted" th:text="#{transactions.totals.pending(${totals.pending})}"></span>
+          <span th:if="${totals.hasTransfers()}" class="muted" th:text="#{${totals.transfersKey}(${totals.transfers})}"></span>
+        </p>
+        <p th:unless="${totals.onlyTransfers}">
+          <span th:text="#{transactions.totals.in(${totals.incoming})}"></span>
+          <span th:text="#{transactions.totals.out(${totals.outgoing})}"></span>
+        </p>
+        <p class="muted">
+          <span th:if="${summary.empty}" th:text="#{transactions.filter.summary.none}"></span>
+          <th:block th:unless="${summary.empty}">
+            <span th:text="#{transactions.filter.summary.intro}"></span>
+            <span th:each="chip : ${summary}" class="chip" th:text="#{${chip.key}(${chip.value})}"></span>
+          </th:block>
+        </p>
+        <form method="post" th:action="@{/transactions/export}" class="export-form">
+          <input type="hidden" name="q" th:value="${form.q}">
+          <input type="hidden" name="account" th:value="${form.account}">
+          <input type="hidden" name="scope" th:value="${form.scope}">
+          <input type="hidden" name="from" th:value="${form.from}">
+          <input type="hidden" name="to" th:value="${form.to}">
+          <input type="hidden" name="direction" th:value="${form.direction}">
+          <input type="hidden" name="min" th:value="${form.min}">
+          <input type="hidden" name="max" th:value="${form.max}">
+          <input type="hidden" name="category" th:value="${form.category}">
+          <p class="actions">
+            <button type="submit" class="secondary" th:text="#{transactions.export}"></button>
+            <span class="muted" th:text="#{transactions.export.hint}"></span>
+          </p>
+        </form>
+      </section>
+      <p th:if="${form.category == 'none'}" class="review-link"><a th:href="@{/review}" th:text="#{review.link}"></a></p>
+      <th:block th:replace="~{fragments :: transactions(${transactions}, true)}"></th:block>
+    </th:block>
     <section th:unless="${groups.empty}">
       <h2 th:text="#{transactions.deliveries}"></h2>
       <ul class="list">
@@ -23,6 +107,7 @@
         </th:block>
       </ul>
     </section>
+    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
 </body>
 </html>

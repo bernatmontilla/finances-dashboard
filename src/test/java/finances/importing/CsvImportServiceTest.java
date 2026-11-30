@@ -10,6 +10,9 @@ import ch.qos.logback.core.read.ListAppender;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
+import finances.accounts.TransferService;
+import finances.categories.CategoryService;
 import finances.accounts.BalanceEntry;
 import finances.accounts.FixedCostMonth;
 import finances.accounts.FixedCostProposalService;
@@ -46,6 +49,8 @@ class CsvImportServiceTest {
     private TransactionService transactions;
     private FixedCostService fixedCosts;
     private CsvImportService importing;
+    private CategoryService categories;
+    private TransferService transfers;
     private JdbcClient jdbc;
     private Account csv;
 
@@ -60,8 +65,13 @@ class CsvImportServiceTest {
         accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         fixedCosts = new FixedCostService(jdbc, CLOCK, accounts, transactions);
+        transfers = new TransferService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
+        categories = new CategoryService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource),
+                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), transfers);
         importing = new CsvImportService(accounts, transactions, fixedCosts,
-                new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)), jdbc, CLOCK);
+                new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)),
+                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), transfers,
+                categories, jdbc, CLOCK);
         csv = accounts.addCsv("Imported current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -145,6 +155,62 @@ class CsvImportServiceTest {
         ImportReport second = importing.importFile(csv.id(), bytes, mapping);
         assertThat(second).extracting(ImportReport::added, ImportReport::updated, ImportReport::known).containsExactly(0, 0, 4);
         assertThat(stored()).isEqualTo(4);
+    }
+
+    @Test
+    void anImportDerivesTheCleanFieldsOfRowsThatHaveNone() throws IOException {
+        byte[] bytes = file("comma-signed.csv");
+        importing.importFile(csv.id(), bytes, CsvDetector.detect(bytes).toBuilder().reference(5).build());
+        jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null").update();
+
+        importing.importFile(csv.id(), bytes, CsvDetector.detect(bytes).toBuilder().reference(5).build());
+
+        assertThat(jdbc.sql("select count(*) from transactions where clean_version is null").query(Integer.class).single()).isZero();
+    }
+
+    // ----- categories set by the rules after an import (issue #88)
+
+    private long category(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    @Test
+    void anImportCategorisesEveryRowByTheRulesTheSameFileAgainChangesNothingAndAHandChoiceStays() {
+        categories.addRule(new CategoryService.RuleInput("example energy", null, null, null, null, null, category("Energy")));
+        categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, category("Groceries")));
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL80SHOP0000000102,Energy June\n"
+                + "2026-06-13,-12.34,Corner Grocery,NL10SHOP0000000101,Weekly shop\n2026-06-12,-5.00,Example Gym,NL53SHOP0000000103,Gym\n");
+        CsvMapping mapping = CsvDetector.detect(bytes);
+
+        importing.importFile(csv.id(), bytes, mapping);
+
+        assertThat(shown("Energy June")).isEqualTo("Energy|RULE");
+        assertThat(shown("Weekly shop")).isEqualTo("Groceries|RULE");
+        assertThat(shown("Gym")).isEqualTo("-|NONE");
+        long gym = jdbc.sql("select id from transactions where description = 'Gym'").query(Long.class).single();
+        categories.setHand(gym, category("Eating out"));
+        categories.addRule(new CategoryService.RuleInput("example gym", null, null, null, null, null, category("Transport")));
+
+        importing.importFile(csv.id(), bytes, mapping);
+
+        assertThat(shown("Energy June")).isEqualTo("Energy|RULE");
+        assertThat(shown("Gym")).isEqualTo("Eating out|HAND");
+        assertThat(jdbc.sql("select count(*) from transactions where rules_checked = 0").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void aFailureOfTheCategoryRulesDoesNotFailTheImport() {
+        jdbc.sql("alter table category_rule rename to category_rule_gone").update();
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL10SHOP0000000101,Energy June\n");
+
+        assertThat(importDetected(bytes).added()).isEqualTo(1);
+    }
+
+    private String shown(String description) {
+        long id = jdbc.sql("select id from transactions where description = ?").param(description).query(Long.class).single();
+        var assignment = categories.assignment(id);
+        return (assignment.has() ? assignment.categoryName() : "-") + "|" + assignment.how();
     }
 
     // ----- fixed costs matched after an import (issue #63)
@@ -719,5 +785,52 @@ class CsvImportServiceTest {
         }
         String everything = log.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
         assertThat(everything).doesNotContain("Corner Grocery", "Example Landlord", "NL10SHOP", "NL80SHOP", "1,234.56", "123,45", "REF-00", "Rent");
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Test
+    void importsOfBothSidesOfAMoveBetweenOwnAccountsMakeItATransferAndTheSameFilesAgainChangeNothing() {
+        Account savings = accounts.addCsv("Imported savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        byte[] out = text("date,amount,name,iban,description\n2026-06-14,-100.00,Sam Voorbeeld,NL24XMPL0000000002,Move\n"
+                + "2026-06-15,-12.34,Corner Grocery,NL10SHOP0000000101,Weekly shop\n");
+        byte[] in = text("date,amount,name,iban,description\n2026-06-15,100.00,Sam Voorbeeld,,Move\n");
+
+        importing.importFile(csv.id(), out, CsvDetector.detect(out));
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single())
+                .as("the payment out is a transfer without a pair until the other side is there").isEqualTo(1);
+        importing.importFile(savings.id(), in, CsvDetector.detect(in));
+
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1 and transfer_with is not null").query(Integer.class).single())
+                .isEqualTo(2);
+        assertThat(jdbc.sql("select is_transfer from transactions where description = 'Weekly shop'").query(Integer.class).single()).isZero();
+
+        importing.importFile(csv.id(), out, CsvDetector.detect(out), true);
+        importing.importFile(savings.id(), in, CsvDetector.detect(in), true);
+
+        assertThat(jdbc.sql("select count(*) from transactions").query(Integer.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1 and transfer_with is not null").query(Integer.class).single())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aMoveMarkedAsATransferByHandStaysOneAfterTheSameFileIsImportedAgain() {
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL80SHOP0000000102,Energy June\n");
+        importDetected(bytes);
+        long id = jdbc.sql("select id from transactions").query(Long.class).single();
+        transfers.markTransfer(id);
+
+        importDetectedConfirmed(bytes);
+
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(id).query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transfer_choice").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void aFailureWhileRecognisingTransfersDoesNotFailTheImport() {
+        jdbc.sql("alter table transfer_choice rename to transfer_choice_gone").update();
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL10SHOP0000000101,Energy June\n");
+
+        assertThat(importDetected(bytes).added()).isEqualTo(1);
     }
 }

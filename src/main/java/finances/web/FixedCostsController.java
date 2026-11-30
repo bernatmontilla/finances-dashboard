@@ -8,6 +8,7 @@ import finances.accounts.FixedCost;
 import finances.accounts.FixedCostException;
 import finances.accounts.FixedCostFlag;
 import finances.accounts.FixedCostProposal;
+import finances.accounts.FixedCostProposalCharge;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.FixedCostSummary;
@@ -79,7 +80,9 @@ class FixedCostsController {
             }
         }
         model.addAttribute("groups", groups);
-        model.addAttribute("proposals", proposals.proposals().stream().map(FixedCostViews::proposalRow).toList());
+        Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
+        model.addAttribute("proposals", proposals.proposals().stream()
+                .map(p -> FixedCostViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(FixedCostViews::rejectionRow).toList());
         return "fixed-costs";
     }
@@ -95,7 +98,8 @@ class FixedCostsController {
                 FixedCostProposal p = open.get();
                 return form(model, null, p.name(), p.scope().code(), AccountsController.plainAmount(p.amount()), p.rhythm().code(),
                         p.firstDue().toString(), p.counterpartyName() == null ? "" : p.counterpartyName(),
-                        p.counterpartyIban() == null ? "" : p.counterpartyIban(), "");
+                        p.counterpartyIban() == null ? "" : p.counterpartyIban(),
+                        proposals.proposedAccount(proposal).map(Object::toString).orElse(""));
             }
             return refused(response, model, new FixedCostException(FixedCostException.Reason.PROPOSAL_NOT_OPEN),
                     form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", ""));

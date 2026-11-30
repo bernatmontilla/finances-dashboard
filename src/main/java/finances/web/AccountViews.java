@@ -58,6 +58,16 @@ final class AccountViews {
         public boolean hasNote() {
             return noteKey != null;
         }
+
+        /** The note that says where the age comes from (the bank gave none): it belongs with the age, not beside the amount. */
+        public boolean hasAgeNote() {
+            return "bank.balance.note.fetched".equals(noteKey);
+        }
+
+        /** The note that qualifies the amount itself (not the booked balance): always visible next to it. */
+        public boolean hasTypeNote() {
+            return noteKey != null && !hasAgeNote();
+        }
     }
 
     /**

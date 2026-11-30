@@ -1,0 +1,136 @@
+package finances.backup;
+
+import finances.accounts.Account;
+import finances.accounts.AccountService;
+import finances.accounts.AccountSummary;
+import finances.accounts.Transaction;
+import finances.accounts.TransactionFilter;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionService.ExportCursor;
+import finances.accounts.Transfer;
+import finances.accounts.TransferService;
+import finances.categories.Assignment;
+import finances.categories.CategoryService;
+import finances.categories.Split;
+import finances.money.Money;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+
+/**
+ * The transactions the page lists for a filter, as a CSV stream (issue #103, {@code docs/contracts/transactions-csv.md}). One batch is read
+ * and written before the next is read, so a large export never sits in memory and no database connection waits on a slow browser. Nothing
+ * here is written to disk or to the log: the file only ever goes to the stream it is given (hard rules 10 and 11).
+ */
+@Service
+public class TransactionExport {
+
+    /** The column names, in order. The format is a public interface: columns are only ever added at the end. */
+    public static final List<String> COLUMNS = List.of("id", "booking_date", "value_date", "account", "scope", "status", "amount",
+            "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
+            "delivered_counterparty", "delivered_description");
+
+    /** Rows per read. */
+    static final int BATCH = 200;
+
+    private static final boolean[] NUMERIC = numeric();
+
+    private final TransactionService transactions;
+    private final CategoryService categories;
+    private final TransferService transfers;
+    private final AccountService accounts;
+
+    public TransactionExport(TransactionService transactions, CategoryService categories, TransferService transfers, AccountService accounts) {
+        this.transactions = transactions;
+        this.categories = categories;
+        this.transfers = transfers;
+        this.accounts = accounts;
+    }
+
+    /** Writes the file for the filter to {@code out} and flushes it; does not close {@code out}. */
+    public void write(TransactionFilter filter, OutputStream out) throws IOException {
+        Map<Long, String> scopes = new HashMap<>();
+        for (boolean archived : new boolean[] {false, true}) {
+            for (AccountSummary summary : accounts.list(archived)) {
+                Account account = summary.account();
+                scopes.put(account.id(), account.scope().code());
+            }
+        }
+        Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
+        CsvWriter csv = new CsvWriter(writer);
+        csv.writeByteOrderMark();
+        csv.record(COLUMNS);
+        ExportCursor after = null;
+        while (true) {
+            List<Transaction> batch = transactions.exportBatch(filter, after, BATCH);
+            if (batch.isEmpty()) {
+                break;
+            }
+            List<Long> ids = batch.stream().map(Transaction::id).toList();
+            Map<Long, Assignment> assignments = categories.assignments(ids);
+            Map<Long, Split> splits = categories.splits(ids);
+            Map<Long, Transfer> transferViews = transfers.transfers(ids);
+            for (Transaction t : batch) {
+                csv.record(row(t, scopes.get(t.accountId()), assignments.get(t.id()), splits.get(t.id()), transferViews.get(t.id())), NUMERIC);
+            }
+            writer.flush();
+            Transaction last = batch.get(batch.size() - 1);
+            after = new ExportCursor(last.bookingDate(), last.id());
+            if (batch.size() < BATCH) {
+                break;
+            }
+        }
+        writer.flush();
+    }
+
+    private static List<String> row(Transaction t, String scope, Assignment assignment, Split split, Transfer transfer) {
+        boolean isTransfer = transfer != null && transfer.isTransferKind();
+        String category = "";
+        if (!isTransfer && split == null && assignment != null && assignment.has()) {
+            category = assignment.categoryName();
+        }
+        String iban = t.cleanCounterpartyIban() != null ? t.cleanCounterpartyIban() : t.counterpartyIban();
+        List<String> row = new ArrayList<>(COLUMNS.size());
+        row.add(Long.toString(t.id()));
+        row.add(t.bookingDate().toString());
+        row.add(t.valueDate() == null ? "" : t.valueDate().toString());
+        row.add(t.accountName());
+        row.add(scope == null ? "" : scope);
+        row.add(t.pending() ? "pending" : "booked");
+        row.add(t.amount().plain());
+        row.add(Long.toString(t.amount().cents()));
+        row.add(t.amount().currency());
+        row.add(t.shownCounterparty());
+        row.add(iban);
+        row.add(t.shownDescription());
+        row.add(category);
+        row.add(split == null ? "" : parts(split));
+        row.add(isTransfer ? "yes" : "no");
+        row.add(t.note());
+        row.add(t.counterpartyName());
+        row.add(t.description());
+        return row;
+    }
+
+    private static String parts(Split split) {
+        return String.join("; ", split.parts().stream()
+                .map(p -> p.categoryName() + ": " + Money.eur(p.amountCents()).plain())
+                .toList());
+    }
+
+    /** Ids, dates, amounts and the cents are written as they are; everything else is text and guarded. */
+    private static boolean[] numeric() {
+        boolean[] numeric = new boolean[COLUMNS.size()];
+        for (String name : List.of("id", "booking_date", "value_date", "amount", "amount_cents")) {
+            numeric[COLUMNS.indexOf(name)] = true;
+        }
+        return numeric;
+    }
+}

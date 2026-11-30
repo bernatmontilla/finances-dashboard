@@ -1,18 +1,33 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<!-- The shared layout (issue #78): every page takes its head, its navigation and its footer from here. -->
+<head th:fragment="pageHead(title)">
   <meta charset="utf-8">
-  <title th:text="#{app.name}"></title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title th:replace="${title}"></title>
+  <link rel="stylesheet" th:href="@{/app.css}">
 </head>
 <body>
-  <nav th:fragment="nav" class="nav">
-    <a th:href="@{/}" th:text="#{nav.overview}"></a>
-    <a th:href="@{/accounts}" th:text="#{nav.accounts}"></a>
-    <a th:href="@{/transactions}" th:text="#{nav.transactions}"></a>
-    <a th:href="@{/reservations}" th:text="#{nav.reservations}"></a>
-    <a th:href="@{/fixed-costs}" th:text="#{nav.fixedCosts}"></a>
-    <a th:href="@{/settings}" th:text="#{nav.settings}"></a>
+
+  <!--
+    The navigation: plain links, no script. The current page carries aria-current and a visible mark (never colour alone). It wraps into
+    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, settings or null.
+  -->
+  <nav th:fragment="nav(current)" class="nav" th:aria-label="#{nav.label}">
+    <a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.overview}"></a>
+    <a th:href="@{/accounts}" th:attr="aria-current=${current == 'accounts'} ? 'page'" th:text="#{nav.accounts}"></a>
+    <a th:href="@{/transactions}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{nav.transactions}"></a>
+    <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.categories}"></a>
+    <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
+    <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
+    <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
+    <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
   </nav>
+
+  <footer th:fragment="footer" class="footer">
+    <p th:if="${version != null}" class="muted" th:text="#{overview.version(${version})}"></p>
+  </footer>
 
   <p th:fragment="error" th:if="${error != null}" class="error" role="alert" th:text="#{${error}}"></p>
 
@@ -21,9 +36,14 @@
     <span th:if="${view != null}">
       <strong th:if="${!debt}" class="amount" th:text="${view.amount}"></strong>
       <strong th:if="${debt}" class="amount owed" th:text="#{balance.owed(${view.amount})}"></strong>
-      <span class="muted" th:text="#{balance.asOf(${view.date})}"></span>
-      <span class="muted" th:text="#{${view.ageKey}(${view.ageArg})}"></span>
-      <span th:if="${view.hasNote()}" class="muted" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
+      <span th:if="${view.hasTypeNote()}" class="muted" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
+      <!-- The age as one short phrase; the date and where the age comes from open on tap or hover. -->
+      <details class="age muted" th:classappend="${view.hasAgeNote()} ? 'fetched'"
+               th:title="${view.hasAgeNote()} ? #{balance.asOf(${view.date})} + ', ' + #{${view.noteKey}(${view.noteArg})} : #{balance.asOf(${view.date})}">
+        <summary th:text="#{${view.ageKey}(${view.ageArg})}"></summary>
+        <span th:text="#{balance.asOf(${view.date})}"></span>
+        <span th:if="${view.hasAgeNote()}" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
+      </details>
     </span>
   </span>
 
@@ -50,11 +70,10 @@
         <span th:unless="${linked}" th:text="${headline.amount}"></span>
       </p>
       <p th:if="${headline.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
-      <p class="muted headline-age">
-        <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span>
+      <details class="age muted headline-age" th:title="#{balance.asOf(${headline.oldest.date})}">
+        <summary><span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
         <span th:text="#{balance.asOf(${headline.oldest.date})}"></span>
-        <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span>
-      </p>
+      </details>
       <details th:if="${headline.hasStale()}" class="stale headline-stale">
         <summary th:text="#{stale.mark}"></summary>
         <div>
@@ -80,12 +99,13 @@
     </th:block>
   </div>
 
+  <!-- When transactions were last delivered (issue #110): a short phrase that names what it dates; the date opens on tap or hover. -->
   <span th:fragment="delivered(view)" class="muted delivered">
     <span th:if="${view == null}" th:text="#{transactions.neverDelivered}"></span>
-    <th:block th:if="${view != null}">
+    <details th:if="${view != null}" class="age muted" th:title="#{transactions.delivered(${view.date})}">
+      <summary th:text="#{transactions.delivered.short(#{${view.ageKey}(${view.ageDays})})}"></summary>
       <span th:text="#{transactions.delivered(${view.date})}"></span>
-      <span th:text="#{${view.ageKey}(${view.ageDays})}"></span>
-    </th:block>
+    </details>
   </span>
 
   <!--
@@ -93,8 +113,32 @@
     the least current delivery of the accounts involved, and stale when one of them is.
   -->
   <div th:fragment="fixedBasis(basis)" class="muted fixed-basis">
-    <span th:text="#{fixedcosts.basis}"></span>
-    <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    <th:block th:if="${basis.delivery == null}">
+      <span th:text="#{fixedcosts.basis}"></span>
+      <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    </th:block>
+    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
+      <summary th:text="#{fixedcosts.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
+      <span th:text="#{fixedcosts.basis}"></span>
+      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
+    </details>
+    <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
+  </div>
+
+  <!--
+    What the income of a month rests on (issue #118, hard rule 9): received income is read from transactions, so it is as current as the
+    least current delivery of the private accounts, and stale when one of them is.
+  -->
+  <div th:fragment="incomeBasis(basis)" class="muted fixed-basis">
+    <th:block th:if="${basis.delivery == null}">
+      <span th:text="#{income.basis}"></span>
+      <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    </th:block>
+    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
+      <summary th:text="#{income.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
+      <span th:text="#{income.basis}"></span>
+      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
+    </details>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
   </div>
 
@@ -108,7 +152,7 @@
   </span>
 
   <!-- One fixed cost: what it is, where it stands this month (a word, never a colour alone) and what can be done with it. -->
-  <li th:fragment="fixedCost(row)">
+  <li th:fragment="fixedCost(row)" th:id="${'fixed-cost-' + row.id}">
     <strong class="fc-name" th:text="${row.name}"></strong>
     <span class="amount fc-amount" th:text="#{fixedcosts.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
     <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
@@ -174,11 +218,11 @@
     </span>
   </li>
 
-  <th:block th:fragment="transactions(view, showAccount, path)">
-    <p th:if="${view.empty and !view.hasPrevious}" th:text="#{transactions.none}"></p>
+  <th:block th:fragment="transactions(view, showAccount)">
+    <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
     <ul th:unless="${view.empty}" class="list transactions">
-      <li th:each="row : ${view.rows}">
+      <li th:each="row : ${view.rows}" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'">
         <span class="meta muted">
           <span th:text="${row.date}"></span>
           <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
@@ -186,18 +230,93 @@
           <span th:if="${row.noLongerReported}" class="pending" th:text="#{transactions.noLongerReported}"></span>
         </span>
         <span class="who">
-          <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
-          <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+          <a th:href="@{/transactions/{id}(id=${row.id})}">
+            <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
+            <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+          </a>
           <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
+          <span th:if="${row.hasTransfer()}" class="category transfer">
+            <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
+               th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>
+            <span th:unless="${row.transfer.hasOther()}" th:text="#{${row.transfer.key}}"></span>
+            <span th:if="${row.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+            <span th:if="${row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+          </span>
+          <span th:unless="${row.hasTransfer()}" class="category">
+            <th:block th:if="${row.category.bySplit()}">
+              <a th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}" th:text="#{transactions.split}"></a>
+              <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
+            </th:block>
+            <th:block th:unless="${row.category.bySplit()}">
+              <a th:if="${row.category.hasCategory()}" th:href="@{/transactions(category=${row.category.categoryId})}"
+                 th:text="${row.category.name}"></a>
+              <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
+              <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
+              <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
+            </th:block>
+          </span>
           <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+          <details th:if="${row.hasDelivered()}" class="as-delivered">
+            <summary th:text="#{transactions.asDelivered}"></summary>
+            <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
+            <span th:if="${row.hasDeliveredDescription()}" class="muted" th:text="${row.deliveredDescription}"></span>
+          </details>
         </span>
-        <span class="amount" th:text="${row.amount}"></span>
+        <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.amount}"></span>
       </li>
     </ul>
     <p th:if="${view.hasPrevious or view.hasNext}" class="pager">
-      <a th:if="${view.hasPrevious}" th:href="@{${path}(page=${view.previous})}" th:text="#{transactions.newer}"></a>
-      <a th:if="${view.hasNext}" th:href="@{${path}(page=${view.next})}" th:text="#{transactions.older}"></a>
+      <a th:if="${view.hasPrevious}" th:href="${view.newerHref}" th:text="#{transactions.newer}"></a>
+      <a th:if="${view.hasNext}" th:href="${view.olderHref}" th:text="#{transactions.older}"></a>
     </p>
   </th:block>
+
+  <!--
+    The rule offered after a hand choice (issue #92): prefilled and editable, with how many other transactions of the review inbox it would catch.
+    "Count again" comes first, so Enter in a field never saves. The category is shown, not edited. No script: both buttons post the same form.
+  -->
+  <section th:fragment="ruleOffer(offer)" class="offer" id="offer">
+    <h2 th:text="#{offer.title}"></h2>
+    <p th:text="#{offer.intro(${offer.categoryName})}"></p>
+    <p class="muted offer-source">
+      <span th:text="#{offer.source}"></span>
+      <span th:text="${offer.sourceDate}"></span>
+      <strong th:if="${offer.hasSourceCounterparty()}" th:text="${offer.sourceCounterparty}"></strong>
+      <strong th:unless="${offer.hasSourceCounterparty()}" th:text="#{transactions.noCounterparty}"></strong>
+      <span class="amount" th:text="${offer.sourceAmount}"></span>
+    </p>
+    <p th:if="${offer.hasError()}" class="error" role="alert" th:text="#{${offer.error}}"></p>
+    <form method="post" th:action="@{/review/rule}">
+      <input type="hidden" name="source" th:value="${offer.sourceId}">
+      <input type="hidden" name="category" th:value="${offer.category}">
+      <input type="hidden" name="page" th:value="${offer.page}">
+      <p>
+        <label for="offer-iban" th:text="#{rule.field.iban}"></label>
+        <input id="offer-iban" name="iban" type="text" autocomplete="off" th:value="${offer.iban}">
+      </p>
+      <p>
+        <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
+        <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}">
+        <span class="muted" th:text="#{offer.hint}"></span>
+      </p>
+      <p>
+        <label for="offer-direction" th:text="#{rule.field.direction}"></label>
+        <select id="offer-direction" name="direction">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:value="'in'" th:selected="${offer.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
+          <option th:value="'out'" th:selected="${offer.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
+        </select>
+      </p>
+      <p class="offer-count" th:if="${offer.hasCaught()}" th:text="#{offer.caught(${offer.caught})}"></p>
+      <p class="muted" th:if="${offer.hasOthers()}">
+        <span th:text="#{offer.others}"></span>
+        <span th:each="other : ${offer.others}" class="chip" th:text="${other}"></span>
+      </p>
+      <p class="actions">
+        <button type="submit" name="action" th:value="'check'" class="secondary" th:text="#{offer.check}"></button>
+        <button type="submit" name="action" th:value="'save'" th:text="#{offer.save}"></button>
+      </p>
+    </form>
+  </section>
 </body>
 </html>

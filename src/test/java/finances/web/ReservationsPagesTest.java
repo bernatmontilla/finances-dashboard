@@ -307,6 +307,18 @@ class ReservationsPagesTest {
     }
 
     @Test
+    void thePickerListsACardPaymentByItsCleanCounterparty() throws Exception {
+        long id = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(30_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(today().minusDays(1), null, -30_000, "EUR", null, null,
+                "BEA, Example Pay*Example Gym NR:XX123456, 01.01.26/12:00 Exampletown KAARTNUMMER: **1234", TransactionStatus.BOOKED, "REF-CARD", "raw")));
+
+        String page = get("/reservations/" + id + "/close").body();
+
+        assertThat(page).contains("Example Gym").doesNotContain("KAARTNUMMER").doesNotContain("NR:XX123456");
+    }
+
+    @Test
     void thePickerListsTheLikelyPaymentsFirstAndTheOwnerClosesAgainstOne() throws Exception {
         long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
         Account everyday = everyday();

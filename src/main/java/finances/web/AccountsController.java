@@ -7,7 +7,11 @@ import finances.accounts.BalanceEntry;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
+import finances.accounts.Transaction;
+import finances.accounts.TransactionPage;
 import finances.accounts.TransactionService;
+import finances.accounts.TransferService;
+import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.sync.BankStatus;
 import finances.sync.FreshnessService;
@@ -44,8 +48,13 @@ class AccountsController {
     private final TransactionService transactions;
     private final BankStatus bank;
     private final FreshnessService freshness;
+    private final CategoryService categories;
+    private final TransferService transfers;
 
-    AccountsController(AccountService accounts, TransactionService transactions, BankStatus bank, FreshnessService freshness) {
+    AccountsController(AccountService accounts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
+            CategoryService categories, TransferService transfers) {
+        this.categories = categories;
+        this.transfers = transfers;
         this.accounts = accounts;
         this.transactions = transactions;
         this.bank = bank;
@@ -189,8 +198,10 @@ class AccountsController {
 
     private String detailPage(Model model, Account account, String amount, String date, int page) {
         LocalDate today = accounts.today();
-        model.addAttribute("transactions", TransactionViews.page(transactions.forAccount(account.id(), page)));
-        model.addAttribute("transactionsPath", "/accounts/" + account.id());
+        TransactionPage found = transactions.forAccount(account.id(), page);
+        model.addAttribute("transactions", TransactionViews.page(found, "/accounts/" + account.id(),
+                categories.assignments(found.items().stream().map(Transaction::id).toList()),
+                transfers.transfers(found.items().stream().map(Transaction::id).toList())));
         model.addAttribute("delivery", transactions.lastDelivered(account.id())
                 .map(at -> AccountViews.delivery(at, transactions.zone(), today))
                 .orElse(null));

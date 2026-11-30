@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{split.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+    <h1 th:text="#{split.title}"></h1>
+    <p>
+      <strong th:if="${form.hasCounterparty()}" th:text="${form.counterparty}"></strong>
+      <strong th:unless="${form.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+      <span th:if="${form.hasDescription()}" class="muted" th:text="${form.description}"></span>
+    </p>
+    <p>
+      <span th:text="${form.date}"></span>
+      <span class="amount" th:classappend="${form.incoming} ? 'incoming'" th:text="${form.amount}"></span>
+    </p>
+    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}(${form.errorValue})}"></p>
+    <p th:unless="${form.canSplit}" class="error" role="alert" th:text="#{error.split.transaction_zero}"></p>
+
+    <th:block th:if="${form.canSplit}">
+      <p class="muted" th:text="#{split.intro}"></p>
+      <form method="post" th:action="@{/transactions/{id}/split(id=${form.id})}" class="split-form">
+        <ul class="list split">
+          <li th:each="row : ${form.rows}">
+            <label th:for="${'category-' + row.number}" th:text="#{split.field.category(${row.number})}"></label>
+            <select th:id="${'category-' + row.number}" name="category">
+              <option value="" th:text="#{transaction.category.placeholder}"></option>
+              <option th:each="o : ${row.options}" th:value="${o.id}" th:selected="${o.selected}"
+                      th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
+            </select>
+            <label th:for="${'amount-' + row.number}" th:text="#{split.field.amount(${row.number})}"></label>
+            <input th:id="${'amount-' + row.number}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.amount}">
+            <label th:for="${'note-' + row.number}" th:text="#{split.field.note(${row.number})}"></label>
+            <input th:id="${'note-' + row.number}" name="note" type="text" maxlength="200" autocomplete="off" th:value="${row.note}">
+          </li>
+        </ul>
+        <p class="muted" th:text="#{split.remainder}"></p>
+        <p class="actions">
+          <button type="submit" th:text="#{split.save}"></button>
+          <button th:if="${form.hasMore()}" type="submit" class="secondary" formmethod="get" name="rows" th:value="${form.nextRows}"
+                  th:formaction="@{/transactions/{id}/split(id=${form.id})}" th:text="#{split.more}"></button>
+          <a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{split.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <p th:unless="${form.canSplit}"><a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{split.cancel}"></a></p>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

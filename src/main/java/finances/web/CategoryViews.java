@@ -1,0 +1,497 @@
+package finances.web;
+
+import finances.accounts.Account;
+import finances.accounts.AccountException;
+import finances.accounts.Scope;
+import finances.accounts.Transaction;
+import finances.accounts.TransactionFilter;
+import finances.categories.ApplyPreview;
+import finances.categories.Assignment;
+import finances.categories.Category;
+import finances.categories.CategoryException;
+import finances.categories.CategoryRule;
+import finances.categories.CategoryService;
+import finances.categories.RuleOffer;
+import finances.categories.Split;
+import finances.categories.SplitParts;
+import finances.money.Money;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * What the categories and rules pages show (issue #88): texts are message keys in the templates; the rule's own texts are data and
+ * are only ever shown, never put into a key. A page never decides which rule matches or what a number is.
+ */
+final class CategoryViews {
+
+    private CategoryViews() {
+    }
+
+    /** The message key that says why a category or rule action was refused. */
+    static String errorKey(CategoryException e) {
+        String field = e.field() == null ? "" : "." + e.field();
+        return switch (e.reason()) {
+            case IN_USE -> "error.category.in_use";
+            case NAME_REQUIRED -> "error.category.name_required";
+            case NAME_TOO_LONG -> "error.category.name_too_long";
+            case NAME_TAKEN -> "error.category.name_taken";
+            case ARCHIVED -> "error.category.archived";
+            case SCOPE_CONFLICT -> "error.category.scope_conflict" + (field.equals(".account") || field.equals(".scope") ? field : "");
+            case SAME_CATEGORY -> "error.category.same_category";
+            case NO_MATCH_FIELD -> "error.rule.no_match_field";
+            case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : ".counterparty");
+            case TRANSFER -> "error.category.transfer";
+            case IBAN_INVALID -> "error.rule.iban_invalid";
+            case UNKNOWN_ACCOUNT -> "error.rule.unknown_account";
+            case UNKNOWN_CATEGORY -> "error.rule.unknown_category";
+            case NOT_FOUND -> "error.category.not_found";
+            case TOO_BROAD -> "error.rule.too_broad";
+            case NOT_MATCHING_SOURCE -> "error.rule.not_matching_source";
+            case NOT_SKIPPABLE -> "error.review.not_skippable";
+            case SPLIT_TOO_FEW -> "error.split.too_few";
+            case SPLIT_TOO_MANY -> "error.split.too_many";
+            case SPLIT_NEGATIVE_AMOUNT -> "error.split.negative_amount";
+            case SPLIT_AMOUNT_INVALID -> "error.split.amount_invalid";
+            case SPLIT_PART_ZERO -> "error.split.part_zero";
+            case SPLIT_AMOUNT_MISSING -> "error.split.amount_missing";
+            case SPLIT_REMAINDER_ZERO -> "error.split.remainder_zero";
+            case SPLIT_REMAINDER_NEGATIVE -> "error.split.remainder_negative";
+            case SPLIT_SUM_SHORT -> "error.split.sum_short";
+            case SPLIT_SUM_OVER -> "error.split.sum_over";
+            case SPLIT_TRANSACTION_ZERO -> "error.split.transaction_zero";
+            case SPLIT_NOTE_TOO_LONG -> "error.split.note_too_long";
+        };
+    }
+
+    // ----- how a transaction got its category (lists and the transaction page)
+
+    /**
+     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code rule}, {@code split} or {@code none}, the end of a
+     * message key. A split has no category of its own (issue #99): {@code splitReview} says its amount changed since it was made.
+     */
+    record Label(Long categoryId, String name, boolean archived, String how, Long ruleId, boolean splitReview) {
+
+        public boolean bySplit() {
+            return "split".equals(how);
+        }
+
+        public boolean hasCategory() {
+            return name != null;
+        }
+
+        public boolean byRule() {
+            return "rule".equals(how);
+        }
+
+        public boolean hasRule() {
+            return ruleId != null;
+        }
+
+        public String howKey() {
+            return "category.how." + how;
+        }
+    }
+
+    static Label label(Assignment assignment) {
+        if (assignment != null && assignment.isSplit()) {
+            return new Label(null, null, false, "split", null, assignment.splitNeedsReview());
+        }
+        if (assignment == null || !assignment.has()) {
+            return new Label(null, null, false, "none", null, false);
+        }
+        return new Label(assignment.categoryId(), assignment.categoryName(), assignment.archived(), assignment.how() == Assignment.How.HAND ? "hand" : "rule",
+                assignment.ruleId(), false);
+    }
+
+    // ----- a rule, in words
+
+    /** One piece of a rule's summary: a message key and its value, like the chips of the transaction filters. */
+    record Part(String key, String value) {
+    }
+
+    /** The parts of a rule in words, in the order they are tried: what it matches, then what narrows it. */
+    static List<Part> parts(CategoryRule rule, Function<Long, String> accountName) {
+        List<Part> parts = new ArrayList<>();
+        if (rule.counterparty() != null) {
+            parts.add(new Part("rule.part.counterparty", rule.counterparty()));
+        }
+        if (rule.counterpartyIban() != null) {
+            parts.add(new Part("rule.part.iban", rule.counterpartyIban()));
+        }
+        if (rule.descriptionWords() != null) {
+            parts.add(new Part("rule.part.words", rule.descriptionWords()));
+        }
+        if (rule.accountId() != null) {
+            parts.add(new Part("rule.part.account", accountName.apply(rule.accountId())));
+        }
+        if (rule.scope() != null) {
+            parts.add(new Part("rule.part.scope." + rule.scope().code(), ""));
+        }
+        if (rule.direction() != null) {
+            parts.add(new Part("rule.part." + (rule.direction() == TransactionFilter.Direction.IN ? "in" : "out"), ""));
+        }
+        return parts;
+    }
+
+    // ----- the categories page
+
+    record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, long bySplit,
+            boolean canDelete, boolean canArchive) {
+
+        public boolean hasRules() {
+            return rules > 0;
+        }
+
+        public boolean hasSplits() {
+            return bySplit > 0;
+        }
+    }
+
+    static List<CategoryRow> categoryRows(List<Category> categories, CategoryService service) {
+        return categories.stream().map(c -> {
+            CategoryService.Usage usage = service.usage(c.id());
+            return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
+                    usage.bySplit(), usage.unused(), usage.rules() == 0);
+        }).toList();
+    }
+
+    /** The message key of a category's scope: private, business or both. */
+    static String scopeKey(Scope scope) {
+        return scope == null ? "category.scope.both" : "scope." + scope.code();
+    }
+
+    // ----- the choice of a category (the transaction page, the filter, a rule)
+
+    record Option(long id, String name, boolean archived, boolean selected) {
+    }
+
+    /** The categories a transaction of this account scope can be given by hand: active ones that fit, and the current one even if archived. */
+    static List<Option> optionsFor(List<Category> categories, Scope accountScope, Long current) {
+        return categories.stream()
+                .filter(c -> c.appliesTo(accountScope) && (!c.archived() || (current != null && c.id() == current)))
+                .map(c -> new Option(c.id(), c.name(), c.archived(), current != null && c.id() == current))
+                .toList();
+    }
+
+    /** Every category, archived ones marked: for the filter of the transactions page, which also lists history. */
+    static List<Option> filterOptions(List<Category> categories, String selected) {
+        return categories.stream().map(c -> new Option(c.id(), c.name(), c.archived(), String.valueOf(c.id()).equals(selected))).toList();
+    }
+
+    /** The categories a rule can set: active ones. */
+    static List<Option> ruleOptions(List<Category> categories, String selected) {
+        return categories.stream().filter(c -> !c.archived())
+                .map(c -> new Option(c.id(), c.name(), false, String.valueOf(c.id()).equals(selected))).toList();
+    }
+
+    // ----- the rules page
+
+    record RuleRow(long id, int number, List<Part> parts, String categoryName, boolean first, boolean last) {
+    }
+
+    static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName) {
+        List<RuleRow> rows = new ArrayList<>();
+        for (int i = 0; i < rules.size(); i++) {
+            CategoryRule rule = rules.get(i);
+            rows.add(new RuleRow(rule.id(), i + 1, parts(rule, accountName), categoryNames.getOrDefault(rule.categoryId(), ""), i == 0,
+                    i == rules.size() - 1));
+        }
+        return rows;
+    }
+
+    static Map<Long, String> categoryNames(List<Category> categories) {
+        return categories.stream().collect(Collectors.toMap(Category::id, Category::name));
+    }
+
+    static Function<Long, String> accountNames(List<Account> accounts) {
+        Map<Long, String> names = accounts.stream().collect(Collectors.toMap(Account::id, Account::name));
+        return id -> names.getOrDefault(id, "#" + id);
+    }
+
+    // ----- the form of a rule
+
+    /** What the rule form posted, as typed (stripped, never null): it goes back into the form when something is refused. */
+    record RuleForm(String counterparty, String iban, String words, String account, String scope, String direction, String category) {
+
+        static final RuleForm EMPTY = new RuleForm("", "", "", "", "", "", "");
+
+        RuleForm {
+            counterparty = tidy(counterparty);
+            iban = tidy(iban);
+            words = tidy(words);
+            account = tidy(account);
+            scope = tidy(scope);
+            direction = tidy(direction);
+            category = tidy(category);
+        }
+
+        static RuleForm of(CategoryRule rule) {
+            return new RuleForm(rule.counterparty() == null ? "" : rule.counterparty(), rule.counterpartyIban() == null ? "" : rule.counterpartyIban(),
+                    rule.descriptionWords() == null ? "" : rule.descriptionWords(), rule.accountId() == null ? "" : String.valueOf(rule.accountId()),
+                    rule.scope() == null ? "" : rule.scope().code(),
+                    rule.direction() == null ? "" : rule.direction() == TransactionFilter.Direction.IN ? "in" : "out",
+                    String.valueOf(rule.categoryId()));
+        }
+
+        private static String tidy(String text) {
+            return text == null ? "" : text.strip();
+        }
+    }
+
+    /** The rule read from the form, or the message key of what could not be read. */
+    record ParsedRule(CategoryService.RuleInput input, String error) {
+
+        boolean valid() {
+            return error == null;
+        }
+    }
+
+    static ParsedRule parseRule(RuleForm form) {
+        Long account = null;
+        if (!form.account().isEmpty()) {
+            try {
+                account = Long.parseLong(form.account());
+            } catch (NumberFormatException e) {
+                return new ParsedRule(null, "error.rule.unknown_account");
+            }
+        }
+        Scope scope = null;
+        if (!form.scope().isEmpty()) {
+            try {
+                scope = Scope.parse(form.scope());
+            } catch (AccountException e) {
+                return new ParsedRule(null, "error.category.scope_conflict.scope");
+            }
+        }
+        TransactionFilter.Direction direction = null;
+        if (form.direction().equals("in")) {
+            direction = TransactionFilter.Direction.IN;
+        } else if (form.direction().equals("out")) {
+            direction = TransactionFilter.Direction.OUT;
+        } else if (!form.direction().isEmpty()) {
+            return new ParsedRule(null, "error.rule.direction");
+        }
+        long category;
+        try {
+            category = Long.parseLong(form.category());
+        } catch (NumberFormatException e) {
+            return new ParsedRule(null, "error.rule.unknown_category");
+        }
+        return new ParsedRule(new CategoryService.RuleInput(form.counterparty(), form.iban(), form.words(), account, scope, direction, category), null);
+    }
+
+    // ----- the review inbox and the rule offered after a correction (issue #92)
+
+    /** One transaction of the review inbox: what to recognise it by, and the categories it can be given (active ones that fit its account). */
+    record InboxRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming,
+            List<Option> options) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope) {
+        return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null));
+    }
+
+    /**
+     * The offered rule as the form shows it: the transaction it comes from, the values as typed (the form is built from them again when something
+     * is refused), what it would catch ({@code caught} is null when that could not be counted) and the message key of why it was refused.
+     */
+    record OfferView(long sourceId, String sourceDate, String sourceCounterparty, String sourceAmount, String counterparty, String iban,
+            String direction, String category, String categoryName, Long caught, List<String> others, int page, String error) {
+
+        public boolean hasSourceCounterparty() {
+            return sourceCounterparty != null && !sourceCounterparty.isBlank();
+        }
+
+        public boolean hasCaught() {
+            return caught != null;
+        }
+
+        public boolean hasOthers() {
+            return !others.isEmpty();
+        }
+
+        public boolean hasError() {
+            return error != null;
+        }
+    }
+
+    /** The form of an offered rule: the IBAN or the counterparty, the direction and the category, nothing else. */
+    static RuleForm offerForm(RuleOffer offer) {
+        return new RuleForm(offer.counterparty(), offer.iban(), "", "", "",
+                offer.direction() == null ? "" : offer.direction() == TransactionFilter.Direction.IN ? "in" : "out", String.valueOf(offer.categoryId()));
+    }
+
+    /** The offer for these values: counted, or with the reason it was refused and no count. Reads only. */
+    static OfferView offer(CategoryService service, Transaction source, RuleForm form, int page) {
+        ParsedRule parsed = parseRule(form);
+        if (!parsed.valid()) {
+            return offerView(service, source, form, null, parsed.error(), page);
+        }
+        try {
+            return offerView(service, source, form, service.countCaught(parsed.input(), source.id()), null, page);
+        } catch (CategoryException e) {
+            return offerView(service, source, form, null, errorKey(e), page);
+        }
+    }
+
+    /** The same offer with the reason a save was refused. */
+    static OfferView offerRefused(CategoryService service, Transaction source, RuleForm form, int page, String error) {
+        return offerView(service, source, form, null, error, page);
+    }
+
+    private static OfferView offerView(CategoryService service, Transaction source, RuleForm form, CategoryService.Caught caught, String error,
+            int page) {
+        String name = "";
+        for (Category category : service.categories()) {
+            if (String.valueOf(category.id()).equals(form.category())) {
+                name = category.name();
+            }
+        }
+        return new OfferView(source.id(), source.bookingDate().toString(), source.shownCounterparty(), source.amount().format(), form.counterparty(),
+                form.iban(), form.direction(), form.category(), name, caught == null ? null : caught.count(),
+                caught == null ? List.of() : caught.counterparties(), page, error);
+    }
+
+    // ----- splitting a transaction (issue #99)
+
+    /** The most rows the form shows and the fewest: parts are 2 to 10, and the form always offers one more than there are parts. */
+    static final int MIN_ROWS = 3;
+
+    /** One part of a split as the transaction page shows it. */
+    record PartView(long categoryId, String name, boolean archived, String amount, boolean incoming, String note) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+    }
+
+    /** The split of a transaction as its page shows it: the parts and, when its amount changed, what it was made for and what it is now. */
+    record SplitView(List<PartView> parts, boolean needsReview, String madeFor, String now) {
+    }
+
+    static SplitView splitView(Split split) {
+        List<PartView> parts = split.parts().stream()
+                .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), Money.eur(p.amountCents()).format(),
+                        TransactionViews.isIncoming(Money.eur(p.amountCents())), p.note()))
+                .toList();
+        return new SplitView(parts, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format());
+    }
+
+    /** One row of the split form: what was typed (or the part it comes from) and the categories it can be given. */
+    record SplitRow(int number, String amount, String note, List<Option> options) {
+    }
+
+    /**
+     * The split form. {@code error} is the message key of why a save was refused and {@code errorValue} the formatted difference it names (empty
+     * when it names none). {@code nextRows} is the row count of the "More parts" link, or 0 when ten rows are shown.
+     */
+    record SplitForm(long id, String date, String counterparty, String description, String amount, boolean incoming, boolean canSplit,
+            boolean existing, List<SplitRow> rows, int nextRows, String error, String errorValue) {
+
+        public boolean hasError() {
+            return error != null;
+        }
+
+        public boolean hasMore() {
+            return nextRows > 0;
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null;
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    /** What a form typed, as lists that go with each other by position; a list that is shorter counts as empty text. */
+    record Typed(List<String> category, List<String> amount, List<String> note) {
+
+        static final Typed NONE = new Typed(List.of(), List.of(), List.of());
+
+        Typed {
+            category = category == null ? List.of() : category;
+            amount = amount == null ? List.of() : amount;
+            note = note == null ? List.of() : note;
+        }
+
+        int size() {
+            return Math.max(category.size(), Math.max(amount.size(), note.size()));
+        }
+
+        private static String at(List<String> list, int i) {
+            return i < list.size() && list.get(i) != null ? list.get(i) : "";
+        }
+
+        List<SplitParts.Row> rows() {
+            List<SplitParts.Row> rows = new ArrayList<>();
+            for (int i = 0; i < size(); i++) {
+                rows.add(new SplitParts.Row(at(category, i), at(amount, i), at(note, i)));
+            }
+            return rows;
+        }
+    }
+
+    /** An amount as typed into the form: the size in cents as {@code 12.34}, no sign, no grouping, never a double. */
+    static String plain(long cents) {
+        long size = Math.abs(cents);
+        long fraction = size % 100;
+        return (size / 100) + "." + (fraction < 10 ? "0" : "") + fraction;
+    }
+
+    /**
+     * The form for a transaction. What was typed is shown when there is any; else the parts of its split; else empty rows. The rows shown are
+     * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
+     */
+    static SplitForm splitForm(Transaction t, Scope accountScope, List<Category> categories, Split split, Typed typed, int wanted, String error,
+            String errorValue) {
+        List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : split.parts().stream()
+                .map(p -> new SplitParts.Row(String.valueOf(p.categoryId()), plain(p.amountCents()), p.note() == null ? "" : p.note())).toList();
+        int shown = Math.min(SplitParts.MAX_PARTS, Math.max(Math.max(MIN_ROWS, wanted), split != null && typed.size() == 0 ? rows.size() + 1 : rows.size()));
+        List<SplitRow> out = new ArrayList<>();
+        for (int i = 0; i < shown; i++) {
+            SplitParts.Row row = i < rows.size() ? rows.get(i) : new SplitParts.Row("", "", "");
+            Long current = null;
+            try {
+                current = row.category().isEmpty() ? null : Long.parseLong(row.category());
+            } catch (NumberFormatException e) {
+                current = null;
+            }
+            out.add(new SplitRow(i + 1, row.amount(), row.note(), optionsFor(categories, accountScope, current)));
+        }
+        return new SplitForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,
+                errorValue);
+    }
+
+    // ----- applying the rules
+
+    record PreviewView(long added, long changed, long removed, long otherRule, long keptByHand, long total, String fingerprint) {
+
+        public boolean hasChanges() {
+            return total > 0;
+        }
+
+        public boolean hasKept() {
+            return keptByHand > 0;
+        }
+    }
+
+    static PreviewView preview(ApplyPreview preview) {
+        return new PreviewView(preview.added(), preview.changed(), preview.removed(), preview.otherRule(), preview.keptByHand(), preview.total(),
+                preview.fingerprint());
+    }
+}

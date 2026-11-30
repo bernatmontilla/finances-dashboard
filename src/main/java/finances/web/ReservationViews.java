@@ -86,13 +86,13 @@ final class ReservationViews {
         String difference = closed.difference().isZero() ? null : closed.difference().isNegative()
                 ? closed.difference().negate().format() : closed.difference().format();
         return new ClosedRow(r.id(), r.name(), r.amount().format(), r.dueDate().toString(), closedOn, r.yearly(),
-                new Payment(closed.paid().format(), payment.bookingDate().toString(), payment.accountName(), payment.counterpartyName()),
+                new Payment(closed.paid().format(), payment.bookingDate().toString(), payment.accountName(), payment.shownCounterparty()),
                 key, difference);
     }
 
     static CandidateRow candidateRow(PaymentCandidate candidate) {
         var t = candidate.transaction();
-        return new CandidateRow(t.id(), t.bookingDate().toString(), t.accountName(), t.counterpartyName(), t.description(),
+        return new CandidateRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
                 t.amount().negate().format(), candidate.likely());
     }
 

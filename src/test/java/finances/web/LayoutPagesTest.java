@@ -1,0 +1,148 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/** The shared layout (issue #78): navigation, footer, the order of the overview and the short age phrase. Fictional data only. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class LayoutPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
+    private static final Pattern CURRENT = Pattern.compile("<a href=\"([^\"]*)\" aria-current=\"page\">([^<]*)</a>");
+
+    @DynamicPropertySource
+    static void dataFolder(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-layout");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Accept", "text/html").build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static int count(String text, String part) {
+        return text.split(Pattern.quote(part), -1).length - 1;
+    }
+
+    @Test
+    void theNavigationMarksTheCurrentPageOnceAndOnlyThat() throws Exception {
+        String accounts = get("/accounts").body();
+        assertThat(count(accounts, "aria-current=\"page\"")).isEqualTo(1);
+        Matcher current = CURRENT.matcher(accounts);
+        assertThat(current.find()).isTrue();
+        assertThat(current.group(1)).isEqualTo("/accounts");
+        assertThat(current.group(2)).isEqualTo("Accounts");
+    }
+
+    @Test
+    void aFormAndTheBuildUpMarkTheSectionTheyBelongTo() throws Exception {
+        Matcher fixed = CURRENT.matcher(get("/fixed-costs/new").body());
+        assertThat(fixed.find()).isTrue();
+        assertThat(fixed.group(2)).isEqualTo("Fixed costs");
+        Matcher buildUp = CURRENT.matcher(get("/build-up/private").body());
+        assertThat(buildUp.find()).isTrue();
+        assertThat(buildUp.group(2)).isEqualTo("Overview");
+    }
+
+    @Test
+    void theNotFoundPageMarksNothingAndStillHasTheNavigationAndTheFooter() throws Exception {
+        HttpResponse<String> page = get("/no-such-page");
+
+        assertThat(page.statusCode()).isEqualTo(404);
+        assertThat(page.body()).doesNotContain("aria-current").contains("href=\"/accounts\"").containsPattern("Version \\d+\\.\\d+\\.\\d+");
+    }
+
+    @Test
+    void everyPageHasTheFooterWithTheVersion() throws Exception {
+        for (String path : new String[] {"/", "/accounts", "/transactions", "/reservations", "/fixed-costs", "/settings"}) {
+            String body = get(path).body();
+            assertThat(body).as(path).containsPattern("<footer class=\"footer\">\\s*<p class=\"muted\">Version \\d+\\.\\d+\\.\\d+");
+        }
+    }
+
+    @Test
+    void theOverviewReadsHeadlinesThenWhatNeedsAttentionThenTheAccountsAndTheVersionComesLast() throws Exception {
+        post("/accounts", Map.of("name", "Old Layout Account", "scope", "private", "kind", "current", "iban", "NL51XMPL0000000001"));
+        Matcher id = Pattern.compile("href=\"/accounts/(\\d+)\">Old Layout Account").matcher(get("/").body());
+        assertThat(id.find()).isTrue();
+        post("/accounts/" + id.group(1) + "/balances", Map.of("amount", "100.00", "date", LocalDate.now().minusDays(20).toString()));
+
+        String page = get("/").body();
+
+        int headlines = page.indexOf("id=\"headlines\"");
+        int attention = page.indexOf("id=\"attention\"");
+        int accounts = page.indexOf(">Accounts</h2>");
+        int row = page.indexOf(">Old Layout Account</a>", accounts);
+        assertThat(headlines).isPositive();
+        assertThat(attention).isGreaterThan(headlines);
+        assertThat(accounts).isGreaterThan(attention);
+        assertThat(row).isGreaterThan(accounts);
+        assertThat(page.indexOf("Version ")).isGreaterThan(row);
+        assertThat(page).doesNotContain(">Overview</h2>");
+    }
+
+    @Test
+    void anAgeIsOnePhraseAndItsDateOpensOnTapOrHover() throws Exception {
+        post("/accounts", Map.of("name", "Phrase Account", "scope", "private", "kind", "current", "iban", "NL24XMPL0000000002"));
+        Matcher id = Pattern.compile("href=\"/accounts/(\\d+)\">Phrase Account").matcher(get("/").body());
+        assertThat(id.find()).isTrue();
+        String today = LocalDate.now().toString();
+        post("/accounts/" + id.group(1) + "/balances", Map.of("amount", "250.00", "date", today));
+
+        String page = get("/").body();
+        Matcher age = Pattern.compile("<details class=\"age muted\" title=\"as of " + today + "\">\\s*<summary>\\(today\\)</summary>\\s*<span>as of " + today
+                + "</span>").matcher(page);
+
+        assertThat(age.find()).as("the age as a summary with the date inside").isTrue();
+    }
+}

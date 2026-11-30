@@ -4,11 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostService;
+import finances.accounts.ReservationService;
+import finances.money.Money;
+import finances.money.Rhythm;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.stream.Collectors;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -26,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -65,6 +75,31 @@ class TransactionsPagesTest {
     @Autowired
     TransactionService transactions;
 
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    ReservationService reservations;
+
+    @Autowired
+    FixedCostService fixedCosts;
+
+    @Autowired
+    CategoryService categories;
+
+    private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long idOf(long account, String reference) {
+        return jdbc.sql("select id from transactions where account_id = ? and reference = ?").params(account, reference).query(Long.class).single();
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -80,7 +115,7 @@ class TransactionsPagesTest {
         long id = accounts.addManual("Quiet Account", Scope.PRIVATE, Kind.CURRENT, "").id();
 
         String page = get("/accounts/" + id).body();
-        assertThat(page).contains("No transactions yet.").contains("No transactions delivered yet");
+        assertThat(page).contains("No transactions yet.").contains("No transactions delivered yet").doesNotContain("<summary>Transactions (");
         assertThat(get("/accounts").body()).contains("No transactions delivered yet");
         assertThat(get("/transactions").statusCode()).isEqualTo(200);
     }
@@ -106,6 +141,69 @@ class TransactionsPagesTest {
         assertThat(page).containsOnlyOnce(">pending<");
         assertThat(page).contains("Transactions delivered " + today).contains("(today)");
         assertThat(get("/accounts").body()).contains("Transactions delivered " + today);
+        // The age is one short phrase that names what it dates; the date opens on tap or hover (issue #110).
+        assertThat(page).contains("<summary>Transactions (today)</summary>")
+                .contains("title=\"Transactions delivered " + today + "\"");
+        assertThat(get("/accounts").body()).contains("<summary>Transactions (today)</summary>");
+    }
+
+    @Test
+    void anIncomingRowIsMarkedAndKeepsItsFigureAndAnOutgoingOneKeepsItsMinus() throws Exception {
+        long id = accounts.addManual("Marked Account", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002").id();
+        LocalDate today = LocalDate.now();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(today.minusDays(2), -1234, "Corner Grocery", "Weekly groceries", "M1"),
+                booked(today.minusDays(1), 123456, "Example Client BV", "Invoice 8", "M2")));
+
+        String page = get("/accounts/" + id).body();
+
+        assertThat(page).containsOnlyOnce("<li class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
+        assertThat(page).contains(">€1,234.56<").contains(">-€12.34<");
+        String incoming = page.substring(page.indexOf("<li class=\"incoming\">"));
+        assertThat(incoming.substring(0, incoming.indexOf("</li>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
+    }
+
+    @Test
+    void aCardPaymentShowsItsMerchantAndOffersWhatTheBankDeliveredWhileACleanRowHasNoSuchSection() throws Exception {
+        long id = accounts.addManual("Card Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String card = "BEA, Example Pay*Corner Grocery NR:XX123456, 01.01.26/12:00 Exampletown KAARTNUMMER: **1234";
+        transactions.deliver(id, Source.CSV, List.of(
+                new DeliveredTransaction(LocalDate.of(2027, 5, 5), null, -1234, "EUR", null, null, card, TransactionStatus.BOOKED, "CARD-1", "raw"),
+                new DeliveredTransaction(LocalDate.of(2027, 5, 4), null, -2000, "EUR", "Example Energy", null, "Advance May", TransactionStatus.BOOKED,
+                        "PLAIN-1", "raw")));
+
+        for (String path : List.of("/transactions", "/accounts/" + id)) {
+            String page = get(path).body();
+            int cardRow = page.indexOf("Corner Grocery");
+            assertThat(cardRow).as(path).isPositive();
+            assertThat(page).doesNotContain("(no counterparty)");
+            assertThat(page).containsOnlyOnce("As delivered");
+            assertThat(page).contains("<details class=\"as-delivered\"");
+            assertThat(page.substring(page.indexOf("As delivered"))).contains("BEA, Example Pay*Corner Grocery NR:XX123456");
+            // The plain row sits after the card row and has no "As delivered" of its own.
+            assertThat(page.indexOf("Example Energy")).isGreaterThan(cardRow);
+            assertThat(page.indexOf("As delivered")).isLessThan(page.indexOf("Example Energy"));
+        }
+    }
+
+    @Test
+    void textThatDiffersOnlyInSpacesHasNoAsDeliveredSection() throws Exception {
+        long id = accounts.addManual("Spaces Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2027, 7, 7), -500, "Example  Gym", "Day   pass", "SPACES-1")));
+
+        assertThat(get("/accounts/" + id).body()).contains("Day pass").doesNotContain("As delivered");
+    }
+
+    @Test
+    void aRestoredOlderBackupShowsTheDeliveredTextUntilTheCleanFieldsAreDerived() throws Exception {
+        long id = accounts.addManual("Restored Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2027, 6, 6), -500, "Example Gym via Example Pay", "Membership Restored", "RESTORED-1")));
+        jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null where account_id = ?").param(id).update();
+
+        String page = get("/accounts/" + id).body();
+
+        assertThat(page).contains("Example Gym via Example Pay").contains("Membership Restored").doesNotContain("As delivered");
     }
 
     @Test
@@ -162,9 +260,531 @@ class TransactionsPagesTest {
     @Test
     void theTransactionsPagesFitAPhoneAndSupportDarkMode() throws Exception {
         long id = accounts.addManual("Phone Account Delta", Scope.PRIVATE, Kind.CURRENT, "").id();
-        for (String path : new String[] {"/transactions", "/accounts/" + id}) {
-            assertThat(get(path).body()).contains("name=\"viewport\"").contains("name=\"color-scheme\"");
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -1234, "Example Gym Phone", "Pass", "PHONE-1")));
+        long one = idOf(id, "PHONE-1");
+        for (String path : new String[] {"/transactions", "/accounts/" + id, "/transactions?account=" + id + "&from=2026-10-01", "/transactions/" + one}) {
+            assertThat(get(path).body()).as(path).contains("name=\"viewport\"").contains("name=\"color-scheme\"");
         }
-        assertThat(get("/app.css").body()).contains("prefers-color-scheme: dark").contains(".transactions");
+        String css = get("/app.css").body();
+        assertThat(css).contains("prefers-color-scheme: dark").contains(".transactions").contains("details.filters").contains("dl.fields")
+                .contains("@media (max-width: 30rem)").contains("overflow-wrap");
+    }
+
+    // ----- search, filters, totals (issue #84)
+
+    @Test
+    void searchingNarrowsTheListShowsTheTotalsAndSaysWhichFiltersTheyCover() throws Exception {
+        long one = accounts.addManual("Search Account Alpha", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long two = accounts.addManual("Search Account Beta", Scope.BUSINESS, Kind.CURRENT, "").id();
+        transactions.deliver(one, Source.CSV, List.of(
+                booked(LocalDate.of(2026, 10, 5), -1234, "Quokka Grocery", "Weekly Quokka shop", "SQ1"),
+                booked(LocalDate.of(2026, 10, 6), 10000, "Quokka Client BV", "Quokka invoice", "SQ2"),
+                booked(LocalDate.of(2026, 11, 6), -500, "Quokka Grocery", "Quokka in November", "SQ3"),
+                booked(LocalDate.of(2026, 10, 7), -999, "Example Telecom", "Phone line", "SQ4")));
+        transactions.deliver(two, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 8), -2000, "Quokka Supplies", "Quokka business", "SQ5")));
+
+        String page = get("/transactions?q=QUOKKA&account=" + one + "&from=2026-10-01&to=2026-10-31").body();
+
+        assertThat(page).contains("Weekly Quokka shop").contains("Quokka invoice")
+                .doesNotContain("Quokka in November").doesNotContain("Phone line").doesNotContain("Quokka business");
+        assertThat(page).contains("2 transactions").contains("In: €100.00").contains("Out: -€12.34");
+        assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("from 2026-10-01").contains("to 2026-10-31");
+        assertThat(page).contains("Clear filters").contains("href=\"/transactions\"");
+        assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\" open=\"open\"");
+        assertThat(page).contains("This month").contains("Last month").contains("This year").doesNotContain("<script");
+    }
+
+    @Test
+    void withoutFiltersThePageSaysSoAndTheOtherFiltersAreFolded() throws Exception {
+        String page = get("/transactions").body();
+
+        assertThat(page).contains("All transactions, no filter.").contains("<details class=\"filters\">").doesNotContain("open=\"open\"");
+        assertThat(get("/transactions?q=only+the+search").body()).contains("<details class=\"filters\">").doesNotContain("open=\"open\"");
+    }
+
+    @Test
+    void pendingTransactionsAreCountedButNotAdded() throws Exception {
+        long id = accounts.addManual("Pending Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.of(2026, 9, 1), -2500, "Narwhal Shop", "Narwhal paid", "PN1"),
+                new DeliveredTransaction(LocalDate.of(2026, 9, 2), null, -1000, "EUR", "Narwhal Shop", null, "Narwhal waiting",
+                        TransactionStatus.PENDING, null, "raw")));
+
+        String page = get("/transactions?q=narwhal").body();
+
+        assertThat(page).contains("2 transactions").contains("1 pending, not in the sums").contains("Out: -€25.00");
+    }
+
+    @Test
+    void aFilteredPagerKeepsEveryFilterInItsLinks() throws Exception {
+        long id = accounts.addManual("Paged Filter Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i <= TransactionService.PAGE_SIZE; i++) {
+            many.add(booked(LocalDate.of(2026, 1, 1).plusDays(i), -100, "Platypus Shop", "Platypus item " + i, "PF-" + i));
+        }
+        transactions.deliver(id, Source.CSV, many);
+
+        String first = get("/transactions?q=platypus&account=" + id).body();
+        assertThat(first).contains("51 transactions").contains("Older transactions")
+                .contains("href=\"/transactions?q=platypus&amp;account=" + id + "&amp;page=1\"").doesNotContain("Platypus item 0<");
+
+        String second = get("/transactions?q=platypus&account=" + id + "&page=1").body();
+        assertThat(second).contains("Platypus item 0<").contains("Newer transactions")
+                .contains("href=\"/transactions?q=platypus&amp;account=" + id + "\"");
+    }
+
+    @Test
+    void aFilterThatCannotBeReadShowsItsErrorAndNeitherListNorTotals() throws Exception {
+        for (String query : List.of("from=2026-13-01", "min=abc", "from=2026-10-31&to=2026-10-01", "min=50&max=10", "scope=other",
+                "direction=sideways", "account=abc", "max=-3")) {
+            HttpResponse<String> response = get("/transactions?" + query);
+            String page = response.body();
+            assertThat(response.statusCode()).as(query).isEqualTo(200);
+            assertThat(page).as(query).contains("role=\"alert\"").doesNotContain("In: ").doesNotContain("class=\"list transactions\"");
+        }
+        assertThat(get("/transactions?from=2026-13-01").body()).contains("From: this is not a date.");
+        assertThat(get("/transactions?min=abc").body()).contains("Smallest amount: this is not an amount.");
+        assertThat(get("/transactions?min=50&max=10").body()).contains("The smallest amount is larger than the largest.");
+        assertThat(get("/transactions?from=2026-10-31&to=2026-10-01").body()).contains("From is after To");
+        assertThat(get("/transactions?scope=other").body()).contains("Scope: choose private or business.");
+    }
+
+    @Test
+    void anUnknownAccountMatchesNothingAndAHugeSearchIsCut() throws Exception {
+        assertThat(get("/transactions?account=999999").body()).contains("0 transactions").contains("No transactions match these filters.").doesNotContain("No transactions yet.");
+        assertThat(get("/transactions?q=" + "x".repeat(5000)).statusCode()).isEqualTo(200);
+    }
+
+    // ----- one transaction and its note (issue #84)
+
+    @Test
+    void aTransactionHasItsOwnPageWithEveryFieldTheRawRecordAndAnEmptyNote() throws Exception {
+        long account = accounts.addManual("Detail Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 4), -4321, "EUR",
+                "Example Gym Detail", "NL53SHOP0000000103", "Membership August", TransactionStatus.BOOKED, "DETAIL-1", "raw record DETAIL-1")));
+        long id = idOf(account, "DETAIL-1");
+
+        String page = get("/transactions/" + id).body();
+
+        assertThat(page).contains("Example Gym Detail").contains("Membership August").contains("-€43.21").contains("2026-08-03").contains("2026-08-04")
+                .contains("Detail Account").contains("DETAIL-1").contains("NL53SHOP0000000103").contains("CSV import")
+                .contains("raw record DETAIL-1").contains("<details class=\"raw\"").contains("First seen").contains("Last seen");
+        assertThat(page).doesNotContain("Linked to").doesNotContain("Remove note").doesNotContain("<script");
+        assertThat(page).contains("action=\"/transactions/" + id + "/note\"").contains("maxlength=\"1000\"");
+        assertThat(get("/transactions").body()).as("the list links to it").contains("href=\"/transactions/" + id + "\"");
+        assertThat(get("/transactions/99999999").statusCode()).isEqualTo(404);
+        assertThat(post("/transactions/99999999/note", Map.of("note", "x")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aNoteIsAddedChangedAndRemovedOnThePageAndTheListShowsIt() throws Exception {
+        long account = accounts.addManual("Note Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(booked(LocalDate.of(2026, 8, 3), -1000, "Example Gym Note", "Pass", "NOTE-1")));
+        long id = idOf(account, "NOTE-1");
+
+        HttpResponse<String> saved = post("/transactions/" + id + "/note", Map.of("note", "For the birthday"));
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/transactions/" + id);
+        assertThat(get("/transactions/" + id).body()).contains("For the birthday").contains("Remove note");
+        assertThat(get("/transactions?q=Example+Gym+Note").body()).contains("For the birthday");
+
+        post("/transactions/" + id + "/note", Map.of("note", "Changed my mind"));
+        assertThat(get("/transactions/" + id).body()).contains("Changed my mind").doesNotContain("For the birthday");
+
+        assertThat(post("/transactions/" + id + "/note", Map.of("note", "")).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + id).body()).doesNotContain("Changed my mind").doesNotContain("Remove note");
+        assertThat(transactions.get(id).note()).isNull();
+    }
+
+    @Test
+    void aNoteThatIsTooLongIsRefusedWithTheTextKeptAndTheOldNoteUnchanged() throws Exception {
+        long account = accounts.addManual("Long Note Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(booked(LocalDate.of(2026, 8, 3), -1000, "Example Gym Long", "Pass", "LONG-1")));
+        long id = idOf(account, "LONG-1");
+        transactions.setNote(id, "Keep me");
+        String tooLong = "n".repeat(1001);
+
+        HttpResponse<String> refused = post("/transactions/" + id + "/note", Map.of("note", tooLong));
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("A note is at most 1000 characters. Nothing was saved.").contains(tooLong);
+        assertThat(transactions.get(id).note()).isEqualTo("Keep me");
+        assertThat(post("/transactions/" + id + "/note", Map.of("note", "n".repeat(1000))).statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void aNoteSurvivesTheNextDeliveryOfTheSameTransaction() throws Exception {
+        long account = accounts.addManual("Survive Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(booked(LocalDate.of(2026, 8, 3), -1000, "Example Gym Survive", "Pass", "SURV-1")));
+        long id = idOf(account, "SURV-1");
+        post("/transactions/" + id + "/note", Map.of("note", "Mine"));
+
+        transactions.deliver(account, Source.CSV, List.of(booked(LocalDate.of(2026, 8, 3), -1000, "Example Gym Survive", "Pass, edited by the bank", "SURV-1")));
+
+        assertThat(get("/transactions/" + id).body()).contains("Mine").contains("Pass, edited by the bank");
+    }
+
+    @Test
+    void theTransactionPageLinksTheClosedReservationAndTheMatchedFixedCostAndOnlyThose() throws Exception {
+        long account = accounts.addManual("Links Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        LocalDate today = accounts.today();
+        transactions.deliver(account, Source.CSV, List.of(
+                booked(today, -4000, "Example Insurance Links", "Premium", "LINK-R"),
+                new DeliveredTransaction(today, null, -10000, "EUR", "Example Landlord Links", "NL80SHOP0000000102", "Rent", TransactionStatus.BOOKED,
+                        "LINK-F", "raw"),
+                booked(today, -300, "Example Gym Links", "Nothing linked", "LINK-N")));
+        long reservationTransaction = idOf(account, "LINK-R");
+        long reservationId = reservations.create("Links insurance premium", Scope.PRIVATE, Money.eur(4000), today.plusDays(3), false, null).id();
+        reservations.close(reservationId, reservationTransaction);
+        long fixedCostId = fixedCosts.create("Links rent", Scope.PRIVATE, Money.eur(10000), Rhythm.MONTHLY, today, "Example Landlord Links",
+                "NL80SHOP0000000102", null).id();
+        fixedCosts.matchPayments();
+
+        String reserved = get("/transactions/" + reservationTransaction).body();
+        assertThat(reserved).contains("Linked to").contains("Closed reservation: Links insurance premium")
+                .contains("href=\"/reservations#reservation-" + reservationId + "\"").doesNotContain("Matched to fixed cost");
+        String matched = get("/transactions/" + idOf(account, "LINK-F")).body();
+        assertThat(matched).contains("Matched to fixed cost Links rent, month " + today.toString().substring(0, 7))
+                .contains("href=\"/fixed-costs#fixed-cost-" + fixedCostId + "\"").doesNotContain("Closed reservation");
+        assertThat(get("/transactions/" + idOf(account, "LINK-N")).body()).doesNotContain("Linked to");
+
+        assertThat(get("/reservations").body()).contains("id=\"reservation-" + reservationId + "\"");
+        assertThat(get("/fixed-costs").body()).contains("id=\"fixed-cost-" + fixedCostId + "\"");
+    }
+
+    @Test
+    void theArchivedAccountsAreInTheAccountChoiceMarkedAsArchived() throws Exception {
+        long id = accounts.addManual("Old Savings Choice", Scope.PRIVATE, Kind.SAVINGS, "").id();
+        accounts.archive(id);
+
+        assertThat(get("/transactions").body()).contains("Old Savings Choice (archived)");
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    @Autowired
+    finances.accounts.TransferService transfers;
+
+    @Test
+    void aMoveBetweenOwnAccountsShowsAsATransferOnBothSidesCanBeFreedAndGivenBackToTheDashboard() throws Exception {
+        long current = accounts.addManual("Move Current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000091").id();
+        long savings = accounts.addManual("Move Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000092").id();
+        transactions.deliver(current, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 8, 3), null, -10000, "EUR",
+                "Sam Voorbeeld", "NL24XMPL0000000092", "Move to savings", TransactionStatus.BOOKED, "MOVE-OUT", "raw"),
+                booked(LocalDate.of(2026, 8, 4), -1234, "Example Move Shop", "Plain payment", "MOVE-SHOP")));
+        transactions.deliver(savings, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 8, 4), null, 10000, "EUR", "Sam Voorbeeld",
+                null, "Move from current", TransactionStatus.BOOKED, "MOVE-IN", "raw")));
+        transfers.recognise();
+        long out = idOf(current, "MOVE-OUT");
+        long in = idOf(savings, "MOVE-IN");
+        long shop = idOf(current, "MOVE-SHOP");
+
+        String list = get("/transactions?account=" + current).body();
+        assertThat(list).contains("Transfer to Move Savings").contains("href=\"/transactions/" + in + "\"").contains("Plain payment");
+        assertThat(get("/accounts/" + savings).body()).contains("Transfer from Move Current");
+        String totals = get("/transactions?account=" + current + "&from=2026-08-01&to=2026-08-31").body();
+        assertThat(totals).contains("Out: -€12.34").contains("1 transfer, not in the sums");
+        assertThat(get("/transactions?account=" + current + "&category=transfers").body()).contains("Move to savings")
+                .doesNotContain("Plain payment").doesNotContain("In: €");
+        assertThat(get("/transactions?account=" + current + "&category=none").body()).contains("Plain payment").doesNotContain("Move to savings");
+        String detail = get("/transactions/" + out).body();
+        assertThat(detail).contains("Not a transfer").contains("/transactions/" + out + "/transfer/not").doesNotContain("Choose the category yourself")
+                .doesNotContain("Let the dashboard decide");
+
+        assertThat(post("/transactions/" + out + "/transfer/not", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions?account=" + current).body()).doesNotContain("Transfer to Move Savings");
+        String freed = get("/transactions/" + in).body();
+        assertThat(freed).contains("You said this is not a transfer.").contains("Let the dashboard decide").contains("Choose the category yourself");
+
+        assertThat(post("/transactions/" + in + "/transfer/undo", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions?account=" + current).body()).contains("Transfer to Move Savings");
+        assertThat(get("/transactions/" + shop).body()).contains("Mark as transfer").contains("/transactions/" + shop + "/transfer\"");
+        assertThat(post("/transactions/" + shop + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + shop).body()).contains("Transfer, own account").contains("by hand").contains("Let the dashboard decide");
+        HttpResponse<String> again = post("/transactions/" + shop + "/transfer", Map.of());
+        assertThat(again.statusCode()).isEqualTo(200);
+        assertThat(again.body()).contains("This is already a transfer. Nothing was saved.");
+        assertThat(post("/transactions/" + shop + "/category", Map.of("category", "1")).body())
+                .contains("A transfer between your own accounts has no category. Nothing was saved.");
+        assertThat(post("/transactions/99999999/transfer", Map.of()).statusCode()).isEqualTo(404);
+        assertThat(post("/transactions/99999999/transfer/not", Map.of()).statusCode()).isEqualTo(404);
+        assertThat(post("/transactions/99999999/transfer/undo", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    // ----- the rule offered after a hand choice and a transaction left out of the review inbox (issue #92)
+
+    private long categoryByName(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    private static DeliveredTransaction bookedWithout(String iban, long cents, String counterparty, String description, String reference) {
+        return new DeliveredTransaction(LocalDate.of(2026, 10, 10), null, cents, "EUR", counterparty, iban, description, TransactionStatus.BOOKED,
+                reference, "raw");
+    }
+
+    @Test
+    void afterAHandChoiceTheTransactionPageOffersAPrefilledRuleWithItsCountAndOnlyThen() throws Exception {
+        long account = accounts.addManual("Offer Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(
+                bookedWithout(null, -1234, "Offer Shop", "first", "OF-1"),
+                bookedWithout(null, -500, "Offer Shop", "second", "OF-2"),
+                bookedWithout("NL10SHOP0000000101", -700, "Offer Energy", "third", "OF-3")));
+        categories.categoriseNew();
+        long first = idOf(account, "OF-1");
+        long groceries = categoryByName("Groceries");
+
+        HttpResponse<String> chosen = post("/transactions/" + first + "/category", Map.of("category", String.valueOf(groceries)));
+        assertThat(chosen.statusCode()).isEqualTo(302);
+        assertThat(chosen.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + first + "?offer=1#category");
+
+        String page = get("/transactions/" + first + "?offer=1").body();
+        assertThat(page).contains("Remember this as a rule?").contains("the category Groceries").contains("value=\"Offer Shop\"")
+                .contains("It would also catch 1 other transaction in the review inbox").contains("value=\"check\"").contains("value=\"save\"")
+                .contains("action=\"/review/rule\"");
+        assertThat(get("/transactions/" + first).body()).doesNotContain("Remember this as a rule?");
+
+        long third = idOf(account, "OF-3");
+        categories.setHand(third, categoryByName("Energy"));
+        assertThat(get("/transactions/" + third + "?offer=1").body()).contains("value=\"NL10SHOP0000000101\"").contains("name=\"direction\"")
+                .contains("<option value=\"out\" selected=\"selected\"");
+        long second = idOf(account, "OF-2");
+        assertThat(get("/transactions/" + second + "?offer=1").body()).doesNotContain("Remember this as a rule?");
+    }
+
+    @Test
+    void aTransactionLeftOutOfTheReviewInboxShowsItAndCanBePutBack() throws Exception {
+        long account = accounts.addManual("Left Out Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -1234, "Leftout Shop", "left out", "LO-1")));
+        long id = idOf(account, "LO-1");
+        assertThat(get("/transactions/" + id).body()).doesNotContain("Left out of the review inbox");
+
+        categories.skip(id);
+
+        assertThat(get("/transactions/" + id).body()).contains("Left out of the review inbox").contains("Put back in the review inbox")
+                .contains("action=\"/transactions/" + id + "/skip/remove\"");
+        HttpResponse<String> back = post("/transactions/" + id + "/skip/remove", Map.of());
+        assertThat(back.statusCode()).isEqualTo(302);
+        assertThat(categories.skipped(id)).isFalse();
+        assertThat(get("/transactions/" + id).body()).doesNotContain("Left out of the review inbox");
+        assertThat(post("/transactions/999999/skip/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    // ----- splitting a transaction over several categories (issue #99)
+
+    /** Posts a form whose fields repeat, as the rows of the split form do: pairs of name and value. */
+    private HttpResponse<String> postPairs(String path, String... pairs) throws Exception {
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < pairs.length; i += 2) {
+            body.append(body.isEmpty() ? "" : "&").append(URLEncoder.encode(pairs[i], StandardCharsets.UTF_8)).append('=')
+                    .append(URLEncoder.encode(pairs[i + 1], StandardCharsets.UTF_8));
+        }
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long splitAccount;
+
+    private long groceryPayment(String reference) {
+        splitAccount = accounts.addManual("Split Account " + reference, Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(splitAccount, Source.CSV, List.of(bookedWithout(null, -10000, "Corner Grocery", "Big shop " + reference, reference)));
+        return idOf(splitAccount, reference);
+    }
+
+    private HttpResponse<String> postSplit(long id, String firstAmount, String secondAmount) throws Exception {
+        return postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Groceries")), "amount", firstAmount, "note", "food",
+                "category", String.valueOf(categoryByName("Shopping")), "amount", secondAmount, "note", "",
+                "category", String.valueOf(categoryByName("Eating out")), "amount", "", "note", "",
+                "category", "", "amount", "", "note", "");
+    }
+
+    @Test
+    void theSplitFormShowsThreeRowsAndMorePartsAddsOneUpToTen() throws Exception {
+        long id = groceryPayment("SP-1");
+
+        String page = get("/transactions/" + id + "/split").body();
+
+        assertThat(page).contains("Split this transaction").contains("name=\"viewport\"").contains("action=\"/transactions/" + id + "/split\"");
+        assertThat(page.split("name=\"amount\"", -1)).hasSize(4);
+        assertThat(get("/transactions/" + id + "/split?rows=4").body().split("name=\"amount\"", -1)).hasSize(5);
+        assertThat(get("/transactions/" + id + "/split?rows=99").body().split("name=\"amount\"", -1)).hasSize(11);
+        assertThat(get("/transactions/" + id + "/split?rows=-4").body().split("name=\"amount\"", -1)).hasSize(4);
+        assertThat(page).contains("formmethod=\"get\"").contains("More parts");
+        assertThat(get("/transactions/999999/split").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theMorePartsButtonKeepsWhatWasTypedAndAddsARow() throws Exception {
+        long id = groceryPayment("SP-2");
+
+        String page = get("/transactions/" + id + "/split?rows=4&category=" + categoryByName("Groceries") + "&amount=12.34&note=bread&category=&amount=&note=")
+                .body();
+
+        assertThat(page).contains("value=\"12.34\"").contains("value=\"bread\"");
+        assertThat(page.split("name=\"amount\"", -1)).hasSize(5);
+    }
+
+    @Test
+    void aSplitIsSavedAndShownOnThePageInTheListAndInEachCategoryTotal() throws Exception {
+        long id = groceryPayment("SP-3");
+
+        HttpResponse<String> saved = postSplit(id, "60.00", "30.00");
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + id + "#split");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("-€60.00").contains("-€30.00").contains("-€10.00").contains("food").contains("Edit split")
+                .contains("Remove split").contains("action=\"/transactions/" + id + "/split/remove\"");
+        assertThat(page).doesNotContain("was made for");
+        String list = get("/accounts/" + splitAccount).body();
+        assertThat(list).contains(">Split<").doesNotContain("check split").contains("-€100.00");
+        String groceries = get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Groceries")).body();
+        assertThat(groceries).contains("Big shop SP-3").contains("Out: -€60.00");
+        assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Shopping")).body()).contains("Out: -€30.00");
+        assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Eating out")).body()).contains("Out: -€10.00");
+        assertThat(get("/transactions?category=none&account=" + splitAccount).body()).doesNotContain("Big shop SP-3");
+        assertThat(get("/transactions?account=" + splitAccount).body()).contains("Big shop SP-3").contains("-€100.00");
+    }
+
+    @Test
+    void aRefusedSplitShowsTheFormAgainWithWhatWasTypedTheDifferenceAndStoresNothing() throws Exception {
+        long id = groceryPayment("SP-4");
+
+        HttpResponse<String> refused = postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Groceries")), "amount", "60.00", "note", "keep me",
+                "category", String.valueOf(categoryByName("Shopping")), "amount", "39.99", "note", "",
+                "category", "", "amount", "", "note", "");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("role=\"alert\"").contains("€0.01").contains("value=\"60.00\"").contains("value=\"keep me\"")
+                .contains("Nothing was saved");
+        assertThat(categories.split(id)).isEmpty();
+        HttpResponse<String> minus = postSplit(id, "-60.00", "40.00");
+        assertThat(minus.statusCode()).isEqualTo(200);
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(postSplit(999999, "60.00", "40.00").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aSplitIsEditedWithItsPartsPrefilledAndRemovedWhichBringsBackTheEarlierCategory() throws Exception {
+        long id = groceryPayment("SP-5");
+        categories.setHand(id, categoryByName("Energy"));
+        postSplit(id, "60.00", "30.00");
+
+        String edit = get("/transactions/" + id + "/split").body();
+        assertThat(edit).contains("value=\"60.00\"").contains("value=\"30.00\"").contains("value=\"10.00\"");
+        assertThat(edit.split("name=\"amount\"", -1)).hasSize(5);
+        assertThat(postSplit(id, "70.00", "20.00").statusCode()).isEqualTo(302);
+        assertThat(categories.split(id).orElseThrow().parts()).hasSize(3);
+
+        HttpResponse<String> removed = post("/transactions/" + id + "/split/remove", Map.of());
+
+        assertThat(removed.statusCode()).isEqualTo(302);
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(get("/transactions/" + id).body()).contains("Energy").contains("Split this transaction").doesNotContain("Remove split");
+        assertThat(post("/transactions/999999/split/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void whenTheAmountChangesTheListAndThePageSayCheckSplitUntilItIsSavedAgain() throws Exception {
+        long id = groceryPayment("SP-6");
+        postSplit(id, "60.00", "30.00");
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(id).update();
+
+        assertThat(get("/accounts/" + splitAccount).body()).contains("check split");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("was made for").contains("-€100.00").contains("-€100.50");
+
+        assertThat(postSplit(id, "60.00", "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/accounts/" + splitAccount).body()).doesNotContain("check split");
+        assertThat(get("/transactions/" + id).body()).doesNotContain("was made for");
+    }
+
+    @Test
+    void aTransactionOfZeroOffersNoSplitForm() throws Exception {
+        long account = accounts.addManual("Zero Split Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, 0, "Example Gym", "free", "SP-0")));
+        long id = idOf(account, "SP-0");
+
+        String page = get("/transactions/" + id + "/split").body();
+
+        assertThat(page).contains("cannot be split").doesNotContain("name=\"amount\"");
+    }
+
+    @Test
+    void theSplitPageFitsAPhoneAndSupportsDarkMode() throws Exception {
+        long id = groceryPayment("SP-7");
+
+        assertThat(get("/transactions/" + id + "/split").body()).contains("name=\"color-scheme\"").contains("class=\"split");
+        assertThat(get("/app.css").body()).contains(".split");
+    }
+
+    // ----- the CSV export (issue #103)
+
+    private HttpResponse<String> postExport(Map<String, String> form, String... headers) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/transactions/export"))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body));
+        if (headers.length > 0) {
+            request.header(headers[0], headers[1]);
+        }
+        return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void twoExportRows() {
+        long id = accounts.addManual("Export Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.of(2026, 10, 3), -1234, "Corner Grocery", "Weekly groceries", "E1"),
+                booked(LocalDate.of(2026, 10, 4), -2000, "Example Gym", "Membership", "E2")));
+    }
+
+    @Test
+    void theExportIsACsvAttachmentOfOnlyTheRowsTheFilterListsAndIsNeverCached() throws Exception {
+        twoExportRows();
+
+        HttpResponse<String> response = postExport(Map.of("q", "Corner"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("text/csv;charset=UTF-8");
+        assertThat(response.headers().firstValue("Content-Disposition")).hasValue("attachment; filename=\"transactions-" + accounts.today() + ".csv\"");
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(response.body()).contains("Corner Grocery").contains("-12.34,-1234,EUR").doesNotContain("Example Gym");
+    }
+
+    @Test
+    void anExportWithAFilterThatCannotBeReadWritesNoFileAndSendsYouBackToThePage() throws Exception {
+        twoExportRows();
+
+        HttpResponse<String> response = postExport(Map.of("from", "2026-13-01"));
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location").orElse("")).endsWith("/transactions?from=2026-13-01");
+        assertThat(response.headers().firstValue("Content-Type").orElse("")).doesNotContain("csv");
+    }
+
+    @Test
+    void aPageOfAnotherSiteCannotStartAnExportAndAGetDoesNotReturnACsv() throws Exception {
+        twoExportRows();
+
+        assertThat(postExport(Map.of(), "Sec-Fetch-Site", "cross-site").statusCode()).isEqualTo(403);
+        HttpResponse<String> get = get("/transactions/export");
+        assertThat(get.headers().firstValue("Content-Type").orElse("")).doesNotContain("csv");
+        assertThat(get.body()).doesNotContain("booking_date");
+    }
+
+    @Test
+    void thePageOffersTheExportWithTheTypedFilterAndNotWhenTheFilterIsInvalid() throws Exception {
+        String valid = get("/transactions?q=Corner&account=&from=2026-10-01").body();
+        String invalid = get("/transactions?from=2026-13-01").body();
+
+        assertThat(valid).contains("Export to CSV").contains("action=\"/transactions/export\"")
+                .contains("name=\"q\" value=\"Corner\"").contains("name=\"from\" value=\"2026-10-01\"");
+        assertThat(invalid).doesNotContain("Export to CSV");
     }
 }

@@ -75,7 +75,12 @@ issues are rough requests: intake specs each one against the code when its turn 
 
 Acceptance:
 - [ ] Private expenses from the bookkeeping tool appear as transactions, can be categorised, and
+<<<<<<< HEAD
       count as private spending without changing a headline number.
+=======
+      count as private spending without changing a headline number. They go stale with the source,
+      and an answer that would remove all or many of them waits for the owner's confirmation.
+>>>>>>> origin/main
 - [ ] The monthly subsidy and allowance are proposed as income sources; an irregular one takes an
       expected amount per month; each month shows expected against received.
 - [ ] A budget on a category shows spent, left and on-track during the month, with fixed costs

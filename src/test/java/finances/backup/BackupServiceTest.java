@@ -61,7 +61,10 @@ class BackupServiceTest {
         Path folder = folder("data");
         BackupFixtures original = BackupFixtures.open(folder).fill();
         String before = original.content();
-        assertThat(before).contains(BackupFixtures.NOTE).contains("Corner Grocery").contains("NL51XMPL0000000001");
+        assertThat(before).contains(BackupFixtures.NOTE).contains("Corner Grocery").contains("NL51XMPL0000000001")
+                .contains("counterparty=corner grocery").contains("transaction_category: {transaction_id=")
+                .contains("transaction_split: {transaction_id=").contains("note=Fruit and bread")
+                .contains("transfer_choice: {transaction_id=").contains("choice=not_transfer").contains("choice=transfer,");
         Path file = backup(folder, temp.resolve("backup.zip"));
         assertThat(file).exists();
 
@@ -113,7 +116,7 @@ class BackupServiceTest {
             assertThat(zip.stream().map(ZipEntry::getName).toList()).containsExactly("manifest.properties", "finances.db");
             String manifest = new String(zip.getInputStream(zip.getEntry("manifest.properties")).readAllBytes(), StandardCharsets.UTF_8);
             assertThat(manifest).contains("format=finances-backup").contains("formatVersion=1").contains("applicationVersion=1.2.3")
-                    .contains("schemaVersion=13").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
+                    .contains("schemaVersion=19").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
         }
         assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)).as("no secret in the file").doesNotContain("not-a-real-key");
         assertNothingStaged(folder);
@@ -733,6 +736,8 @@ class BackupServiceTest {
                 .anySatisfy(t -> assertThat(t.counterpartyName()).isEqualTo("Example Energy"));
         assertThat(restored.accounts.history(1)).extracting(b -> b.amount().cents()).containsExactly(100000L, 123456L);
         assertThat(restored.count("reservation")).as("an old backup holds no reservations").isZero();
+        assertThat(restored.count("transaction_split")).as("an old backup holds no splits").isZero();
+        assertThat(restored.count("transaction_split_part")).isZero();
     }
 
     @Test
@@ -802,6 +807,49 @@ class BackupServiceTest {
         assertThat(restored.count("account")).isEqualTo(1);
         assertThat(restored.count("fixed_cost")).isZero();
         assertThat(restored.count("fixed_cost_paid")).isZero();
+    }
+
+    @Test
+    void aVersionEighteenBackupRestoresAndMigratesWithNoIncomeSources() throws Exception {
+        Path old = folder("v18");
+        BackupFixtures older = BackupFixtures.openOlder(old, "18");
+        older.accounts.addManual("Everyday", finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT, "NL51XMPL0000000001");
+        Path file = backup(old, temp.resolve("v18.zip"));
+
+        Path fresh = folder("fresh18");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("18");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.count("account")).isEqualTo(1);
+        assertThat(restored.count("income_source")).isZero();
+        assertThat(restored.count("income_expected")).isZero();
+        assertThat(restored.count("income_choice")).isZero();
+    }
+
+    @Test
+    void incomeSourcesExpectedAmountsAndChoicesAreInTheBackupAndComeBack() throws Exception {
+        Path folder = folder("income");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into income_source (id, name, kind, created_at) values (1, 'Pay from Example Client BV', 'irregular', "
+                + "'2026-06-01T10:00:00Z')").update();
+        original.jdbc.sql("insert into income_expected (source_id, month, amount_cents, set_at) values (1, '2026-06', 123456, "
+                + "'2026-06-01T10:00:00Z')").update();
+        original.jdbc.sql("insert into income_choice (transaction_id, source_id, month, chosen_at) select id, 1, '2026-06', "
+                + "'2026-06-07T10:00:00Z' from transactions where description = 'Invoice 1'").update();
+        Path file = backup(folder, temp.resolve("income.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.count("income_source")).isEqualTo(1);
+        assertThat(restored.count("income_expected")).isEqualTo(1);
+        assertThat(restored.count("income_choice")).isEqualTo(1);
     }
 
     /** Run once to (re)create the stored fixture: {@code ./mvnw test -Dtest=BackupServiceTest -Dfinances.writeBackupFixture=src/test/fixtures/backup/format-N.zip}. */

@@ -386,6 +386,58 @@ class BankSyncTest {
     // ----- sync
 
     @Test
+    void aSyncDerivesTheCleanFieldsOfRowsThatHaveNone() {
+        linkBothAsNewAccounts();
+        h.bank.forget();
+        nextDay();
+        h.jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null").update();
+
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.count("select count(*) from transactions where clean_version is null")).isZero();
+    }
+
+    @Test
+    void aSyncCategorisesTheNewRowsByTheRulesAndALaterSyncKeepsWhatTheOwnerChose() {
+        long energy = h.categories.categories().stream().filter(c -> c.name().equals("Energy")).findFirst().orElseThrow().id();
+        long eatingOut = h.categories.categories().stream().filter(c -> c.name().equals("Eating out")).findFirst().orElseThrow().id();
+        h.categories.addRule(new finances.categories.CategoryService.RuleInput("example energy", null, null, null, null, null, energy));
+        linkBothAsNewAccounts();
+        long id = h.jdbc.sql("select id from transactions where reference = 'E-0002'").query(Long.class).single();
+
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Energy");
+        assertThat(h.categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.RULE);
+        h.categories.setHand(id, eatingOut);
+        h.bank.forget();
+        nextDay();
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Eating out");
+        assertThat(h.categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(h.count("select count(*) from transactions where rules_checked = 0")).isZero();
+    }
+
+    @Test
+    void aFailureOfTheCategoryRulesDoesNotFailTheSyncAndLogsOnlyTheClass() {
+        linkBothAsNewAccounts();
+        h.jdbc.sql("update transactions set rules_checked = 0").update();
+        h.jdbc.sql("alter table category_rule rename to category_rule_gone").update();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        Logger logger = (Logger) LoggerFactory.getLogger(BankSyncService.class);
+        logger.addAppender(logs);
+        try {
+            nextDay();
+            assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+        } finally {
+            logger.detachAppender(logs);
+        }
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).anyMatch(m -> m.startsWith("Categorising transactions failed: "))
+                .noneMatch(m -> m.contains("Example") || m.contains("NL80") || m.contains("100"));
+    }
+
+    @Test
     void aSecondSyncAddsNothingAndStartsAtTheLastSuccessMinusTheOverlap() {
         linkBothAsNewAccounts();
         int transactionsBefore = h.count("select count(*) from transactions");
@@ -840,5 +892,58 @@ class BankSyncTest {
                 .doesNotContain("12.34").doesNotContain("12,34").doesNotContain("1234.56").doesNotContain("1,234.56").doesNotContain("123456")
                 .doesNotContain("192.0.2.10").doesNotContain("Fictional Browser")
                 .doesNotContain("ZmljdGlvbmFs").doesNotContain("fictional-code");
+    }
+
+    // ----- transfers between own accounts (issue #96)
+
+    private void insertStored(long account, String day, long cents, String iban, String key) {
+        h.jdbc.sql("insert into transactions (account_id, booking_date, amount_cents, counterparty_iban, status, source, fingerprint, occurrence, raw, "
+                + "first_seen_at, last_seen_at) values (?, ?, ?, ?, 'booked', 'bank', ?, 1, 'raw line', '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z')")
+                .params(account, day, cents, iban, key).update();
+    }
+
+    @Test
+    void aSyncRecognisesTheTransfersBetweenTheOwnAccountsAndAFailureDoesNotFailItAndLogsOnlyTheClass() {
+        linkBothAsNewAccounts();
+        insertStored(everyday(), "2026-11-10", -12300, "NL24XMPL0000000002", "t-out");
+        insertStored(savings(), "2026-11-11", 12300, null, "t-in");
+        h.bank.forget();
+        nextDay();
+
+        assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+
+        assertThat(h.count("select count(*) from transactions where is_transfer = 1 and transfer_with is not null")).isEqualTo(2);
+
+        h.jdbc.sql("alter table transfer_choice rename to transfer_choice_gone").update();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        Logger logger = (Logger) LoggerFactory.getLogger(BankSyncService.class);
+        logger.addAppender(logs);
+        try {
+            h.bank.forget();
+            nextDay();
+            assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+        } finally {
+            logger.detachAppender(logs);
+        }
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).anyMatch(m -> m.startsWith("Recognising transfers failed: "))
+                .noneMatch(m -> m.contains("NL24") || m.contains("123"));
+    }
+
+    @Test
+    void aSyncKeepsWhatTheOwnerDecidedAboutATransfer() {
+        linkBothAsNewAccounts();
+        insertStored(everyday(), "2026-11-10", -12300, "NL24XMPL0000000002", "t-out");
+        insertStored(savings(), "2026-11-11", 12300, null, "t-in");
+        h.transfers.recognise();
+        long out = h.jdbc.sql("select id from transactions where fingerprint = 't-out'").query(Long.class).single();
+        h.transfers.markNotTransfer(out);
+        h.bank.forget();
+        nextDay();
+
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.count("select count(*) from transactions where fingerprint in ('t-out', 't-in') and is_transfer = 1")).isZero();
+        assertThat(h.count("select count(*) from transfer_choice")).isEqualTo(2);
     }
 }

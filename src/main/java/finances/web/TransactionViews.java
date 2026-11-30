@@ -1,8 +1,28 @@
 package finances.web;
 
+import finances.accounts.Account;
+import finances.accounts.AccountException;
+import finances.accounts.MatchedFixedCost;
+import finances.accounts.Reservation;
+import finances.accounts.Scope;
 import finances.accounts.Transaction;
+import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionPage;
+import finances.accounts.TransactionTotals;
+import finances.accounts.Transfer;
+import finances.categories.Assignment;
+import finances.money.AmountFormatException;
+import finances.money.Money;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * What a page shows of transactions: amounts formatted by {@code Money}, the texts are message
@@ -13,8 +33,37 @@ final class TransactionViews {
     private TransactionViews() {
     }
 
+    /**
+     * A transaction as listed: the clean counterparty and description (issue #81), and, apart from them, what the bank delivered.
+     * {@code deliveredCounterparty} and {@code deliveredDescription} are only shown (under "As delivered") when they differ.
+     */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
-            String amount, boolean pending, boolean noLongerReported, String note) {
+            String amount, boolean incoming, boolean pending, boolean noLongerReported, String note,
+            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer) {
+
+        /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
+        public boolean hasTransfer() {
+            return transfer != null;
+        }
+
+        /** The bank's text differs from the clean text shown, so it is offered under "As delivered". */
+        public boolean hasDelivered() {
+            return !Objects.equals(collapse(deliveredCounterparty), collapse(counterparty))
+                    || !collapse(deliveredDescription).equals(collapse(description));
+        }
+
+        /** Spaces do not count as a difference: the browser shows them collapsed anyway. */
+        private static String collapse(String text) {
+            return text == null ? null : text.strip().replaceAll("\\s+", " ");
+        }
+
+        public boolean hasDeliveredCounterparty() {
+            return deliveredCounterparty != null;
+        }
+
+        public boolean hasDeliveredDescription() {
+            return !deliveredDescription.isEmpty();
+        }
 
         public boolean hasCounterparty() {
             return counterparty != null;
@@ -29,7 +78,8 @@ final class TransactionViews {
         }
     }
 
-    record PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, int previous, int next) {
+    /** The links of the pager are ready-made, with the filters in them (issue #84). */
+    record PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, String newerHref, String olderHref, boolean filtered) {
 
         public boolean isEmpty() {
             return rows.isEmpty();
@@ -45,13 +95,412 @@ final class TransactionViews {
         }
     }
 
-    static Row row(Transaction t) {
-        return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.counterpartyName(),
-                t.description(), t.amount().format(), t.pending(), t.noLongerReported(), t.note());
+    /** Money coming in: above zero. The template never compares amounts, so the sign is decided here. */
+    static boolean isIncoming(Money amount) {
+        return !amount.isNegative() && !amount.isZero();
     }
 
-    static PageView page(TransactionPage page) {
-        return new PageView(page.items().stream().map(TransactionViews::row).toList(), page.page(), page.hasPrevious(),
-                page.hasNext(), page.page() - 1, page.page() + 1);
+    /**
+     * What a transfer (issue #96) says about a transaction: a message key, the other account when paired, and where the other side is.
+     * {@code notTransfer} is the owner's "this is not a transfer", shown on the page of the transaction only.
+     */
+    record TransferView(String key, String account, Long otherId, boolean byHand, boolean crossesScope, boolean notTransfer) {
+
+        public boolean hasAccount() {
+            return account != null;
+        }
+
+        public boolean hasOther() {
+            return otherId != null;
+        }
+    }
+
+    /** How a transfer is shown, or null for a transaction that is none (and for the owner's "not a transfer" when {@code onlyTransfers}). */
+    static TransferView transferView(Transfer transfer, boolean incoming, boolean onlyTransfers) {
+        if (transfer == null || (onlyTransfers && !transfer.isTransferKind())) {
+            return null;
+        }
+        return switch (transfer.kind()) {
+            case PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), false,
+                    transfer.crossesScope(), false);
+            case OWN_ACCOUNT -> new TransferView("transfer.own", null, null, false, transfer.crossesScope(), false);
+            case HAND -> new TransferView("transfer.own", null, null, true, transfer.crossesScope(), false);
+            case NOT_TRANSFER -> new TransferView("transfer.not", null, null, true, false, true);
+        };
+    }
+
+    static Row row(Transaction t, Assignment assignment) {
+        return row(t, assignment, null);
+    }
+
+    static Row row(Transaction t, Assignment assignment, Transfer transfer) {
+        return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
+                t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), t.note(),
+                t.counterpartyName(), t.description(), CategoryViews.label(assignment),
+                transferView(transfer, isIncoming(t.amount()), true));
+    }
+
+    /** A page of transactions with the category of each and how it was set (issue #88). */
+    static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments) {
+        return page(page, path, form, assignments, Map.of());
+    }
+
+    /** The same, with which of them are transfers between own accounts (issue #96). */
+    static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()))).toList(), page.page(), page.hasPrevious(),
+                page.hasNext(), href(path, form, page.page() - 1), href(path, form, page.page() + 1), !form.equals(FilterForm.EMPTY));
+    }
+
+    /** The page of an account: no filters. */
+    static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments) {
+        return page(page, path, FilterForm.EMPTY, assignments, Map.of());
+    }
+
+    static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return page(page, path, FilterForm.EMPTY, assignments, transfers);
+    }
+
+    // ----- the filters (issue #84)
+
+    /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
+    record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max,
+            String category) {
+
+        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "");
+
+        /** A form without a category part. */
+        FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max) {
+            this(q, account, scope, from, to, direction, min, max, "");
+        }
+
+        FilterForm {
+            q = tidy(q);
+            account = tidy(account);
+            scope = tidy(scope);
+            from = tidy(from);
+            to = tidy(to);
+            direction = tidy(direction);
+            min = tidy(min);
+            max = tidy(max);
+            category = tidy(category);
+        }
+
+        FilterForm between(LocalDate first, LocalDate last) {
+            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category);
+        }
+
+        /** Something other than the search phrase is set: the other filters are shown open at phone width. */
+        public boolean hasMore() {
+            return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
+                    && max.isEmpty() && category.isEmpty());
+        }
+
+        private static String tidy(String text) {
+            return text == null ? "" : text.strip();
+        }
+    }
+
+    /** The filter read from the form, or the message keys of what could not be read: then no list and no totals are shown. */
+    record Parsed(TransactionFilter filter, List<String> errors) {
+
+        public boolean valid() {
+            return errors.isEmpty();
+        }
+    }
+
+    static Parsed parse(FilterForm form) {
+        List<String> errors = new ArrayList<>();
+        Long accountId = null;
+        if (!form.account().isEmpty()) {
+            try {
+                accountId = Long.parseLong(form.account());
+            } catch (NumberFormatException e) {
+                errors.add("transactions.filter.error.account");
+            }
+        }
+        Scope scope = null;
+        if (!form.scope().isEmpty()) {
+            try {
+                scope = Scope.parse(form.scope());
+            } catch (AccountException e) {
+                errors.add("transactions.filter.error.scope");
+            }
+        }
+        LocalDate from = date(form.from(), "transactions.filter.error.from", errors);
+        LocalDate to = date(form.to(), "transactions.filter.error.to", errors);
+        if (from != null && to != null && from.isAfter(to)) {
+            errors.add("transactions.filter.error.dates");
+        }
+        TransactionFilter.Direction direction = null;
+        if (form.direction().equals("in")) {
+            direction = TransactionFilter.Direction.IN;
+        } else if (form.direction().equals("out")) {
+            direction = TransactionFilter.Direction.OUT;
+        } else if (!form.direction().isEmpty()) {
+            errors.add("transactions.filter.error.direction");
+        }
+        Long min = amount(form.min(), "transactions.filter.error.min", errors);
+        Long max = amount(form.max(), "transactions.filter.error.max", errors);
+        if (min != null && max != null && min > max) {
+            errors.add("transactions.filter.error.amounts");
+        }
+        Long category = null;
+        if (form.category().equals("none")) {
+            category = TransactionFilter.NO_CATEGORY;
+        } else if (form.category().equals("transfers")) {
+            category = TransactionFilter.TRANSFERS;
+        } else if (!form.category().isEmpty()) {
+            try {
+                category = Long.parseLong(form.category());
+                if (category < 0) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException e) {
+                category = null;
+                errors.add("transactions.filter.error.category");
+            }
+        }
+        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category), List.copyOf(errors));
+    }
+
+    private static LocalDate date(String text, String errorKey, List<String> errors) {
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            errors.add(errorKey);
+            return null;
+        }
+    }
+
+    /** The size of an amount in cents; a negative amount is refused: the direction is its own filter. */
+    private static Long amount(String text, String errorKey, List<String> errors) {
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            Money money = Money.parse(text);
+            if (money.isNegative()) {
+                errors.add(errorKey);
+                return null;
+            }
+            return money.cents();
+        } catch (AmountFormatException e) {
+            errors.add(errorKey);
+            return null;
+        }
+    }
+
+    /** The address of a page with these filters. The page number is left out for the first page. */
+    static String href(String path, FilterForm form, int page) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
+        param(builder, "q", form.q());
+        param(builder, "account", form.account());
+        param(builder, "scope", form.scope());
+        param(builder, "from", form.from());
+        param(builder, "to", form.to());
+        param(builder, "direction", form.direction());
+        param(builder, "min", form.min());
+        param(builder, "max", form.max());
+        param(builder, "category", form.category());
+        if (page > 0) {
+            builder.queryParam("page", page);
+        }
+        return builder.build().encode().toUriString();
+    }
+
+    private static void param(UriComponentsBuilder builder, String name, String value) {
+        if (!value.isEmpty()) {
+            builder.queryParam(name, value);
+        }
+    }
+
+    /** One of the quick choices of dates: a message key and where it leads. */
+    record Quick(String key, String href) {
+    }
+
+    /** This month, last month and this year, each keeping the other filters (the dates are whole periods). */
+    static List<Quick> quickChoices(FilterForm form, LocalDate today) {
+        LocalDate monthStart = today.withDayOfMonth(1);
+        LocalDate lastMonthStart = monthStart.minusMonths(1);
+        return List.of(
+                new Quick("transactions.filter.thisMonth", href("/transactions", form.between(monthStart, monthStart.plusMonths(1).minusDays(1)), 0)),
+                new Quick("transactions.filter.lastMonth", href("/transactions", form.between(lastMonthStart, monthStart.minusDays(1)), 0)),
+                new Quick("transactions.filter.thisYear", href("/transactions", form.between(today.withDayOfYear(1),
+                        today.withDayOfYear(today.lengthOfYear())), 0)));
+    }
+
+    /** One line of the summary of the filters that the totals cover: a message key and its value. */
+    record Chip(String key, String value) {
+    }
+
+    /** What the filters are, in words, for the line that says what the totals cover. Empty when there is no filter. */
+    static List<Chip> summary(TransactionFilter filter, String accountName) {
+        return summary(filter, accountName, null);
+    }
+
+    /** The same, with the name of the category of the filter, when there is one. */
+    static List<Chip> summary(TransactionFilter filter, String accountName, String categoryName) {
+        List<Chip> chips = new ArrayList<>();
+        if (filter.text() != null) {
+            chips.add(new Chip("transactions.filter.summary.q", filter.text()));
+        }
+        if (filter.accountId() != null) {
+            chips.add(new Chip("transactions.filter.summary.account", accountName == null ? "#" + filter.accountId() : accountName));
+        }
+        if (filter.scope() != null) {
+            chips.add(new Chip("transactions.filter.summary.scope." + filter.scope().code(), ""));
+        }
+        if (filter.from() != null) {
+            chips.add(new Chip("transactions.filter.summary.from", filter.from().toString()));
+        }
+        if (filter.to() != null) {
+            chips.add(new Chip("transactions.filter.summary.to", filter.to().toString()));
+        }
+        if (filter.direction() != null) {
+            chips.add(new Chip("transactions.filter.summary." + (filter.direction() == TransactionFilter.Direction.IN ? "in" : "out"), ""));
+        }
+        if (filter.categoryId() != null) {
+            chips.add(filter.categoryId() == TransactionFilter.TRANSFERS ? new Chip("transactions.filter.summary.transfers", "")
+                    : filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
+                    : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
+        }
+        if (filter.minCents() != null) {
+            chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));
+        }
+        if (filter.maxCents() != null) {
+            chips.add(new Chip("transactions.filter.summary.max", Money.eur(filter.maxCents()).format()));
+        }
+        return chips;
+    }
+
+    /** The totals as a page shows them; {@code countKey} picks the singular or the plural. */
+    record TotalsView(String countKey, long count, long pending, String incoming, String outgoing, long transfers) {
+
+        public boolean hasPending() {
+            return pending > 0;
+        }
+
+        /** Some of them are transfers between own accounts (issue #96): counted, but not in the sums. */
+        public boolean hasTransfers() {
+            return transfers > 0;
+        }
+
+        /** Everything listed is a transfer, so there is nothing to add up: the page shows no In and Out then. */
+        public boolean isOnlyTransfers() {
+            return count > 0 && transfers == count;
+        }
+
+        public String transfersKey() {
+            return transfers == 1 ? "transactions.totals.transfer" : "transactions.totals.transfers";
+        }
+    }
+
+    static TotalsView totals(TransactionTotals totals) {
+        return new TotalsView(totals.count() == 1 ? "transactions.totals.one" : "transactions.totals.many", totals.count(),
+                totals.pendingCount(), totals.incoming().format(), totals.outgoing().format(), totals.transferCount());
+    }
+
+    // ----- one transaction
+
+    record Link(long id, String name, String month) {
+
+        public boolean hasMonth() {
+            return month != null;
+        }
+    }
+
+    /** Everything about one transaction: the fields as delivered, the clean ones, what refers to it. */
+    record Detail(long id, long accountId, String accountName, String date, String valueDate, String amount, boolean incoming,
+            boolean pending, String sourceKey, String reference, boolean noLongerReported, String firstSeen, String lastSeen,
+            String counterparty, String description, String deliveredCounterparty, String deliveredIban, String cleanIban,
+            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer) {
+
+        public boolean hasTransfer() {
+            return transfer != null;
+        }
+
+        /** It counts as a transfer between own accounts (issue #96), so it has no category. */
+        public boolean isTransferred() {
+            return transfer != null && !transfer.notTransfer();
+        }
+
+        public boolean hasValueDate() {
+            return valueDate != null;
+        }
+
+        public boolean hasReference() {
+            return reference != null;
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null;
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+
+        public boolean hasDeliveredCounterparty() {
+            return deliveredCounterparty != null;
+        }
+
+        public boolean hasDeliveredIban() {
+            return deliveredIban != null;
+        }
+
+        public boolean hasCleanIban() {
+            return cleanIban != null && !cleanIban.equals(deliveredIban);
+        }
+
+        public boolean hasDeliveredDescription() {
+            return !deliveredDescription.isEmpty();
+        }
+
+        public boolean hasNote() {
+            return note != null;
+        }
+
+        public boolean hasFixedCost() {
+            return fixedCost != null;
+        }
+
+        public boolean hasReservations() {
+            return !reservations.isEmpty();
+        }
+
+        public boolean hasLinks() {
+            return hasFixedCost() || hasReservations();
+        }
+    }
+
+    private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone) {
+        return detail(t, raw, reservations, match, zone, null);
+    }
+
+    static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone, Transfer transfer) {
+        return new Detail(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(),
+                t.valueDate() == null ? null : t.valueDate().toString(), t.amount().format(), isIncoming(t.amount()), t.pending(),
+                "source." + t.source().code(), t.reference(), t.noLongerReported(), moment(t.firstSeenAt(), zone), moment(t.lastSeenAt(), zone),
+                t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
+                t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
+                match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),
+                transferView(transfer, isIncoming(t.amount()), false));
+    }
+
+    private static String moment(Instant instant, ZoneId zone) {
+        return MOMENT.format(instant.atZone(zone));
+    }
+
+    /** One entry of the account choice: archived accounts are in it, because the list includes their history. */
+    record AccountOption(long id, String name, boolean archived, boolean selected) {
+    }
+
+    static List<AccountOption> accountOptions(List<Account> accounts, String selected) {
+        return accounts.stream().map(a -> new AccountOption(a.id(), a.name(), a.archived(), String.valueOf(a.id()).equals(selected))).toList();
     }
 }

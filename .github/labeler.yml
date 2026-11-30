@@ -17,6 +17,7 @@ risk:high:
           - src/*/java/finances/sync/**
           - src/*/java/finances/importing/**
           - src/*/java/finances/backup/**
+          - src/*/java/finances/categories/**
           - src/*/java/finances/outbound/**
           - src/*/java/finances/web/**
           - src/*/java/finances/data/**

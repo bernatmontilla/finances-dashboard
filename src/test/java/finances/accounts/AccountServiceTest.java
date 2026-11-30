@@ -47,6 +47,34 @@ class AccountServiceTest {
     }
 
     @Test
+    void balanceBatchReadsEveryRowInIdOrderAfterTheGivenIdWithTheBankFieldsOnlyWhereTheyExist() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        Instant at = Instant.parse("2026-06-15T08:00:00Z");
+        accounts.addBalance(current.id(), Money.eur(123456), TODAY.minusDays(2));
+        accounts.addBankBalance(current.id(), Money.eur(200000), TODAY, "CLBD", at, AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(current.id(), Money.eur(210000), TODAY, "ITAV", at, AsOfBasis.BANK_DATE);
+
+        List<StoredBalance> all = accounts.balanceBatch(null, 100);
+
+        assertThat(all).extracting(StoredBalance::id).isSorted().hasSize(3);
+        assertThat(all.get(0).type()).isNull();
+        assertThat(all.get(0).asOf()).isNull();
+        assertThat(all.get(0).basis()).isNull();
+        assertThat(all.get(0).amount()).isEqualTo(Money.eur(123456));
+        assertThat(all.get(1).type()).isEqualTo("CLBD");
+        assertThat(all.get(1).asOf()).isEqualTo(at);
+        assertThat(all.get(1).basis()).isEqualTo(AsOfBasis.BANK_TIME);
+        assertThat(all.get(2).asOf()).as("a bank date has no moment").isNull();
+        assertThat(all.get(2).basis()).isEqualTo(AsOfBasis.BANK_DATE);
+
+        List<StoredBalance> first = accounts.balanceBatch(null, 2);
+        List<StoredBalance> rest = accounts.balanceBatch(first.get(1).id(), 2);
+        assertThat(first).hasSize(2);
+        assertThat(rest).extracting(StoredBalance::id).containsExactly(all.get(2).id());
+        assertThat(accounts.balanceBatch(all.get(2).id(), 2)).isEmpty();
+    }
+
+    @Test
     void addsAManualAccountAndShowsItWithoutABalanceYet() {
         Account account = accounts.addManual("  Everyday  ", Scope.PRIVATE, Kind.CURRENT, "NL51 xmpl 0000 0000 01");
 

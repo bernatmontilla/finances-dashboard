@@ -185,6 +185,14 @@
         </p>
       </form>
 
+      <h3 th:text="#{export.title}"></h3>
+      <p th:text="#{export.intro}"></p>
+      <form method="post" th:action="@{/settings/export}">
+        <p class="actions">
+          <button type="submit" class="secondary" th:text="#{export.download}"></button>
+        </p>
+      </form>
+
       <h3 th:text="#{backup.restore.title}"></h3>
       <p th:text="#{backup.restore.intro}"></p>
       <form method="post" th:action="@{/settings/backup/check}" enctype="multipart/form-data">

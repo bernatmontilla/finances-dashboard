@@ -154,6 +154,11 @@ mention the test here.
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
   through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
 
+- Data export zip (#163): a public interface (`docs/contracts/data-export-csv.md`, one `COLUMNS` list per file in `DataExport`, checked against the contract by
+  `ExportContractTest`): columns only added at the end, entries never removed. Each entry's `OutputStreamWriter` is flushed, never closed (closing it closes the zip).
+  Balances are read in keyset batches (`AccountService.balanceBatch`); a new table is read through its service, not raw SQL in `finances.backup`. Stored columns only,
+  no worked-out figure without its age (`docs/decisions/163-data-export-zip.md`).
+
 - Income sources (#118): `income_source`, `income_expected` and `income_choice` are written only by `IncomeService`; what was received is never stored but worked out on read
   from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
   by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a

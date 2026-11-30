@@ -241,6 +241,28 @@ public class AccountService {
                 .list();
     }
 
+    /**
+     * Every balance row in {@code id} order, {@code limit} at a time, the ones after {@code afterId} (null: from the start); for the export
+     * (issue #163), which writes one batch before it reads the next.
+     */
+    public List<StoredBalance> balanceBatch(Long afterId, int limit) {
+        return jdbc.sql("""
+                        select id, account_id, amount_cents, currency, balance_date, entered_at, balance_type, as_of, as_of_basis
+                        from balance where id > ? order by id limit ?
+                        """)
+                .params(afterId == null ? 0L : afterId, limit)
+                .query((rs, row) -> new StoredBalance(
+                        rs.getLong("id"),
+                        rs.getLong("account_id"),
+                        Money.of(rs.getLong("amount_cents"), rs.getString("currency")),
+                        LocalDate.parse(rs.getString("balance_date")),
+                        Instant.parse(rs.getString("entered_at")),
+                        rs.getString("balance_type"),
+                        rs.getString("as_of") == null ? null : Instant.parse(rs.getString("as_of")),
+                        rs.getString("as_of_basis") == null ? null : AsOfBasis.parse(rs.getString("as_of_basis"))))
+                .list();
+    }
+
     public BalanceEntry getEntry(long accountId, long entryId) {
         return jdbc.sql("""
                         select id, account_id, amount_cents, currency, balance_date, entered_at

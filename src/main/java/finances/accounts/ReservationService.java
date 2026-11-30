@@ -67,6 +67,11 @@ public class ReservationService {
         return find(id).orElseThrow(() -> new ReservationException(Reason.NOT_FOUND));
     }
 
+    /** Every reservation, open and closed, in {@code id} order (the CSV export, issue #163). */
+    public List<Reservation> all() {
+        return jdbc.sql("select " + COLUMNS + " from reservation order by id").query(ReservationService::map).list();
+    }
+
     /** The open reservations of a scope, the earliest due date first. */
     public List<Reservation> open(Scope scope) {
         return jdbc.sql("select " + COLUMNS + " from reservation where scope = ? and closed_at is null order by due_date, id")

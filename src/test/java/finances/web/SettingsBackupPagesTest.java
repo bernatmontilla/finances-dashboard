@@ -200,4 +200,57 @@ class SettingsBackupPagesTest {
         assertThat(crossSite.statusCode()).isEqualTo(403);
         assertThat(get("/settings/backup/download").statusCode()).as("a download is a POST, never a link").isEqualTo(405);
     }
+
+    @Test
+    void theSettingsPageOffersTheCsvExportAsAPostInTheBackupSection() throws Exception {
+        String page = get("/settings").body();
+
+        assertThat(page).contains("Export to CSV").contains("Download the CSV files").contains("action=\"/settings/export\"")
+                .contains("cannot be restored");
+        assertThat(page.indexOf("Export to CSV")).isGreaterThan(page.indexOf("Download a backup")).isLessThan(page.indexOf("Restore from a backup"));
+    }
+
+    @Test
+    void theCsvExportIsAZipWithTheNineFilesAndLeavesNothingInTheScratchFolder() throws Exception {
+        // No data is added here: the tests of this class share one data folder and the restore test counts its accounts.
+        Path file = DATA.resolveSibling(DATA.getFileName() + "-export.zip");
+        Path scratch = DATA.resolve("tmp");
+        List<String> before = Files.exists(scratch) ? listNames(scratch) : List.of();
+
+        HttpResponse<Path> response = CLIENT.send(
+                HttpRequest.newBuilder(uri("/settings/export")).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofFile(file));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("application/zip");
+        assertThat(response.headers().firstValue("Content-Disposition").orElseThrow()).startsWith("attachment; filename=\"finances-export-")
+                .endsWith(".zip\"");
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        List<String> names = new ArrayList<>();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(Files.newInputStream(file))) {
+            for (java.util.zip.ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                names.add(entry.getName());
+                if (entry.getName().equals("accounts.csv")) {
+                    assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).startsWith("\uFEFFid,name,scope,kind,source,iban,currency,archived\r\n");
+                }
+            }
+        }
+        assertThat(names).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
+                "reservations.csv", "fixed_costs.csv", "after_tax_values.csv", "after_tax_reserved.csv");
+        assertThat(Files.exists(scratch) ? listNames(scratch) : List.<String>of()).as("no new file in the scratch folder").isEqualTo(before);
+    }
+
+    private static List<String> listNames(Path folder) throws IOException {
+        try (Stream<Path> paths = Files.list(folder)) {
+            return paths.map(path -> path.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    @Test
+    void theCsvExportIsOnlyMadeOnARequestFromThePageItself() throws Exception {
+        HttpResponse<String> crossSite = post("/settings/export", Map.of(), "Sec-Fetch-Site", "cross-site");
+
+        assertThat(crossSite.statusCode()).isEqualTo(403);
+        assertThat(get("/settings/export").statusCode()).as("an export is a POST, never a link").isEqualTo(405);
+    }
 }

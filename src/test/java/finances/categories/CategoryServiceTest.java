@@ -48,6 +48,9 @@ class CategoryServiceTest {
     private static final class CountingManager extends DataSourceTransactionManager {
         int begun;
         int commits;
+        /** When set, runs just before the write transaction with this number begins (counted from zero over the manager's life). */
+        int fireAt = -1;
+        Runnable beforeBegin;
 
         CountingManager(SQLiteDataSource dataSource) {
             super(dataSource);
@@ -56,6 +59,9 @@ class CategoryServiceTest {
         @Override
         protected void doBegin(Object transaction, TransactionDefinition definition) {
             begun++;
+            if (begun == fireAt && beforeBegin != null) {
+                beforeBegin.run();
+            }
             super.doBegin(transaction, definition);
         }
 
@@ -556,5 +562,383 @@ class CategoryServiceTest {
         assertThat(shown("R1")).isEqualTo("Groceries|HAND");
         categories.setHand(id, energy);
         assertThat(shown("R1")).isEqualTo("Energy|HAND");
+    }
+
+    // ----- the review inbox and remembering a correction as a rule (issue #92)
+
+    private static final String ENERGY_IBAN = "NL10SHOP0000000101";
+    private static final String OTHER_IBAN = "NL80SHOP0000000102";
+
+    private static DeliveredTransaction bookedFrom(String iban, long cents, String counterparty, String description, String reference) {
+        return new DeliveredTransaction(DAY, null, cents, "EUR", counterparty, iban, description, TransactionStatus.BOOKED, reference, "raw");
+    }
+
+    private static DeliveredTransaction pendingFrom(String iban, long cents, String counterparty, String description) {
+        return new DeliveredTransaction(DAY, null, cents, "EUR", counterparty, iban, description, TransactionStatus.PENDING, null, "raw");
+    }
+
+    private long txByDescription(String description) {
+        return jdbc.sql("select id from transactions where description = ?").param(description).query(Long.class).single();
+    }
+
+    private long ruleCount() {
+        return jdbc.sql("select count(*) from category_rule").query(Long.class).single();
+    }
+
+    private long ruleColumnsSet() {
+        return jdbc.sql("select count(*) from transactions where rule_category_id is not null or rule_id is not null").query(Long.class).single();
+    }
+
+    private RuleOffer offerOf(long transactionId) {
+        return categories.offer(transactionId).orElseThrow();
+    }
+
+    @Test
+    void skippingTakesABookedRowWithoutACategoryOutOfTheInboxAndPuttingItBackReturnsIt() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "plain", "K1"));
+        long id = txId("K1");
+        categories.categoriseNew();
+        assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+
+        categories.skip(id);
+
+        assertThat(categories.skipped(id)).isTrue();
+        assertThat(transactions.reviewInboxCount()).isZero();
+        assertThat(categories.assignment(id).has()).isFalse();
+        categories.skip(id);
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isEqualTo(1);
+
+        categories.unskip(id);
+
+        assertThat(categories.skipped(id)).isFalse();
+        assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+        assertThatThrownBy(() -> categories.unskip(999_999)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_FOUND));
+    }
+
+    @Test
+    void skippingIsRefusedForAPendingRowARowWithACategoryAndAnUnknownRowAndStoresNothing() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "by hand", "K1"), bookedFrom(null, -200, "Example Energy", "by rule", "K2"));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(pendingFrom(null, -300, "Corner Grocery", "pending row")));
+        categories.addRule(byCounterparty("example energy", energy));
+        categories.categoriseNew();
+        categories.setHand(txId("K1"), groceries);
+
+        for (long id : new long[] {txId("K1"), txId("K2"), txByDescription("pending row")}) {
+            assertThatThrownBy(() -> categories.skip(id)).isInstanceOfSatisfying(CategoryException.class,
+                    e -> assertThat(e.reason()).isEqualTo(Reason.NOT_SKIPPABLE));
+        }
+        assertThatThrownBy(() -> categories.skip(999_999)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_FOUND));
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void settingACategoryByHandRemovesTheSkipMarkAndTheInboxHoldsExactlyTheBookedRowsWithoutAnyChoice() {
+        deliver(everyday,
+                bookedFrom(null, -100, "Corner Grocery", "in inbox", "K1"),
+                bookedFrom(null, -200, "Corner Grocery", "skipped", "K2"),
+                bookedFrom(null, -300, "Corner Grocery", "by hand", "K3"),
+                bookedFrom(null, -400, "Example Energy", "by rule", "K4"));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(pendingFrom(null, -500, "Corner Grocery", "pending row")));
+        categories.addRule(byCounterparty("example energy", energy));
+        categories.categoriseNew();
+        categories.setHand(txId("K3"), groceries);
+        categories.skip(txId("K2"));
+
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactly("K1");
+        assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+
+        categories.setHand(txId("K2"), groceries);
+
+        assertThat(categories.skipped(txId("K2"))).isFalse();
+        assertThat(categories.assignment(txId("K2")).how()).isEqualTo(Assignment.How.HAND);
+        categories.removeHand(txId("K2"));
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactlyInAnyOrder("K1", "K2");
+    }
+
+    @Test
+    void theOfferComesOnlyAfterAHandChoiceAndPrefillsTheIbanElseTheCounterpartyAndTheDirection() {
+        deliver(everyday,
+                bookedFrom(ENERGY_IBAN, -8000, "Example Energy", "bill", "K1"),
+                bookedFrom(null, -1234, "Corner Grocery", "card", "K2"),
+                bookedFrom(null, 250000, "", "no names", "K3"),
+                bookedFrom(null, 5000, "Example Client BV", "refund", "K4"));
+        assertThat(categories.offer(txId("K1"))).isEmpty();
+
+        categories.setHand(txId("K1"), energy);
+        categories.setHand(txId("K2"), groceries);
+        categories.setHand(txId("K3"), income);
+        categories.setHand(txId("K4"), income);
+
+        RuleOffer withIban = offerOf(txId("K1"));
+        assertThat(withIban.iban()).isEqualTo(ENERGY_IBAN);
+        assertThat(withIban.counterparty()).isNull();
+        assertThat(withIban.direction()).isEqualTo(TransactionFilter.Direction.OUT);
+        assertThat(withIban.categoryId()).isEqualTo(energy);
+        RuleOffer withName = offerOf(txId("K2"));
+        assertThat(withName.iban()).isNull();
+        assertThat(withName.counterparty()).isEqualTo("Corner Grocery");
+        assertThat(offerOf(txId("K4")).direction()).isEqualTo(TransactionFilter.Direction.IN);
+        assertThat(categories.offer(txId("K3"))).isEmpty();
+        assertThat(categories.offer(999_999)).isEmpty();
+    }
+
+    @Test
+    void countingCaughtRowsCountsTheOtherInboxRowsTheRuleMatchesListsAtMostFiveOtherCounterpartiesAndWritesNothing() {
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        rows.add(bookedFrom(ENERGY_IBAN, -100, "Example Energy", "source", "SRC"));
+        rows.add(bookedFrom(ENERGY_IBAN, -101, "Example Energy", "same name", "SAME"));
+        for (int i = 1; i <= 7; i++) {
+            rows.add(bookedFrom(ENERGY_IBAN, -100 - i, "Example Energy Branch " + (i % 6), "branch " + i, "B" + i));
+        }
+        rows.add(bookedFrom(OTHER_IBAN, -300, "Example Telecom", "other iban", "OTH"));
+        deliver(everyday, rows.toArray(DeliveredTransaction[]::new));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), energy);
+        long rulesBefore = ruleCount();
+        long setBefore = ruleColumnsSet();
+
+        CategoryService.Caught caught = categories.countCaught(offerOf(txId("SRC")).toInput(), txId("SRC"));
+
+        assertThat(caught.count()).isEqualTo(8);
+        assertThat(caught.counterparties()).hasSize(5).doesNotHaveDuplicates().doesNotContain("Example Energy", "Example Telecom");
+        assertThat(ruleCount()).isEqualTo(rulesBefore);
+        assertThat(ruleColumnsSet()).isEqualTo(setBefore);
+    }
+
+    @Test
+    void anEditedOfferIsRecountedWithItsNewValuesAndRefusedWhenBlankTooBroadOrNotMatchingTheSource() {
+        deliver(everyday,
+                bookedFrom(null, -100, "Corner Grocery", "source", "SRC"),
+                bookedFrom(null, -101, "Corner Grocery Express", "next", "N1"),
+                bookedFrom(null, -102, "Example Gym", "gym", "N2"),
+                bookedFrom(null, -103, "PIN BETALING 77", "pin", "N3"));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+        long rulesBefore = ruleCount();
+
+        CategoryService.RuleInput wider = new CategoryService.RuleInput("Corner", null, null, null, null, null, groceries);
+        assertThat(categories.countCaught(wider, txId("SRC")).count()).isEqualTo(1);
+        CategoryService.RuleInput incoming = new CategoryService.RuleInput("Corner", null, null, null, null, TransactionFilter.Direction.IN, groceries);
+        assertThatThrownBy(() -> categories.countCaught(incoming, txId("SRC"))).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_MATCHING_SOURCE));
+
+        record Bad(String counterparty, String iban, Reason reason) {
+        }
+        for (Bad bad : List.of(new Bad("", "", Reason.NO_MATCH_FIELD), new Bad("   ", null, Reason.NO_MATCH_FIELD),
+                new Bad("Pin", "", Reason.TOO_BROAD), new Bad("BETAALAUTOMAAT 12", null, Reason.TOO_BROAD),
+                new Bad("Example Gym", null, Reason.NOT_MATCHING_SOURCE), new Bad(null, "NL10SHOP0000000101", Reason.NOT_MATCHING_SOURCE),
+                new Bad(null, "NOT AN IBAN", Reason.IBAN_INVALID))) {
+            CategoryService.RuleInput input = new CategoryService.RuleInput(bad.counterparty(), bad.iban(), null, null, null, null, groceries);
+            assertThatThrownBy(() -> categories.rememberRule(input, txId("SRC"))).as(bad.toString())
+                    .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(bad.reason()));
+            assertThatThrownBy(() -> categories.countCaught(input, txId("SRC"))).isInstanceOf(CategoryException.class);
+        }
+        assertThat(ruleCount()).isEqualTo(rulesBefore);
+        assertThat(ruleColumnsSet()).isZero();
+        assertThatThrownBy(() -> categories.rememberRule(wider, 999_999)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_FOUND));
+    }
+
+    @Test
+    void anIbanRuleIsNotTooBroadWhateverTheCounterpartyTextSaysAndAnArchivedCategoryIsRefused() {
+        deliver(everyday, bookedFrom(ENERGY_IBAN, -100, "Pin", "source", "SRC"), bookedFrom(ENERGY_IBAN, -101, "Pin", "next", "N1"));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), energy);
+
+        assertThat(categories.countCaught(new CategoryService.RuleInput("Pin", ENERGY_IBAN, null, null, null, null, energy), txId("SRC")).count())
+                .isEqualTo(1);
+        long archived = categories.add("Archived for offer", null).id();
+        categories.archive(archived);
+        assertThatThrownBy(() -> categories.rememberRule(new CategoryService.RuleInput(null, ENERGY_IBAN, null, null, null, null, archived), txId("SRC")))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ARCHIVED));
+    }
+
+    @Test
+    void rememberingARuleSavesItLastAndGivesEveryMatchingInboxRowItsCategoryAndNothingElseChanges() {
+        deliver(everyday,
+                bookedFrom(null, -1234, "Corner Grocery", "source", "SRC"),
+                bookedFrom(null, -500, "Corner Grocery", "caught", "CAUGHT"),
+                bookedFrom(null, -600, "Corner Grocery", "other hand", "HAND"),
+                bookedFrom(null, -700, "Corner Grocery", "skipped", "SKIP"),
+                bookedFrom(null, -800, "Corner Grocery", "ruled elsewhere", "RULED"),
+                bookedFrom(null, -900, "Example Gym", "no match", "GYM"),
+                bookedFrom(null, 1000, "Corner Grocery", "incoming", "IN"));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(pendingFrom(null, -650, "Corner Grocery", "pending row")));
+        long earlier = categories.addRule(new CategoryService.RuleInput(null, null, "elsewhere", null, null, null, eatingOut)).id();
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+        categories.setHand(txId("HAND"), energy);
+        categories.skip(txId("SKIP"));
+        CategoryService.RuleInput input = offerOf(txId("SRC")).toInput();
+        assertThat(categories.countCaught(input, txId("SRC")).count()).isEqualTo(1);
+
+        long caught = categories.rememberRule(input, txId("SRC"));
+
+        assertThat(caught).isEqualTo(1);
+        CategoryRule saved = categories.rules().getLast();
+        assertThat(saved.counterparty()).isEqualTo("Corner Grocery");
+        assertThat(saved.direction()).isEqualTo(TransactionFilter.Direction.OUT);
+        assertThat(saved.position()).isGreaterThan(categories.rule(earlier).position());
+        assertThat(shown("CAUGHT")).isEqualTo("Groceries|RULE");
+        assertThat(categories.assignment(txId("CAUGHT")).ruleId()).isEqualTo(saved.id());
+        assertThat(shown("SRC")).isEqualTo("Groceries|HAND");
+        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_id is null and rule_category_id is null")
+                .param(txId("SRC")).query(Long.class).single()).isEqualTo(1);
+        assertThat(shown("HAND")).isEqualTo("Energy|HAND");
+        assertThat(shown("SKIP")).isEqualTo("-|NONE");
+        assertThat(categories.skipped(txId("SKIP"))).isTrue();
+        assertThat(shown("RULED")).isEqualTo("Eating out|RULE");
+        assertThat(categories.assignment(txId("RULED")).ruleId()).isEqualTo(earlier);
+        assertThat(shown("GYM")).isEqualTo("-|NONE");
+        assertThat(shown("IN")).isEqualTo("-|NONE");
+        assertThat(categories.assignment(txByDescription("pending row")).has()).isFalse();
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactlyInAnyOrder("GYM", "IN");
+    }
+
+    @Test
+    void theCatchAlsoGivesRowsTheRulesHaveNotLookedAtYetWhatAPassWouldGiveThem() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "source", "SRC"), bookedFrom(null, -500, "Corner Grocery", "unchecked", "NEW"));
+        categories.setHand(txId("SRC"), groceries);
+
+        long caught = categories.rememberRule(offerOf(txId("SRC")).toInput(), txId("SRC"));
+
+        assertThat(caught).isEqualTo(1);
+        assertThat(shown("NEW")).isEqualTo("Groceries|RULE");
+        assertThat(jdbc.sql("select rules_checked from transactions where id = ?").param(txId("NEW")).query(Integer.class).single()).isEqualTo(1);
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("NEW")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void aRowSetByHandBetweenTheCountAndTheSaveIsNotOverwritten() {
+        deliver(everyday,
+                bookedFrom(null, -1234, "Corner Grocery", "source", "SRC"),
+                bookedFrom(null, -500, "Corner Grocery", "raced", "RACED"),
+                bookedFrom(null, -501, "Corner Grocery", "plain", "PLAIN"));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+        CategoryService.RuleInput input = offerOf(txId("SRC")).toInput();
+        assertThat(categories.countCaught(input, txId("SRC")).count()).isEqualTo(2);
+        // The first write transaction of the save adds the rule, the second one writes the catch: the owner chooses just before it begins.
+        manager.fireAt = manager.begun + 2;
+        manager.beforeBegin = () -> jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)")
+                .params(txId("RACED"), energy, "2026-11-15T10:00:00Z").update();
+
+        long caught = categories.rememberRule(input, txId("SRC"));
+
+        assertThat(caught).isEqualTo(1);
+        assertThat(shown("RACED")).isEqualTo("Energy|HAND");
+        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_id is null and rule_category_id is null")
+                .param(txId("RACED")).query(Long.class).single()).isEqualTo(1);
+        assertThat(shown("PLAIN")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void theCatchOfManyRowsIsWrittenInBatchesEachInItsOwnShortTransaction() {
+        CategoryService small = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager),
+                new TransferService(jdbc, CLOCK, manager), 10);
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        rows.add(bookedFrom(null, -1, "Corner Grocery", "source", "SRC"));
+        for (int i = 0; i < 25; i++) {
+            rows.add(bookedFrom(null, -10 - i, "Corner Grocery", "row " + i, "R" + i));
+        }
+        deliver(everyday, rows.toArray(DeliveredTransaction[]::new));
+        small.categoriseNew();
+        small.setHand(txId("SRC"), groceries);
+        int begunBefore = manager.begun;
+
+        long caught = small.rememberRule(small.offer(txId("SRC")).orElseThrow().toInput(), txId("SRC"));
+
+        assertThat(caught).isEqualTo(25);
+        // One transaction for the rule and one per batch of ten rows: 25 rows are three batches.
+        assertThat(manager.begun - begunBefore).isEqualTo(4);
+        assertThat(manager.commits).isEqualTo(manager.begun);
+    }
+
+    @Test
+    void aBusinessRowIsNeverCaughtByAPrivateOnlyCategoryRule() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "source", "SRC"));
+        deliver(company, bookedFrom(null, -200, "Corner Grocery", "business row", "BIZ"));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+
+        assertThat(categories.countCaught(offerOf(txId("SRC")).toInput(), txId("SRC")).count()).isZero();
+        assertThat(categories.rememberRule(offerOf(txId("SRC")).toInput(), txId("SRC"))).isZero();
+        assertThat(shown("BIZ")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void thirtyFictionalInboxRowsShrinkToTenAfterTwoRememberedRules() {
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            rows.add(bookedFrom(null, -1000 - i, "Corner Grocery", "Card payment " + i, "G" + i));
+        }
+        for (int i = 1; i <= 8; i++) {
+            rows.add(bookedFrom(ENERGY_IBAN, -8000 - i, "Example Energy", "Energy bill " + i, "E" + i));
+        }
+        for (int i = 1; i <= 3; i++) {
+            rows.add(bookedFrom(OTHER_IBAN, -3000 - i, "Example Telecom", "Telecom " + i, "T" + i));
+        }
+        for (int i = 1; i <= 3; i++) {
+            rows.add(bookedFrom("NL53SHOP0000000103", -1500 - i, "Example Gym", "Membership " + i, "Y" + i));
+        }
+        rows.add(bookedFrom(null, -2501, "Robin Example", "Lunch", "X1"));
+        rows.add(bookedFrom(null, -2502, "Robin Example", "Gift", "X2"));
+        rows.add(bookedFrom(OTHER_IBAN, -4001, "Example Insurance", "Premium", "Z1"));
+        rows.add(bookedFrom(OTHER_IBAN, -4002, "Example Insurance", "Premium", "Z2"));
+        deliver(everyday, rows.toArray(DeliveredTransaction[]::new));
+        categories.categoriseNew();
+        assertThat(transactions.reviewInboxCount()).isEqualTo(30);
+
+        categories.setHand(txId("G1"), groceries);
+        RuleOffer groceryOffer = offerOf(txId("G1"));
+        assertThat(groceryOffer.counterparty()).isEqualTo("Corner Grocery");
+        assertThat(categories.countCaught(groceryOffer.toInput(), txId("G1")).count()).isEqualTo(11);
+        assertThat(categories.rememberRule(groceryOffer.toInput(), txId("G1"))).isEqualTo(11);
+
+        categories.setHand(txId("E1"), energy);
+        RuleOffer energyOffer = offerOf(txId("E1"));
+        assertThat(energyOffer.iban()).isEqualTo(ENERGY_IBAN);
+        assertThat(categories.countCaught(energyOffer.toInput(), txId("E1")).count()).isEqualTo(7);
+        assertThat(categories.rememberRule(energyOffer.toInput(), txId("E1"))).isEqualTo(7);
+
+        assertThat(transactions.reviewInboxCount()).isEqualTo(10);
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference())
+                .allMatch(r -> r.startsWith("T") || r.startsWith("Y") || r.startsWith("X") || r.startsWith("Z"));
+        assertThat(categories.rules()).hasSize(2);
+    }
+
+    @Test
+    void noCounterpartyIbanRuleTextCategoryNameOrAmountOfTheInboxFlowIsWrittenToTheLog() {
+        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Level before = root.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        root.setLevel(Level.DEBUG);
+        try {
+            long secret = categories.add("SecretInboxCategory", null).id();
+            deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretInboxShop", "secretinboxwords", "L1"),
+                    bookedFrom("NL80SHOP0000000102", -98766, "SecretInboxShop", "secretinboxwords", "L2"),
+                    bookedFrom(null, -98767, "SecretLeftOut", "x", "L3"));
+            categories.categoriseNew();
+            categories.skip(txId("L3"));
+            categories.unskip(txId("L3"));
+            categories.setHand(txId("L1"), secret);
+            RuleOffer offer = offerOf(txId("L1"));
+            categories.countCaught(offer.toInput(), txId("L1"));
+            categories.rememberRule(offer.toInput(), txId("L1"));
+            assertThatThrownBy(() -> categories.rememberRule(new CategoryService.RuleInput("SecretPin", null, null, null, null, null, secret), txId("L1")))
+                    .isInstanceOf(CategoryException.class);
+        } finally {
+            root.detachAppender(log);
+            root.setLevel(before);
+        }
+
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).doesNotContain("SecretInboxShop", "SecretLeftOut", "SecretInboxCategory", "NL80SHOP0000000102", "secretinboxwords",
+                "SecretPin", "987.65", "98765");
     }
 }

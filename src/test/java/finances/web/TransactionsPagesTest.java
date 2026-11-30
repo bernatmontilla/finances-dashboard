@@ -17,6 +17,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -82,6 +83,9 @@ class TransactionsPagesTest {
 
     @Autowired
     FixedCostService fixedCosts;
+
+    @Autowired
+    CategoryService categories;
 
     private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
         String body = form.entrySet().stream()
@@ -503,5 +507,63 @@ class TransactionsPagesTest {
         assertThat(post("/transactions/99999999/transfer", Map.of()).statusCode()).isEqualTo(404);
         assertThat(post("/transactions/99999999/transfer/not", Map.of()).statusCode()).isEqualTo(404);
         assertThat(post("/transactions/99999999/transfer/undo", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    // ----- the rule offered after a hand choice and a transaction left out of the review inbox (issue #92)
+
+    private long categoryByName(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    private static DeliveredTransaction bookedWithout(String iban, long cents, String counterparty, String description, String reference) {
+        return new DeliveredTransaction(LocalDate.of(2026, 10, 10), null, cents, "EUR", counterparty, iban, description, TransactionStatus.BOOKED,
+                reference, "raw");
+    }
+
+    @Test
+    void afterAHandChoiceTheTransactionPageOffersAPrefilledRuleWithItsCountAndOnlyThen() throws Exception {
+        long account = accounts.addManual("Offer Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(
+                bookedWithout(null, -1234, "Offer Shop", "first", "OF-1"),
+                bookedWithout(null, -500, "Offer Shop", "second", "OF-2"),
+                bookedWithout("NL10SHOP0000000101", -700, "Offer Energy", "third", "OF-3")));
+        categories.categoriseNew();
+        long first = idOf(account, "OF-1");
+        long groceries = categoryByName("Groceries");
+
+        HttpResponse<String> chosen = post("/transactions/" + first + "/category", Map.of("category", String.valueOf(groceries)));
+        assertThat(chosen.statusCode()).isEqualTo(302);
+        assertThat(chosen.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + first + "?offer=1#category");
+
+        String page = get("/transactions/" + first + "?offer=1").body();
+        assertThat(page).contains("Remember this as a rule?").contains("the category Groceries").contains("value=\"Offer Shop\"")
+                .contains("It would also catch 1 other transaction in the review inbox").contains("value=\"check\"").contains("value=\"save\"")
+                .contains("action=\"/review/rule\"");
+        assertThat(get("/transactions/" + first).body()).doesNotContain("Remember this as a rule?");
+
+        long third = idOf(account, "OF-3");
+        categories.setHand(third, categoryByName("Energy"));
+        assertThat(get("/transactions/" + third + "?offer=1").body()).contains("value=\"NL10SHOP0000000101\"").contains("name=\"direction\"")
+                .contains("<option value=\"out\" selected=\"selected\"");
+        long second = idOf(account, "OF-2");
+        assertThat(get("/transactions/" + second + "?offer=1").body()).doesNotContain("Remember this as a rule?");
+    }
+
+    @Test
+    void aTransactionLeftOutOfTheReviewInboxShowsItAndCanBePutBack() throws Exception {
+        long account = accounts.addManual("Left Out Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -1234, "Leftout Shop", "left out", "LO-1")));
+        long id = idOf(account, "LO-1");
+        assertThat(get("/transactions/" + id).body()).doesNotContain("Left out of the review inbox");
+
+        categories.skip(id);
+
+        assertThat(get("/transactions/" + id).body()).contains("Left out of the review inbox").contains("Put back in the review inbox")
+                .contains("action=\"/transactions/" + id + "/skip/remove\"");
+        HttpResponse<String> back = post("/transactions/" + id + "/skip/remove", Map.of());
+        assertThat(back.statusCode()).isEqualTo(302);
+        assertThat(categories.skipped(id)).isFalse();
+        assertThat(get("/transactions/" + id).body()).doesNotContain("Left out of the review inbox");
+        assertThat(post("/transactions/999999/skip/remove", Map.of()).statusCode()).isEqualTo(404);
     }
 }

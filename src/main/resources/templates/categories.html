@@ -11,6 +11,9 @@
     <p>
       <a th:href="@{/rules}" th:text="#{categories.rules(${ruleCount})}"></a>
     </p>
+    <p>
+      <a th:href="@{/review}" th:text="#{review.link}"></a>
+    </p>
     <p th:replace="~{fragments :: error}"></p>
 
     <ul class="list categories">

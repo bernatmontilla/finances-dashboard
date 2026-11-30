@@ -238,5 +238,53 @@
       <a th:if="${view.hasNext}" th:href="${view.olderHref}" th:text="#{transactions.older}"></a>
     </p>
   </th:block>
+
+  <!--
+    The rule offered after a hand choice (issue #92): prefilled and editable, with how many other transactions of the review inbox it would catch.
+    "Count again" comes first, so Enter in a field never saves. The category is shown, not edited. No script: both buttons post the same form.
+  -->
+  <section th:fragment="ruleOffer(offer)" class="offer" id="offer">
+    <h2 th:text="#{offer.title}"></h2>
+    <p th:text="#{offer.intro(${offer.categoryName})}"></p>
+    <p class="muted offer-source">
+      <span th:text="#{offer.source}"></span>
+      <span th:text="${offer.sourceDate}"></span>
+      <strong th:if="${offer.hasSourceCounterparty()}" th:text="${offer.sourceCounterparty}"></strong>
+      <strong th:unless="${offer.hasSourceCounterparty()}" th:text="#{transactions.noCounterparty}"></strong>
+      <span class="amount" th:text="${offer.sourceAmount}"></span>
+    </p>
+    <p th:if="${offer.hasError()}" class="error" role="alert" th:text="#{${offer.error}}"></p>
+    <form method="post" th:action="@{/review/rule}">
+      <input type="hidden" name="source" th:value="${offer.sourceId}">
+      <input type="hidden" name="category" th:value="${offer.category}">
+      <input type="hidden" name="page" th:value="${offer.page}">
+      <p>
+        <label for="offer-iban" th:text="#{rule.field.iban}"></label>
+        <input id="offer-iban" name="iban" type="text" autocomplete="off" th:value="${offer.iban}">
+      </p>
+      <p>
+        <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
+        <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}">
+        <span class="muted" th:text="#{offer.hint}"></span>
+      </p>
+      <p>
+        <label for="offer-direction" th:text="#{rule.field.direction}"></label>
+        <select id="offer-direction" name="direction">
+          <option value="" th:text="#{transactions.filter.any}"></option>
+          <option th:value="'in'" th:selected="${offer.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
+          <option th:value="'out'" th:selected="${offer.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
+        </select>
+      </p>
+      <p class="offer-count" th:if="${offer.hasCaught()}" th:text="#{offer.caught(${offer.caught})}"></p>
+      <p class="muted" th:if="${offer.hasOthers()}">
+        <span th:text="#{offer.others}"></span>
+        <span th:each="other : ${offer.others}" class="chip" th:text="${other}"></span>
+      </p>
+      <p class="actions">
+        <button type="submit" name="action" th:value="'check'" class="secondary" th:text="#{offer.check}"></button>
+        <button type="submit" name="action" th:value="'save'" th:text="#{offer.save}"></button>
+      </p>
+    </form>
+  </section>
 </body>
 </html>

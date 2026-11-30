@@ -5,6 +5,7 @@ import finances.accounts.CleaningService;
 import finances.accounts.TransferService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionFilter;
+import finances.accounts.TransactionService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -414,12 +416,16 @@ public class CategoryService {
             throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
         }
         String now = Instant.now(clock).toString();
-        inTransaction.executeWithoutResult(status -> jdbc.sql("""
-                        insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
-                        on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
-                        """)
-                .params(transactionId, categoryId, now)
-                .update());
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("""
+                            insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
+                            on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
+                            """)
+                    .params(transactionId, categoryId, now)
+                    .update();
+            // A transaction with a category is not "left uncategorised" any more (issue #92).
+            jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
+        });
     }
 
     /** Takes the owner's choice away and runs the rules on that one transaction right away. */
@@ -436,6 +442,197 @@ public class CategoryService {
         inTransaction.executeWithoutResult(status -> jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ?")
                 .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), transactionId)
                 .update());
+    }
+
+    // ----- the review inbox (issue #92, docs/decisions/92-review-inbox.md)
+
+    /**
+     * Leaves a transaction out of the review inbox without giving it a category. Only a booked transaction without any category can be left out:
+     * a pending one may vanish and one with a category is not in the inbox. The mark stops no rule; {@link #setHand} removes it.
+     */
+    public synchronized void skip(long transactionId) {
+        record State(String status, boolean hand, boolean rule) {
+        }
+        State state = jdbc.sql("""
+                        select t.status, exists (select 1 from transaction_category h where h.transaction_id = t.id) as hand,
+                               t.rule_category_id is not null as rule
+                        from transactions t where t.id = ?
+                        """)
+                .param(transactionId)
+                .query((rs, row) -> new State(rs.getString("status"), rs.getInt("hand") == 1, rs.getInt("rule") == 1))
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        if (!"booked".equals(state.status()) || state.hand() || state.rule()) {
+            throw new CategoryException(CategoryException.Reason.NOT_SKIPPABLE, "transaction");
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> jdbc.sql("""
+                        insert into transaction_review_skip (transaction_id, set_at) values (?, ?)
+                        on conflict (transaction_id) do nothing
+                        """)
+                .params(transactionId, now)
+                .update());
+    }
+
+    /** Puts a transaction back in the review inbox (when it still has no category). Nothing happens if it was not left out. */
+    public synchronized void unskip(long transactionId) {
+        long exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Long.class).single();
+        if (exists == 0) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+        }
+        inTransaction.executeWithoutResult(status ->
+                jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update());
+    }
+
+    /** Whether the owner left this transaction out of the review inbox. */
+    public boolean skipped(long transactionId) {
+        return jdbc.sql("select count(*) from transaction_review_skip where transaction_id = ?").param(transactionId).query(Long.class).single() > 0;
+    }
+
+    /**
+     * The rule to offer after the owner chose this transaction's category by hand: empty when it has no hand choice, or neither a counterparty
+     * nor a usable IBAN to base a rule on.
+     */
+    public Optional<RuleOffer> offer(long transactionId) {
+        Optional<Long> hand = jdbc.sql("select category_id from transaction_category where transaction_id = ?")
+                .param(transactionId)
+                .query(Long.class)
+                .optional();
+        if (hand.isEmpty()) {
+            return Optional.empty();
+        }
+        return jdbc.sql(ROW_SELECT + " where t.id = ?")
+                .param(transactionId)
+                .query(CategoryService::row)
+                .optional()
+                .flatMap(row -> RuleOffer.of(row.subject().counterparty(), row.subject().iban(), row.subject().amountCents(), hand.get()));
+    }
+
+    /**
+     * What a rule would catch in the review inbox.
+     *
+     * @param count the other inbox rows (with their clean fields) the rule matches
+     * @param counterparties up to {@link #SHOWN_COUNTERPARTIES} distinct counterparties of those rows, not the source's own
+     */
+    public record Caught(long count, List<String> counterparties) {
+    }
+
+    /** How many other counterparties are listed with a count, so an over-broad text shows before it is saved. */
+    public static final int SHOWN_COUNTERPARTIES = 5;
+
+    /**
+     * Counts the other review-inbox rows the offered rule would catch, in batches and outside any write transaction. Writes nothing. Refuses
+     * what {@link #rememberRule} refuses.
+     */
+    public Caught countCaught(RuleInput input, long sourceTransactionId) {
+        CategoryRule candidate = checkOffered(input, sourceTransactionId);
+        String own = RuleMatcher.fold(jdbc.sql(ROW_SELECT + " where t.id = ?").param(sourceTransactionId).query(CategoryService::row).single()
+                .subject().counterparty());
+        Map<String, String> others = new LinkedHashMap<>();
+        long count = 0;
+        long after = 0;
+        while (true) {
+            List<Row> batch = jdbc.sql(ROW_SELECT + " where t.id > ? and t.id <> ? and t.clean_version is not null and "
+                            + TransactionService.REVIEW_INBOX_WHERE + " order by t.id limit ?")
+                    .params(after, sourceTransactionId, batchSize)
+                    .query(CategoryService::row)
+                    .list();
+            if (batch.isEmpty()) {
+                return new Caught(count, List.copyOf(others.values()));
+            }
+            for (Row row : batch) {
+                if (!RuleMatcher.matches(candidate, row.subject())) {
+                    continue;
+                }
+                count++;
+                String shown = row.subject().counterparty();
+                String folded = RuleMatcher.fold(shown);
+                if (!folded.isEmpty() && !folded.equals(own) && others.size() < SHOWN_COUNTERPARTIES) {
+                    others.putIfAbsent(folded, shown.strip());
+                }
+            }
+            after = batch.getLast().id();
+        }
+    }
+
+    /**
+     * Saves the offered rule (last in the order, like {@link #addRule}) and gives the review-inbox rows it matches the category the current rules
+     * give them, so the inbox shrinks at once; returns how many rows that was. Refused, with nothing stored, when:
+     * neither a counterparty text nor an IBAN is set; there is no IBAN and the text is too general ({@link RuleOffer#tooBroad}); or the rule
+     * does not match the source transaction, so an edit cannot make it an unrelated rule.
+     *
+     * <p>A row is written only while it is still in the inbox (booked, no hand choice, no skip mark, no rule category): a choice the owner makes
+     * between the count and the write is left alone, and so is every transaction with a hand choice, the source included. This narrows decision 88
+     * ("a changed rule changes no existing row") for transactions that have no category at all. The writes are in batches, each in its own short
+     * transaction that starts with a write.
+     */
+    public synchronized long rememberRule(RuleInput input, long sourceTransactionId) {
+        checkOffered(input, sourceTransactionId);
+        CategoryRule added = addRule(input);
+        List<CategoryRule> rules = rules();
+        String rulesAtStart = fingerprint(rules);
+        record Catch(long id, CategoryRule rule) {
+        }
+        long caught = 0;
+        long after = 0;
+        while (true) {
+            if (after > 0 && !fingerprint(rules()).equals(rulesAtStart)) {
+                break; // a restore swapped the database between two batches
+            }
+            List<Row> batch = jdbc.sql(ROW_SELECT + " where t.id > ? and t.clean_version is not null and " + TransactionService.REVIEW_INBOX_WHERE
+                            + " order by t.id limit ?")
+                    .params(after, batchSize)
+                    .query(CategoryService::row)
+                    .list();
+            if (batch.isEmpty()) {
+                break;
+            }
+            List<Catch> writes = new ArrayList<>();
+            for (Row row : batch) {
+                if (RuleMatcher.matches(added, row.subject())) {
+                    RuleMatcher.firstMatch(rules, row.subject()).ifPresent(rule -> writes.add(new Catch(row.id(), rule)));
+                }
+            }
+            if (!writes.isEmpty()) {
+                Integer done = inTransaction.execute(status -> {
+                    int count = 0;
+                    for (Catch write : writes) {
+                        count += jdbc.sql("update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1 where t.id = ? and "
+                                        + TransactionService.REVIEW_INBOX_WHERE)
+                                .params(write.rule().categoryId(), write.rule().id(), write.id())
+                                .update();
+                    }
+                    return count;
+                });
+                caught += done == null ? 0 : done;
+            }
+            after = batch.getLast().id();
+        }
+        LOG.info("Remembered a category rule: {} other transactions caught", caught);
+        return caught;
+    }
+
+    /** The checks of an offered rule: valid as a rule, not too general, and matching the transaction it was made from. */
+    private CategoryRule checkOffered(RuleInput input, long sourceTransactionId) {
+        RuleInput clean = validate(input);
+        if (clean.counterparty() == null && clean.iban() == null) {
+            throw new CategoryException(CategoryException.Reason.NO_MATCH_FIELD, "counterparty");
+        }
+        if (clean.iban() == null && RuleOffer.tooBroad(clean.counterparty())) {
+            throw new CategoryException(CategoryException.Reason.TOO_BROAD, "counterparty");
+        }
+        Row source = jdbc.sql(ROW_SELECT + " where t.id = ?")
+                .param(sourceTransactionId)
+                .query(CategoryService::row)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        Category category = category(clean.categoryId());
+        CategoryRule candidate = new CategoryRule(0, 0, clean.counterparty(), clean.iban(), clean.words(), clean.accountId(), clean.scope(),
+                clean.direction(), clean.categoryId(), category.scope());
+        if (!RuleMatcher.matches(candidate, source.subject())) {
+            throw new CategoryException(CategoryException.Reason.NOT_MATCHING_SOURCE, "counterparty");
+        }
+        return candidate;
     }
 
     // ----- what a transaction has

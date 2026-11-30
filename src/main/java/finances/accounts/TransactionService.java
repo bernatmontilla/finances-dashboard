@@ -385,6 +385,26 @@ public class TransactionService {
                 .single();
     }
 
+    /**
+     * What is in the review inbox (issue #92): booked, no category chosen by the owner, none from a rule and not left out by the owner. A
+     * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
+     * remembered rule ({@code CategoryService}), on the alias {@code t}.
+     */
+    public static final String REVIEW_INBOX_WHERE = """
+            t.status = 'booked' and t.rule_category_id is null
+              and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+              and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
+
+    /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */
+    public TransactionPage reviewInbox(int page) {
+        return page(" where " + REVIEW_INBOX_WHERE, List.of(), page);
+    }
+
+    /** How many transactions wait in the review inbox: the same {@code where} as the page, worked out by the database. */
+    public long reviewInboxCount() {
+        return jdbc.sql("select count(*) from transactions t where " + REVIEW_INBOX_WHERE).query(Long.class).single();
+    }
+
     /** The database's plan for the page query of a filter, for the test that says it uses an index and sorts nothing. */
     List<String> queryPlan(TransactionFilter filter) {
         Where where = where(filter);

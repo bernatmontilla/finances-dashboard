@@ -90,8 +90,13 @@ class TransactionsController {
     }
 
     @GetMapping(PATH + "/{id}")
-    String one(@PathVariable long id, Model model) {
+    String one(@PathVariable long id, @RequestParam(required = false) String offer, Model model) {
         showOne(id, model, null, null);
+        if (offer != null) {
+            // After a hand choice: the rule to remember for this counterparty, counted but not saved (issue #92).
+            categories.offer(id).ifPresent(offered -> model.addAttribute("offer",
+                    CategoryViews.offer(categories, transactions.get(id), CategoryViews.offerForm(offered), 0)));
+        }
         return "transaction";
     }
 
@@ -123,7 +128,7 @@ class TransactionsController {
             showOne(id, model, null, null, CategoryViews.errorKey(e));
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id;
+        return "redirect:" + PATH + "/" + id + "?offer=1#category";
     }
 
     @PostMapping(PATH + "/{id}/category/remove")
@@ -162,6 +167,17 @@ class TransactionsController {
         return "redirect:" + PATH + "/" + id;
     }
 
+    /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
+    @PostMapping(PATH + "/{id}/skip/remove")
+    String putBack(@PathVariable long id) {
+        try {
+            categories.unskip(id);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + PATH + "/" + id + "#category";
+    }
+
     private void showOne(long id, Model model, String error, String typedNote) {
         showOne(id, model, error, typedNote, null);
     }
@@ -184,6 +200,7 @@ class TransactionsController {
         model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
         model.addAttribute("categoryError", categoryError);
+        model.addAttribute("skipped", categories.skipped(id));
         model.addAttribute("noteText", typedNote != null ? typedNote : transaction.note() == null ? "" : transaction.note());
         if (error != null) {
             model.addAttribute("error", error);

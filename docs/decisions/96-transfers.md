@@ -6,7 +6,7 @@
   of an automatic pair) on `transactions`, written only by `TransferService` and recomputed from scratch by `recognise()`. What the owner
   decides is a table of its own, `transfer_choice` (`transfer` or `not_transfer`, with the partner when a pair was broken by hand), written
   only by the three hand actions; a delivery, an import, a sync and the recognition never write it (hard rule 10). The backup is the whole
-  database file, so pairs and choices are in it with no format change. The migration (V16) only adds; it marks no row.
+  database file, so pairs and choices are in it with no format change. The migration (V17) only adds; it marks no row.
 - **Every sum asks one thing: `t.is_transfer = 0`.** Totals, the category filters, reservation close candidates and fixed-cost detection.
   A new sum of spending or income must add it (`docs/gotchas.md`).
 - **Evidence is the IBAN, never the amount.** A row's counterparty IBAN is `coalesce(clean_counterparty_iban, counterparty_iban)`, compacted
@@ -35,7 +35,7 @@
 
 ## Tests that follow from the change
 
-- `BackupServiceTest` and `SettingsBackupPagesTest` move to database version 16, as every migration does.
+- `BackupServiceTest` and `SettingsBackupPagesTest` move to database version 17, as every migration does.
 - `FixedCostProposalServiceTest` recognises transfers after each delivery it makes, as a sync and an import do before they look for fixed
   costs; no assertion changed.
 

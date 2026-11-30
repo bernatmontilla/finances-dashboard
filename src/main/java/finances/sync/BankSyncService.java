@@ -2,6 +2,7 @@ package finances.sync;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.BankDeliveryReport;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostProposalService;
@@ -69,13 +70,14 @@ public class BankSyncService {
     private final TransactionService transactions;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final CleaningService cleaning;
     private final Clock clock;
     private final TransactionTemplate inTransaction;
     private final int overlapDays;
     private final ReentrantLock running = new ReentrantLock();
 
     public BankSyncService(EnableBankingClient client, BankStore store, SessionFiles sessions, AccountService accounts,
-            TransactionService transactions, FixedCostService fixedCosts, FixedCostProposalService proposals, Clock clock, PlatformTransactionManager transactionManager,
+            TransactionService transactions, FixedCostService fixedCosts, FixedCostProposalService proposals, CleaningService cleaning, Clock clock, PlatformTransactionManager transactionManager,
             @Value("${finances.sync.overlap-days:7}") int overlapDays) {
         this.client = client;
         this.store = store;
@@ -84,6 +86,7 @@ public class BankSyncService {
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.cleaning = cleaning;
         this.clock = clock;
         this.inTransaction = new TransactionTemplate(transactionManager);
         this.overlapDays = Math.max(1, overlapDays);
@@ -212,6 +215,11 @@ public class BankSyncService {
      * sync, and a failure is logged by its class only.
      */
     private void proposeFixedCosts() {
+        try {
+            cleaning.rederive();
+        } catch (RuntimeException e) {
+            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
         try {
             proposals.detect();
         } catch (RuntimeException e) {

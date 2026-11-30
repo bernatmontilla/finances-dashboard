@@ -3,6 +3,7 @@ package finances.importing;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DeliveryReport;
 import finances.accounts.FixedCostProposalService;
@@ -41,15 +42,17 @@ public class CsvImportService {
     private final TransactionService transactions;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final CleaningService cleaning;
     private final JdbcClient jdbc;
     private final Clock clock;
 
     public CsvImportService(AccountService accounts, TransactionService transactions, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, JdbcClient jdbc, Clock clock) {
+            FixedCostProposalService proposals, CleaningService cleaning, JdbcClient jdbc, Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.cleaning = cleaning;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -211,6 +214,7 @@ public class CsvImportService {
         DeliveryReport delivery = new DeliveryReport(0, 0, 0, 0);
         if (!parsed.transactions().isEmpty()) {
             delivery = transactions.deliver(accountId, Source.CSV, parsed.transactions());
+            deriveCleanFields();
             if (delivery.added() > 0 || delivery.updated() > 0) {
                 matchFixedCosts();
             }
@@ -233,6 +237,15 @@ public class CsvImportService {
         int refusedTotal = refused.size() + delivery.refused();
         return new ImportReport(parsed.rows(), delivery.added(), delivery.updated(), delivery.known(), refusedTotal,
                 refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance);
+    }
+
+    /** Fills in the clean fields of rows that have none (issue #81), whatever this file added: a failure here must not fail the import. */
+    private void deriveCleanFields() {
+        try {
+            cleaning.rederive();
+        } catch (RuntimeException e) {
+            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
     }
 
     /**

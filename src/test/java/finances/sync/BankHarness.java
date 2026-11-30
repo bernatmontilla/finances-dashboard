@@ -1,6 +1,7 @@
 package finances.sync;
 
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.TransactionService;
@@ -60,7 +61,7 @@ final class BankHarness implements AutoCloseable {
         EnableBankingClient client = new EnableBankingClient(new ApplicationCredentials(dataFolder), clock, bank.baseUrl(), 10);
         this.fixedCosts = new FixedCostService(jdbc, clock, accounts, transactions);
         this.proposals = new FixedCostProposalService(jdbc, clock, accounts, manager);
-        this.sync = new BankSyncService(client, store, sessions, accounts, transactions, fixedCosts, proposals, clock, manager, 7);
+        this.sync = new BankSyncService(client, store, sessions, accounts, transactions, fixedCosts, proposals, new CleaningService(jdbc, manager), clock, manager, 7);
         this.link = new BankLinkService(client, store, sessions, accounts, sync, clock, manager, REDIRECT);
         this.status = new BankStatus(store, client, REDIRECT);
     }

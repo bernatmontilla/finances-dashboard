@@ -386,6 +386,19 @@ class BankSyncTest {
     // ----- sync
 
     @Test
+    void aSyncDerivesTheCleanFieldsOfRowsThatHaveNone() {
+        linkBothAsNewAccounts();
+        h.bank.forget();
+        nextDay();
+        h.jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null").update();
+
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.count("select count(*) from transactions where clean_version is null")).isZero();
+    }
+
+    @Test
     void aSecondSyncAddsNothingAndStartsAtTheLastSuccessMinusTheOverlap() {
         linkBothAsNewAccounts();
         int transactionsBefore = h.count("select count(*) from transactions");

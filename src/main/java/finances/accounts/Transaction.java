@@ -9,6 +9,9 @@ import java.time.LocalDate;
  * ({@code null} when there is none). The raw record is not part of it, so a page stays small;
  * {@link TransactionService#raw} reads it.
  *
+ * @param cleanCounterparty the counterparty worked out from the delivered fields (issue #81), or null when this row has not been derived yet
+ *     (a restored older backup); {@code cleanDescription} and {@code cleanCounterpartyIban} likewise. Use {@link #shownCounterparty()} and
+ *     {@link #shownDescription()} to show a transaction: they fall back to the delivered fields
  * @param noLongerReported a pending transaction the bank stopped reporting, kept because it has a note of the owner
  * @param accountName the name of its account, for pages that list several accounts
  */
@@ -28,7 +31,25 @@ public record Transaction(
         Instant firstSeenAt,
         Instant lastSeenAt,
         boolean noLongerReported,
-        String note) {
+        String note,
+        String cleanCounterparty,
+        String cleanCounterpartyIban,
+        String cleanDescription) {
+
+    /** The clean layer exists for this row. */
+    public boolean derived() {
+        return cleanDescription != null;
+    }
+
+    /** The counterparty to show and match on: the clean one, or the delivered one while the row is not derived. May be null. */
+    public String shownCounterparty() {
+        return derived() ? cleanCounterparty : counterpartyName;
+    }
+
+    /** The description to show: the clean one, or the delivered one while the row is not derived. Never null. */
+    public String shownDescription() {
+        return derived() ? cleanDescription : description;
+    }
 
     public boolean pending() {
         return status == TransactionStatus.PENDING;

@@ -10,6 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.BalanceEntry;
 import finances.accounts.FixedCostMonth;
 import finances.accounts.FixedCostProposalService;
@@ -61,7 +62,8 @@ class CsvImportServiceTest {
         transactions = new TransactionService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         fixedCosts = new FixedCostService(jdbc, CLOCK, accounts, transactions);
         importing = new CsvImportService(accounts, transactions, fixedCosts,
-                new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)), jdbc, CLOCK);
+                new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)),
+                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), jdbc, CLOCK);
         csv = accounts.addCsv("Imported current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -145,6 +147,18 @@ class CsvImportServiceTest {
         ImportReport second = importing.importFile(csv.id(), bytes, mapping);
         assertThat(second).extracting(ImportReport::added, ImportReport::updated, ImportReport::known).containsExactly(0, 0, 4);
         assertThat(stored()).isEqualTo(4);
+    }
+
+    @Test
+    void anImportDerivesTheCleanFieldsOfRowsThatHaveNone() throws IOException {
+        byte[] bytes = file("comma-signed.csv");
+        importing.importFile(csv.id(), bytes, CsvDetector.detect(bytes).toBuilder().reference(5).build());
+        jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null").update();
+
+        importing.importFile(csv.id(), bytes, CsvDetector.detect(bytes).toBuilder().reference(5).build());
+
+        assertThat(jdbc.sql("select count(*) from transactions where clean_version is null").query(Integer.class).single()).isZero();
     }
 
     // ----- fixed costs matched after an import (issue #63)

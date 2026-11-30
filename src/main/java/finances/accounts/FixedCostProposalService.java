@@ -110,6 +110,27 @@ public class FixedCostProposalService {
         return result;
     }
 
+    /**
+     * The account an open proposal's charges were booked on (issue #73), to preselect in the add form: only when every charge of the run
+     * whose transaction still exists is on one account and that account is in use (a fixed cost cannot leave from an archived one, and
+     * one account would make the matching miss the charges booked on another). Empty when the proposal is not open, the charges are on
+     * several accounts or on an archived one, or no transaction is left. Changes nothing and logs nothing.
+     */
+    public Optional<Long> proposedAccount(long proposalId) {
+        if (open(proposalId).isEmpty()) {
+            return Optional.empty();
+        }
+        List<Long> usable = jdbc.sql("""
+                select distinct t.account_id
+                from fixed_cost_proposal_charge c
+                join transactions t on t.id = c.transaction_id
+                where c.proposal_id = ?""").param(proposalId).query(Long.class).list();
+        if (usable.size() != 1) {
+            return Optional.empty();
+        }
+        return accounts.find(usable.get(0)).filter(account -> !account.archived()).map(Account::id);
+    }
+
     public List<FixedCostRejection> rejections() {
         return jdbc.sql("select id, scope, name, counterparty_iban, name_key, amount_cents, rejected_at from fixed_cost_rejection "
                 + "order by name collate nocase, id").query(FixedCostProposalService::mapRejection).list();

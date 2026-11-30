@@ -613,6 +613,56 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void confirmingAProposalSelectsTheAccountTheChargesWereBookedOnAndPostingItKeepsTheLinkOrThePostedValueWins() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        long id = proposalId();
+
+        String filled = get("/fixed-costs/new?proposal=" + id).body();
+        assertThat(filled).containsPattern("value=\"" + everyday + "\"\\s+selected").doesNotContainPattern("value=\"" + other + "\"\\s+selected");
+
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        create.put("counterparty", "Example Telecom");
+        create.put("iban", "NL80SHOP0000000102");
+        create.put("account", Long.toString(everyday));
+        assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select account_id from fixed_cost").query(Long.class).single()).isEqualTo(everyday);
+        assertThat(get("/fixed-costs").body()).doesNotContain("Found in your transactions");
+    }
+
+    @Test
+    void aProposalWhoseChargesAreOnTwoAccountsOrAnArchivedOneLeavesTheAccountBlank() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        transactions.deliver(other, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(3), null, -2000, "EUR", "Example Telecom",
+                "NL80SHOP0000000102", "Fictional payment", TransactionStatus.BOOKED, "TEL-X", "raw TEL-X")));
+        proposals.detect();
+        long id = proposalId();
+        assertThat(get("/fixed-costs/new?proposal=" + id).body()).containsPattern("value=\"\"\\s+selected")
+                .doesNotContainPattern("value=\"" + everyday + "\"\\s+selected").doesNotContainPattern("value=\"" + other + "\"\\s+selected");
+    }
+
+    @Test
+    void aProposalWhoseChargesAreOnAnArchivedAccountLeavesTheAccountBlankAndPostingItIsNotRefused() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        long id = proposalId();
+        accounts.archive(everyday);
+
+        String filled = get("/fixed-costs/new?proposal=" + id).body();
+        assertThat(filled).containsPattern("value=\"\"\\s+selected").doesNotContain("value=\"" + everyday + "\"");
+
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        create.put("account", "");
+        assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select account_id from fixed_cost").query(Long.class).optional()).isEmpty();
+    }
+
+    @Test
     void rejectingAProposalHidesItAndUndoBringsItBackAndAStaleIdIsRefusedWithStatus400() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         telecomCharges(everyday, "TEL-");

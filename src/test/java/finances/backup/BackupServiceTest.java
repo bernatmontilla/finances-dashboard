@@ -809,6 +809,49 @@ class BackupServiceTest {
         assertThat(restored.count("fixed_cost_paid")).isZero();
     }
 
+    @Test
+    void aVersionEighteenBackupRestoresAndMigratesWithNoIncomeSources() throws Exception {
+        Path old = folder("v18");
+        BackupFixtures older = BackupFixtures.openOlder(old, "18");
+        older.accounts.addManual("Everyday", finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT, "NL51XMPL0000000001");
+        Path file = backup(old, temp.resolve("v18.zip"));
+
+        Path fresh = folder("fresh18");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("18");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.count("account")).isEqualTo(1);
+        assertThat(restored.count("income_source")).isZero();
+        assertThat(restored.count("income_expected")).isZero();
+        assertThat(restored.count("income_choice")).isZero();
+    }
+
+    @Test
+    void incomeSourcesExpectedAmountsAndChoicesAreInTheBackupAndComeBack() throws Exception {
+        Path folder = folder("income");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into income_source (id, name, kind, created_at) values (1, 'Pay from Example Client BV', 'irregular', "
+                + "'2026-06-01T10:00:00Z')").update();
+        original.jdbc.sql("insert into income_expected (source_id, month, amount_cents, set_at) values (1, '2026-06', 123456, "
+                + "'2026-06-01T10:00:00Z')").update();
+        original.jdbc.sql("insert into income_choice (transaction_id, source_id, month, chosen_at) select id, 1, '2026-06', "
+                + "'2026-06-07T10:00:00Z' from transactions where description = 'Invoice 1'").update();
+        Path file = backup(folder, temp.resolve("income.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.count("income_source")).isEqualTo(1);
+        assertThat(restored.count("income_expected")).isEqualTo(1);
+        assertThat(restored.count("income_choice")).isEqualTo(1);
+    }
+
     /** Run once to (re)create the stored fixture: {@code ./mvnw test -Dtest=BackupServiceTest -Dfinances.writeBackupFixture=src/test/fixtures/backup/format-N.zip}. */
     @Test
     @EnabledIfSystemProperty(named = "finances.writeBackupFixture", matches = ".+")

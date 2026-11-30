@@ -318,6 +318,40 @@ class IncomeServiceTest {
         assertThat(row(income.month(month("2026-07")), pay).rows()).extracting(IncomeMonth.Received::transactionId).containsExactly(next);
     }
 
+    @Test
+    void aRowTheOwnerChoseStaysInItsMonthWhenALaterDeliveryMovesItsBookingDate() {
+        IncomeSource pay = irregular("Pay", null, null);
+        long paid = pay(everyday, "2026-03-31", "100.00", "Example Client BV", CLIENT_IBAN);
+        income.link(paid, pay.id(), month("2026-04"));
+
+        jdbc.sql("update transactions set booking_date = '2026-06-02' where id = ?").param(paid).update();
+
+        assertThat(row(income.month(month("2026-04")), pay).received()).isEqualTo(eur("100.00"));
+        assertThat(income.month(month("2026-06")).other()).as("not twice").isEmpty();
+    }
+
+    @Test
+    void aDeliveredIbanThatIsNotAnIbanIsNotTakenOverAsThePayer() {
+        IncomeSource pay = irregular("Pay", null, null);
+        long paid = pay(everyday, "2026-06-10", "10.00", "Example Client BV", "not an iban");
+
+        income.link(paid, pay.id(), month("2026-06"));
+
+        assertThat(income.get(pay.id()).counterpartyIban()).isNull();
+        assertThat(income.get(pay.id()).counterpartyName()).as("the name is used instead").isEqualTo("Example Client BV");
+        income.update(pay.id(), "Pay", IncomeKind.IRREGULAR, null, null, null, null, "Example Client BV", null);
+    }
+
+    @Test
+    void theBasisAlsoCoversAnArchivedAccountThatHoldsRowsOfTheMonth() {
+        Account old = accounts.addManual("Old everyday", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        pay(old, "2026-06-10", "10.00", "Corner Grocery", null);
+        accounts.archive(old.id());
+
+        assertThat(income.month(month("2026-06")).basis()).hasValueSatisfying(b -> assertThat(b.accountIds()).contains(old.id(), everyday.id()));
+        assertThat(income.month(month("2026-05")).basis()).hasValueSatisfying(b -> assertThat(b.accountIds()).containsExactly(everyday.id()));
+    }
+
     // ----- sources: rules
 
     @Test

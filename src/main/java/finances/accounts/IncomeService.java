@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -78,7 +79,8 @@ public class IncomeService {
     /**
      * The income of one month. One query, streamed, reads the booked incoming rows of the private accounts from the first day of the
      * month before to the last day of the month after (a payment is counted for the month it was meant for, and a hand link may name the
-     * month before or after); only what is attributed to {@code month} is kept.
+     * month before or after), and any row the owner chose for this month (a later delivery may move its booking date); only what is
+     * attributed to {@code month} is kept.
      */
     public IncomeMonth month(YearMonth month) {
         List<IncomeSource> sources = sources();
@@ -90,6 +92,7 @@ public class IncomeService {
             }
         }
         Map<Long, List<IncomeMonth.Received>> bySource = new HashMap<>();
+        Set<Long> shownAccounts = new TreeSet<>();
         List<IncomeMonth.Received> other = new ArrayList<>();
         jdbc.sql("""
                 select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,
@@ -98,9 +101,9 @@ public class IncomeService {
                 join account a on a.id = t.account_id
                 left join income_choice c on c.transaction_id = t.id
                 where a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
-                  and t.booking_date >= ? and t.booking_date <= ?
+                  and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?)
                 order by t.booking_date, t.id""")
-                .params(month.minusMonths(1).atDay(1).toString(), month.plusMonths(1).atEndOfMonth().toString())
+                .params(month.minusMonths(1).atDay(1).toString(), month.plusMonths(1).atEndOfMonth().toString(), month.toString())
                 .query(rs -> {
                     LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
                     Optional<IncomeAttribution.Choice> choice = rs.getObject("chosen") == null ? Optional.empty()
@@ -118,6 +121,7 @@ public class IncomeService {
                             derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
                             rs.getString("account_name"), Money.of(rs.getLong("amount_cents"), rs.getString("currency")), result.month(),
                             result.byHand());
+                    shownAccounts.add(received.accountId());
                     if (result.isOther()) {
                         other.add(received);
                     } else {
@@ -141,15 +145,16 @@ public class IncomeService {
         Money receivedFromSources = Money.sum(receivedAll);
         Money otherTotal = Money.sum(other.stream().map(IncomeMonth.Received::amount).toList());
         return new IncomeMonth(month, rows, other, Money.sum(expectedAll), receivedFromSources, otherTotal,
-                receivedFromSources.plus(otherTotal), basis());
+                receivedFromSources.plus(otherTotal), basis(shownAccounts));
     }
 
     /**
-     * What the received figures rest on (hard rule 9): the private accounts in use and the oldest of their latest deliveries, empty when
-     * there is no such account; the oldest is empty when one of them never had a delivery.
+     * What the received figures rest on (hard rule 9): the private accounts in use and the accounts of the rows shown (an archived one
+     * may hold some), and the oldest of their latest deliveries; empty when there is no such account; the oldest is empty when one of
+     * them never had a delivery.
      */
-    private Optional<FixedCostBasis> basis() {
-        TreeSet<Long> involved = new TreeSet<>();
+    private Optional<FixedCostBasis> basis(Set<Long> shownAccounts) {
+        TreeSet<Long> involved = new TreeSet<>(shownAccounts);
         accounts.list(false).stream().filter(s -> s.account().scope() == Scope.PRIVATE).forEach(s -> involved.add(s.account().id()));
         if (involved.isEmpty()) {
             return Optional.empty();
@@ -290,7 +295,7 @@ public class IncomeService {
     }
 
     private void adoptPayer(IncomeSource source, Candidate row) {
-        String iban = row.iban() == null || row.iban().isBlank() ? null : row.iban();
+        String iban = row.iban() == null || !AccountService.isValidIban(row.iban()) ? null : row.iban();
         String name = row.name() == null || row.name().isBlank() ? null : row.name().strip();
         if (iban != null) {
             if (payerTaken(iban, "", source.id())) {

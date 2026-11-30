@@ -215,8 +215,22 @@ class IncomePagesTest {
         assertThat(march).contains("Income in 2026-03").contains("href=\"/income?month=2026-02\"").contains("href=\"/income?month=2026-04\"")
                 .contains("2026-03-10").contains("received €100.00");
         String april = get("/income?month=2026-04").body();
-        assertThat(april).contains("Income in 2026-04").contains("expected €100.00").contains("received €0.00").doesNotContain("2026-03-10");
+        assertThat(april).contains("Totals for 2026-04").contains("Income in 2026-04").contains("expected €100.00").contains("received €0.00").doesNotContain("2026-03-10");
         assertThat(get("/income?month=2026-03").body()).as("the way back to this month").contains("This month");
+    }
+
+    @Test
+    void aSourceWithNothingExpectedAndNothingReceivedShowsNoDifferenceAndItsEditFormNoRepeatingFields() throws Exception {
+        long pay = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+
+        String page = get("/income").body();
+        assertThat(page).contains("nothing expected").contains("received €0.00").doesNotContain("as expected");
+
+        String edit = get("/income/" + pay + "/edit").body();
+        assertThat(edit).contains("Kind: Irregular").doesNotContain("id=\"amount\"").doesNotContain("id=\"rhythm\"").doesNotContain("id=\"firstDue\"")
+                .contains("id=\"payer\"");
+        assertThat(post("/income/" + pay, source("Pay renamed", "irregular", "", "", "")).statusCode()).isEqualTo(302);
+        assertThat(income.get(pay).name()).isEqualTo("Pay renamed");
     }
 
     @Test
@@ -229,6 +243,11 @@ class IncomePagesTest {
         assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"sources\"").doesNotContain("id=\"totals\"")
                 .doesNotContain("Income in ");
         assertThat(get("/income?month=abc").statusCode()).isEqualTo(400);
+        assertThat(get("/income?month=%2B12345-01").statusCode()).as("a year of five digits").isEqualTo(400);
+        assertThat(get("/income?month=0000-01").statusCode()).isEqualTo(400);
+        assertThat(get("/income?month=9999-12").statusCode()).as("the last month it can show").isEqualTo(400);
+        long pay = income.sources().get(0).id();
+        assertThat(post("/income/" + pay + "/expected", Map.of("month", "+12345-01", "amount", "5.00")).statusCode()).isEqualTo(400);
         assertThat(post("/income/transactions/1/decide", Map.of("view", "2026-13")).statusCode()).isEqualTo(400);
     }
 

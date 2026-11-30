@@ -13,7 +13,7 @@ import java.util.Optional;
 
 /**
  * What the income page shows (issue #118): the figures come from {@code IncomeService}; this class only formats them and picks message
- * keys. It adds, subtracts and compares no amounts, and nothing here logs.
+ * keys. It adds and subtracts no amounts (it only reads the sign of a difference the service worked out), and nothing here logs.
  */
 final class IncomeViews {
 
@@ -47,6 +47,11 @@ final class IncomeViews {
 
         public boolean hasRows() {
             return !rows.isEmpty();
+        }
+
+        /** Nothing expected and nothing received: "as expected" would say nothing, so the difference is left out. */
+        public boolean showsDifference() {
+            return hasExpected() || !differenceCode.equals("even");
         }
 
         /** The message key of the difference's sentence. */

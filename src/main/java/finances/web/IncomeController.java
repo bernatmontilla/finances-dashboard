@@ -14,6 +14,7 @@ import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.FreshnessService;
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -61,8 +62,8 @@ class IncomeController {
     private String monthPage(String monthText, Model model, HttpServletResponse response, RuntimeException error) {
         YearMonth month;
         try {
-            month = monthText == null || monthText.isBlank() ? income.thisMonth() : YearMonth.parse(monthText.strip());
-        } catch (DateTimeParseException e) {
+            month = monthText == null || monthText.isBlank() ? income.thisMonth() : readMonth(monthText);
+        } catch (DateTimeException e) {
             model.addAttribute("invalidMonth", true);
             return refused(response, model, new IncomeException(Reason.MONTH_INVALID), "income");
         }
@@ -160,8 +161,8 @@ class IncomeController {
     private String act(String viewMonth, Model model, HttpServletResponse response, Runnable change) {
         YearMonth month;
         try {
-            month = viewMonth.isBlank() ? income.thisMonth() : YearMonth.parse(viewMonth.strip());
-        } catch (DateTimeParseException e) {
+            month = viewMonth.isBlank() ? income.thisMonth() : readMonth(viewMonth);
+        } catch (DateTimeException e) {
             model.addAttribute("invalidMonth", true);
             return refused(response, model, new IncomeException(Reason.MONTH_INVALID), "income");
         }
@@ -244,10 +245,19 @@ class IncomeController {
 
     private static YearMonth parseMonth(String month) {
         try {
-            return YearMonth.parse(month.strip());
-        } catch (DateTimeParseException e) {
+            return readMonth(month);
+        } catch (DateTimeException e) {
             throw new IncomeException(Reason.MONTH_INVALID);
         }
+    }
+
+    /** A month as {@code 2026-06}; a year outside 0001 to 9999 is not read (the neighbouring months and the stored form need four digits). */
+    private static YearMonth readMonth(String text) {
+        YearMonth month = YearMonth.parse(text.strip());
+        if (month.getYear() < 1 || month.getYear() > 9998) {
+            throw new DateTimeException("month out of range");
+        }
+        return month;
     }
 
     private static long parseId(String id) {

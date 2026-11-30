@@ -22,7 +22,7 @@
       <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: incomeBasis(${view.basis})}"></div></th:block>
 
       <section id="totals">
-        <h2 th:text="#{income.totals}"></h2>
+        <h2 th:text="#{income.totals(${view.month})}"></h2>
         <dl class="fields">
           <dt th:text="#{income.totals.expected}"></dt>
           <dd class="amount" th:text="${view.totals.expected}"></dd>
@@ -48,7 +48,7 @@
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
               <span class="muted" th:unless="${row.hasExpected()}" th:text="#{income.expectedNone}"></span>
               <strong class="amount" th:text="#{income.received(${row.received})}"></strong>
-              <span th:class="${row.differenceCode == 'below'} ? 'pending'" th:text="#{${row.differenceKey()}(${row.difference})}"></span>
+              <span th:if="${row.showsDifference()}" th:class="${row.differenceCode == 'below'} ? 'pending'" th:text="#{${row.differenceKey()}(${row.difference})}"></span>
             </span>
             <form method="post" th:unless="${row.repeating}" th:action="@{/income/{id}/expected(id=${row.id})}" class="inline expected-form">
               <input type="hidden" name="month" th:value="${view.month}">

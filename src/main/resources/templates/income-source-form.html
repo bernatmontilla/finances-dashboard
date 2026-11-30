@@ -22,26 +22,26 @@
       </p>
       <p th:if="${source != null}">
         <input type="hidden" name="kind" th:value="${kind}">
-        <span class="muted" th:text="#{'income.kind.' + ${kind}}"></span>
+        <strong th:text="#{income.kindIs(#{'income.kind.' + ${kind}})}"></strong>
         <span class="muted" th:text="#{income.kindFixed}"></span>
       </p>
-      <p>
+      <p th:if="${source == null or kind == 'repeating'}">
         <label for="amount" th:text="#{income.field.amount}"></label>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${amount}">
       </p>
-      <p>
+      <p th:if="${source == null or kind == 'repeating'}">
         <label for="rhythm" th:text="#{income.field.rhythm}"></label>
         <select id="rhythm" name="rhythm">
           <option value="" th:selected="${rhythm == ''}" th:text="#{income.noRhythm}"></option>
           <option th:each="code : ${rhythms}" th:value="${code}" th:selected="${code == rhythm}" th:text="#{'rhythm.' + ${code}}"></option>
         </select>
       </p>
-      <p>
+      <p th:if="${source == null or kind == 'repeating'}">
         <label for="firstDue" th:text="#{income.field.firstDue}"></label>
         <input id="firstDue" name="firstDue" type="date" th:value="${firstDue}">
         <span class="muted" th:text="#{income.firstDueHint}"></span>
       </p>
-      <p>
+      <p th:if="${source == null or kind == 'repeating'}">
         <label for="endedOn" th:text="#{income.field.endedOn}"></label>
         <input id="endedOn" name="endedOn" type="date" th:value="${endedOn}">
       </p>

@@ -207,6 +207,11 @@
           <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
           <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+          <details th:if="${row.hasDelivered()}" class="as-delivered">
+            <summary th:text="#{transactions.asDelivered}"></summary>
+            <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
+            <span th:if="${row.hasDeliveredDescription()}" class="muted" th:text="${row.deliveredDescription}"></span>
+          </details>
         </span>
         <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
       </li>

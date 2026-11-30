@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -64,6 +65,9 @@ class TransactionsPagesTest {
 
     @Autowired
     TransactionService transactions;
+
+    @Autowired
+    JdbcClient jdbc;
 
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
@@ -122,6 +126,41 @@ class TransactionsPagesTest {
         assertThat(page).contains(">€1,234.56<").contains(">-€12.34<");
         String incoming = page.substring(page.indexOf("<li class=\"incoming\">"));
         assertThat(incoming.substring(0, incoming.indexOf("</li>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
+    }
+
+    @Test
+    void aCardPaymentShowsItsMerchantAndOffersWhatTheBankDeliveredWhileACleanRowHasNoSuchSection() throws Exception {
+        long id = accounts.addManual("Card Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String card = "BEA, Example Pay*Corner Grocery NR:XX123456, 01.01.26/12:00 Exampletown KAARTNUMMER: **1234";
+        transactions.deliver(id, Source.CSV, List.of(
+                new DeliveredTransaction(LocalDate.of(2027, 5, 5), null, -1234, "EUR", null, null, card, TransactionStatus.BOOKED, "CARD-1", "raw"),
+                new DeliveredTransaction(LocalDate.of(2027, 5, 4), null, -2000, "EUR", "Example Energy", null, "Advance May", TransactionStatus.BOOKED,
+                        "PLAIN-1", "raw")));
+
+        for (String path : List.of("/transactions", "/accounts/" + id)) {
+            String page = get(path).body();
+            int cardRow = page.indexOf("Corner Grocery");
+            assertThat(cardRow).as(path).isPositive();
+            assertThat(page).doesNotContain("(no counterparty)");
+            assertThat(page).containsOnlyOnce("As delivered");
+            assertThat(page).contains("<details class=\"as-delivered\"");
+            assertThat(page.substring(page.indexOf("As delivered"))).contains("BEA, Example Pay*Corner Grocery NR:XX123456");
+            // The plain row sits after the card row and has no "As delivered" of its own.
+            assertThat(page.indexOf("Example Energy")).isGreaterThan(cardRow);
+            assertThat(page.indexOf("As delivered")).isLessThan(page.indexOf("Example Energy"));
+        }
+    }
+
+    @Test
+    void aRestoredOlderBackupShowsTheDeliveredTextUntilTheCleanFieldsAreDerived() throws Exception {
+        long id = accounts.addManual("Restored Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2027, 6, 6), -500, "Example Gym via Example Pay", "Membership Restored", "RESTORED-1")));
+        jdbc.sql("update transactions set clean_counterparty = null, clean_counterparty_iban = null, clean_description = null, "
+                + "clean_pattern = null, clean_version = null where account_id = ?").param(id).update();
+
+        String page = get("/accounts/" + id).body();
+
+        assertThat(page).contains("Example Gym via Example Pay").contains("Membership Restored").doesNotContain("As delivered");
     }
 
     @Test

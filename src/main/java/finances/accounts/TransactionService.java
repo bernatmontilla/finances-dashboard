@@ -50,7 +50,8 @@ public class TransactionService {
     private static final String SELECT = """
             select t.id, t.account_id, a.name as account_name, t.booking_date, t.value_date, t.amount_cents, t.currency,
                    t.counterparty_name, t.counterparty_iban, t.description, t.status, t.source, t.reference,
-                   t.first_seen_at, t.last_seen_at, t.no_longer_reported_at, n.note
+                   t.first_seen_at, t.last_seen_at, t.no_longer_reported_at, n.note,
+                   t.clean_counterparty, t.clean_counterparty_iban, t.clean_description
             from transactions t
             join account a on a.id = t.account_id
             left join transaction_note n on n.transaction_id = t.id
@@ -222,17 +223,21 @@ public class TransactionService {
             stored = byFingerprint(accountId, fingerprint, occurrence);
         }
 
+        // The clean layer of what is delivered now (issue #81); never part of the identity above.
+        Cleaned clean = CleanText.derive(fields.counterpartyName(), fields.counterpartyIban(), fields.description());
         if (stored == null) {
             KeyHolder key = new GeneratedKeyHolder();
             jdbc.sql("""
                             insert into transactions (account_id, booking_date, value_date, amount_cents, counterparty_name,
                                 counterparty_iban, description, status, source, reference, fingerprint, occurrence, raw,
-                                first_seen_at, last_seen_at, dated_by_fetch)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                first_seen_at, last_seen_at, dated_by_fetch,
+                                clean_counterparty, clean_counterparty_iban, clean_description, clean_pattern, clean_version)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """)
                     .params(accountId, fields.bookingDate(), fields.valueDate(), fields.amountCents(), fields.counterpartyName(),
                             fields.counterpartyIban(), fields.description(), fields.status(), fields.source(), fields.reference(),
-                            fingerprint, occurrence, fields.raw(), now, now, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0)
+                            fingerprint, occurrence, fields.raw(), now, now, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
+                            clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION)
                     .update(key);
             tally.touched.add(key.getKey().longValue());
             tally.added++;
@@ -261,12 +266,14 @@ public class TransactionService {
                         update transactions set booking_date = ?, value_date = ?, amount_cents = ?, counterparty_name = ?,
                             counterparty_iban = ?, description = ?, status = ?, source = ?, reference = ?, fingerprint = ?,
                             raw = ?, last_seen_at = ?, claimed_pending = max(claimed_pending, ?),
-                            dated_by_fetch = case when ? = 1 then dated_by_fetch else 0 end
+                            dated_by_fetch = case when ? = 1 then dated_by_fetch else 0 end,
+                            clean_counterparty = ?, clean_counterparty_iban = ?, clean_description = ?, clean_pattern = ?, clean_version = ?
                         where id = ?
                         """)
                 .params(wanted.bookingDate(), wanted.valueDate(), wanted.amountCents(), wanted.counterpartyName(),
                         wanted.counterpartyIban(), wanted.description(), wanted.status(), wanted.source(), wanted.reference(),
-                        fingerprint, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0, stored.id())
+                        fingerprint, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
+                        clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION, stored.id())
                 .update();
         tally.updated++;
         return true;
@@ -540,6 +547,9 @@ public class TransactionService {
                 Instant.parse(rs.getString("first_seen_at")),
                 Instant.parse(rs.getString("last_seen_at")),
                 rs.getString("no_longer_reported_at") != null,
-                rs.getString("note"));
+                rs.getString("note"),
+                rs.getString("clean_counterparty"),
+                rs.getString("clean_counterparty_iban"),
+                rs.getString("clean_description"));
     }
 }

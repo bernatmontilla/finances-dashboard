@@ -3,6 +3,7 @@ package finances.importing;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DeliveryReport;
 import finances.accounts.FixedCostProposalService;
@@ -41,15 +42,17 @@ public class CsvImportService {
     private final TransactionService transactions;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final CleaningService cleaning;
     private final JdbcClient jdbc;
     private final Clock clock;
 
     public CsvImportService(AccountService accounts, TransactionService transactions, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, JdbcClient jdbc, Clock clock) {
+            FixedCostProposalService proposals, CleaningService cleaning, JdbcClient jdbc, Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.cleaning = cleaning;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -244,6 +247,11 @@ public class CsvImportService {
             fixedCosts.matchPayments();
         } catch (RuntimeException e) {
             LOG.warn("Matching fixed costs failed: {}", e.getClass().getSimpleName());
+        }
+        try {
+            cleaning.rederive();
+        } catch (RuntimeException e) {
+            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
         }
         try {
             proposals.detect();

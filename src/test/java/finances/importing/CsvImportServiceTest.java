@@ -10,6 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.BalanceEntry;
 import finances.accounts.FixedCostMonth;
 import finances.accounts.FixedCostProposalService;
@@ -61,7 +62,8 @@ class CsvImportServiceTest {
         transactions = new TransactionService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         fixedCosts = new FixedCostService(jdbc, CLOCK, accounts, transactions);
         importing = new CsvImportService(accounts, transactions, fixedCosts,
-                new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)), jdbc, CLOCK);
+                new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)),
+                new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), jdbc, CLOCK);
         csv = accounts.addCsv("Imported current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 

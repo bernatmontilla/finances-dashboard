@@ -18,6 +18,8 @@ create table private_expenses_fetch (
     trigger text not null check (trigger in ('scheduled', 'user', 'test', 'full', 'confirm')),
     outcome text not null check (outcome in ('ok', 'failed', 'guarded')),
     reason text,
+    -- the contract field a refusal concerns, from a fixed list of the application's own words; null otherwise
+    reason_field text,
     requested_from text not null,
     as_of text,
     added integer not null default 0,

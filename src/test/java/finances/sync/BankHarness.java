@@ -9,10 +9,14 @@ import finances.accounts.TransactionService;
 import finances.categories.CategoryService;
 import finances.data.DataFolder;
 import finances.outbound.ApplicationCredentials;
+import finances.money.Freshness;
 import finances.outbound.EnableBankingClient;
+import finances.outbound.PrivateExpensesClient;
+import finances.outbound.PrivateExpensesToken;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -44,6 +48,7 @@ final class BankHarness implements AutoCloseable {
     final BankSyncService sync;
     final BankLinkService link;
     final BankStatus status;
+    final PrivateExpensesService privateExpenses;
 
     BankHarness(Path folder, boolean pkcs1) throws Exception {
         this.folder = folder;
@@ -70,6 +75,9 @@ final class BankHarness implements AutoCloseable {
         this.sync = new BankSyncService(client, store, sessions, accounts, transactions, fixedCosts, proposals, new CleaningService(jdbc, manager), transfers, this.categories, clock, manager, 7);
         this.link = new BankLinkService(client, store, sessions, accounts, sync, clock, manager, REDIRECT);
         this.status = new BankStatus(store, client, REDIRECT);
+        // Without a configured address: the source is optional, and a test that needs one builds its own.
+        this.privateExpenses = new PrivateExpensesService(new PrivateExpensesClient(new PrivateExpensesToken(dataFolder), "", Duration.ofSeconds(5)),
+                new PrivateExpensesStore(jdbc), accounts, transactions, categories, Freshness.Limits.defaults(), clock, manager);
     }
 
     /** Link flow up to the callback: returns what coming back from the bank gave. */

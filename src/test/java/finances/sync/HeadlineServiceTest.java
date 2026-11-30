@@ -60,7 +60,7 @@ class HeadlineServiceTest {
     }
 
     private HeadlineService headlinesFor(AfterTaxService service) {
-        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, Freshness.Limits.defaults(), h.clock);
+        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
         return new HeadlineService(h.accounts, freshness, service, reservations);
     }
 

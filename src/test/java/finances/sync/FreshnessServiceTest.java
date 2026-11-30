@@ -38,7 +38,7 @@ class FreshnessServiceTest {
     @BeforeEach
     void open() throws Exception {
         h = new BankHarness(folder.resolve("data"), false);
-        freshness = new FreshnessService(h.accounts, h.status, h.sessions, Freshness.Limits.defaults(), h.clock);
+        freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
     }
 
     @AfterEach
@@ -291,7 +291,7 @@ class FreshnessServiceTest {
 
     @Test
     void theLimitsComeFromConfiguration() {
-        FreshnessService strict = new FreshnessService(h.accounts, h.status, h.sessions, new Freshness.Limits(2, 3, 5, 7, 9), h.clock);
+        FreshnessService strict = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, new Freshness.Limits(2, 3, 5, 7, 9), h.clock);
         Account account = manual(Kind.CURRENT);
         h.accounts.addBalance(account.id(), Money.eur(100), LocalDate.now(h.clock).minusDays(4));
 

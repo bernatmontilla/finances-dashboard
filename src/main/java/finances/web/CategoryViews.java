@@ -44,6 +44,8 @@ final class CategoryViews {
             case NO_MATCH_FIELD -> "error.rule.no_match_field";
             case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : ".counterparty");
             case TRANSFER -> "error.category.transfer";
+            case BUDGET_CURRENT -> "error.category.budget_current";
+            case BUDGET_HISTORY -> "error.category.budget_history";
             case IBAN_INVALID -> "error.rule.iban_invalid";
             case UNKNOWN_ACCOUNT -> "error.rule.unknown_account";
             case UNKNOWN_CATEGORY -> "error.rule.unknown_category";
@@ -154,7 +156,7 @@ final class CategoryViews {
         return categories.stream().map(c -> {
             CategoryService.Usage usage = service.usage(c.id());
             return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
-                    usage.bySplit(), usage.unused(), usage.rules() == 0);
+                    usage.bySplit(), usage.unused() && service.budgetRows(c.id()) == 0, usage.rules() == 0 && !service.hasBudgetNow(c.id()));
         }).toList();
     }
 

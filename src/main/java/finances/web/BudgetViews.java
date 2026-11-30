@@ -1,0 +1,114 @@
+package finances.web;
+
+import finances.accounts.AccountService;
+import finances.categories.BudgetProgress;
+import finances.categories.BudgetService;
+import finances.categories.Category;
+import finances.money.Freshness;
+import finances.money.Money;
+import finances.sync.FreshnessService;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What the budgets page and the overview notice show (issue #119): the figures come from {@code BudgetService} and {@code BudgetProgress};
+ * this class only formats them and picks message keys. It decides nothing about a limit and adds no amounts (it only reads the sign of a
+ * difference that was worked out), and nothing here logs.
+ */
+final class BudgetViews {
+
+    private BudgetViews() {
+    }
+
+    /**
+     * One budgeted category in one month. {@code limitPlain} is the typed form of the limit for the change form; {@code amountKey} and
+     * {@code amount} say what is left or by how much it is over; {@code stateKey} and {@code paceKey} are words, never only a colour.
+     */
+    record RowView(long id, String name, boolean archived, String spent, String limit, String limitPlain, int percent, String amountKey,
+            String amount, String stateKey, String paceKey, boolean over, boolean near) {
+
+        public boolean hasState() {
+            return stateKey != null;
+        }
+
+        public boolean hasPace() {
+            return paceKey != null;
+        }
+    }
+
+    record Option(long id, String name) {
+    }
+
+    /** What the spent figures rest on (hard rule 9); the same shape as the income page's. */
+    record MonthView(String month, String previous, String next, String current, boolean isCurrent, boolean future, List<RowView> rows,
+            List<Option> available, IncomeViews.Basis basis) {
+
+        public boolean hasRows() {
+            return !rows.isEmpty();
+        }
+
+        public boolean hasAvailable() {
+            return !available.isEmpty();
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+
+        public boolean showsCurrent() {
+            return !isCurrent;
+        }
+
+        /** The month after this one can be looked at when it is not after the current one. */
+        public boolean hasNext() {
+            return YearMonth.parse(month).isBefore(YearMonth.parse(current));
+        }
+    }
+
+    static MonthView month(BudgetService.BudgetMonth month, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
+        boolean current = month.isCurrent();
+        return new MonthView(month.month().toString(), month.month().minusMonths(1).toString(), month.month().plusMonths(1).toString(),
+                month.current().toString(), current, month.isFuture(), month.rows().stream().map(row -> row(row, current)).toList(),
+                month.available().stream().map(BudgetViews::option).toList(), IncomeViews.basis(month.basis(), zone, today, stale));
+    }
+
+    /** The budgets of the current month that are near or over, as the overview lists them. */
+    static List<RowView> attention(BudgetService.BudgetMonth month) {
+        return month.attention().stream().map(row -> row(row, true)).toList();
+    }
+
+    static RowView row(BudgetService.BudgetRow row, boolean current) {
+        BudgetProgress progress = row.progress();
+        Category category = row.category();
+        long left = progress.leftCents();
+        String stateKey = progress.over() ? (current ? "budgets.state.over" : "budgets.past.over")
+                : current ? (progress.near() ? "budgets.state.near" : null) : "budgets.past.under";
+        String paceKey = switch (progress.pace()) {
+            case NONE -> null;
+            case ON_TRACK -> "budgets.pace.on_track";
+            case AHEAD -> "budgets.pace.ahead";
+        };
+        return new RowView(category.id(), category.name(), category.archived(), Money.eur(progress.spentCents()).format(),
+                Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(),
+                left >= 0 ? "budgets.left" : "budgets.overBy", Money.eur(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
+                progress.near());
+    }
+
+    private static Option option(Category category) {
+        return new Option(category.id(), category.name());
+    }
+
+    /**
+     * The stale reason of every account the budgets rest on, by account id: the accounts in use or archived, and the account of the
+     * private-expenses source, whose standing is the source's own (issue #117) and which {@code staleOfAll} leaves out.
+     */
+    static Map<Long, Freshness.Stale> staleOf(AccountService accounts, FreshnessService freshness) {
+        Map<Long, Freshness.Stale> stale = new HashMap<>(FixedCostViews.staleOfAll(accounts, freshness));
+        accounts.bookkeepingAccount().ifPresent(account -> freshness.standing(account, null).ifPresent(reason -> stale.put(account.id(), reason)));
+        return stale;
+    }
+}

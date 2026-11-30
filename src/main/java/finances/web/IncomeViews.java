@@ -114,7 +114,7 @@ final class IncomeViews {
                 received.linkMonths().stream().map(YearMonth::toString).toList());
     }
 
-    private static Basis basis(Optional<FixedCostBasis> basis, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
+    static Basis basis(Optional<FixedCostBasis> basis, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         return basis.map(b -> {
             Freshness.Stale first = b.accountIds().stream().sorted().map(stale::get).filter(java.util.Objects::nonNull).findFirst().orElse(null);
             return new Basis(b.oldestDelivery().map(at -> AccountViews.delivery(at, zone, today)).orElse(null), AccountViews.stale(first));

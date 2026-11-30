@@ -13,6 +13,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -149,14 +151,43 @@ public class CategoryService {
         return category(id);
     }
 
-    /** Archived: no longer offered. Refused while a rule sets it (the count says how many). */
+    /**
+     * Archived: no longer offered. Refused while a rule sets it (the count says how many) and while a budget limit applies to it this
+     * month (issue #119: the owner removes the budget first); its past budget months stay readable.
+     */
     public synchronized void archive(long id) {
         category(id);
         long rules = usage(id).rules();
         if (rules > 0) {
             throw new CategoryException(CategoryException.Reason.IN_USE, "category", rules);
         }
-        inTransaction.executeWithoutResult(status -> jdbc.sql("update category set archived = 1 where id = ?").param(id).update());
+        if (hasBudgetNow(id)) {
+            throw new CategoryException(CategoryException.Reason.BUDGET_CURRENT, "category");
+        }
+        String month = YearMonth.from(LocalDate.now(clock)).toString();
+        inTransaction.executeWithoutResult(status -> {
+            // The guard is in the statement too, so a budget set between the check and the write still stops it.
+            int archived = jdbc.sql("""
+                            update category set archived = 1 where id = ? and not exists (
+                                select 1 from budget b where b.category_id = category.id and b.limit_cents is not null
+                                and b.from_month = (select max(x.from_month) from budget x where x.category_id = category.id and x.from_month <= ?))
+                            """)
+                    .params(id, month)
+                    .update();
+            if (archived == 0) {
+                throw new CategoryException(CategoryException.Reason.BUDGET_CURRENT, "category");
+            }
+        });
+    }
+
+    /** How many budget rows a category has (issue #119), a removed budget and past months included; any row means it cannot be deleted. */
+    public long budgetRows(long id) {
+        return BudgetRows.count(jdbc, id);
+    }
+
+    /** Whether a budget limit applies to the category this month. */
+    public boolean hasBudgetNow(long id) {
+        return BudgetHistory.limitIn(BudgetRows.steps(jdbc, id), YearMonth.from(LocalDate.now(clock))).isPresent();
     }
 
     public synchronized void unarchive(long id) {
@@ -171,12 +202,17 @@ public class CategoryService {
         if (!usage.unused()) {
             throw new CategoryException(CategoryException.Reason.IN_USE, "category", usage.total());
         }
+        long budgets = budgetRows(id);
+        if (budgets > 0) {
+            throw new CategoryException(CategoryException.Reason.BUDGET_HISTORY, "category", budgets);
+        }
         inTransaction.executeWithoutResult(status -> {
             int gone = jdbc.sql("delete from category where id = ? and not exists (select 1 from category_rule where category_id = ?)"
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
                             + " and not exists (select 1 from transactions where rule_category_id = ?)"
-                            + " and not exists (select 1 from transaction_split_part where category_id = ?)")
-                    .params(id, id, id, id, id)
+                            + " and not exists (select 1 from transaction_split_part where category_id = ?)"
+                            + " and not exists (select 1 from budget where category_id = ?)")
+                    .params(id, id, id, id, id, id)
                     .update();
             if (gone == 0) {
                 throw new CategoryException(CategoryException.Reason.IN_USE, "category");
@@ -200,7 +236,8 @@ public class CategoryService {
     }
 
     /**
-     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave and the parts of splits) to {@code to} and removes {@code from},
+     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave, the parts of splits and its budget limits, which are
+     * added to the target's month by month: {@link BudgetHistory#combine}) to {@code to} and removes {@code from},
      * in one short transaction. After that nothing uses the removed category, so a category in use is still never deleted.
      */
     public synchronized void merge(long from, long to) {
@@ -211,6 +248,8 @@ public class CategoryService {
             jdbc.sql("update transaction_category set category_id = ? where category_id = ?").params(to, from).update();
             jdbc.sql("update transactions set rule_category_id = ? where rule_category_id = ?").params(to, from).update();
             jdbc.sql("update transaction_split_part set category_id = ? where category_id = ?").params(to, from).update();
+            // The budgets (issue #119): the target's spending now includes the merged category's, so its limits do too.
+            BudgetRows.merge(jdbc, from, to, now);
             jdbc.sql("delete from category where id = ?").param(from).update();
         });
     }

@@ -19,6 +19,7 @@
     <a th:href="@{/accounts}" th:attr="aria-current=${current == 'accounts'} ? 'page'" th:text="#{nav.accounts}"></a>
     <a th:href="@{/transactions}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{nav.transactions}"></a>
     <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.categories}"></a>
+    <a th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a>
     <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
     <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
     <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
@@ -145,6 +146,23 @@
     <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
       <summary th:text="#{income.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
       <span th:text="#{income.basis}"></span>
+      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
+    </details>
+    <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
+  </div>
+
+  <!--
+    What the spent figures of the budgets rest on (issue #119, hard rule 9): spending is read from transactions, so it is as current as the
+    least current delivery of the private accounts and the private-expenses source, and stale when one of them is.
+  -->
+  <div th:fragment="budgetBasis(basis)" class="muted fixed-basis">
+    <th:block th:if="${basis.delivery == null}">
+      <span th:text="#{budgets.basis}"></span>
+      <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    </th:block>
+    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
+      <summary th:text="#{budgets.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
+      <span th:text="#{budgets.basis}"></span>
       <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
     </details>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>

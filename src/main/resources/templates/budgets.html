@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{budgets.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('budgets')}"></nav>
+    <h1 th:text="#{budgets.title}"></h1>
+    <p th:replace="~{fragments :: error}"></p>
+    <th:block th:if="${view != null}">
+      <p class="muted" th:text="#{budgets.intro}"></p>
+      <p class="month-nav actions">
+        <a th:href="@{/budgets(month=${view.previous})}" rel="prev" th:text="#{budgets.previous(${view.previous})}"></a>
+        <strong th:text="#{budgets.month(${view.month})}"></strong>
+        <a th:if="${view.hasNext()}" th:href="@{/budgets(month=${view.next})}" rel="next" th:text="#{budgets.next(${view.next})}"></a>
+        <a th:if="${view.showsCurrent()}" th:href="@{/budgets}" th:text="#{budgets.thisMonth}"></a>
+      </p>
+      <p th:if="${view.future}" class="notice" th:text="#{budgets.future}"></p>
+      <th:block th:unless="${view.future}">
+        <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
+
+        <section id="budget-list">
+          <h2 th:text="#{budgets.list}"></h2>
+          <p th:unless="${view.hasRows()}" th:text="#{budgets.none}"></p>
+          <ul class="list budgets" th:if="${view.hasRows()}">
+            <li th:each="row : ${view.rows}" th:id="${'budget-' + row.id}">
+              <strong class="fc-name" th:text="${row.name}"></strong>
+              <span th:if="${row.archived}" class="pending" th:text="#{budgets.archived}"></span>
+              <span class="balance">
+                <strong class="amount" th:text="#{budgets.spent(${row.spent}, ${row.limit})}"></strong>
+                <span class="muted" th:text="#{budgets.percent(${row.percent})}"></span>
+                <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
+                <span th:if="${row.hasState()}" class="pending budget-state" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')" th:text="#{${row.stateKey}}"></span>
+                <span th:if="${row.hasPace()}" class="muted" th:text="#{${row.paceKey}}"></span>
+              </span>
+              <div class="budget-forms" th:if="${view.isCurrent}">
+                <form method="post" th:action="@{/budgets/{id}/limit(id=${row.id})}" class="inline expected-form">
+                  <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
+                  <input th:id="${'limit-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.limitPlain}">
+                  <button type="submit" class="secondary" th:text="#{budgets.change.save}"></button>
+                </form>
+                <form method="post" th:action="@{/budgets/{id}/remove(id=${row.id})}" class="inline">
+                  <button type="submit" class="link danger" th:text="#{budgets.remove}"></button>
+                </form>
+              </div>
+            </li>
+          </ul>
+          <p th:if="${view.hasRows() and view.isCurrent}" class="muted" th:text="#{budgets.change.hint}"></p>
+        </section>
+
+        <section id="budget-add" th:if="${view.isCurrent}">
+          <h2 th:text="#{budgets.add}"></h2>
+          <p th:unless="${view.hasAvailable()}" th:text="#{budgets.add.none}"></p>
+          <form method="post" th:action="@{/budgets}" th:if="${view.hasAvailable()}" class="link-form">
+            <p>
+              <label for="budget-category" th:text="#{budgets.add.category}"></label>
+              <select id="budget-category" name="category">
+                <option th:each="option : ${view.available}" th:value="${option.id}" th:selected="${typedCategory == '' + option.id}" th:text="${option.name}"></option>
+              </select>
+            </p>
+            <p>
+              <label for="budget-amount" th:text="#{budgets.add.amount}"></label>
+              <input id="budget-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${typedAmount}">
+            </p>
+            <p class="actions">
+              <button type="submit" th:text="#{budgets.add.save}"></button>
+              <span class="muted" th:text="#{budgets.add.hint}"></span>
+            </p>
+          </form>
+        </section>
+      </th:block>
+    </th:block>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

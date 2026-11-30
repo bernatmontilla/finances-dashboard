@@ -25,7 +25,8 @@
             <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
-          <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
+          <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
+          <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
         </span>
         <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
         <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">

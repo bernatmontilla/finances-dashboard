@@ -125,6 +125,25 @@ class ImportPagesTest {
     }
 
     @Test
+    void aLongCellOrHeaderOfThePreviewIsCutOffAndOpensToTheWholeTextAShortOneStaysPlain() throws Exception {
+        long id = createAccount("Clip import", "csv");
+        String longCell = "Corner Grocery weekly shop";
+        String shortCell = "Corner Grocery weekly sh";
+        assertThat(longCell).hasSize(26);
+        assertThat(shortCell).hasSize(24);
+        String longHeader = "Description of the payment as delivered";
+        String csv = "Date,Amount," + longHeader + "\n2026-10-10,-12.34," + longCell + "\n2026-10-11,-5.00," + shortCell + "\n";
+
+        String page = upload("/accounts/" + id + "/import", csv.getBytes(StandardCharsets.UTF_8)).body();
+
+        assertThat(page).contains("<td><details class=\"clip\"><summary><span class=\"clip-text\">" + longCell + "</span></summary></details></td>");
+        assertThat(page).contains("<td>" + shortCell + "</td>");
+        assertThat(page).contains("<th><details class=\"clip\"><summary><span class=\"clip-text\">" + longHeader + "</span></summary></details></th>");
+        assertThat(page).contains("<th>Date</th>");
+        assertThat(page).contains(longHeader);
+    }
+
+    @Test
     void theOwnerUploadsAPreviewsAndImportsAFileAndImportingItAgainAddsNothing() throws Exception {
         long id = createAccount("Imported current", "csv");
         String account = get("/accounts/" + id).body();

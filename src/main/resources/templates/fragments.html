@@ -301,7 +301,8 @@
             <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
             <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
           </span>
-          <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
+          <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
+          <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
           <span th:if="${row.hasTransfer()}" class="category transfer">
             <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
                th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>

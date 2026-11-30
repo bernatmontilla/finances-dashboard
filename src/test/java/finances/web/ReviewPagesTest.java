@@ -137,6 +137,24 @@ class ReviewPagesTest {
     private static final LocalDate DAY = LocalDate.of(2026, 10, 10);
 
     @Test
+    void aLongDescriptionInTheInboxIsCutOffAndOpensToTheWholeTextAShortOneIsLeftAlone() throws Exception {
+        String longText = ("Insurance premium for the whole year " + "x".repeat(71)).substring(0, 71);
+        String exactly = ("Insurance premium for the whole year " + "x".repeat(70)).substring(0, 70);
+        assertThat(longText).hasSize(71);
+        deliver(account,
+                row(TransactionStatus.BOOKED, "NL10SHOP0000000101", -1000, "Example Insurance", longText, "CLIP-LONG", DAY),
+                row(TransactionStatus.BOOKED, "NL80SHOP0000000102", -1000, "Example Gym", exactly, "CLIP-EXACT", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, "NL53SHOP0000000103", -1000, "Example Energy", "", "CLIP-EMPTY", DAY.minusDays(2)));
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
+        assertThat(page.split(longText, -1).length - 1).isEqualTo(1);
+        assertThat(page).contains("<span class=\"muted\">" + exactly + "</span>");
+        assertThat(page.split("<details class=\"clip", -1).length - 1).isEqualTo(1);
+    }
+
+    @Test
     void anEmptyInboxSaysSoAndTheOverviewShowsNoNotice() throws Exception {
         HttpResponse<String> page = get("/review");
 

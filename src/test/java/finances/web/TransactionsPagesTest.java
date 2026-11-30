@@ -120,6 +120,34 @@ class TransactionsPagesTest {
         assertThat(get("/transactions").statusCode()).isEqualTo(200);
     }
 
+    /** A fictional description of exactly this many characters, no spaces at the ends. */
+    private static String words(int length) {
+        return ("Insurance premium for the whole year " + "x".repeat(length)).substring(0, length);
+    }
+
+    @Test
+    void aLongDescriptionIsCutOffAndOpensToTheWholeTextOnBothPagesAndAShortOneIsLeftAlone() throws Exception {
+        long id = accounts.addManual("Clip Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longText = words(71);
+        String exactly = words(70);
+        assertThat(longText).hasSize(71);
+        assertThat(exactly).hasSize(70);
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.now().minusDays(2), -1000, "Example Insurance", longText, "CLIP-LONG"),
+                booked(LocalDate.now().minusDays(3), -1000, "Example Gym", exactly, "CLIP-EXACT"),
+                booked(LocalDate.now().minusDays(4), -1000, "Example Energy", "", "CLIP-EMPTY")));
+
+        for (String path : List.of("/transactions", "/accounts/" + id)) {
+            String page = get(path).body();
+            assertThat(page).as(path).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
+            assertThat(page.split(longText, -1).length - 1).as(path + ": the whole text once").isEqualTo(1);
+            assertThat(page).as(path).contains("<span class=\"muted\">" + exactly + "</span>");
+            if (path.startsWith("/accounts/")) {
+                assertThat(page.split("<details class=\"clip", -1).length - 1).as(path + ": only the long one is cut off").isEqualTo(1);
+            }
+        }
+    }
+
     @Test
     void anAccountPageListsItsTransactionsNewestFirstWithPendingMarkAndDeliveryDate() throws Exception {
         long id = accounts.addManual("Everyday Spending", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();

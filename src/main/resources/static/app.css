@@ -138,8 +138,19 @@ summary .pending { white-space: nowrap; }
 
 .scroll { overflow-x: auto; max-width: 100%; }
 table.preview { border-collapse: collapse; font-size: 0.875rem; }
-table.preview th, table.preview td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; white-space: nowrap; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+table.preview th, table.preview td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; white-space: nowrap; }
 table.preview thead th { font-weight: 600; }
+/* A text too long for its place (issue #109, decided by LongText): cut off while closed, the whole text when opened on tap or with the keyboard, no script.
+   Only text that has this opener is ever cut off; the marker sits beside the text, never inside the cut-off part. */
+details.clip > summary { display: flex; align-items: flex-start; gap: 0.25rem; cursor: pointer; list-style: none; }
+details.clip > summary::-webkit-details-marker { display: none; }
+details.clip > summary::after { content: "\25BE"; flex: none; }
+details.clip[open] > summary::after { content: "\25B4"; }
+details.clip .clip-text { flex: 1 1 auto; min-width: 0; }
+details.clip:not([open]) .clip-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+details.clip[open] .clip-text { white-space: normal; overflow-wrap: anywhere; }
+table.preview details.clip .clip-text { max-width: 14rem; }
+table.preview details.clip:not([open]) .clip-text { display: block; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: none; line-clamp: none; }
 label.check { display: flex; gap: 0.5rem; align-items: center; }
 label.check input { width: auto; }
 .bank-row > * { margin-right: 0.5rem; }

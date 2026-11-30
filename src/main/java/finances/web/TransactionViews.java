@@ -79,6 +79,11 @@ final class TransactionViews {
             return !description.isEmpty();
         }
 
+        /** The description is too long for the row: it is cut off and opens to the whole text (issue #109). */
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
+
         public boolean hasNote() {
             return note != null;
         }

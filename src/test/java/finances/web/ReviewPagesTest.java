@@ -1,0 +1,370 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/** The review inbox, the rule offered after a correction and the overview notice, through the real application. Fictional data only. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ReviewPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
+    private static final String ENERGY_IBAN = "NL10SHOP0000000101";
+
+    @DynamicPropertySource
+    static void dataFolder(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-review");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    CategoryService categories;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    private long account;
+    private long business;
+
+    /** Every test starts with an empty inbox: the application, and so its database, is shared by the tests of this class. */
+    @BeforeEach
+    void empty() {
+        for (String table : List.of("transaction_category", "transaction_review_skip", "transaction_note", "transactions", "category_rule")) {
+            jdbc.sql("delete from " + table).update();
+        }
+        account = accounts.addManual("Review Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        business = accounts.addManual("Review Company", Scope.BUSINESS, Kind.CURRENT, "").id();
+    }
+
+    private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static DeliveredTransaction row(TransactionStatus status, String iban, long cents, String counterparty, String description,
+            String reference, LocalDate date) {
+        return new DeliveredTransaction(date, null, cents, "EUR", counterparty, iban, description, status, reference, "raw");
+    }
+
+    private void deliver(long to, DeliveredTransaction... rows) {
+        transactions.deliver(to, Source.CSV, List.of(rows));
+    }
+
+    private long idOf(String reference) {
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    private long categoryByName(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    private static int listed(String page) {
+        Matcher matcher = Pattern.compile("<li id=\"review-\\d+\"").matcher(page);
+        int count = 0;
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
+    }
+
+    private static final LocalDate DAY = LocalDate.of(2026, 10, 10);
+
+    @Test
+    void anEmptyInboxSaysSoAndTheOverviewShowsNoNotice() throws Exception {
+        HttpResponse<String> page = get("/review");
+
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("Review inbox").contains("Nothing to review").doesNotContain("<li id=\"review-");
+        assertThat(get("/").body()).doesNotContain("to categorise").doesNotContain("id=\"review-inbox\"");
+    }
+
+    @Test
+    void theInboxListsExactlyWhatWaitsNewestFirstAndTheOverviewCountsItAndLinksToIt() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -100, "Inbox Older", "old row", "V1", DAY.minusDays(3)),
+                row(TransactionStatus.BOOKED, null, 2500, "Inbox Newer", "new row", "V2", DAY),
+                row(TransactionStatus.BOOKED, null, -300, "Inbox ByHand", "x", "V3", DAY),
+                row(TransactionStatus.BOOKED, null, -400, "Inbox ByRule", "x", "V4", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Inbox Skipped", "x", "V5", DAY),
+                row(TransactionStatus.PENDING, null, -600, "Inbox Pending", "x", null, DAY));
+        categories.addRule(new CategoryService.RuleInput("inbox byrule", null, null, null, null, null, categoryByName("Shopping")));
+        categories.categoriseNew();
+        categories.setHand(idOf("V3"), categoryByName("Groceries"));
+        categories.skip(idOf("V5"));
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("Inbox Older").contains("Inbox Newer").doesNotContain("Inbox ByHand").doesNotContain("Inbox ByRule")
+                .doesNotContain("Inbox Skipped").doesNotContain("Inbox Pending");
+        assertThat(page.indexOf("Inbox Newer")).isLessThan(page.indexOf("Inbox Older"));
+        assertThat(page).contains("2026-10-10").contains("Review Account").contains("€25.00").contains("-€1.00")
+                .contains("href=\"/transactions/" + idOf("V1") + "\"").contains("action=\"/review/" + idOf("V1") + "/category\"")
+                .contains("action=\"/review/" + idOf("V1") + "/skip\"").contains("Leave uncategorised");
+        assertThat(page).doesNotContain("<script").doesNotContain("Remember this as a rule?");
+        String overview = get("/").body();
+        assertThat(overview).contains("id=\"review-inbox\"").contains("2 transactions to categorise").contains("href=\"/review\"");
+
+        categories.setHand(idOf("V1"), categoryByName("Groceries"));
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+        categories.setHand(idOf("V2"), categoryByName("Income"));
+        assertThat(get("/").body()).doesNotContain("to categorise");
+    }
+
+    @Test
+    void theInboxPagesAtFiftyRows() throws Exception {
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            rows.add(row(TransactionStatus.BOOKED, null, -100 - i, "Paged Shop", "row " + i, "PG" + i, DAY.minusDays(i)));
+        }
+        deliver(account, rows.toArray(DeliveredTransaction[]::new));
+
+        String first = get("/review").body();
+        String second = get("/review?page=1").body();
+
+        assertThat(listed(first)).isEqualTo(50);
+        assertThat(first).contains("href=\"/review?page=1\"").contains("Older transactions").doesNotContain("Newer transactions");
+        assertThat(listed(second)).isEqualTo(1);
+        assertThat(second).contains("href=\"/review?page=0\"").contains("Newer transactions").doesNotContain("Older transactions");
+        assertThat(get("/review?page=2").body()).contains("No transactions on this page.");
+        assertThat(get("/review?page=abc").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void settingACategoryFromARowStoresAHandChoiceTakesTheRowOutAndOffersTheRule() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1234, "Setter Shop", "one", "SE1", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Setter Shop", "two", "SE2", DAY.minusDays(1)));
+        long first = idOf("SE1");
+
+        HttpResponse<String> set = post("/review/" + first + "/category", Map.of("category", String.valueOf(categoryByName("Groceries")), "page", "0"));
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&offer=" + first + "#offer");
+        assertThat(categories.assignment(first).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        String page = get("/review?page=0&offer=" + first).body();
+        assertThat(page).contains("Remember this as a rule?").contains("the category Groceries").contains("value=\"Setter Shop\"")
+                .contains("It would also catch 1 other transaction in the review inbox").contains("Made from")
+                .contains("action=\"/review/" + idOf("SE2") + "/category\"");
+        assertThat(page).doesNotContain("action=\"/review/" + first + "/category\"");
+        assertThat(get("/review?offer=999999").statusCode()).isEqualTo(200);
+        assertThat(get("/review?offer=abc").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aCategoryThatIsArchivedOfTheOtherScopeOrNotChosenShowsTheErrorOnTheInboxAndStoresNothing() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Refused Shop", "one", "RF1", DAY));
+        long id = idOf("RF1");
+        long archived = categories.add("Review archived", null).id();
+        categories.archive(archived);
+
+        HttpResponse<String> archivedResponse = post("/review/" + id + "/category", Map.of("category", String.valueOf(archived)));
+        HttpResponse<String> otherScope = post("/review/" + id + "/category", Map.of("category", String.valueOf(categoryByName("Business costs"))));
+        HttpResponse<String> nothing = post("/review/" + id + "/category", Map.of("category", ""));
+
+        assertThat(archivedResponse.statusCode()).isEqualTo(200);
+        assertThat(archivedResponse.body()).contains("This category is archived").contains("Refused Shop");
+        assertThat(otherScope.body()).contains("does not fit here");
+        assertThat(nothing.body()).contains("choose a category");
+        assertThat(categories.assignment(id).has()).isFalse();
+        assertThat(post("/review/999999/category", Map.of("category", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void countingAgainShowsTheNewCountAndTheOtherCounterpartiesAndStoresNothing() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1234, "Counted Shop", "source", "CN0", DAY),
+                row(TransactionStatus.BOOKED, null, -100, "Counted Shop Two", "next", "CN1", DAY),
+                row(TransactionStatus.BOOKED, null, -100, "Counted Bakery", "next", "CN2", DAY),
+                row(TransactionStatus.BOOKED, null, -100, "Another Place", "next", "CN3", DAY));
+        long source = idOf("CN0");
+        categories.setHand(source, categoryByName("Groceries"));
+        long rules = categories.rules().size();
+        Map<String, String> form = Map.of("source", String.valueOf(source), "counterparty", "Counted", "iban", "", "direction", "out",
+                "category", String.valueOf(categoryByName("Groceries")), "action", "check", "page", "0");
+
+        HttpResponse<String> counted = post("/review/rule", form);
+
+        assertThat(counted.statusCode()).isEqualTo(200);
+        assertThat(counted.body()).contains("It would also catch 2 other transactions in the review inbox").contains("Other counterparties it would catch:")
+                .contains("<span class=\"chip\">Counted Shop Two</span>").contains("<span class=\"chip\">Counted Bakery</span>")
+                .doesNotContain("<span class=\"chip\">Another Place</span>");
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(categories.assignment(idOf("CN1")).has()).isFalse();
+        assertThat(counted.body()).contains("value=\"Counted\"");
+    }
+
+    @Test
+    void rememberingARuleSavesItGivesTheMatchingRowsTheirCategoryAndSaysHowManyWereCaught() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, ENERGY_IBAN, -8000, "Remember Energy", "source", "RM0", DAY),
+                row(TransactionStatus.BOOKED, ENERGY_IBAN, -8100, "Remember Energy", "two", "RM1", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, ENERGY_IBAN, -8200, "Remember Energy", "three", "RM2", DAY.minusDays(2)),
+                row(TransactionStatus.BOOKED, null, -300, "Remember Other", "other", "RM3", DAY));
+        long source = idOf("RM0");
+        categories.setHand(source, categoryByName("Energy"));
+        Map<String, String> form = Map.of("source", String.valueOf(source), "counterparty", "", "iban", ENERGY_IBAN, "direction", "out",
+                "category", String.valueOf(categoryByName("Energy")), "page", "0");
+
+        HttpResponse<String> saved = post("/review/rule", form);
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&caught=2#caught");
+        assertThat(categories.rules()).hasSize(1);
+        assertThat(categories.assignment(idOf("RM1")).categoryName()).isEqualTo("Energy");
+        assertThat(categories.assignment(idOf("RM2")).how()).isEqualTo(finances.categories.Assignment.How.RULE);
+        assertThat(categories.assignment(source).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        String page = get("/review?page=0&caught=2").body();
+        assertThat(page).contains("The rule was saved and gave 2 other transactions their category.").contains("Remember Other")
+                .doesNotContain("action=\"/review/" + idOf("RM1") + "/category\"");
+        assertThat(get("/review?caught=0").body()).contains("It caught no other transaction");
+        assertThat(get("/review?caught=1").body()).contains("gave 1 other transaction its category");
+    }
+
+    @Test
+    void aRuleThatIsBlankTooGeneralOrNotMatchingTheSourceIsRefusedOnTheInboxAndStoresNothing() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Refusal Shop", "source", "RU0", DAY),
+                row(TransactionStatus.BOOKED, null, -100, "PIN BETALING 12", "pin", "RU1", DAY));
+        long source = idOf("RU0");
+        categories.setHand(source, categoryByName("Groceries"));
+        String category = String.valueOf(categoryByName("Groceries"));
+
+        HttpResponse<String> blank = post("/review/rule", Map.of("source", String.valueOf(source), "counterparty", "", "iban", "", "direction", "",
+                "category", category));
+        HttpResponse<String> broad = post("/review/rule", Map.of("source", String.valueOf(source), "counterparty", "Pin", "iban", "", "direction", "",
+                "category", category));
+        HttpResponse<String> unrelated = post("/review/rule", Map.of("source", String.valueOf(source), "counterparty", "Somewhere Else", "iban", "",
+                "direction", "", "category", category));
+        HttpResponse<String> badIban = post("/review/rule", Map.of("source", String.valueOf(source), "counterparty", "", "iban", "NOT AN IBAN",
+                "direction", "", "category", category));
+
+        assertThat(blank.body()).contains("Fill in at least one");
+        assertThat(broad.body()).contains("too general");
+        assertThat(unrelated.body()).contains("would not match the transaction it was made from");
+        assertThat(badIban.body()).contains("not an IBAN");
+        for (HttpResponse<String> refused : List.of(blank, broad, unrelated, badIban)) {
+            assertThat(refused.statusCode()).isEqualTo(200);
+            assertThat(refused.body()).contains("Remember this as a rule?").contains("Nothing was saved");
+        }
+        assertThat(categories.rules()).isEmpty();
+        assertThat(categories.assignment(idOf("RU1")).has()).isFalse();
+        assertThat(post("/review/rule", Map.of("source", "999999", "counterparty", "x", "iban", "", "direction", "", "category", category)).statusCode())
+                .isEqualTo(404);
+    }
+
+    @Test
+    void leavingARowUncategorisedTakesItOutOfTheInboxAndTheCountAndPendingOrCategorisedRowsAreRefused() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Skipper Shop", "skip me", "SK1", DAY),
+                row(TransactionStatus.BOOKED, null, -100, "Skipper Other", "keep", "SK2", DAY),
+                row(TransactionStatus.BOOKED, null, -200, "Skipper Hand", "hand", "SK3", DAY),
+                row(TransactionStatus.PENDING, null, -300, "Skipper Pending", "pending", null, DAY));
+        categories.setHand(idOf("SK3"), categoryByName("Groceries"));
+        long id = idOf("SK1");
+
+        HttpResponse<String> skipped = post("/review/" + id + "/skip", Map.of("page", "0"));
+
+        assertThat(skipped.statusCode()).isEqualTo(302);
+        assertThat(skipped.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+        assertThat(get("/review").body()).doesNotContain("Skipper Shop").contains("Skipper Other");
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+        assertThat(get("/transactions/" + id).body()).contains("Left out of the review inbox");
+        assertThat(categories.assignment(id).has()).isFalse();
+        assertThat(post("/review/" + idOf("SK3") + "/skip", Map.of()).statusCode()).isEqualTo(400);
+        long pending = jdbc.sql("select id from transactions where description = 'pending'").query(Long.class).single();
+        assertThat(post("/review/" + pending + "/skip", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(post("/review/999999/skip", Map.of()).statusCode()).isEqualTo(404);
+
+        post("/transactions/" + id + "/skip/remove", Map.of());
+        assertThat(get("/review").body()).contains("Skipper Shop");
+        post("/review/" + id + "/skip", Map.of());
+        post("/transactions/" + id + "/category", Map.of("category", String.valueOf(categoryByName("Groceries"))));
+        assertThat(categories.skipped(id)).isFalse();
+    }
+
+    @Test
+    void theInboxIsReachedFromTheCategoriesPageAndFromTheNoCategoryFilter() throws Exception {
+        assertThat(get("/categories").body()).contains("href=\"/review\"").contains("Review the transactions without a category");
+        assertThat(get("/transactions?category=none").body()).contains("class=\"review-link\"").contains("href=\"/review\"");
+        assertThat(get("/transactions").body()).doesNotContain("class=\"review-link\"");
+        assertThat(get("/review").body()).doesNotContain("aria-label=\"Category for this transaction\"");
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, "Labelled Shop", "x", "LB1", DAY));
+        assertThat(get("/review").body()).contains("aria-label=\"Category for this transaction\"");
+    }
+
+    @Test
+    void aCorrectionOfARowWithNeitherCounterpartyNorIbanOffersNoRule() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, null, "nameless", "NL1", DAY));
+        long id = idOf("NL1");
+
+        HttpResponse<String> set = post("/review/" + id + "/category", Map.of("category", String.valueOf(categoryByName("Groceries"))));
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(get("/review?offer=" + id).body()).doesNotContain("Remember this as a rule?");
+        assertThat(get("/transactions/" + id + "?offer=1").body()).doesNotContain("Remember this as a rule?");
+    }
+}

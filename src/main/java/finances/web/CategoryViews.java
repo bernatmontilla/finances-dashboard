@@ -3,6 +3,7 @@ package finances.web;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.Scope;
+import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.categories.ApplyPreview;
 import finances.categories.Assignment;
@@ -10,6 +11,7 @@ import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
+import finances.categories.RuleOffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,9 @@ final class CategoryViews {
             case UNKNOWN_ACCOUNT -> "error.rule.unknown_account";
             case UNKNOWN_CATEGORY -> "error.rule.unknown_category";
             case NOT_FOUND -> "error.category.not_found";
+            case TOO_BROAD -> "error.rule.too_broad";
+            case NOT_MATCHING_SOURCE -> "error.rule.not_matching_source";
+            case NOT_SKIPPABLE -> "error.review.not_skippable";
         };
     }
 
@@ -248,6 +253,87 @@ final class CategoryViews {
             return new ParsedRule(null, "error.rule.unknown_category");
         }
         return new ParsedRule(new CategoryService.RuleInput(form.counterparty(), form.iban(), form.words(), account, scope, direction, category), null);
+    }
+
+    // ----- the review inbox and the rule offered after a correction (issue #92)
+
+    /** One transaction of the review inbox: what to recognise it by, and the categories it can be given (active ones that fit its account). */
+    record InboxRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming,
+            List<Option> options) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope) {
+        return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null));
+    }
+
+    /**
+     * The offered rule as the form shows it: the transaction it comes from, the values as typed (the form is built from them again when something
+     * is refused), what it would catch ({@code caught} is null when that could not be counted) and the message key of why it was refused.
+     */
+    record OfferView(long sourceId, String sourceDate, String sourceCounterparty, String sourceAmount, String counterparty, String iban,
+            String direction, String category, String categoryName, Long caught, List<String> others, int page, String error) {
+
+        public boolean hasSourceCounterparty() {
+            return sourceCounterparty != null && !sourceCounterparty.isBlank();
+        }
+
+        public boolean hasCaught() {
+            return caught != null;
+        }
+
+        public boolean hasOthers() {
+            return !others.isEmpty();
+        }
+
+        public boolean hasError() {
+            return error != null;
+        }
+    }
+
+    /** The form of an offered rule: the IBAN or the counterparty, the direction and the category, nothing else. */
+    static RuleForm offerForm(RuleOffer offer) {
+        return new RuleForm(offer.counterparty(), offer.iban(), "", "", "",
+                offer.direction() == null ? "" : offer.direction() == TransactionFilter.Direction.IN ? "in" : "out", String.valueOf(offer.categoryId()));
+    }
+
+    /** The offer for these values: counted, or with the reason it was refused and no count. Reads only. */
+    static OfferView offer(CategoryService service, Transaction source, RuleForm form, int page) {
+        ParsedRule parsed = parseRule(form);
+        if (!parsed.valid()) {
+            return offerView(service, source, form, null, parsed.error(), page);
+        }
+        try {
+            return offerView(service, source, form, service.countCaught(parsed.input(), source.id()), null, page);
+        } catch (CategoryException e) {
+            return offerView(service, source, form, null, errorKey(e), page);
+        }
+    }
+
+    /** The same offer with the reason a save was refused. */
+    static OfferView offerRefused(CategoryService service, Transaction source, RuleForm form, int page, String error) {
+        return offerView(service, source, form, null, error, page);
+    }
+
+    private static OfferView offerView(CategoryService service, Transaction source, RuleForm form, CategoryService.Caught caught, String error,
+            int page) {
+        String name = "";
+        for (Category category : service.categories()) {
+            if (String.valueOf(category.id()).equals(form.category())) {
+                name = category.name();
+            }
+        }
+        return new OfferView(source.id(), source.bookingDate().toString(), source.shownCounterparty(), source.amount().format(), form.counterparty(),
+                form.iban(), form.direction(), form.category(), name, caught == null ? null : caught.count(),
+                caught == null ? List.of() : caught.counterparties(), page, error);
     }
 
     // ----- applying the rules

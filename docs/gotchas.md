@@ -120,6 +120,10 @@ mention the test here.
   rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), also when its delivered
   fields or the clean text change later (#143). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
   (`docs/decisions/88-categories-and-rules.md`).
+- Review inbox (#92): what is in it is `TransactionService.REVIEW_INBOX_WHERE` only (page, overview count and every write of a remembered rule use it); "left
+  uncategorised" is `transaction_review_skip`, written only by `CategoryService` and never a category; a remembered rule's catch writes only rows still in the
+  inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic
+  payment words only (`rule-generic-words.txt`), never a company name (`docs/decisions/92-review-inbox.md`).
 
 ## The target machine
 

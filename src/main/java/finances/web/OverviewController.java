@@ -7,6 +7,7 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
+import finances.accounts.TransactionService;
 import finances.money.Freshness;
 import finances.sync.BankStatus;
 import finances.sync.FreshnessService;
@@ -38,10 +39,11 @@ class OverviewController {
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final TransactionService transactions;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
-            FixedCostProposalService proposals) {
+            FixedCostProposalService proposals, TransactionService transactions) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -49,6 +51,7 @@ class OverviewController {
         this.reservations = reservations;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.transactions = transactions;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -85,6 +88,8 @@ class OverviewController {
         model.addAttribute("fixedCostsComing", fixedCostsComing(FixedCostViews.staleOfAll(accounts, freshness)));
         // The line counts what needs a look: the flags and the open proposals (issue #71).
         model.addAttribute("fixedCostFlags", fixedCosts.flags().size() + proposals.proposals().size());
+        // The transactions waiting in the review inbox (issue #92): a count of rows, no figure from a source, so no age.
+        model.addAttribute("reviewInbox", transactions.reviewInboxCount());
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         model.addAttribute("attention", active.stream().filter(s -> stale.containsKey(s.account().id()))
                 .map(s -> new AttentionRow(s.account().id(), s.account().name())).toList());

@@ -79,6 +79,13 @@
         <a th:href="@{/rules} + ${'#rule-' + category.ruleId}" th:text="#{transaction.category.rule}"></a>
         <span th:each="part : ${ruleParts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
       </p>
+      <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer})}"></div></th:block>
+      <th:block th:if="${skipped}">
+        <p class="muted" id="left-out" th:text="#{transaction.skipped}"></p>
+        <form method="post" th:action="@{/transactions/{id}/skip/remove(id=${transaction.id})}">
+          <p><button type="submit" class="secondary" th:text="#{transaction.skipped.remove}"></button></p>
+        </form>
+      </th:block>
       <form method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
         <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
         <select id="categoryChoice" name="category" required>

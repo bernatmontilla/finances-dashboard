@@ -76,7 +76,7 @@ has a `balance_type` and an `as_of_basis`, and an `as_of` unless the basis is `b
 | `currency` | `EUR` |
 | `entered_at` | when it was stored (UTC) |
 | `balance_type` | the bank's balance type (for example booked or available); empty for a typed or imported one |
-| `as_of` | when the bank says the balance was correct (UTC); empty for a typed or imported one and when `as_of_basis` is `bank_date` |
+| `as_of` | when the bank says the balance was correct (UTC); empty for a typed or imported one and when `as_of_basis` is `bank_date` (the age is then the day `balance_date`) |
 | `as_of_basis` | how `as_of` is known: `bank_time` (the bank's timestamp), `bank_date` (only a date from the bank), `fetched` (the bank said nothing; `as_of` is when it was fetched); empty for a typed or imported one. The basis, not an empty `as_of`, marks a bank row |
 
 ## categories.csv

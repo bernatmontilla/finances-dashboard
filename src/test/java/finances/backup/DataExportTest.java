@@ -211,6 +211,14 @@ class DataExportTest {
     }
 
     @Test
+    void aBankBalanceKnownOnlyByItsDateHasABasisButNoMoment() throws IOException {
+        accounts.addBankBalance(everyday.id(), Money.eur(10000), DAY, "CLBD", Instant.parse("2026-10-10T00:00:00Z"), AsOfBasis.BANK_DATE);
+
+        assertThat(rows("balances.csv").getFirst()).containsEntry("balance_type", "CLBD").containsEntry("as_of", "")
+                .containsEntry("as_of_basis", "bank_date").containsEntry("balance_date", "2026-10-10");
+    }
+
+    @Test
     void balancesInBatchesOf200JoinUpAtBothEdges() throws IOException {
         for (int i = 0; i < 450; i++) {
             insertBalance(everyday.id(), 1000 + i, DAY.minusDays(i));

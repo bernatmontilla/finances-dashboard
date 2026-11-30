@@ -293,11 +293,16 @@ class FixedCostsPagesTest {
 
         assertThat(get("/fixed-costs").body()).contains("Matched against transactions").contains("No transactions delivered yet");
         assertThat(get("/").body()).contains("No transactions delivered yet");
+        assertThat(get("/fixed-costs").body()).doesNotContain("<summary>Matched against transactions");
 
         deliverEnergy(account, today().minusDays(30), -999, "REF-OLD");
 
         assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + today()).contains("(today)");
         assertThat(get("/").body()).contains("Transactions delivered " + today()).contains("(today)");
+        // One short phrase (issue #110); the sentence and the date open on tap.
+        assertThat(get("/fixed-costs").body()).contains("<summary>Matched against transactions (today)</summary>")
+                .contains("only as current as the latest delivery");
+        assertThat(get("/").body()).contains("<summary>Matched against transactions (today)</summary>");
     }
 
     @Test
@@ -308,6 +313,13 @@ class FixedCostsPagesTest {
 
         String page = get("/fixed-costs").body();
         assertThat(page).contains("Matched against transactions").contains("Stale").contains("not updated for 90 days");
+        deliverEnergy(account, today().minusDays(30), -999, "REF-STALE");
+        // The stale mark stays visible beside the phrase, not inside the details of the age (issue #110).
+        String withDelivery = get("/fixed-costs").body();
+        int age = withDelivery.indexOf("<summary>Matched against transactions (today)</summary>");
+        assertThat(age).isPositive();
+        assertThat(withDelivery.substring(age, withDelivery.indexOf("</details>", age))).doesNotContain("Stale");
+        assertThat(withDelivery).contains("Stale").contains("not updated for 90 days");
         assertThat(get("/").body()).contains("not updated for 90 days");
     }
 

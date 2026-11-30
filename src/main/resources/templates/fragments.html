@@ -98,12 +98,13 @@
     </th:block>
   </div>
 
+  <!-- When transactions were last delivered (issue #110): a short phrase that names what it dates; the date opens on tap or hover. -->
   <span th:fragment="delivered(view)" class="muted delivered">
     <span th:if="${view == null}" th:text="#{transactions.neverDelivered}"></span>
-    <th:block th:if="${view != null}">
+    <details th:if="${view != null}" class="age muted" th:title="#{transactions.delivered(${view.date})}">
+      <summary th:text="#{transactions.delivered.short(#{${view.ageKey}(${view.ageDays})})}"></summary>
       <span th:text="#{transactions.delivered(${view.date})}"></span>
-      <span th:text="#{${view.ageKey}(${view.ageDays})}"></span>
-    </th:block>
+    </details>
   </span>
 
   <!--
@@ -111,8 +112,15 @@
     the least current delivery of the accounts involved, and stale when one of them is.
   -->
   <div th:fragment="fixedBasis(basis)" class="muted fixed-basis">
-    <span th:text="#{fixedcosts.basis}"></span>
-    <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    <th:block th:if="${basis.delivery == null}">
+      <span th:text="#{fixedcosts.basis}"></span>
+      <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    </th:block>
+    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
+      <summary th:text="#{fixedcosts.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
+      <span th:text="#{fixedcosts.basis}"></span>
+      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
+    </details>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
   </div>
 

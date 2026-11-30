@@ -115,4 +115,14 @@ class AccountViewsTest {
         assertThat(view(null).hasAgeNote()).isFalse();
         assertThat(view(null).hasTypeNote()).isFalse();
     }
+
+    @Test
+    void aDeliveryIsAgedInDaysWithTodayAndYesterdayAsEdges() {
+        assertThat(AccountViews.delivery(Instant.parse("2026-11-26T08:00:00Z"), ZoneOffset.UTC, TODAY).ageKey()).isEqualTo("age.today");
+        assertThat(AccountViews.delivery(Instant.parse("2026-11-25T08:00:00Z"), ZoneOffset.UTC, TODAY).ageKey()).isEqualTo("age.yesterday");
+        AccountViews.DeliveryView old = AccountViews.delivery(Instant.parse("2026-11-23T08:00:00Z"), ZoneOffset.UTC, TODAY);
+        assertThat(old.ageKey()).isEqualTo("age.days");
+        assertThat(old.ageDays()).isEqualTo(3);
+        assertThat(old.date()).isEqualTo("2026-11-23");
+    }
 }

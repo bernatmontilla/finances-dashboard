@@ -81,6 +81,8 @@ public final class DemoApplication {
     static List<String> arguments(Path folder, String port, String afterTaxUrl) {
         return List.of(
                 "--finances.data-dir=" + folder,
+                // Only the bundled settings: a ./application.properties or ./config/ of the checkout is not read.
+                "--spring.config.location=classpath:/application.properties",
                 "--server.port=" + port,
                 "--server.address=127.0.0.1",
                 "--finances.sync.enabled=false",

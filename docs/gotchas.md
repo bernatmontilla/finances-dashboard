@@ -102,7 +102,8 @@ mention the test here.
   (`docs/decisions/21-fixed-costs.md`).
 - Fixed costs matched to payments (#63): a link (`fixed_cost_match`) is written only by `FixedCostService.matchPayments`, never from a GET, keyed
   by the month of the *expected* date, and never moved; a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
-  again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`).
+  again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`). Matching covers every occurrence from
+  `first_due` up to next month (#69), with one transactions read per fixed cost (`chargesBetween`); keep it one read, it runs after every sync.
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions

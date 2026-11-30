@@ -453,6 +453,22 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aBackFilledOldTransactionShowsItsFixedCostAndMonth() throws Exception {
+        long account = accounts.addManual("Backfill Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        LocalDate first = accounts.today().minusMonths(3);
+        transactions.deliver(account, Source.CSV, List.of(
+                new DeliveredTransaction(first, null, -7777, "EUR", "Example Telecom Backfill", "NL53SHOP0000000103", "Old charge",
+                        TransactionStatus.BOOKED, "BACKFILL-1", "raw")));
+        long fixedCostId = fixedCosts.create("Backfill telecom", Scope.PRIVATE, Money.eur(7777), Rhythm.MONTHLY, first,
+                "Example Telecom Backfill", "NL53SHOP0000000103", null).id();
+
+        String page = get("/transactions/" + idOf(account, "BACKFILL-1")).body();
+
+        assertThat(page).contains("Matched to fixed cost Backfill telecom, month " + first.toString().substring(0, 7))
+                .contains("href=\"/fixed-costs#fixed-cost-" + fixedCostId + "\"");
+    }
+
+    @Test
     void theArchivedAccountsAreInTheAccountChoiceMarkedAsArchived() throws Exception {
         long id = accounts.addManual("Old Savings Choice", Scope.PRIVATE, Kind.SAVINGS, "").id();
         accounts.archive(id);

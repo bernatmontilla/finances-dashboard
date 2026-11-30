@@ -263,3 +263,12 @@ textarea { resize: vertical; }
 .transactions li.removed { opacity: 0.7; }
 .transactions li.removed .amount { text-decoration: line-through; }
 .meta-line > span + span::before { content: "\00B7\00A0"; }
+
+/* Income (issue #118): like the fixed costs, each part of a source sits on its own line at phone width; the link form wraps. */
+.income-sources li > .fc-name, .income-sources li > .balance, .income-sources li > .expected-form { display: block; }
+.income-sources li > .actions { margin-top: 0.25rem; }
+.income-sources .received { margin-top: 0.5rem; padding-left: 0.75rem; }
+.income-sources .received li { padding: 0.375rem 0; }
+.link-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.25rem; }
+.link-form select, .expected-form input { min-height: 2.75rem; }
+.month-nav { justify-content: space-between; }

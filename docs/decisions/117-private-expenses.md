@@ -6,7 +6,7 @@ Built from issue #117 on top of `docs/contracts/private-expenses-source.md` (ver
 
 ## Where things are
 
-- `db/migration/V19__BookkeepingSource.java` (Java) widens the `source` CHECK of `account` and `transactions`; `V20__private_expenses.sql`
+- `db/migration/V20__BookkeepingSource.java` (Java) widens the `source` CHECK of `account` and `transactions`; `V21__private_expenses.sql`
   adds `private_expenses_fetch`, `private_expenses_state` and a unique index that allows one `bookkeeping` account.
 - `finances.accounts`: `Source.BOOKKEEPING`; `AccountService` (`bookkeepingAccount()`, `ensureBookkeepingAccount()`, `everyAccount()`, the
   refusals, `list` leaves the account out); `TransactionService.deliverFromBookkeeping` with `Removal` and `BookkeepingDeliveryReport`;
@@ -21,15 +21,15 @@ Built from issue #117 on top of `docs/contracts/private-expenses-source.md` (ver
 
 ## Decisions
 
-- **Widening the CHECK without copying a row.** `V19` follows SQLite's documented procedure for such a change (ALTER TABLE, "other schema
+- **Widening the CHECK without copying a row.** `V20` follows SQLite's documented procedure for such a change (ALTER TABLE, "other schema
   changes"): inside Flyway's transaction it reads `schema_version`, turns `writable_schema` on, replaces the exact text of the two
   constraints in `sqlite_schema` (`account` and `transactions` only), refuses to go on unless exactly two tables changed and both now hold
   the new text, raises `schema_version` by one, turns `writable_schema` off and requires `integrity_check` to say `ok`. A failure rolls
   the whole migration back. Rebuilding the two tables would copy every row across more than ten referencing tables under enforced foreign
   keys. `BookkeepingSourceMigrationTest` runs it on a V18 database with data in the tables that refer to the two (row counts and the
   transactions are identical, `foreign_key_check` is clean, `bookkeeping` is accepted and `other` still refused). It is a Java migration
-  because SQL cannot read the schema version and write it back plus one. `BackupService.newestKnownMigration` reads `*.sql` only, so `V20`
-  stays an SQL migration (V19 is older), and a V18 backup restores through the same Flyway run (`BackupServiceTest`).
+  because SQL cannot read the schema version and write it back plus one. `BackupService.newestKnownMigration` reads `*.sql` only, so `V21`
+  stays an SQL migration (V20 is older), and a V18 backup restores through the same Flyway run (`BackupServiceTest`).
 - **Why the one account is outside `AccountService.list`.** Everything that assumes a balance, a bank link or a CSV mapping reads that list
   (headlines, overview, accounts page, freshness, fixed costs, bank attach). The account holds no balance, so leaving it out of the one list
   puts it outside all of them. A page that names or filters transactions uses `everyAccount()`, which adds it. The account is created with the

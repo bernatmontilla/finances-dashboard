@@ -18,7 +18,7 @@ import org.flywaydb.core.api.migration.Context;
  * written or moved. It refuses to go on (and the transaction is rolled back) unless exactly the two tables changed and the database is
  * still sound afterwards. A Java migration because SQL cannot read the schema version and write it back plus one.
  */
-public class V19__BookkeepingSource extends BaseJavaMigration {
+public class V20__BookkeepingSource extends BaseJavaMigration {
 
     private static final String OLD_CHECK = "check (source in ('manual', 'csv', 'bank'))";
     private static final String NEW_CHECK = "check (source in ('manual', 'csv', 'bank', 'bookkeeping'))";

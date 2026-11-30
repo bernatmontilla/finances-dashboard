@@ -12,7 +12,7 @@
 
   <!--
     The navigation: plain links, no script. The current page carries aria-current and a visible mark (never colour alone). It wraps into
-    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, settings or null.
+    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, settings or null.
   -->
   <nav th:fragment="nav(current)" class="nav" th:aria-label="#{nav.label}">
     <a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.overview}"></a>
@@ -21,6 +21,7 @@
     <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.categories}"></a>
     <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
     <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
+    <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
     <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
   </nav>
 
@@ -127,6 +128,23 @@
     <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
       <summary th:text="#{fixedcosts.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
       <span th:text="#{fixedcosts.basis}"></span>
+      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
+    </details>
+    <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
+  </div>
+
+  <!--
+    What the income of a month rests on (issue #118, hard rule 9): received income is read from transactions, so it is as current as the
+    least current delivery of the private accounts, and stale when one of them is.
+  -->
+  <div th:fragment="incomeBasis(basis)" class="muted fixed-basis">
+    <th:block th:if="${basis.delivery == null}">
+      <span th:text="#{income.basis}"></span>
+      <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    </th:block>
+    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
+      <summary th:text="#{income.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
+      <span th:text="#{income.basis}"></span>
       <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
     </details>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>

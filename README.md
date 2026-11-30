@@ -81,6 +81,18 @@ and still running). They are listed on the *Fixed costs* page as **proposals**, 
 opens the add form filled in; *Not a fixed cost* hides the proposal until the price changes by more than 10 %, and the rejection can be
 undone on the same page. A proposal changes no number until you add it, and a counterparty that already has a fixed cost is never proposed.
 
+### Income
+
+The *Income* page lists your private **income sources** and shows one calendar month at a time (with links to the months before and after).
+A **repeating** source (a subsidy, an allowance) has an amount, a rhythm and a first expected date; an **irregular** source (pay in some
+months, a transfer from the business) has no rhythm, and you enter the amount you expect for each month on the page. For each source the
+month shows what was expected, what was received and the difference; income linked to no source is listed as *other income*. A booked
+incoming payment counts for the source that has its payer (IBAN, else name), for the month it was meant for when it arrives a few days
+early or late. Whatever you choose by hand (*Link*, *Not income of this source*) beats the payer, and *Let the dashboard decide* takes your
+choice away. Linking a payment to a source that has no payer yet gives it that payer, so the next one counts by itself. Transfers between your
+own accounts are never income; a payment from your business account is. Like everything on the dashboard, the figures say how old the
+transactions behind them are, and are marked stale when an account is.
+
 `GET /health` answers `200` with `{"status":"ok","version":"…"}` when the database is reachable, and `503` with `{"status":"unavailable","version":"…"}` otherwise.
 
 One test class while working: `./mvnw -q test -Dtest=ClassName`.

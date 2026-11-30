@@ -1,0 +1,41 @@
+package finances.accounts;
+
+/** A rule of the income sources that refused a change. The message names the reason only, never a value. */
+public class IncomeException extends RuntimeException {
+
+    public enum Reason {
+        NAME_REQUIRED,
+        NAME_TOO_LONG,
+        INVALID_KIND,
+        KIND_FIXED,
+        INVALID_RHYTHM,
+        AMOUNT_REQUIRED,
+        AMOUNT_NOT_POSITIVE,
+        AMOUNT_TOO_LARGE,
+        REPEATING_ONLY_FIELDS,
+        FIRST_DUE_REQUIRED,
+        FIRST_DUE_INVALID,
+        FIRST_DUE_TOO_FAR,
+        END_DATE_INVALID,
+        END_BEFORE_FIRST_DUE,
+        PAYER_TOO_LONG,
+        PAYER_TAKEN,
+        NOT_FOUND,
+        NOT_IRREGULAR,
+        MONTH_INVALID,
+        MONTH_OUT_OF_RANGE,
+        NOT_INCOME,
+        NO_CHOICE
+    }
+
+    private final Reason reason;
+
+    public IncomeException(Reason reason) {
+        super("refused: " + reason);
+        this.reason = reason;
+    }
+
+    public Reason reason() {
+        return reason;
+    }
+}

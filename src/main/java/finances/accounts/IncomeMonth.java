@@ -1,0 +1,41 @@
+package finances.accounts;
+
+import finances.money.Money;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The income of one calendar month (issue #118): per source what was expected, what was received and the difference, the incoming money
+ * that belongs to no source ("other income") and the totals. Worked out when read from booked incoming transactions; only the owner's
+ * choices and expected amounts are stored. All sums are whole cents through {@link Money}; no page adds anything.
+ *
+ * <p>{@code basis} is what the received figures rest on (hard rule 9): the private accounts in use and the oldest of their latest
+ * deliveries, empty when there is no such account.
+ */
+public record IncomeMonth(YearMonth month, List<SourceMonth> sources, List<Received> other, Money expectedTotal, Money receivedFromSources,
+        Money otherTotal, Money allIncome, Optional<FixedCostBasis> basis) {
+
+    /**
+     * One incoming transaction as the income page lists it: {@code counterparty} is the shown one (may be null), {@code counted} the month it
+     * counts for and {@code byHand} whether the owner chose that.
+     */
+    public record Received(long transactionId, LocalDate booked, String counterparty, long accountId, String accountName, Money amount,
+            YearMonth counted, boolean byHand) {
+
+        /** The months a hand link may name: the booking month, the one before and the one after. */
+        public List<YearMonth> linkMonths() {
+            YearMonth bookedIn = YearMonth.from(booked);
+            return List.of(bookedIn, bookedIn.minusMonths(1), bookedIn.plusMonths(1));
+        }
+    }
+
+    /** One source this month: {@code expected} is empty when nothing is expected; {@code difference} is received minus expected (0 for none). */
+    public record SourceMonth(IncomeSource source, Optional<Money> expected, Money received, Money difference, List<Received> rows) {
+    }
+
+    public boolean isEmpty() {
+        return sources.isEmpty() && other.isEmpty();
+    }
+}

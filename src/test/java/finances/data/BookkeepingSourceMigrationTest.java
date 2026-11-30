@@ -15,7 +15,7 @@ import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
 /**
- * Migrations 19 and 20 (issue #117): a database at version 18 holding the owner's data gets the new source without one row being
+ * Migrations 20 and 21 (issue #117): a database at version 19 (with the income tables of #179) holding the owner's data gets the new source without one row being
  * copied or changed, and the tables of the private-expenses source. Fictional data only.
  */
 class BookkeepingSourceMigrationTest {
@@ -62,9 +62,9 @@ class BookkeepingSourceMigrationTest {
     }
 
     @Test
-    void versionEighteenDataIsUnchangedAndTheDatabaseStaysSound(@TempDir Path folder) {
+    void versionNineteenDataIsUnchangedAndTheDatabaseStaysSound(@TempDir Path folder) {
         SQLiteDataSource dataSource = source(folder);
-        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("18").load().migrate();
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("19").load().migrate();
         JdbcClient jdbc = JdbcClient.create(dataSource);
         fill(jdbc);
         Map<String, Long> before = rowCounts(jdbc);
@@ -80,13 +80,13 @@ class BookkeepingSourceMigrationTest {
                 + "from (select * from transactions order by id)").query(String.class).single()).isEqualTo(transactionsBefore);
         assertThat(jdbc.sql("pragma integrity_check").query(String.class).list()).containsExactly("ok");
         assertThat(jdbc.sql("pragma foreign_key_check").query(String.class).list()).isEmpty();
-        assertThat(jdbc.sql("select max(version + 0) from flyway_schema_history where success = 1").query(Integer.class).single()).isEqualTo(20);
+        assertThat(jdbc.sql("select max(version + 0) from flyway_schema_history where success = 1").query(Integer.class).single()).isEqualTo(21);
     }
 
     @Test
     void theNewSourceIsAcceptedAndAnyOtherStillRefused(@TempDir Path folder) {
         SQLiteDataSource dataSource = source(folder);
-        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("18").load().migrate();
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("19").load().migrate();
         JdbcClient jdbc = JdbcClient.create(dataSource);
         fill(jdbc);
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();

@@ -36,7 +36,7 @@ mention the test here.
   it is in no headline, group, freshness list or fixed cost; a page that names or filters transactions uses `AccountService.everyAccount()`, and a new sum of
   spending must add `t.no_longer_reported_at is null` (a removed expense is kept, not counted) and must not read a bookkeeping row as income (a refund is stored
   positive). Expenses are stored only by `TransactionService.deliverFromBookkeeping` (one transaction, the removal guard inside it); never delete one. The
-  `source` CHECK was widened without copying a row (`V19__BookkeepingSource`, Java: `writable_schema`, rolled back unless it changed exactly two tables): a
+  `source` CHECK was widened without copying a row (`V20__BookkeepingSource`, Java: `writable_schema`, rolled back unless it changed exactly two tables): a
   further change of such a CHECK needs the same care, and a Java migration is not seen by `BackupService.newestKnownMigration` (it reads `*.sql`), so the newest
   migration stays an SQL one. The answer is read as a token stream: Jackson 3's `readTree(parser)` fails on trailing tokens unless
   `FAIL_ON_TRAILING_TOKENS` is off, and leaves no current token (`docs/decisions/117-private-expenses.md`).
@@ -106,7 +106,8 @@ mention the test here.
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
-  are a counterparty's is `windowCharges` only; the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
+  are a counterparty's is `windowCharges` only (a transaction is the cost's when its delivered or, once derived, its clean IBAN, else name, is the
+  cost's: the owner entered delivered values, #112); the tolerance is `ReservationService.amountClose`; the stale map of the fixed costs page and the
   overview includes archived accounts (`FixedCostViews.staleOfAll`) but the overview's top line does not (`docs/decisions/22-fixed-cost-flags.md`).
 
 - Fixed cost proposals (#71): the rule is `RepeatingCharges` (pure, no database) and only `FixedCostProposalService` writes `fixed_cost_proposal`
@@ -114,6 +115,8 @@ mention the test here.
   its undo deletes it, so never delete it from a sync, an import or a migration. Dates and amounts use `FixedCostService.MATCH_DAYS` and
   `ReservationService.amountClose`, no second threshold. `detect()` reads outside any write transaction and runs after `matchPayments()`, in
   its own try (`docs/decisions/71-fixed-cost-proposals.md`). A kept price stores its amount (`fixed_cost_price_kept.amount_cents`).
+  Detection groups on the clean IBAN, else the clean name (delivered while `clean_version` is null, #112); a fixed cost or a rejection hides a
+  group when it matches any delivered or clean name of its charges or its IBAN, so old rejections keep working (`docs/decisions/112-fixed-costs-clean-counterparty.md`).
 
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
@@ -146,6 +149,11 @@ mention the test here.
 - Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
   through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
+
+- Income sources (#118): `income_source`, `income_expected` and `income_choice` are written only by `IncomeService`; what was received is never stored but worked out on read
+  from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
+  by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a
+  new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
 
 ## The target machine
 

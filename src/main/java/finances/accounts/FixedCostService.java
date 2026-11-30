@@ -485,11 +485,14 @@ public class FixedCostService {
     /**
      * The booked, unlinked spending of the fixed cost's counterparty in the window around one occurrence, at any amount: on an account
      * of the scope (archived ones included; the fixed cost's own account when it has one). This is the one place that says which
-     * transactions are the counterparty's; the matching, the price change and the missing charge all read it.
+     * transactions are the counterparty's; the matching, the price change and the missing charge all read it. A fixed cost holds the IBAN
+     * or name the owner entered, usually as delivered, so a transaction is the counterparty's when its delivered or its clean IBAN (name,
+     * without an IBAN) is the cost's (issue #112); the clean values count only once the row is derived (issue #81).
      */
     private List<Charge> windowCharges(FixedCost cost, LocalDate expected) {
         String sql = """
-                select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban
+                select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban,
+                       t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from transactions t join account a on a.id = t.account_id
                 where a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                   and t.id not in (select transaction_id from fixed_cost_match)""" + (cost.accountId() == null ? "" : " and t.account_id = ?");
@@ -502,8 +505,12 @@ public class FixedCostService {
         String wantedName = TransactionService.normalise(cost.counterpartyName());
         List<Charge> result = new ArrayList<>();
         jdbc.sql(sql).params(params).query((rs, row) -> {
-            boolean counterparty = wantedIban != null ? wantedIban.equals(compactIban(rs.getString("counterparty_iban")))
-                    : wantedName.equals(TransactionService.normalise(rs.getString("counterparty_name")));
+            boolean derived = rs.getObject("clean_version") != null;
+            boolean counterparty = wantedIban != null
+                    ? wantedIban.equals(compactIban(rs.getString("counterparty_iban")))
+                            || derived && wantedIban.equals(compactIban(rs.getString("clean_counterparty_iban")))
+                    : !wantedName.isEmpty() && (wantedName.equals(TransactionService.normalise(rs.getString("counterparty_name")))
+                            || derived && wantedName.equals(TransactionService.normalise(rs.getString("clean_counterparty"))));
             long cents = rs.getLong("amount_cents");
             if (counterparty && cents != Long.MIN_VALUE) {
                 result.add(new Charge(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), cents));

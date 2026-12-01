@@ -3,6 +3,7 @@ package finances.categories;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCostBasis;
+import finances.accounts.IncomeService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionService;
 import finances.categories.BudgetException.Reason;
@@ -101,11 +102,20 @@ public class BudgetService {
     private final TransactionTemplate inTransaction;
     private final AccountService accounts;
     private final TransactionService transactions;
+    private final SpendingService spending;
     private final int nearPercent;
+
+    /** The constructor the tests use: it builds the {@link SpendingService} the application gets injected. */
+    public BudgetService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactionManager, AccountService accounts,
+            TransactionService transactions, int nearPercent) {
+        this(jdbc, clock, transactionManager, accounts, transactions, nearPercent,
+                new SpendingService(jdbc, new IncomeService(jdbc, clock, accounts, transactions)));
+    }
 
     @Autowired
     public BudgetService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactionManager, AccountService accounts,
-            TransactionService transactions, @Value("${finances.budgets.near-percent:" + DEFAULT_NEAR_PERCENT + "}") int nearPercent) {
+            TransactionService transactions, @Value("${finances.budgets.near-percent:" + DEFAULT_NEAR_PERCENT + "}") int nearPercent,
+            SpendingService spending) {
         if (nearPercent < 1 || nearPercent > 100) {
             throw new IllegalArgumentException("finances.budgets.near-percent must be a whole number from 1 to 100.");
         }
@@ -114,6 +124,7 @@ public class BudgetService {
         this.inTransaction = new TransactionTemplate(transactionManager);
         this.accounts = accounts;
         this.transactions = transactions;
+        this.spending = spending;
         this.nearPercent = nearPercent;
     }
 
@@ -201,30 +212,12 @@ public class BudgetService {
     }
 
     /**
-     * What was spent in a month, in cents, per category: minus the sum of the signed amounts, so a refund (money coming in on the
-     * category) lowers it and a figure below zero is shown as it is. Counted are the booked rows of the private accounts (archived ones and
-     * the account of the private-expenses source included) that are not transfers and that their source still reports, booked within the
-     * month. A split row counts each part in its own category with the part's signed amount; any other row counts in the category the owner
-     * chose, else the one a rule gave it, and a row without a category in none. One grouped query, every value bound.
+     * What was spent in a month, in cents, per category: {@link SpendingService}'s one calculation (issue #120), so this page and the
+     * monthly review show the same figure. A row without a category is not budgeted and is left out here.
      */
     Map<Long, Long> spent(YearMonth month) {
-        Map<Long, Long> spent = new HashMap<>();
-        String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
-                + " and t.booking_date >= ? and t.booking_date <= ?";
-        String sql = "select category_id, sum(cents) as cents from ("
-                + " select p.category_id as category_id, p.amount_cents as cents from transaction_split_part p"
-                + " join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id where" + counted
-                + " union all"
-                + " select coalesce(h.category_id, t.rule_category_id) as category_id, t.amount_cents as cents from transactions t"
-                + " join account a on a.id = t.account_id left join transaction_category h on h.transaction_id = t.id where" + counted
-                + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
-                + " and coalesce(h.category_id, t.rule_category_id) is not null"
-                + ") group by category_id";
-        String from = month.atDay(1).toString();
-        String to = month.atEndOfMonth().toString();
-        jdbc.sql(sql).params(from, to, from, to).query(rs -> {
-            spent.put(rs.getLong("category_id"), Math.negateExact(rs.getLong("cents")));
-        });
+        Map<Long, Long> spent = new HashMap<>(spending.spent(month));
+        spent.remove(null);
         return spent;
     }
 

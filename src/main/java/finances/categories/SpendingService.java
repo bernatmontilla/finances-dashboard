@@ -1,0 +1,112 @@
+package finances.categories;
+
+import finances.accounts.IncomeService;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+
+/**
+ * The one calculation of "spent per category per month" (issue #120, {@code docs/decisions/120-monthly-review.md}): the budgets page, the
+ * monthly review and whatever sums spending later all read it, so one category never has two figures. Read only and worked out when read,
+ * from booked transactions; nothing is stored, so a sync, an import, a restore or a migration has nothing to lose (hard rule 10). Nothing
+ * here logs (hard rule 11).
+ *
+ * <p>Counted are the booked rows of the private-scope accounts (archived ones and the account of the private-expenses source included)
+ * that are not transfers and that their source still reports, booked within the month. A split row counts each part in its own category
+ * with the part's signed amount; any other row counts in the category the owner chose, else the one a rule gave it, and a row with neither
+ * counts in "no category" (the key {@code null}). Spent is minus the sum of the signed amounts, so a refund lowers it and a figure below
+ * zero is shown as it is.
+ *
+ * <p>Rule 1 (lead, issue #120): an incoming row counts exactly once. A row that is income (counted for an income source, or "other income":
+ * counted for none, with no split and no category, see {@link IncomeService#countedAsIncome}) is left out here; any other incoming row is a
+ * refund and lowers its category.
+ */
+@Service
+public class SpendingService {
+
+    private final JdbcClient jdbc;
+    private final IncomeService income;
+
+    public SpendingService(JdbcClient jdbc, IncomeService income) {
+        this.jdbc = jdbc;
+        this.income = income;
+    }
+
+    /**
+     * An incoming row that rule 1 left out of the spending of a category: income, not spending. {@code categoryId} is null for "no
+     * category"; {@code cents} is its signed amount (above zero), for a split row the part's.
+     */
+    public record LeftOut(long transactionId, LocalDate booked, String counterparty, Long categoryId, long cents) {
+    }
+
+    /**
+     * Spent per month and category from one range of months. {@code spent} has a month only when it has a row; its inner map has the
+     * category id as key ({@code null} for no category) and what was spent in cents.
+     */
+    public record Spending(Map<YearMonth, Map<Long, Long>> spent, List<LeftOut> leftOut) {
+
+        /** What was spent in the month per category; empty when nothing was. */
+        public Map<Long, Long> spent(YearMonth month) {
+            return spent.getOrDefault(month, Map.of());
+        }
+
+        /** The rows left out of the month's spending because they are income. */
+        public List<LeftOut> leftOut(YearMonth month) {
+            return leftOut.stream().filter(row -> YearMonth.from(row.booked()).equals(month)).toList();
+        }
+    }
+
+    /** What was spent in a month, in cents, per category ({@code null}: no category). */
+    public Map<Long, Long> spent(YearMonth month) {
+        return spending(month, month).spent(month);
+    }
+
+    /**
+     * What was spent in every month from {@code from} to {@code to} (both included), in one streamed query: one row at a time is read and
+     * added with {@link Math#addExact}, so a long range holds no more than its sums in memory. Every value is bound.
+     */
+    public Spending spending(YearMonth from, YearMonth to) {
+        String first = from.atDay(1).toString();
+        String last = to.atEndOfMonth().toString();
+        Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
+        String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
+                + " and t.booking_date >= ? and t.booking_date <= ?";
+        String columns = "t.id as id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
+                + " else t.counterparty_name end as counterparty";
+        String sql = "select id, booking_date, counterparty, category_id, cents from ("
+                + " select " + columns + ", p.category_id as category_id, p.amount_cents as cents from transaction_split_part p"
+                + " join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id where" + counted
+                + " union all"
+                + " select " + columns + ", coalesce(h.category_id, t.rule_category_id) as category_id, t.amount_cents as cents"
+                + " from transactions t join account a on a.id = t.account_id left join transaction_category h on h.transaction_id = t.id"
+                + " where" + counted + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+                + ")";
+        Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
+        List<LeftOut> leftOut = new ArrayList<>();
+        jdbc.sql(sql).params(first, last, first, last).query(rs -> {
+            long id = rs.getLong("id");
+            LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
+            Long category = rs.getObject("category_id") == null ? null : rs.getLong("category_id");
+            long cents = rs.getLong("cents");
+            if (incomeRows.contains(id)) {
+                leftOut.add(new LeftOut(id, booked, rs.getString("counterparty"), category, cents));
+                return;
+            }
+            sums.computeIfAbsent(YearMonth.from(booked), month -> new HashMap<>()).merge(category, cents, Math::addExact);
+        });
+        Map<YearMonth, Map<Long, Long>> spent = new HashMap<>();
+        sums.forEach((month, perCategory) -> {
+            Map<Long, Long> negated = new HashMap<>();
+            perCategory.forEach((category, sum) -> negated.put(category, Math.negateExact(sum)));
+            spent.put(month, negated);
+        });
+        return new Spending(spent, List.copyOf(leftOut));
+    }
+}

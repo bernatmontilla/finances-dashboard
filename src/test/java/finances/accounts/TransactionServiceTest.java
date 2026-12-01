@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
@@ -850,6 +851,48 @@ class TransactionServiceTest {
         deliverBank(booked(DAY, -1234, "Corner Grocery", "Groceries", "REF-1"));
 
         assertThat(stored()).hasSize(2);
+    }
+
+    // ----- what the monthly review reads (issue #120)
+
+    @Test
+    void firstBookedIsTheEarliestBookedRowThatIsNotATransferAndStillReported() {
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        Account empty = accounts.addManual("Empty", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
+        deliver(booked(LocalDate.of(2026, 3, 9), -1000, "Corner Grocery", "later", "r1"), booked(LocalDate.of(2026, 2, 5), -500, "Corner Grocery", "first", "r2"),
+                pending(LocalDate.of(2026, 1, 2), -300, "Corner Grocery", "pending"));
+        transactions.deliver(savings.id(), Source.CSV, List.of(booked(LocalDate.of(2026, 1, 1), 5000, "Sam Voorbeeld", "moved in", "s1"),
+                booked(LocalDate.of(2026, 4, 1), 100, "Example Bank", "interest", "s2")));
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 's1'").update();
+
+        Map<Long, LocalDate> first = transactions.firstBooked();
+
+        assertThat(first).containsEntry(everyday.id(), LocalDate.of(2026, 2, 5)).containsEntry(savings.id(), LocalDate.of(2026, 4, 1))
+                .doesNotContainKey(empty.id());
+    }
+
+    @Test
+    void aRowTheSourceNoLongerReportsDoesNotMoveTheFirstBookedDate() {
+        deliver(booked(LocalDate.of(2026, 3, 9), -1000, "Corner Grocery", "later", "r1"), booked(LocalDate.of(2026, 2, 5), -500, "Corner Grocery", "gone", "r2"));
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-06-01T00:00:00Z' where reference = 'r2'").update();
+
+        assertThat(transactions.firstBooked()).containsEntry(everyday.id(), LocalDate.of(2026, 3, 9));
+    }
+
+    @Test
+    void theReviewInboxCountOfAScopeAndRangeIsTheInboxRestrictedToThem() {
+        Account company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        deliver(booked(LocalDate.of(2026, 5, 31), -100, "Corner Grocery", "before", "a"), booked(LocalDate.of(2026, 6, 1), -100, "Corner Grocery", "first day", "b"),
+                booked(LocalDate.of(2026, 6, 30), -100, "Corner Grocery", "last day", "c"), booked(LocalDate.of(2026, 7, 1), -100, "Corner Grocery", "after", "d"),
+                pending(LocalDate.of(2026, 6, 10), -100, "Corner Grocery", "pending"));
+        transactions.deliver(company.id(), Source.CSV, List.of(booked(LocalDate.of(2026, 6, 10), -100, "Example Telecom", "business", "e")));
+
+        assertThat(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30))).isEqualTo(2);
+        assertThat(transactions.reviewInboxCount(Scope.BUSINESS, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30))).isEqualTo(1);
+        assertThat(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31))).isEqualTo(4);
+        jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select id, '2026-06-02T00:00:00Z' from transactions where reference = 'b'").update();
+        assertThat(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30))).as("a skipped row is not in the inbox")
+                .isEqualTo(1);
     }
 
     /** A clock the test can move: the store stamps what it sees with it. */

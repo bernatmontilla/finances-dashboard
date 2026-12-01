@@ -108,6 +108,16 @@ limit this month cannot be archived until the budget is removed, and a category 
 adds its limits to the target's, month by month. The figures say how old the transactions behind them are, and are marked stale when an
 account is.
 
+### Monthly review
+
+The *Monthly review* page (`/monthly-review`) is the page to open once a month. It shows one full month of your private accounts (the last
+one by default, any earlier one with the links above it): income expected against received per source, spending per category against the
+average of the twelve months before (and over how many months that average is, when there is less history), the budgets, the savings rate
+as an amount and as a share of income, the biggest changes in plain words, and what still needs doing. Incoming money counts once: income
+linked to a source is income, incoming money with a category is a refund in that category, and the rest is other income. Every line links
+to the transactions page with the same filters, so each figure can be checked there. When an account is stale, was last delivered before
+the month ended or starts after the month began, the page says so above the totals instead of showing a confident total.
+
 The *Forecast* page estimates the balance of the private current accounts from today's balances: one point per week to the end of this month,
 then one at the end of each of the next three months, and the **lowest expected balance** with its date. It counts the income that is expected
 and not yet received (repeating income on its usual day, irregular income on the last day of its month), the fixed costs still to come, each open

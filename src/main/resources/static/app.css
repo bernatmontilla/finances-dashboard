@@ -217,7 +217,7 @@ ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min
 .row-detail, .row-detail .fc-status, .row-detail .payment { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
 .row-detail .pending { color: var(--fg); }
 .row-detail strong { color: var(--fg); }
-ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form { grid-column: 1 / -1; }
+ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form, ul.rows > li > ul { grid-column: 1 / -1; }
 ul.rows > li > .actions { margin-top: 0.25rem; }
 
 /* Fixed costs (issue #21): at phone width the name, the amount and the dates each sit on their own line, so the amount is easy to find. */
@@ -311,6 +311,9 @@ textarea { resize: vertical; }
 .income-sources li > .actions { margin-top: 0.25rem; }
 .income-sources .received { margin-top: 0.5rem; padding-left: 0.75rem; }
 .income-sources .received li { padding: 0.375rem 0; }
+/* The transactions listed under a figure of the monthly review (issue #120). */
+ul.rows .received { margin-top: 0.5rem; padding-left: 0.75rem; }
+ul.rows .received li { padding: 0.375rem 0; }
 .link-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.25rem; }
 .link-form select, .expected-form input { min-height: 2.75rem; }
 .month-nav { justify-content: space-between; }

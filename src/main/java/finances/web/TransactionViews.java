@@ -126,6 +126,14 @@ final class TransactionViews {
         }
     }
 
+    /** A transaction the owner can pair the one on the page with by hand (issue #148). */
+    record CandidateView(long id, String accountName, String date, String amount) {
+    }
+
+    static List<CandidateView> candidates(List<finances.accounts.TransferCandidate> found) {
+        return found.stream().map(c -> new CandidateView(c.id(), c.accountName(), c.bookingDate().toString(), c.amount().format())).toList();
+    }
+
     /** How a transfer is shown, or null for a transaction that is none (and for the owner's "not a transfer" when {@code onlyTransfers}). */
     static TransferView transferView(Transfer transfer, boolean incoming, boolean onlyTransfers) {
         if (transfer == null || (onlyTransfers && !transfer.isTransferKind())) {
@@ -133,6 +141,8 @@ final class TransactionViews {
         }
         return switch (transfer.kind()) {
             case PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), false,
+                    transfer.crossesScope(), false);
+            case HAND_PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), true,
                     transfer.crossesScope(), false);
             case OWN_ACCOUNT -> new TransferView("transfer.own", null, null, false, transfer.crossesScope(), false);
             case HAND -> new TransferView("transfer.own", null, null, true, transfer.crossesScope(), false);

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostProposalService;
+import finances.accounts.TransferService;
 import finances.sync.AfterTaxService;
 import finances.sync.FakeAfterTaxSource;
 import java.io.IOException;
@@ -87,6 +88,9 @@ class DemoDataTest {
     FixedCostProposalService proposals;
 
     @Autowired
+    TransferService transfers;
+
+    @Autowired
     AfterTaxService afterTax;
 
     private void fillOnce() {
@@ -132,7 +136,7 @@ class DemoDataTest {
     }
 
     @Test
-    void theSetHasTheWorstCasesAProposalAndATransfer() {
+    void theSetHasTheWorstCasesAProposalAndATransfer() throws Exception {
         fillOnce();
         assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isBetween(90L, 120L);
         assertThat(jdbc.sql("select count(*) from transactions where length(counterparty_name) > 80").query(Long.class).single())
@@ -141,6 +145,9 @@ class DemoDataTest {
                 .isGreaterThanOrEqualTo(1);
         assertThat(proposals.proposals()).extracting(proposal -> proposal.name()).contains("Example Gym");
         assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Long.class).single()).isGreaterThanOrEqualTo(2);
+        assertThat(transfers.proposals()).extracting(proposal -> proposal.amount().cents()).containsExactly(7_500L);
+        assertThat(page("/")).contains("1 possible transfer to confirm");
+        assertThat(page("/transfers/proposals")).contains("€75.00");
         assertThat(source.requests(FakeAfterTaxSource.PATH)).isNotEmpty();
     }
 

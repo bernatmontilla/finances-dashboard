@@ -115,7 +115,17 @@ final class BackupFixtures {
         jdbc.sql("insert into transfer_choice (transaction_id, choice, with_transaction_id, set_at) select b.id, 'not_transfer', a.id, "
                 + "'2026-06-06T10:00:00Z' from transactions a join transactions b on b.description = 'Coffee' and b.id > a.id "
                 + "where a.description = 'Coffee'").update();
+        // A pair the owner paired by hand and a proposal the owner rejected (issue #148) are part of the backup too.
+        if (has("transfer_rejection")) {
+            jdbc.sql("insert into transfer_rejection (out_transaction_id, in_transaction_id, set_at) select a.id, b.id, '2026-06-07T10:00:00Z' "
+                    + "from transactions a join transactions b on b.description = 'Invoice 1' where a.description = 'Groceries'").update();
+        }
         return this;
+    }
+
+    /** A table an older database does not have yet. */
+    private boolean has(String table) {
+        return jdbc.sql("select count(*) from sqlite_master where type = 'table' and name = ?").param(table).query(Integer.class).single() > 0;
     }
 
     static DeliveredTransaction booked(LocalDate date, long cents, String counterparty, String description, String reference) {
@@ -126,7 +136,8 @@ final class BackupFixtures {
     /** Every row the owner could see, as text, so two databases can be compared exactly. */
     String content() {
         return Stream.of("account", "balance", "transactions", "transaction_note", "category", "category_rule", "transaction_category",
-                "transaction_split", "transaction_split_part", "transfer_choice")
+                "transaction_split", "transaction_split_part", "transfer_choice", "transfer_rejection")
+                .filter(this::has)
                 .map(table -> table + ": " + jdbc.sql("select * from " + table + " order by 1").query().listOfRows().stream()
                         .map(Object::toString).collect(Collectors.joining(" | ")))
                 .collect(Collectors.joining("\n"));

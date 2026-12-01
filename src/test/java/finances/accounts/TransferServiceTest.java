@@ -434,4 +434,266 @@ class TransferServiceTest {
                 .query(Integer.class).single()).isEqualTo(600);
         assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single()).isEqualTo(600);
     }
+
+    // ----- pairing by hand and proposals (issue #148)
+
+    private String choice(int id) {
+        return jdbc.sql("select choice from transfer_choice where transaction_id = ?").param(id).query(String.class).optional().orElse(null);
+    }
+
+    private Long choiceWith(int id) {
+        return jdbc.sql("select with_transaction_id from transfer_choice where transaction_id = ?").param(id).query((rs, n) -> {
+            long value = rs.getLong(1);
+            return rs.wasNull() ? null : value;
+        }).optional().orElse(null);
+    }
+
+    private int rows(String table) {
+        return jdbc.sql("select count(*) from " + table).query(Integer.class).single();
+    }
+
+    private void assertNothingStoredBy(Runnable action, TransferException.Reason reason) {
+        int choices = rows("transfer_choice");
+        int pairs = rows("transactions where is_transfer = 1");
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(TransferException.class, e -> assertThat(e.reason()).isEqualTo(reason));
+        assertThat(rows("transfer_choice")).isEqualTo(choices);
+        assertThat(rows("transactions where is_transfer = 1")).isEqualTo(pairs);
+    }
+
+    @Test
+    void candidatesAreTheOppositeAmountOnAnotherOwnAccountWithinTheDaysAndNotInAPair() {
+        account(5, "Cash book", "private", "current", "NL00XMPL0000000005");
+        jdbc.sql("update account set source = 'bookkeeping' where id = 5").update();
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-14", 10000, null);      // 4 days apart: a candidate
+        tx(3, 2, "2026-03-15", 10000, null);      // 5 days apart
+        tx(4, 2, "2026-03-10", 10001, null);      // one cent off
+        tx(5, 1, "2026-03-10", 10000, null);      // same account
+        tx(6, 2, "2026-03-10", 10000, null, "pending");
+        tx(7, 5, "2026-03-10", 10000, null);      // bookkeeping account
+        tx(8, 3, "2026-03-09", 10000, null);      // 1 day apart, on the business account: a candidate, closer
+        tx(9, 4, "2026-03-10", 10000, null);
+        tx(10, 2, "2026-03-10", -10000, null);
+        tx(11, 3, "2026-03-10", 10000, null);
+        jdbc.sql("update transactions set is_transfer = 1, transfer_with = 11 where id = 9").update();
+        jdbc.sql("update transactions set is_transfer = 1, transfer_with = 9 where id = 11").update();
+
+        assertThat(transfers.candidates(1).stream().map(TransferCandidate::id).toList()).containsExactly(8L, 2L);
+        assertThat(transfers.candidates(1).get(1).amount().cents()).isEqualTo(10000);
+        assertThat(transfers.candidates(6)).as("a pending row has none").isEmpty();
+        assertThat(transfers.candidates(7)).as("the bookkeeping account has none").isEmpty();
+        assertThat(transfers.candidates(9)).as("a row in a pair has none").isEmpty();
+        assertThat(transfers.candidates(99)).isEmpty();
+    }
+
+    @Test
+    void pairingByHandMakesBothSidesATransferThatRecognitionAndAReimportLeaveAlone() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        transfers.pairByHand(1, 2);
+
+        assertThat(isTransfer(1)).isTrue();
+        assertThat(isTransfer(2)).isTrue();
+        assertThat(with(1)).isEqualTo(2L);
+        assertThat(with(2)).isEqualTo(1L);
+        assertThat(choice(1)).isEqualTo("transfer");
+        assertThat(choice(2)).isEqualTo("transfer");
+        assertThat(choiceWith(1)).isEqualTo(2L);
+        assertThat(choiceWith(2)).isEqualTo(1L);
+        assertThat(transfers.recognise()).isZero();
+        assertThat(isTransfer(1)).isTrue();
+        assertThat(with(1)).isEqualTo(2L);
+        Transfer view = transfers.transfer(1);
+        assertThat(view.kind()).isEqualTo(Transfer.Kind.HAND_PAIRED);
+        assertThat(view.otherId()).isEqualTo(2L);
+        assertThat(view.otherAccountName()).isEqualTo("Savings");
+        assertThat(view.isTransferKind()).isTrue();
+        assertThat(view.isByHand()).isTrue();
+        assertThat(transfers.transfer(2).otherAccountName()).isEqualTo("Everyday");
+        assertThat(transfers.candidates(1)).isEmpty();
+    }
+
+    @Test
+    void pairingByHandRefusesWhatIsNoPairAndStoresNothing() {
+        account(5, "Cash book", "private", "current", "NL00XMPL0000000005");
+        jdbc.sql("update account set source = 'bookkeeping' where id = 5").update();
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        tx(3, 2, "2026-03-12", 10000, null, "pending");
+        tx(4, 1, "2026-03-12", 10000, null);
+        tx(5, 2, "2026-03-15", 10000, null);
+        tx(6, 2, "2026-03-12", 9999, null);
+        tx(7, 5, "2026-03-12", 10000, null);
+        tx(8, 1, "2026-03-20", -5000, S);
+        tx(9, 2, "2026-03-21", 5000, null);
+        transfers.recognise();
+
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 3), TransferException.Reason.NOT_BOOKED);
+        assertNothingStoredBy(() -> transfers.pairByHand(3, 1), TransferException.Reason.NOT_BOOKED);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 7), TransferException.Reason.BOOKKEEPING);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 4), TransferException.Reason.SAME_ACCOUNT);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 5), TransferException.Reason.NOT_A_CANDIDATE);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 6), TransferException.Reason.NOT_A_CANDIDATE);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 1), TransferException.Reason.NOT_A_CANDIDATE);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 99), TransferException.Reason.NOT_FOUND);
+        assertNothingStoredBy(() -> transfers.pairByHand(8, 2), TransferException.Reason.IN_PAIR);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 9), TransferException.Reason.IN_PAIR);
+        assertThat(isTransfer(1)).isFalse();
+    }
+
+    @Test
+    void pairingByHandReplacesAnEarlierChoiceAndTheEarlierPartnerKeepsItsOwn() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        tx(3, 3, "2026-03-12", 10000, null);
+        transfers.markNotTransfer(1);
+        transfers.markTransfer(3);
+
+        transfers.pairByHand(1, 2);
+
+        assertThat(choice(1)).isEqualTo("transfer");
+        assertThat(choiceWith(1)).isEqualTo(2L);
+        assertThat(with(2)).isEqualTo(1L);
+        // a one-sided hand transfer can be paired too, and it is a different row's partner now
+        transfers.undoChoice(1);
+        transfers.pairByHand(1, 3);
+        assertThat(with(3)).isEqualTo(1L);
+        assertThat(transfers.transfer(3).crossesScope()).as("between private and business, by hand").isTrue();
+        assertThat(transfers.transfer(3).kind()).isEqualTo(Transfer.Kind.HAND_PAIRED);
+    }
+
+    @Test
+    void notATransferFreesAHandPairAndLetTheDashboardDecideUnpairsIt() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        transfers.pairByHand(1, 2);
+
+        transfers.markNotTransfer(1);
+
+        assertThat(isTransfer(1)).isFalse();
+        assertThat(isTransfer(2)).isFalse();
+        assertThat(choice(1)).isEqualTo("not_transfer");
+        assertThat(choice(2)).isEqualTo("not_transfer");
+        assertThat(choiceWith(2)).isEqualTo(1L);
+
+        transfers.pairByHand(1, 2);
+        transfers.undoChoice(2);
+
+        assertThat(rows("transfer_choice")).isZero();
+        assertThat(isTransfer(1)).isFalse();
+        assertThat(isTransfer(2)).isFalse();
+        assertThat(with(1)).isNull();
+        assertThat(transfers.proposals()).hasSize(1);
+    }
+
+    @Test
+    void aProposalNeedsTwoRowsWithoutAnyIbanOnTwoAccountsWithOppositeAmountsAndNothingElse() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        // every one of these leaves a pair out
+        tx(11, 1, "2026-03-10", -20000, null);
+        tx(12, 2, "2026-03-12", 20000, SHOP);        // an IBAN on one side
+        tx(21, 1, "2026-03-10", -30000, S);
+        tx(22, 2, "2026-03-12", 30000, null);        // recognised already
+        tx(31, 3, "2026-03-10", -40000, null);
+        tx(32, 1, "2026-03-12", 40000, null);        // business to private is income
+        tx(41, 1, "2026-03-10", -50000, null);
+        tx(42, 2, "2026-03-15", 50000, null);        // five days
+        tx(51, 1, "2026-03-10", -60000, null);
+        tx(52, 2, "2026-03-12", 60000, null);
+        transfers.markNotTransfer(52);               // a choice
+        tx(61, 1, "2026-03-10", -70000, null);
+        tx(62, 1, "2026-03-12", 70000, null);        // one account
+        transfers.recognise();
+
+        List<TransferProposal> found = transfers.proposals();
+
+        assertThat(found).hasSize(1);
+        assertThat(found.getFirst().outId()).isEqualTo(1L);
+        assertThat(found.getFirst().inId()).isEqualTo(2L);
+        assertThat(found.getFirst().outAccountName()).isEqualTo("Everyday");
+        assertThat(found.getFirst().inAccountName()).isEqualTo("Savings");
+        assertThat(found.getFirst().amount().cents()).isEqualTo(10000);
+        assertThat(transfers.proposalCount()).isEqualTo(1);
+        assertThat(isTransfer(1)).as("a proposal marks nothing").isFalse();
+    }
+
+    @Test
+    void oneOutgoingRowWithTwoMatchesIsProposedTwiceAndConfirmingOneRemovesTheOther() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-11", 10000, null);
+        tx(3, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals().stream().map(TransferProposal::inId).toList()).containsExactly(2L, 3L);
+
+        transfers.pairByHand(1, 3);
+
+        assertThat(transfers.proposals()).isEmpty();
+    }
+
+    @Test
+    void aRejectionIsStoredOncePerPairHidesTheProposalAndCanBeTakenBack() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        transfers.rejectProposal(1, 2);
+        transfers.rejectProposal(1, 2);
+
+        assertThat(rows("transfer_rejection")).isEqualTo(1);
+        assertThat(transfers.proposals()).isEmpty();
+        assertThat(isTransfer(1)).isFalse();
+        assertThat(transfers.rejections()).hasSize(1);
+        assertThat(transfers.rejections().getFirst().outAccountName()).isEqualTo("Everyday");
+        assertThat(transfers.recognise()).isZero();
+        assertThat(rows("transfer_rejection")).isEqualTo(1);
+
+        transfers.undoRejection(1, 2);
+
+        assertThat(rows("transfer_rejection")).isZero();
+        assertThat(transfers.proposals()).hasSize(1);
+        transfers.undoRejection(1, 2);
+    }
+
+    @Test
+    void onlyACurrentProposalCanBeRejected() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-15", 10000, null);
+
+        assertThatThrownBy(() -> transfers.rejectProposal(1, 2)).isInstanceOfSatisfying(TransferException.class,
+                e -> assertThat(e.reason()).isEqualTo(TransferException.Reason.NOT_A_CANDIDATE));
+        assertThat(rows("transfer_rejection")).isZero();
+    }
+
+    @Test
+    void theHandActionsLogNoAmountIbanOrName() {
+        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Level before = root.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        root.setLevel(Level.DEBUG);
+        try {
+            tx(1, 1, "2026-03-10", -123456, null);
+            tx(2, 2, "2026-03-12", 123456, null);
+            tx(3, 1, "2026-03-10", -777, SHOP);
+            transfers.proposals();
+            transfers.rejectProposal(1, 2);
+            transfers.undoRejection(1, 2);
+            transfers.candidates(1);
+            transfers.pairByHand(1, 2);
+            try {
+                transfers.pairByHand(1, 3);
+            } catch (TransferException expected) {
+                // refused, and the refusal logs nothing either
+            }
+        } finally {
+            root.detachAppender(log);
+            root.setLevel(before);
+        }
+
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).doesNotContain(S, P, SHOP, "1234", "777", "Savings", "Everyday");
+        assertThat(log.list).as("the log was captured").isNotEmpty();
+    }
 }

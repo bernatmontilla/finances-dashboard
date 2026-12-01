@@ -31,6 +31,9 @@
     <p th:if="${reviewInbox gt 0}" class="notice" id="review-inbox">
       <a th:href="@{/review}" th:text="#{overview.reviewInbox(${reviewInbox})}"></a>
     </p>
+    <p th:if="${transferProposals gt 0}" class="notice" id="transfer-proposals">
+      <a th:href="@{/transfers/proposals}" th:text="#{overview.transferProposals(${transferProposals})}"></a>
+    </p>
     <div th:if="${!budgetAttention.empty}" class="notice" id="budget-attention">
       <p><a th:href="@{/budgets}" th:text="#{overview.budgets(${budgetAttention.size()})}"></a></p>
       <ul class="list">

@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import finances.money.Money;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -424,8 +425,8 @@ public class TransferService {
                         found.put(id, new Transfer(id, Transfer.Kind.NOT_TRANSFER, null, null, named, false));
                     } else if (transfer && with != null) {
                         String otherScope = rs.getString("other_scope");
-                        found.put(id, new Transfer(id, Transfer.Kind.PAIRED, with, rs.getString("other_account"), named,
-                                otherScope != null && !otherScope.equals(rs.getString("account_scope"))));
+                        found.put(id, new Transfer(id, "transfer".equals(choice) ? Transfer.Kind.HAND_PAIRED : Transfer.Kind.PAIRED, with,
+                                rs.getString("other_account"), named, !otherScope.equals(rs.getString("account_scope"))));
                     } else if (transfer) {
                         String namedScope = rs.getString("named_scope");
                         found.put(id, new Transfer(id, choice != null ? Transfer.Kind.HAND : Transfer.Kind.OWN_ACCOUNT, null, null, named,
@@ -433,6 +434,204 @@ public class TransferService {
                     }
                 });
         return found;
+    }
+
+    // ----- pairing by hand and proposals (issue #148, docs/decisions/148-hand-pairing-and-proposals.md)
+
+    /** A booked row with what pairing looks at, as plain values. {@code paired}: it is on one side of a pair already. */
+    private record Side(long id, long account, String accountName, boolean business, boolean booked, boolean bookkeeping, LocalDate day, long cents,
+            boolean paired) {
+
+        boolean usableCents() {
+            return cents != 0 && cents != Long.MIN_VALUE;
+        }
+    }
+
+    private static final String SIDE = """
+            select t.id, t.account_id, a.name, a.scope, a.source, t.status, t.booking_date, t.amount_cents,
+                   (t.transfer_with is not null or exists (select 1 from transactions p where p.transfer_with = t.id)) as paired
+            from transactions t join account a on a.id = t.account_id""";
+
+    private static Side side(ResultSet rs) throws SQLException {
+        return new Side(rs.getLong("id"), rs.getLong("account_id"), rs.getString("name"), "business".equals(rs.getString("scope")),
+                "booked".equals(rs.getString("status")), "bookkeeping".equals(rs.getString("source")), LocalDate.parse(rs.getString("booking_date")),
+                rs.getLong("amount_cents"), rs.getInt("paired") == 1);
+    }
+
+    private java.util.Optional<Side> side(long id) {
+        return jdbc.sql(SIDE + " where t.id = ?").param(id).query((rs, n) -> side(rs)).optional();
+    }
+
+    private static boolean near(Side a, Side b) {
+        return Math.abs(a.day().toEpochDay() - b.day().toEpochDay()) <= PAIR_DAYS;
+    }
+
+    /**
+     * The booked transactions that could be the other side of this one, to pair by hand: another own account (not the bookkeeping one), the
+     * exact opposite amount, at most {@link #PAIR_DAYS} days apart, and not in a pair. A one-sided transfer, a row the owner said is no
+     * transfer and a row with a foreign IBAN can be offered: the owner decides. Closest date first, then the lowest id. Empty for a row that
+     * is pending, from the bookkeeping tool, already in a pair, or unknown.
+     */
+    public List<TransferCandidate> candidates(long id) {
+        Side mine = side(id).orElse(null);
+        if (mine == null || !mine.booked() || mine.bookkeeping() || mine.paired() || !mine.usableCents()) {
+            return List.of();
+        }
+        List<Side> found = new ArrayList<>(jdbc.sql(SIDE + " " + """
+                 where t.status = 'booked' and a.source <> 'bookkeeping' and t.account_id <> ? and t.amount_cents = ?
+                   and t.booking_date between date(?, ?) and date(?, ?)
+                   and t.transfer_with is null and not exists (select 1 from transactions p where p.transfer_with = t.id)""")
+                .params(mine.account(), -mine.cents(), mine.day().toString(), "-" + PAIR_DAYS + " days", mine.day().toString(), "+" + PAIR_DAYS + " days")
+                .query((rs, n) -> side(rs)).list());
+        found.sort(Comparator.comparingLong((Side c) -> Math.abs(c.day().toEpochDay() - mine.day().toEpochDay())).thenComparingLong(Side::id));
+        return found.stream().map(c -> new TransferCandidate(c.id(), c.accountName(), c.day(), Money.eur(c.cents()))).toList();
+    }
+
+    /**
+     * Pairs two booked transactions by hand: each is a transfer, pointing at the other, and the owner's choice is stored so that neither a
+     * sync, an import nor the recognition undoes it (hard rule 10). An earlier choice about either row is replaced: it is the owner's own newer
+     * decision. Nothing is stored when it refuses.
+     *
+     * @throws TransferException {@code NOT_FOUND}, {@code NOT_BOOKED}, {@code BOOKKEEPING}, {@code SAME_ACCOUNT}, {@code IN_PAIR},
+     *         {@code NOT_A_CANDIDATE} (not the opposite amount, more than {@link #PAIR_DAYS} days apart, or the same row)
+     */
+    public synchronized void pairByHand(long id, long otherId) {
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("update transfer_choice set choice = choice where 0").update();
+            Side first = side(id).orElseThrow(() -> new TransferException(TransferException.Reason.NOT_FOUND));
+            Side second = side(otherId).orElseThrow(() -> new TransferException(TransferException.Reason.NOT_FOUND));
+            if (first.bookkeeping() || second.bookkeeping()) {
+                throw new TransferException(TransferException.Reason.BOOKKEEPING);
+            }
+            if (!first.booked() || !second.booked()) {
+                throw new TransferException(TransferException.Reason.NOT_BOOKED);
+            }
+            if (id == otherId) {
+                throw new TransferException(TransferException.Reason.NOT_A_CANDIDATE);
+            }
+            if (first.account() == second.account()) {
+                throw new TransferException(TransferException.Reason.SAME_ACCOUNT);
+            }
+            if (first.paired() || second.paired()) {
+                throw new TransferException(TransferException.Reason.IN_PAIR);
+            }
+            if (!first.usableCents() || second.cents() != -first.cents() || !near(first, second)) {
+                throw new TransferException(TransferException.Reason.NOT_A_CANDIDATE);
+            }
+            for (long[] pair : new long[][] {{id, otherId}, {otherId, id}}) {
+                jdbc.sql("""
+                                insert into transfer_choice (transaction_id, choice, with_transaction_id, set_at) values (?, 'transfer', ?, ?)
+                                on conflict (transaction_id) do update set choice = 'transfer', with_transaction_id = excluded.with_transaction_id,
+                                    set_at = excluded.set_at
+                                """).params(pair[0], pair[1], now).update();
+                jdbc.sql("update transactions set is_transfer = 1, transfer_with = null where id = ?").param(pair[0]).update();
+            }
+            jdbc.sql("update transactions set transfer_with = ? where id = ?").params(otherId, id).update();
+            jdbc.sql("update transactions set transfer_with = ? where id = ?").params(id, otherId).update();
+        });
+        LOG.info("Paired two transactions by hand");
+    }
+
+    /**
+     * What looks like a transfer but has no IBAN to say so: a booked outgoing and a booked incoming row on two different own accounts
+     * (not the bookkeeping one), exact opposite amount, at most {@link #PAIR_DAYS} days apart, neither a transfer nor decided about by the
+     * owner, <em>both</em> without any counterparty IBAN, not from a business account to a private one (that is income), and not rejected.
+     * Worked out when read. Newest outgoing first. An outgoing row with two possible incoming rows is proposed twice.
+     */
+    public List<TransferProposal> proposals() {
+        Set<String> rejected = new HashSet<>();
+        jdbc.sql("select out_transaction_id, in_transaction_id from transfer_rejection")
+                .query((RowCallbackHandler) rs -> rejected.add(rs.getLong(1) + ":" + rs.getLong(2)));
+        // First pass: the incoming rows that qualify, by amount. Second pass: the outgoing rows whose amount is among them.
+        Map<Long, List<Side>> ins = new HashMap<>();
+        jdbc.sql(NO_EVIDENCE + " and t.amount_cents > 0").query((RowCallbackHandler) rs -> {
+            if (noIban(rs)) {
+                Side in = side(rs);
+                ins.computeIfAbsent(in.cents(), c -> new ArrayList<>()).add(in);
+            }
+        });
+        if (ins.isEmpty()) {
+            return List.of();
+        }
+        List<TransferProposal> found = new ArrayList<>();
+        jdbc.sql(NO_EVIDENCE + " and t.amount_cents < 0 and t.amount_cents <> ?").param(Long.MIN_VALUE).query((RowCallbackHandler) rs -> {
+            Side out = side(rs);
+            List<Side> matches = ins.get(-out.cents());
+            if (matches == null || !noIban(rs)) {
+                return;
+            }
+            for (Side in : matches) {
+                if (in.account() != out.account() && near(out, in) && !(out.business() && !in.business()) && !rejected.contains(out.id() + ":" + in.id())) {
+                    found.add(new TransferProposal(out.id(), in.id(), out.accountName(), in.accountName(), out.day(), in.day(), Money.eur(-out.cents())));
+                }
+            }
+        });
+        found.sort(Comparator.comparing(TransferProposal::outDate).reversed().thenComparingLong(TransferProposal::outId)
+                .thenComparingLong(TransferProposal::inId));
+        return found;
+    }
+
+    private static final String NO_EVIDENCE = SIDE.replace("as paired", "as paired, coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban")
+            + " " + """
+             where t.status = 'booked' and a.source <> 'bookkeeping' and t.is_transfer = 0 and t.transfer_with is null
+               and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
+               and not exists (select 1 from transactions p where p.transfer_with = t.id)""";
+
+    private static boolean noIban(ResultSet rs) throws SQLException {
+        String iban = FixedCostService.compactIban(rs.getString("iban"));
+        return iban == null || iban.isEmpty();
+    }
+
+    /** How many transfers the dashboard proposes. */
+    public int proposalCount() {
+        return proposals().size();
+    }
+
+    /**
+     * Says that a proposed pair is no pair. Stores one row for the pair, and repeating it stores nothing more. Only a current proposal can be
+     * rejected.
+     *
+     * @throws TransferException {@code NOT_A_CANDIDATE} when the pair is not a current proposal and not rejected already
+     */
+    public synchronized void rejectProposal(long outId, long inId) {
+        boolean already = jdbc.sql("select count(*) from transfer_rejection where out_transaction_id = ? and in_transaction_id = ?")
+                .params(outId, inId).query(Integer.class).single() > 0;
+        if (already) {
+            return;
+        }
+        if (proposals().stream().noneMatch(p -> p.outId() == outId && p.inId() == inId)) {
+            throw new TransferException(TransferException.Reason.NOT_A_CANDIDATE);
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> jdbc.sql(
+                "insert or ignore into transfer_rejection (out_transaction_id, in_transaction_id, set_at) values (?, ?, ?)")
+                .params(outId, inId, now).update());
+        LOG.info("Rejected a proposed transfer");
+    }
+
+    /** Takes a rejection away: the pair is proposed again when it still looks like one. Nothing happens when there is none. */
+    public synchronized void undoRejection(long outId, long inId) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from transfer_rejection where out_transaction_id = ? and in_transaction_id = ?")
+                .params(outId, inId).update());
+        if (removed > 0) {
+            LOG.info("Took back a rejected transfer");
+        }
+    }
+
+    /** The pairs the owner rejected, newest first. */
+    public List<TransferProposal> rejections() {
+        return jdbc.sql("""
+                select r.out_transaction_id, r.in_transaction_id, o.booking_date as out_date, i.booking_date as in_date, o.amount_cents,
+                       oa.name as out_account, ia.name as in_account
+                from transfer_rejection r
+                join transactions o on o.id = r.out_transaction_id join account oa on oa.id = o.account_id
+                join transactions i on i.id = r.in_transaction_id join account ia on ia.id = i.account_id
+                order by r.set_at desc, r.out_transaction_id, r.in_transaction_id""")
+                .query((rs, n) -> new TransferProposal(rs.getLong("out_transaction_id"), rs.getLong("in_transaction_id"), rs.getString("out_account"),
+                        rs.getString("in_account"), LocalDate.parse(rs.getString("out_date")), LocalDate.parse(rs.getString("in_date")),
+                        Money.eur(-rs.getLong("amount_cents"))))
+                .list();
     }
 
     /** One transaction's transfer view, or null when it is none and the owner decided nothing. */

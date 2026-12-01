@@ -119,7 +119,7 @@ final class MonthlyReviewViews {
     record ChangeView(String key, String name, String amount) {
     }
 
-    record SavingsView(String income, String spending, String amount, Integer percent) {
+    record SavingsView(String income, String spending, String amount, Long percent) {
 
         public boolean hasPercent() {
             return percent != null;
@@ -203,7 +203,7 @@ final class MonthlyReviewViews {
 
     private static LineView line(MonthlyReview.Line line, MonthlyReviewService.Review review, YearMonth month) {
         List<SpendingService.LeftOut> left = review.leftOut(line.categoryId());
-        long leftTotal = left.stream().mapToLong(SpendingService.LeftOut::cents).sum();
+        long leftTotal = left.stream().mapToLong(SpendingService.LeftOut::cents).reduce(0L, Math::addExact);
         long difference = line.differenceCents().orElse(0);
         return new LineView(line.name(), line.archived(), Money.eur(line.spentCents()).format(),
                 line.averageCents().isPresent() ? Money.eur(line.averageCents().getAsLong()).format() : null,
@@ -222,7 +222,7 @@ final class MonthlyReviewViews {
     private static SavingsView savings(MonthlyReview.Result result) {
         return new SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.totalSpentCents()).format(),
                 Money.eur(result.savingsCents()).format(),
-                result.savingsPercent().isPresent() ? Integer.valueOf((int) result.savingsPercent().getAsLong()) : null);
+                result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null);
     }
 
     private static GapView gap(MonthlyReview.Gap gap, ZoneId zone) {

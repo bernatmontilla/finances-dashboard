@@ -48,8 +48,11 @@ A single user per installation, on a private network.
 - Private expenses that were paid from a business account (for example with the company card) are
   read from the bookkeeping tool through a second small contract
   ([docs/contracts/private-expenses-source.md](../contracts/private-expenses-source.md)).
-- They count as private spending: in categories, budgets and the reviews. They do not change any
-  headline number, *Private free to spend* included; *Business available* already reflects them.
+- They count as private spending: in categories, budgets and the reviews; and, because the business
+  paid them, as income from the business, so the savings rate is not hurt by them. One paid to one of
+  the owner's own IBANs is money moved between own accounts and counts as neither (it counts where it
+  arrives). They do not change any headline number, *Private free to spend* included; *Business
+  available* already reflects them.
   They are stored on an account of their own that holds no balance.
 - Like every figure from a source they show their age and go stale (see the contract).
 - The source is optional and read-only; without it nothing about it is shown.

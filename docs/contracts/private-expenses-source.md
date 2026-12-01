@@ -47,6 +47,7 @@ answer cannot see it, and the dashboard says so in the source status.
       "booking_date": "2026-01-03",
       "amount_cents": 1234,
       "counterparty": "Corner Grocery",
+      "counterparty_iban": "NL10SHOP0000000101",
       "description": "Groceries",
       "category_hint": "groceries"
     }
@@ -65,6 +66,7 @@ answer cannot see it, and the dashboard says so in the source status.
 | `booking_date` | yes | ISO `YYYY-MM-DD`, on or after `from`. |
 | `amount_cents` | yes | Integer euro cents spent, **positive** (an expense of 12.34 is `1234`). A refund of a private expense is negative. Within the safe integer range, from -(2^53 - 1) to 2^53 - 1. |
 | `counterparty` | no | Who was paid, as the tool knows it. |
+| `counterparty_iban` | no | The IBAN the business account paid to (or, for a refund, received from), as the bank delivered it. Added later to version 1; a source without it stays valid. The dashboard uses it to recognise money moved to or from the owner's own accounts (*Money between own accounts* below). |
 | `description` | no | Free text. |
 | `category_hint` | no | The tool's own category, if it has one. The dashboard may use it in a rule; it never trusts it blindly. |
 
@@ -127,7 +129,22 @@ booking date on or after `from` that is no longer in the answer was removed or r
   status other than 200, and a duplicate key in a JSON object refuses the answer.
 - The source is optional. Without it, nothing about it is shown and nothing fails.
 
-## Reimbursements and double counting
+## Money between own accounts, and income from the business
+
+The tool may report **everything it booked to private** from the business account, without telling
+transfers to the owner's own accounts apart from private purchases: for the books they are the same
+(an owner's withdrawal). The dashboard tells them apart, because it knows the owner's IBANs:
+
+- An expense whose `counterparty_iban` is one of the owner's own IBANs (the IBAN of an account in the
+  dashboard, or one on its list of own IBANs) is **money moved between own accounts**. It is stored and
+  shown as such, but counts here as neither spending nor income: the owner's own account receives it,
+  and that bank transaction is where it counts (as income, when the owner links it to an income
+  source such as the transfers from the business).
+- Every other expense was paid by the business for the owner, so it counts **twice in the private
+  picture, once each way**: as private spending (in its category, budget and the reviews) and as
+  income paid by the business. Their net effect on the savings rate is therefore zero, and the
+  monthly review shows both. A refund lowers both.
+- Without `counterparty_iban` an expense counts as a private purchase.
 
 The dashboard reads no transactions of business accounts, so an expense the tool reports is counted
 once, from this source. What else moves between the owner's accounts around it:

@@ -255,8 +255,9 @@ The charges whose price the owner accepted as it was ("keep the amount").
 ## fixed_cost_proposals.csv
 
 Every stored proposal of a fixed cost, also one that is hidden now because a fixed cost or a
-rejection covers it. A proposal is detected from the transactions and replaced when detection runs
-again; `detected_at` says when it was stored.
+rejection covers it. A proposal is detected from the transactions; each detection brings its
+amount, rhythm and dates up to date, so `latest_booked` dates the amount, while `detected_at` says
+when the proposal was first stored.
 
 | Column | Content |
 |---|---|
@@ -271,7 +272,7 @@ again; `detected_at` says when it was stored.
 | `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
 | `first_due` | the booking date of the newest charge; sets the day |
 | `latest_booked` | the booking date of the newest charge |
-| `detected_at` | when the proposal was stored (UTC) |
+| `detected_at` | when the proposal was first stored (UTC); the other columns follow the newest detection |
 
 ## fixed_cost_proposal_charges.csv
 

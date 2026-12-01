@@ -279,9 +279,10 @@ textarea { resize: vertical; }
 .several-rows .tick .meta { grid-column: 2 / -1; font-size: 0.875rem; }
 .several-rows .tick .what { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
 .several-rows .tick .amount { grid-column: 3; }
-.several-form .pick { display: flex; gap: 0.5rem; align-items: stretch; margin-top: 0.75rem; }
-.several-form .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: 2.75rem; }
-.several-form .pick button { min-height: 2.75rem; }
+.several-form .pick { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: stretch; margin-top: 0.75rem; }
+.several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: 2.75rem; }
+.several-form .pick button { flex: 1 1 auto; min-height: 2.75rem; }
+.several-back a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 h2.counterparty { overflow-wrap: anywhere; }
 /* Proposed transfers (issue #148): each pair is stacked, its two actions sit on one line, every control is at least 2.75rem high. */
 .proposals li { display: flex; flex-direction: column; gap: 0.25rem; }

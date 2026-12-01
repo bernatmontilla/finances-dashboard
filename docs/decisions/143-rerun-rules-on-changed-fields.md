@@ -41,7 +41,7 @@ three paths. Their rule columns may be out of date underneath the choice; that i
 
 - A row that loses its rule category comes back into the review inbox, unless it has a "leave uncategorised" mark.
 - #113's side effect (a repaired row that already showed a category by rule was not looked at again) is replaced by this.
-- Not done (filed as separate issues): a change of an account's scope, a report of changed categories in the messages, refreshing rule columns
+- Not done (filed as separate issues): a change of an account's scope (done in #269), a report of changed categories in the messages, refreshing rule columns
   under a hand choice.
 
 ## Known limit

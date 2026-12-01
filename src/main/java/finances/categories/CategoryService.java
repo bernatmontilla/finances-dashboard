@@ -1100,18 +1100,20 @@ public class CategoryService {
 
     /**
      * The values a writer of {@code rules_checked = 1} read, as a condition on the alias {@code t} (issues #273, #344): the shown counterparty,
-     * the description, the IBAN (compared with {@code is}, so null equals null) and the direction. Its four parameters are {@link #readValues}, in
-     * this order. A delivery that changed one of them after the read has reset the row to 0; a write bound to this condition then touches
-     * nothing, so the reset is not lost.
+     * the description, the IBAN (compared with {@code is}, so null equals null), the direction and the scope of the row's account (issue #269).
+     * Its five parameters are {@link #readValues}, in this order. A delivery or an account's scope change that changed one of them after the
+     * read has reset the row to 0; a write bound to this condition then touches nothing, so the reset is not lost.
      */
     private static final String READ_VALUES_UNCHANGED = TransactionService.SHOWN_NOW + " is ? "
             + "and coalesce(t.clean_description, t.description) is ? "
             + "and coalesce(t.clean_counterparty_iban, t.counterparty_iban) is ? "
-            + "and " + TransactionService.DIRECTION_NOW + " = ?";
+            + "and " + TransactionService.DIRECTION_NOW + " = ? "
+            + "and (select sa.scope from account sa where sa.id = t.account_id) = ?";
 
-    /** The four parameters of {@link #READ_VALUES_UNCHANGED}: what the row showed when it was read. */
+    /** The five parameters of {@link #READ_VALUES_UNCHANGED}: what the row showed when it was read. */
     private static Object[] readValues(RuleMatcher.Subject read) {
-        return new Object[] {read.counterparty(), read.description(), read.iban(), Long.signum(read.amountCents())};
+        return new Object[] {read.counterparty(), read.description(), read.iban(), Long.signum(read.amountCents()),
+                read.accountScope().code()};
     }
 
     private static Object[] concat(Object[] first, Object... second) {
@@ -1320,6 +1322,22 @@ public class CategoryService {
             LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
         }
         transfers.recogniseAfterChange();
+        try {
+            int count = categoriseNew();
+            if (count > 0) {
+                LOG.info("Looked at the category rules for {} transactions", count);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Looks at the rows an account's scope change sent back to unchecked (issue #269), after the change is committed: the rules read the
+     * account's scope. A failure never undoes the account edit: it is logged by its exception class only (hard rule 11) and the next sync,
+     * import or start-up catches up.
+     */
+    public void categoriseAfterChange() {
         try {
             int count = categoriseNew();
             if (count > 0) {

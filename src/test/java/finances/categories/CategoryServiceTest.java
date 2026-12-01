@@ -75,6 +75,7 @@ class CategoryServiceTest {
     private JdbcClient jdbc;
     private CountingManager manager;
     private SQLiteDataSource dataSource;
+    private AccountService accounts;
     private TransactionService transactions;
     private CategoryService categories;
     private Account everyday;
@@ -94,7 +95,7 @@ class CategoryServiceTest {
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
         manager = new CountingManager(dataSource);
-        AccountService accounts = new AccountService(jdbc, CLOCK);
+        accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
         categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager),
                 new TransferService(jdbc, CLOCK, manager), 500);
@@ -2336,5 +2337,189 @@ class CategoryServiceTest {
         // The offered rule has the direction of its source (out); a rule without one also matches the zero amount.
         assertThat(categories.rememberRule(byCounterparty("corner grocery", groceries), txId("SRC"))).isEqualTo(1);
         assertThat(shown("Z1")).isEqualTo("Groceries|RULE");
+    }
+
+    // ----- an account's scope change sends its rows back to the rules (issue #269, docs/decisions/269-rerun-rules-on-scope-change.md)
+
+    private void changeScope(Account account, Scope scope) {
+        accounts.update(account.id(), account.name(), scope, account.kind(), account.iban());
+    }
+
+    /** What a scope change does in the gap before a write begins: the scope changes and the account's rows are set back, as the account edit does. */
+    private Runnable scopeChangeOf(Account account, Scope scope) {
+        return () -> {
+            jdbc.sql("update account set scope = ? where id = ?").params(scope.code(), account.id()).update();
+            jdbc.sql("update transactions set rules_checked = 0 where account_id = ?").param(account.id()).update();
+        };
+    }
+
+    private String ownersEntries() {
+        return String.join(";",
+                jdbc.sql("select transaction_id || ':' || category_id from transaction_category order by transaction_id").query(String.class).list())
+                + "|" + jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()
+                + "|" + jdbc.sql("select count(*) from transaction_split").query(Long.class).single()
+                + "|" + jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single();
+    }
+
+    @Test
+    void aScopeChangeSetsTheAccountsRowsBackAndTheRulesGiveThemTheCategoriesOfTheNewScope() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"), bookedFrom(null, -200, "Example Gym", "no category yet", "N1"),
+                bookedFrom(null, -300, "Corner Grocery", "chosen", "H1"), bookedFrom(null, -400, "Corner Grocery", "marked", "K1"));
+        deliver(company, bookedFrom(null, -500, "Corner Grocery", "other account", "C1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.addRule(byCounterparty("corner grocery", businessCosts));
+        categories.addRule(byCounterparty("example gym", businessCosts));
+        categories.categoriseNew();
+        categories.setHand(txId("H1"), eatingOut);
+        categories.setNone(txId("K1"));
+        assertThat(shown("G1")).isEqualTo("Groceries|RULE");
+        assertThat(ruleColumns("N1")).isEqualTo("1|-|-");
+        String entries = ownersEntries();
+        String otherAccount = ruleColumns("C1");
+
+        changeScope(everyday, Scope.BUSINESS);
+
+        assertThat(ruleColumns("G1")).startsWith("0|" + groceries + "|");
+        assertThat(ruleColumns("N1")).isEqualTo("0|-|-");
+        assertThat(ruleColumns("H1")).startsWith("0|");
+        assertThat(ruleColumns("K1")).as("a row marked no category keeps its flag and its empty columns").isEqualTo("1|-|-");
+        assertThat(ruleColumns("C1")).as("another account is never set back").isEqualTo(otherAccount);
+        assertThat(categories.categoriseNew()).isEqualTo(3);
+        assertThat(shown("G1")).isEqualTo("Business costs|RULE");
+        assertThat(shown("N1")).isEqualTo("Business costs|RULE");
+        assertThat(shown("H1")).startsWith("Eating out|");
+        assertThat(ruleColumns("H1")).startsWith("1|" + businessCosts + "|");
+        assertThat(ruleColumns("K1")).isEqualTo("1|-|-");
+        assertThat(ownersEntries()).as("what the owner entered is untouched").isEqualTo(entries);
+    }
+
+    @Test
+    void aRowThatLosesItsRuleCategoryThroughAScopeChangeIsInTheReviewInboxUnlessLeftOut() {
+        deliver(company, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"), bookedFrom(null, -200, "Example Gym", "left out", "G2"));
+        categories.addRule(byCounterparty("corner grocery", businessCosts));
+        categories.categoriseNew();
+        categories.skip(txId("G2"));
+        assertThat(inboxCount()).isZero();
+
+        changeScope(company, Scope.PRIVATE);
+        categories.categoriseNew();
+
+        assertThat(shown("G1")).isEqualTo("-|NONE");
+        assertThat(inboxCount()).isEqualTo(1);
+    }
+
+    private long inboxCount() {
+        return jdbc.sql("select count(*) from transactions t where " + TransactionService.REVIEW_INBOX_WHERE).query(Long.class).single();
+    }
+
+    @Test
+    void anEditThatKeepsTheScopeSetsNoRowBack() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.categoriseNew();
+        String before = ruleColumns("G1");
+
+        accounts.update(everyday.id(), "Renamed", Scope.PRIVATE, Kind.SAVINGS, "NL51XMPL0000000001");
+        accounts.update(everyday.id(), "Renamed", Scope.PRIVATE, Kind.SAVINGS, "");
+
+        assertThat(ruleColumns("G1")).isEqualTo(before);
+        assertThat(categories.categoriseNew()).isZero();
+    }
+
+    @Test
+    void aRefusedAccountFormChangesNeitherTheScopeNorAnyRow() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.categoriseNew();
+        String before = ruleColumns("G1");
+
+        assertThatThrownBy(() -> accounts.update(everyday.id(), "Everyday", Scope.BUSINESS, Kind.CURRENT, company.iban()))
+                .isInstanceOf(finances.accounts.AccountException.class);
+
+        assertThat(accounts.get(everyday.id()).scope()).isEqualTo(Scope.PRIVATE);
+        assertThat(ruleColumns("G1")).isEqualTo(before);
+    }
+
+    @Test
+    void aScopeChangeBetweenTheReadAndTheWriteOfCategoriseNewLeavesTheRowUncheckedForTheNextPass() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"));
+        categories.addRule(byCounterparty("corner grocery", businessCosts));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThat(categories.categoriseNew()).isZero();
+
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("Business costs|RULE");
+    }
+
+    @Test
+    void aScopeChangeInTheGapStopsTheWriteOfApply() {
+        deliver(company, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"));
+        categories.categoriseNew();
+        categories.addRule(byCounterparty("corner grocery", businessCosts));
+        String fingerprint = categories.preview().fingerprint();
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(company, Scope.PRIVATE);
+
+        assertThat(categories.apply(fingerprint).changed()).isZero();
+
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void aScopeChangeInTheGapStopsTheRuleWriteOfRemoveHand() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.categoriseNew();
+        categories.setHand(txId("G1"), eatingOut);
+        manager.fireAt = manager.begun + 2;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        categories.removeHand(txId("G1"));
+
+        assertThat(ruleColumns("G1")).startsWith("0|");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void aScopeChangeInTheGapStopsTheWriteOfRememberRuleForThatAccountOnly() {
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "source", "SRC"), bookedFrom(null, -501, "Corner Grocery", "plain", "PLAIN"));
+        deliver(savings, bookedFrom(null, -500, "Corner Grocery", "raced", "G1"));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+        CategoryService.RuleInput input = byCounterparty("corner grocery", groceries);
+        manager.fireAt = manager.begun + 2;
+        manager.beforeBegin = scopeChangeOf(savings, Scope.BUSINESS);
+
+        long caught = categories.rememberRule(input, txId("SRC"));
+
+        assertThat(caught).isEqualTo(1);
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(shown("PLAIN")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void categoriseAfterChangeLooksAtTheRowsAndLogsOnlyACount() {
+        deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretShop", "secretwords", "G1"));
+        categories.addRule(byCounterparty("secretshop", groceries));
+        Logger logger = (Logger) LoggerFactory.getLogger(CategoryService.class);
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        logger.addAppender(log);
+        try {
+            categories.categoriseAfterChange();
+            categories.categoriseAfterChange();
+        } finally {
+            logger.detachAppender(log);
+        }
+
+        assertThat(shown("G1")).isEqualTo("Groceries|RULE");
+        assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Looked at the category rules for 1 transactions");
     }
 }

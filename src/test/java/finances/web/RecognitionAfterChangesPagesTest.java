@@ -15,6 +15,7 @@ import finances.accounts.AccountService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.TransferService;
+import finances.categories.CategoryService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -88,6 +89,9 @@ class RecognitionAfterChangesPagesTest {
     @MockitoSpyBean
     TransferService transfers;
 
+    @MockitoSpyBean
+    CategoryService categories;
+
     /** The thread that looks at the data once at start-up (it recognises transfers too) must be done before a test sets its rows up. */
     private static void awaitTheStartUpPass() throws InterruptedException {
         for (Thread thread : Thread.getAllStackTraces().keySet()) {
@@ -102,9 +106,11 @@ class RecognitionAfterChangesPagesTest {
     void emptyTheData() throws InterruptedException {
         awaitTheStartUpPass();
         reset(transfers);
+        reset(categories);
         jdbc.sql("delete from transfer_choice").update();
         jdbc.sql("delete from transfer_rejection").update();
         jdbc.sql("delete from transactions").update();
+        jdbc.sql("delete from category_rule").update();
         jdbc.sql("delete from account").update();
     }
 
@@ -323,5 +329,73 @@ class RecognitionAfterChangesPagesTest {
         HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(302);
         return location(response);
+    }
+
+    // ----- the category rules read the account's scope (issue #269)
+
+    private long businessCostsId() {
+        return categories.categories().stream().filter(c -> c.name().equals("Business costs")).findFirst().orElseThrow().id();
+    }
+
+    /** A row the rules can read: clean fields derived, shown counterparty "Corner Grocery". */
+    private long ruleTx(long account) {
+        long id = tx(account, "2026-06-10", -1234, SHOP);
+        jdbc.sql("update transactions set counterparty_name = 'Corner Grocery', clean_counterparty = 'Corner Grocery', clean_version = 1 where id = ?")
+                .param(id).update();
+        return id;
+    }
+
+    private String ruleColumns(long id) {
+        return jdbc.sql("select rules_checked || '|' || coalesce(rule_category_id, '-') from transactions where id = ?").param(id).query(String.class).single();
+    }
+
+    @Test
+    void aScopeChangeGivesTheRowsTheRuleCategoriesOfTheNewScopeAtOnce() throws Exception {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, P);
+        long id = ruleTx(current.id());
+        categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, businessCostsId()));
+        categories.categoriseNew();
+        assertThat(ruleColumns(id)).isEqualTo("1|-");
+
+        HttpResponse<String> response = post("/accounts/" + current.id(), Map.of("name", "Everyday", "scope", "business", "kind", "current", "iban", P));
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(ruleColumns(id)).isEqualTo("1|" + businessCostsId());
+    }
+
+    @Test
+    void aRefusedAccountFormCategorisesNothing() throws Exception {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, P);
+        ruleTx(current.id());
+        reset(categories);
+
+        HttpResponse<String> invalid = post("/accounts/" + current.id(), Map.of("name", "Everyday", "scope", "business", "kind", "current", "iban", "not an iban"));
+
+        assertThat(invalid.statusCode()).isEqualTo(400);
+        verify(categories, never()).categoriseNew();
+        assertThat(accounts.get(current.id()).scope()).isEqualTo(Scope.PRIVATE);
+    }
+
+    @Test
+    void aFailingCategorisationNeverUndoesTheAccountEditAndLogsOnlyTheExceptionClass() throws Exception {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, P);
+        Logger logger = (Logger) LoggerFactory.getLogger(CategoryService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            doThrow(new IllegalStateException("NL24XMPL0000000002 100.00")).when(categories).categoriseNew();
+
+            HttpResponse<String> response = post("/accounts/" + current.id(), Map.of("name", "Everyday", "scope", "business", "kind", "current", "iban", P));
+
+            assertThat(response.statusCode()).isEqualTo(302);
+            assertThat(accounts.get(current.id()).scope()).isEqualTo(Scope.BUSINESS);
+            assertThat(appender.list).hasSize(1);
+            assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);
+            assertThat(appender.list.get(0).getFormattedMessage()).isEqualTo("Categorising transactions failed: IllegalStateException");
+        } finally {
+            logger.detachAppender(appender);
+            reset(categories);
+        }
     }
 }

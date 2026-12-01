@@ -147,6 +147,14 @@ public class AccountService {
             jdbc.sql("update account set name = ?, scope = ?, kind = ?, iban = ? where id = ?")
                     .params(cleanName, scope.code(), kind.code(), cleanIban, id)
                     .update();
+            if (scope != current.scope()) {
+                // The category rules read the account's scope (issue #269): the rows they looked at are looked at again, as for a changed
+                // counterparty (#143, #271). Only rules_checked is written, never the owner's choice (hard rule 10).
+                jdbc.sql("update transactions as t set rules_checked = 0 where t.account_id = ? and t.rules_checked = 1 and "
+                                + TransactionService.RULES_MAY_RESET_WHERE)
+                        .params(id)
+                        .update();
+            }
         } catch (DataIntegrityViolationException e) {
             throw new AccountException(AccountException.Reason.IBAN_DUPLICATE);
         }

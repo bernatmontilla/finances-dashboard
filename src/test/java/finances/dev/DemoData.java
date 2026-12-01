@@ -9,6 +9,7 @@ import finances.accounts.IncomeKind;
 import finances.accounts.IncomeService;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
+import finances.accounts.SavingsGoalService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The fictional set the demo data folder is filled with (issue #111): four own accounts, about a hundred transactions over the
@@ -61,6 +63,8 @@ public final class DemoData {
 
     private final AccountService accounts;
     private final InvestmentService investmentFlows;
+    private final SavingsGoalService goals;
+    private final JdbcClient jdbc;
     private final TransactionService transactions;
     private final CategoryService categories;
     private final ReservationService reservations;
@@ -78,6 +82,8 @@ public final class DemoData {
     DemoData(ApplicationContext context) {
         this.accounts = context.getBean(AccountService.class);
         this.investmentFlows = context.getBean(InvestmentService.class);
+        this.goals = context.getBean(SavingsGoalService.class);
+        this.jdbc = context.getBean(JdbcClient.class);
         this.transactions = context.getBean(TransactionService.class);
         this.categories = context.getBean(CategoryService.class);
         this.reservations = context.getBean(ReservationService.class);
@@ -127,6 +133,7 @@ public final class DemoData {
         history(company, today.minusDays(2), 10, 73, 1_234_567, 10_000, 300_000);
         history(saving, today.minusDays(100), 30, 24, 1_250_000, 30_000, 0);
         investmentHistory(investments);
+        savingsGoals(saving, investments);
         history(loan, today.minusDays(10), 30, 24, 1_500_000, -50_000, 0);
 
         fixedCosts.create("Rent", Scope.PRIVATE, Money.eur(95_000), Rhythm.MONTHLY, back(20, 2), "Example Landlord", LANDLORD_IBAN, null);
@@ -142,6 +149,20 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         budget();
+    }
+
+    /**
+     * Savings goals (issue #126): two with a share on the savings account, one that takes the whole balance of the investment account
+     * and whose target date has passed (a date in the past cannot be typed in, so it is written straight to the table of this demo
+     * database), and one reached goal kept as history. Amounts are round and invented.
+     */
+    private void savingsGoals(Account saving, Account investments) {
+        goals.add(saving.id(), "New bike", Money.eur(100_000), today.plusMonths(7), Money.eur(50_000));
+        goals.add(saving.id(), "Holiday fund", Money.eur(120_000), null, Money.eur(60_000));
+        var reached = goals.add(saving.id(), "Winter tyres", Money.eur(40_000), today.plusDays(30), Money.eur(0));
+        goals.markReached(reached.id());
+        var late = goals.add(investments.id(), "Pension top-up", Money.eur(500_000), today.plusDays(30), null);
+        jdbc.sql("update savings_goal set target_date = ? where id = ?").params(today.minusDays(20).toString(), late.id()).update();
     }
 
     /**

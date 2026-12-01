@@ -125,6 +125,8 @@ class DemoDataTest {
         assertThat(page("/transactions")).contains("Corner Grocery");
         page("/transactions/" + transaction);
         assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
+        assertThat(page("/goals")).contains("New bike").contains("Holiday fund").contains("Pension top-up").contains("Winter tyres")
+                .contains("Past its target date").contains("Reached goals");
         assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym");
         assertThat(page("/income")).contains("Salary");
         assertThat(page("/budgets")).contains("Groceries").contains("Eating out").contains("Subscriptions").contains("Near the limit");

@@ -134,6 +134,10 @@ public class AccountService {
         if (current.kind() == Kind.INVESTMENT && kind != Kind.INVESTMENT && hasFlows(id)) {
             throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_PUT_IN);
         }
+        // A goal (issue #126) only lives on a savings or investment account: a goal that is not reached would silently stop meaning anything.
+        if (kind != Kind.SAVINGS && kind != Kind.INVESTMENT && hasOpenGoals(id)) {
+            throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_GOALS);
+        }
         try {
             jdbc.sql("update account set name = ?, scope = ?, kind = ?, iban = ? where id = ?")
                     .params(cleanName, scope.code(), kind.code(), cleanIban, id)
@@ -506,6 +510,13 @@ public class AccountService {
 
     private boolean hasBalance(long accountId) {
         return jdbc.sql("select count(*) from balance where account_id = ?")
+                .param(accountId)
+                .query(Integer.class)
+                .single() > 0;
+    }
+
+    private boolean hasOpenGoals(long accountId) {
+        return jdbc.sql("select count(*) from savings_goal where account_id = ? and status <> 'reached'")
                 .param(accountId)
                 .query(Integer.class)
                 .single() > 0;

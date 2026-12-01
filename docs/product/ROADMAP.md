@@ -135,7 +135,7 @@ Acceptance:
       of open advances, and is settled when the money comes back.
 - [ ] Every page still works with the script switched off in the browser.
 
-Plan issue: see `docs/NEXT.md`.
+Plan issue: #323 (starts after the last M5 rows)
 
 ## Later
 - Business fixed costs from the bookkeeping tool, through another endpoint. Low priority: they

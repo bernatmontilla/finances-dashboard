@@ -27,9 +27,9 @@ The app does a lot; it should look simple. These hold for every page:
   about 1024 px wide, a menu on the left and the page filling the rest of the screen: the overview
   as a grid of cards, lists as tables with more columns, forms at a comfortable reading width.
 - **Menu.** Home · Inbox (with its count) · Transactions · Plan (Budgets, Reservations, Fixed costs,
-  Income, Forecast) · Reports (Monthly review, Yearly review) · Wealth (Net worth, Accounts, Savings
-  goals, Runway), and Settings (Categories and rules, Transfers and own IBANs, Bank links, Sources,
-  Notifications, Backup and export). No page is reachable only from inside another page, forms and
+  Income, Advances, Forecast) · Reports (Monthly review, Yearly review) · Wealth (Net worth, Accounts,
+  Savings goals, Runway), and Settings (Categories and rules, History clean-up, Transfers and own
+  IBANs, Bank links, Sources, Notifications, Backup and export). No page is reachable only from inside another page, forms and
   detail pages excepted.
 - **Colour with one meaning.** A calm neutral background with cards and one accent (teal) for
   actions and the current menu item. Green is money in or on track, red is over, below zero or
@@ -135,13 +135,19 @@ The app does a lot; it should look simple. These hold for every page:
 ### Notifications
 - Pushed through **ntfy**: one HTTP POST to a topic URL the owner configures (a self-hosted ntfy on
   the private network, or a public server). A test button in Settings.
-- A message says what happened and links to the page. It carries **no amount, counterparty, name or
-  IBAN**, unless the owner turns amounts on (meant for a self-hosted server).
+- A message says what happened and links to the page. By default it names only the kind of event
+  and the owner's own labels for a category, budget or savings goal; it carries **no amount,
+  counterparty, fixed-cost or account name, person or IBAN** ("A fixed cost changed price", "Budget
+  Going out passed its limit"). One switch, *include amounts and names* (meant for a self-hosted
+  server), adds amounts, fixed-cost and account names and counterparties. An IBAN is never sent.
+- The link needs the address the dashboard is reached at on the private network; without it a
+  message has no link. That address is visible to the ntfy server.
 - Sent once per event, never repeated every day:
   - data problems: a bank consent ends within 7 days; the bank sync, the after-tax source or the
     private-expenses source failed two days in a row;
-  - money warnings: a budget was passed; *Private free to spend* or the forecast low point goes
-    below zero or below a threshold the owner sets;
+  - money warnings: a budget was passed; *Private free to spend* goes below zero or below a
+    threshold the owner sets; the forecast low point goes below the threshold the overview's
+    forecast warning already uses (zero unless configured);
   - fixed costs and goals: a fixed cost changed price or did not arrive; a savings goal fell behind;
   - a weekly digest: how many rows wait in the inbox and how many proposals wait.
 - Each kind can be switched off.
@@ -150,8 +156,8 @@ The app does a lot; it should look simple. These hold for every page:
 1. **Read-only.** The app never moves money and never starts a payment.
 2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax
    and private-expenses sources and the configured notification channel. No telemetry, no external fonts, scripts or
-   images. A notification carries no amount, counterparty, name or IBAN unless the owner turned
-   amounts on.
+   images. A notification carries no amount, counterparty, fixed-cost or account name, person or IBAN
+   unless the owner turned on *include amounts and names*; an IBAN never.
 3. **Amounts are integer cents with a currency**, never floating point.
 4. **No figure without its age.** A value whose source failed, expired or is older than its limit
    is shown as stale, never as if it were current.

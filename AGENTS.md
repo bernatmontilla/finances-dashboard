@@ -108,7 +108,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
    from a bank API.
 7. **Nothing leaves the machine** except through `finances.outbound`, to the hosts the installer
    configured (Enable Banking, the after-tax and private-expenses sources, the notification channel). No telemetry; no
-   font, script, stylesheet or image loaded from another host.
+   font, script, stylesheet or image loaded from another host. A notification carries no amount, counterparty,
+   fixed-cost or account name, person or IBAN unless the owner turned on *include amounts and names*; an IBAN never.
 8. **Money is integer cents (`long`) with a currency**: never `double`, `float` or decimal
    arithmetic on amounts. Euro only; another currency is refused, not converted. Times are stored
    in UTC, booking dates as plain dates.
@@ -135,7 +136,7 @@ bind the code.
 | Amounts | round, obviously invented (for example 12.34, 100.00, 1,234.56) |
 | Hosts and paths | `<host>`, `~`, `example.com`, port 8080 in examples only |
 | Emails | anything `@example.com` |
-| Public names | Real names may stay only where the product is about them: Enable Banking, Tailscale, GitHub, systemd. Never a real person, bank, shop, employer, client, street, town, host name or user name. |
+| Public names | Real names may stay only where the product is about them: Enable Banking, Tailscale, GitHub, systemd, ntfy. Never a real person, bank, shop, employer, client, street, town, host name or user name. |
 
 ## Code conventions
 

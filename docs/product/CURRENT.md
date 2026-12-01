@@ -10,8 +10,10 @@ tried it on a running installation, **untried** = tested but not yet tried by th
 |---|---|---|
 | Overview | Two headline numbers (*Private free to spend*, *Business available*) with their age, each opening a build-up with a chart | accepted |
 | Overview | Attention lines: stale figures, consent ending soon, fixed-cost flags, inbox count, transfer proposals, budgets near or over, forecast low point, runway | tested, untried |
-| Overview | Fixed costs still to come and reserved, per scope; accounts with balances; *Sync now* | accepted |
-| Accounts | Link a bank through Enable Banking (consent, renew, attach, unlink); daily sync at 04:30 and on demand | accepted |
+| Overview | Accounts with balances; *Sync now* | accepted |
+| Overview | Fixed costs still to come and reserved, per scope | untried |
+| Accounts | Link a bank through Enable Banking (consent, attach, unlink); daily sync at 04:30 and on demand | accepted |
+| Accounts | Renew an ended consent; figures going stale when a consent expires | untried |
 | Accounts | Manual accounts with hand-entered balances; archive and un-archive | untried |
 | Accounts | CSV import with column mapping, preview and refused rows | untried |
 | Accounts | Account page: balance history chart, transactions, investment section, debt section, goals | tested, untried |

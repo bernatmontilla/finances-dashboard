@@ -12,8 +12,10 @@ One file served from the jar keeps hard rule 7 (nothing loaded from another host
 pages fast on a small machine.
 
 **Bound by tests.** The guard test that forbids `<script` in templates is narrowed, not removed: it
-allows exactly that one tag in `fragments.html`, and still forbids inline script and `on…=`
-attributes everywhere. Page tests keep asserting on the server-rendered HTML, so they prove the
+allows exactly that one tag in `fragments.html` and still forbids inline script; a new check forbids
+`on…=` attributes everywhere (there is none today). The script only reveals text the server rendered
+(amounts formatted and texts taken from `messages.properties`, for example in `data-` attributes):
+it does no arithmetic on amounts and holds no text a user reads. Page tests keep asserting on the server-rendered HTML, so they prove the
 pages work without the script.
 
 **Not chosen.** A front-end framework or build step (a new dependency, and a second way to render

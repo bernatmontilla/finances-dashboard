@@ -13,8 +13,7 @@
       <p>
         <label for="direction" th:text="#{investment.flow.field.direction}"></label>
         <select id="direction" name="direction">
-          <option value="deposit" th:selected="${direction == 'deposit'}" th:text="#{investment.flow.deposit}"></option>
-          <option value="withdrawal" th:selected="${direction == 'withdrawal'}" th:text="#{investment.flow.withdrawal}"></option>
+          <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == direction}" th:text="#{'investment.flow.' + code}"></option>
         </select>
       </p>
       <p>

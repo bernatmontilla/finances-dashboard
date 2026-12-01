@@ -48,6 +48,7 @@ class AccountsController {
 
     private static final List<String> SCOPE_CODES = List.of("private", "business");
     private static final List<String> SOURCE_CODES = List.of("manual", "csv");
+    private static final List<String> DIRECTION_CODES = List.of("deposit", "withdrawal");
     private static final List<String> KIND_CODES = List.of("current", "savings", "investment", "debt");
 
     private final AccountService accounts;
@@ -320,6 +321,7 @@ class AccountsController {
                 .orElse(null));
         model.addAttribute("amount", amount);
         model.addAttribute("date", date.isEmpty() ? today.toString() : date);
+        model.addAttribute("directions", DIRECTION_CODES);
         model.addAttribute("flowAmount", "");
         model.addAttribute("flowDirection", "deposit");
         model.addAttribute("flowDate", today.toString());
@@ -340,6 +342,7 @@ class AccountsController {
     private String flowForm(Model model, Account account, InvestmentFlow flow, String amount, String direction, String date) {
         model.addAttribute("account", account);
         model.addAttribute("flow", flow);
+        model.addAttribute("directions", DIRECTION_CODES);
         model.addAttribute("amount", amount);
         model.addAttribute("direction", direction);
         model.addAttribute("date", date);

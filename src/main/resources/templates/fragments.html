@@ -37,13 +37,13 @@
   <section th:fragment="goalBlock(block, showName)" class="goal-block">
     <h2 th:if="${showName}"><a th:href="@{/accounts/{id}(id=${block.accountId})}" th:text="${block.name}"></a></h2>
     <p th:if="${block.hasBalance()}">
-      <strong class="amount nowrap" th:text="#{goals.account.balance(${block.balance})}"></strong>
-      <span class="muted nowrap" th:text="#{goals.progressAsOf(${block.balanceDate})}"></span>
+      <strong class="amount" th:text="#{goals.account.balance(${block.balance})}"></strong>
+      <span class="muted" th:text="#{goals.progressAsOf(${block.balanceDate})}"></span>
       <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
     </p>
     <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
-    <p th:if="${block.hasGoals()}" class="muted nowrap" th:text="#{goals.account.assigned(${block.assigned})}"></p>
-    <p th:if="${block.hasUnassigned()}" class="nowrap" th:text="#{goals.account.unassigned(${block.unassigned})}"></p>
+    <p th:if="${block.hasGoals()}" class="muted" th:text="#{goals.account.assigned(${block.assigned})}"></p>
+    <p th:if="${block.hasUnassigned()}" th:text="#{goals.account.unassigned(${block.unassigned})}"></p>
     <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
     <ul class="list" th:unless="${block.open.empty}">
       <li th:each="row : ${block.open}">
@@ -65,21 +65,21 @@
   <!-- One goal (issue #126). The marks are words and a sign, never colour alone. -->
   <span th:fragment="goalRow(row)" class="goal-row">
     <strong th:text="${row.name}"></strong>
-    <span class="muted nowrap" th:text="#{goals.target(${row.target})}"></span>
-    <span class="muted nowrap" th:if="${row.hasShare()}" th:text="#{goals.share(${row.share})}"></span>
-    <span class="muted nowrap" th:unless="${row.hasShare()}" th:text="#{goals.share.whole}"></span>
-    <span class="muted nowrap" th:if="${row.hasTargetDate()}" th:text="#{goals.targetDate(${row.targetDate})}"></span>
-    <strong th:if="${row.paused()}" class="nowrap" th:text="#{goals.paused}"></strong>
-    <strong th:if="${row.reached()}" class="nowrap" th:text="#{goals.reachedOn(${row.reachedOn})}"></strong>
-    <strong th:if="${row.underWater}" class="error nowrap" th:text="#{goals.underWater}"></strong>
-    <strong th:if="${row.pastDate}" class="error nowrap" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
+    <span class="muted" th:text="#{goals.target(${row.target})}"></span>
+    <span class="muted" th:if="${row.hasShare()}" th:text="#{goals.share(${row.share})}"></span>
+    <span class="muted" th:unless="${row.hasShare()}" th:text="#{goals.share.whole}"></span>
+    <span class="muted" th:if="${row.hasTargetDate()}" th:text="#{goals.targetDate(${row.targetDate})}"></span>
+    <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
+    <strong th:if="${row.reached()}" th:text="#{goals.reachedOn(${row.reachedOn})}"></strong>
+    <strong th:if="${row.underWater}" class="goal-mark" th:text="#{goals.underWater}"></strong>
+    <strong th:if="${row.pastDate}" class="goal-mark" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
     <th:block th:if="${!row.reached()}">
-      <span class="amount nowrap" th:if="${row.hasProgress()}" th:text="#{goals.progress(${row.progress}, ${row.target})}"></span>
-      <span class="muted nowrap" th:if="${row.hasPercent()}" th:text="#{goals.percent(${row.percent})}"></span>
-      <strong class="nowrap" th:if="${row.targetMet}" th:text="#{goals.targetMet}"></strong>
-      <span class="nowrap" th:if="${row.hasProgress() and !row.targetMet}" th:text="#{goals.stillNeeded(${row.stillNeeded})}"></span>
-      <span class="nowrap" th:if="${row.hasMonthly()}" th:text="#{goals.monthly(${row.monthly}, ${row.targetDate})}"></span>
-      <span class="muted nowrap" th:if="${!row.hasTargetDate() and !row.paused()}" th:text="#{goals.noDate}"></span>
+      <span class="amount" th:if="${row.hasProgress()}" th:text="#{goals.progress(${row.progress}, ${row.target})}"></span>
+      <span class="muted" th:if="${row.hasPercent()}" th:text="#{goals.percent(${row.percent})}"></span>
+      <strong th:if="${row.targetMet}" th:text="#{goals.targetMet}"></strong>
+      <span th:if="${row.hasProgress() and !row.targetMet}" th:text="#{goals.stillNeeded(${row.stillNeeded})}"></span>
+      <span th:if="${row.hasMonthly()}" th:text="#{goals.monthly(${row.monthly}, ${row.targetDate})}"></span>
+      <span class="muted" th:if="${!row.hasTargetDate() and !row.paused()}" th:text="#{goals.noDate}"></span>
     </th:block>
   </span>
 

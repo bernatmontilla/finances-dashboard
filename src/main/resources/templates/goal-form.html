@@ -12,7 +12,7 @@
     <p>
       <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
     </p>
-    <p th:if="${block.hasBalance()}" class="muted nowrap" th:text="#{goals.progressAsOf(${block.balanceDate})}"></p>
+    <p th:if="${block.hasBalance()}" class="muted" th:text="#{goals.progressAsOf(${block.balanceDate})}"></p>
     <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
     <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
     <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>

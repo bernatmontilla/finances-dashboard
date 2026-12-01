@@ -11,8 +11,10 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -127,11 +129,13 @@ public class ReservationService {
         LocalDate earliest = reservation.dueDate().isBefore(today) ? reservation.dueDate() : today;
         List<Transaction> recent = transactions.bookedSpending(reservation.scope(), earliest.minusDays(CANDIDATE_DAYS_BEFORE), today,
                 MAX_CANDIDATES);
+        Set<Long> taken = new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "
+                + "and closed_at is not null and id <> ?").param(id).query(Long.class).list());
         List<PaymentCandidate> likely = new ArrayList<>();
         List<PaymentCandidate> others = new ArrayList<>();
         for (Transaction transaction : recent) {
             boolean close = isLikely(reservation, transaction);
-            (close ? likely : others).add(new PaymentCandidate(transaction, close, closesAnother(id, transaction.id())));
+            (close ? likely : others).add(new PaymentCandidate(transaction, close, taken.contains(transaction.id())));
         }
         likely.sort(Comparator
                 .comparingLong((PaymentCandidate c) -> amountGap(reservation, c.transaction()))

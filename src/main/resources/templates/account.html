@@ -74,6 +74,9 @@
     <p th:if="${bookkeeping}" class="muted" th:text="#{balances.bookkeeping}"></p>
     <p th:if="${manual and account.archived}" class="muted" th:text="#{balances.archived}"></p>
 
+    <th:block th:if="${chart != null}"><th:block th:replace="~{fragments :: lineChart(${chart})}"></th:block></th:block>
+    <p th:if="${chartNotEnough == true}" class="muted" th:text="#{balances.chart.notEnough}"></p>
+
     <p th:if="${history.empty and !bookkeeping}" th:text="#{balances.none}"></p>
     <ul class="list" th:unless="${history.empty}">
       <li th:each="entry : ${history}">

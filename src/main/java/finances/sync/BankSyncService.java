@@ -59,6 +59,8 @@ import tools.jackson.databind.JsonNode;
 public class BankSyncService {
 
     private static final Logger LOG = LoggerFactory.getLogger(BankSyncService.class);
+    /** Bank balances of the last days are all kept; older ones are thinned to one per day. */
+    static final int FULL_DETAIL_DAYS = 7;
     /** A run of the link flow waits this long for a run that is going on: the full history is only there for about an hour. */
     static final Duration LINK_WAIT = Duration.ofMinutes(2);
     private static final int MAX_PAGES = 200;
@@ -109,9 +111,23 @@ public class BankSyncService {
             return SyncSummary.busy();
         }
         try {
-            return execute(link -> true, trigger, userHeaders);
+            SyncSummary summary = execute(link -> true, trigger, userHeaders);
+            thinOldBalances();
+            return summary;
         } finally {
             running.unlock();
+        }
+    }
+
+    /**
+     * Keeps one bank balance per account per day for the days before the last {@value #FULL_DETAIL_DAYS} (issue #123), so a sync that
+     * runs several times a day does not grow the history without bound. A failure here never fails the sync.
+     */
+    private void thinOldBalances() {
+        try {
+            accounts.thinBankBalances(LocalDate.now(clock).minusDays(FULL_DETAIL_DAYS));
+        } catch (RuntimeException e) {
+            LOG.warn("Thinning old bank balances failed; they are kept as they are.");
         }
     }
 

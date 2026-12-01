@@ -93,6 +93,44 @@ class AccountsPagesTest {
     }
 
     @Test
+    void anAccountPageDrawsTheBalanceOverTimeAsAnInlineChartWithItsFiguresAsText() throws Exception {
+        long saving = createAccount("Chart Savings", "private", "savings", "");
+        post("/accounts/" + saving + "/balances", Map.of("amount", "1.000,00", "date", days(60)));
+        post("/accounts/" + saving + "/balances", Map.of("amount", "2.500,00", "date", days(30)));
+
+        String page = get("/accounts/" + saving).body();
+
+        assertThat(page).contains("<svg").contains("viewBox=\"0 0 ").contains("aria-hidden=\"true\"").contains("vector-effect=\"non-scaling-stroke\"");
+        assertThat(page).contains("From " + days(60) + " to " + days(0) + ": lowest €1,000.00, highest €2,500.00.");
+        // Past the limit of a savings account (45 days) the last balance stops being carried: the picture says it is not known.
+        assertThat(page).contains("not zero").doesNotContain("style=\"");
+        assertThat(page).doesNotContain("A chart needs balances");
+    }
+
+    @Test
+    void anAccountWithBalancesOfOnlyOneDayHasNoChartAndSaysWhy() throws Exception {
+        long account = createAccount("One Day Only", "private", "current", "");
+        post("/accounts/" + account + "/balances", Map.of("amount", "10,00", "date", days(2)));
+        post("/accounts/" + account + "/balances", Map.of("amount", "20,00", "date", days(2)));
+
+        String page = get("/accounts/" + account).body();
+
+        assertThat(page).contains("A chart needs balances from two different days.").doesNotContain("<svg");
+    }
+
+    @Test
+    void aDebtChartSaysItShowsWhatIsOwedAndAnArchivedAccountKeepsItsChart() throws Exception {
+        long loan = createAccount("Chart Loan", "private", "debt", "");
+        post("/accounts/" + loan + "/balances", Map.of("amount", "5000,00", "date", days(40)));
+        post("/accounts/" + loan + "/balances", Map.of("amount", "4500,00", "date", days(5)));
+
+        assertThat(get("/accounts/" + loan).body()).contains("amount owed: lowest €4,500.00, highest €5,000.00").contains("class=\"line-chart owed\"");
+
+        assertThat(post("/accounts/" + loan + "/archive", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/accounts/" + loan).body()).contains("<svg").contains("amount owed");
+    }
+
+    @Test
     void theOwnerAddsAccountsEntersBalancesCorrectsOneAndSeesThemOnTheOverview() throws Exception {
         long everyday = createAccount("Everyday", "private", "current", "NL51XMPL0000000001");
         long loan = createAccount("Example Loan", "private", "debt", "NL67XMPL0000000004");
@@ -105,8 +143,10 @@ class AccountsPagesTest {
 
         String history = get("/accounts/" + everyday).body();
         assertThat(history).contains("€100.00").contains("€1,234.56").contains("€250.00");
-        assertThat(history.indexOf("€250.00")).isLessThan(history.indexOf("€1,234.56"));
-        assertThat(history.indexOf("€1,234.56")).isLessThan(history.indexOf("€100.00"));
+        // The chart above the list names the lowest and the highest amount (issue #123): the order is the order of the list after it.
+        String list = history.substring(history.indexOf("</figure>"));
+        assertThat(list.indexOf("€250.00")).isLessThan(list.indexOf("€1,234.56"));
+        assertThat(list.indexOf("€1,234.56")).isLessThan(list.indexOf("€100.00"));
 
         // Correct the middle entry (its edit link is on the page).
         Matcher edit = Pattern.compile("/accounts/" + everyday + "/balances/(\\d+)/edit").matcher(history);

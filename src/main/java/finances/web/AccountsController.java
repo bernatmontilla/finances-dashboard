@@ -13,6 +13,7 @@ import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
 import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
+import finances.money.BalanceSeries;
 import finances.sync.BankStatus;
 import finances.sync.FreshnessService;
 import finances.money.Money;
@@ -231,6 +232,14 @@ class AccountsController {
         model.addAttribute("history", entries.stream()
                 .map(e -> new AccountViews.EntryRow(e.id(), AccountViews.balance(e, today)))
                 .toList());
+        if (account.source() != Source.BOOKKEEPING) {
+            var days = accounts.dailyHistory(account.id()).stream()
+                    .map(e -> new BalanceSeries.DayValue(e.date(), e.amount().cents()))
+                    .toList();
+            model.addAttribute("chartNotEnough", days.size() < 2);
+            model.addAttribute("chart", days.size() < 2 ? null
+                    : LineChart.of(BalanceSeries.of(days, today, freshness.limitDays(account)), account.kind() == Kind.DEBT).orElse(null));
+        }
         // The newest balance is the current figure; the older ones are history and are never marked.
         model.addAttribute("stale", account.archived() ? null
                 : AccountViews.stale(freshness.standing(account, entries.isEmpty() ? null : entries.getFirst()).orElse(null)));

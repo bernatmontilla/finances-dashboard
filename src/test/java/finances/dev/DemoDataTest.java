@@ -152,6 +152,28 @@ class DemoDataTest {
     }
 
     @Test
+    void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
+        fillOnce();
+        List<Long> ids = jdbc.sql("select id from account where source <> 'bookkeeping'").query(Long.class).list();
+        assertThat(ids).hasSize(5);
+        for (long id : ids) {
+            long days = jdbc.sql("select max(julianday(balance_date)) - min(julianday(balance_date)) from balance where account_id = ?")
+                    .param(id).query(Long.class).single();
+            assertThat(days).as("days of history of account %d", id).isGreaterThan(600);
+        }
+        long savings = jdbc.sql("select id from account where kind = 'savings'").query(Long.class).single();
+        List<String> dates = jdbc.sql("select balance_date from balance where account_id = ? order by balance_date").param(savings)
+                .query(String.class).list();
+        long longestGap = 0;
+        for (int i = 1; i < dates.size(); i++) {
+            longestGap = Math.max(longestGap, java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(dates.get(i - 1)),
+                    java.time.LocalDate.parse(dates.get(i))));
+        }
+        assertThat(longestGap).isGreaterThan(45);
+        assertThat(page("/accounts/" + savings)).contains("<svg").contains("not zero");
+    }
+
+    @Test
     void everyNameAndIbanIsOneOfTheFictionalTable() {
         fillOnce();
         List<String> names = jdbc.sql("select distinct counterparty_name from transactions where counterparty_name is not null")
@@ -159,7 +181,7 @@ class DemoDataTest {
         assertThat(names).isNotEmpty().allMatch(name -> DemoData.NAMES.contains(name) || name.equals(DemoData.LONG_NAME));
         assertThat(jdbc.sql("select distinct counterparty_iban from transactions where counterparty_iban is not null").query(String.class)
                 .list()).isNotEmpty().allMatch(DemoData.IBANS::contains);
-        assertThat(jdbc.sql("select iban from account").query(String.class).list()).allMatch(DemoData.IBANS::contains);
+        assertThat(jdbc.sql("select iban from account where iban is not null").query(String.class).list()).allMatch(DemoData.IBANS::contains);
         assertThat(jdbc.sql("select counterparty_name from fixed_cost").query(String.class).list()).allMatch(DemoData.NAMES::contains);
 
         List<DeliveredTransaction> delivered = DemoData.everything(context);

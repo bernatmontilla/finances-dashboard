@@ -105,6 +105,7 @@ public final class DemoData {
         Account saving = accounts.add("Savings (Sample Savings Bank)", Scope.PRIVATE, Kind.SAVINGS, PRIVATE_SAVINGS_IBAN, Source.CSV);
         Account company = accounts.add("Business (Example Bank)", Scope.BUSINESS, Kind.CURRENT, BUSINESS_CURRENT_IBAN, Source.CSV);
         Account loan = accounts.add("Loan (Sample Savings Bank)", Scope.PRIVATE, Kind.DEBT, LOAN_IBAN, Source.MANUAL);
+        Account investments = accounts.add("Investments (Sample Savings Bank)", Scope.PRIVATE, Kind.INVESTMENT, "", Source.MANUAL);
 
         categorise();
         build();
@@ -118,6 +119,12 @@ public final class DemoData {
         accounts.addBalance(saving.id(), Money.eur(1_250_000), today.minusDays(100));
         accounts.addBalance(company.id(), Money.eur(1_234_567), today.minusDays(2));
         accounts.addBalance(loan.id(), Money.eur(1_500_000), today.minusDays(10));
+        accounts.addBalance(investments.id(), Money.eur(4_321_000), today.minusDays(5));
+        history(current, today.minusDays(1), 10, 73, 245_067, 2_500, 150_000);
+        history(company, today.minusDays(2), 10, 73, 1_234_567, 10_000, 300_000);
+        history(saving, today.minusDays(100), 30, 24, 1_250_000, 30_000, 0);
+        history(investments, today.minusDays(5), 30, 24, 4_321_000, 60_000, 90_000);
+        history(loan, today.minusDays(10), 30, 24, 1_500_000, -50_000, 0);
 
         fixedCosts.create("Rent", Scope.PRIVATE, Money.eur(95_000), Rhythm.MONTHLY, back(20, 2), "Example Landlord", LANDLORD_IBAN, null);
         fixedCosts.create("Energy", Scope.PRIVATE, Money.eur(8_500), Rhythm.MONTHLY, back(12, 2), "Example Energy", ENERGY_IBAN, null);
@@ -132,6 +139,23 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         budget();
+    }
+
+    /**
+     * Two years of balances before the newest one of an account (issue #123), so the chart of every account page has something to show. A
+     * balance every {@code everyDays} days (about as often as the account would be looked at: inside its freshness limit, so the line
+     * is not broken), {@code count} of them, each {@code step} cents lower than the one after it plus a repeating wobble of up to
+     * {@code wobble} cents; a negative {@code step} makes the older ones higher (a loan that is paid off). The savings account has no
+     * balance for four months, to show a gap (a break in the line, never a zero). Amounts are round and invented.
+     */
+    private void history(Account account, LocalDate newest, int everyDays, int count, long newestCents, long step, long wobble) {
+        for (int i = 1; i <= count; i++) {
+            if (account.kind() == Kind.SAVINGS && i >= 9 && i <= 11) {
+                continue;
+            }
+            long cents = newestCents - i * step + (i % 3) * (wobble / 3) - wobble / 3;
+            accounts.addBalance(account.id(), Money.eur(Math.max(1_000, cents)), newest.minusDays((long) i * everyDays));
+        }
     }
 
     /**

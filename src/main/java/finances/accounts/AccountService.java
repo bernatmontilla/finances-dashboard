@@ -242,6 +242,47 @@ public class AccountService {
     }
 
     /**
+     * One balance per day, oldest day first, for the chart of the account (issue #123): of the rows of a day the one {@link #history}
+     * lists first (the highest id, a typed, imported or bank row alike), the same rule as the latest balance. An archived account keeps
+     * its days.
+     */
+    public List<BalanceEntry> dailyHistory(long accountId) {
+        get(accountId);
+        return jdbc.sql("""
+                        select b.id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at
+                        from balance b
+                        where b.account_id = ? and b.id = (
+                            select max(id) from balance where account_id = b.account_id and balance_date = b.balance_date)
+                        order by b.balance_date
+                        """)
+                .param(accountId)
+                .query((rs, row) -> balance(rs, "id"))
+                .list();
+    }
+
+    /**
+     * Keeps one bank balance per account per day for the days before {@code before}: of several rows a bank brought for the same day it
+     * deletes all but the last. Only rows a bank reported, of an account a bank feeds now, are ever deleted; what was typed in, corrected or imported
+     * ({@code as_of_basis} empty) is not touched (hard rule 10). A row stored before migration 26 (id up to {@code balance_thinning_floor}) is
+     * never deleted either: until then a correction kept the bank columns, so a corrected row could not be told from a bank row.
+     * Returns how many rows were deleted. Logs nothing.
+     */
+    @Transactional
+    public int thinBankBalances(LocalDate before) {
+        return jdbc.sql("""
+                        delete from balance
+                        where as_of_basis is not null and balance_date < ?
+                          and id > (select balance_id from balance_thinning_floor)
+                          and account_id in (select id from account where source = 'bank')
+                          and exists (select 1 from balance later
+                                      where later.account_id = balance.account_id and later.balance_date = balance.balance_date
+                                        and later.as_of_basis is not null and later.id > balance.id)
+                        """)
+                .param(before.toString())
+                .update();
+    }
+
+    /**
      * Every balance row in {@code id} order, {@code limit} at a time, the ones after {@code afterId} (null: from the start); for the export
      * (issue #163), which writes one batch before it reads the next.
      */
@@ -368,7 +409,12 @@ public class AccountService {
         Account account = requireEditable(accountId);
         getEntry(accountId, entryId);
         checkBalance(account, amount, date);
-        jdbc.sql("update balance set amount_cents = ?, currency = ?, balance_date = ? where id = ? and account_id = ?")
+        // What the owner corrects is theirs from then on: it no longer counts as something a bank reported (hard rule 10), so thinning
+        // (issue #123) and the bank figures never take it for a bank row.
+        jdbc.sql("""
+                        update balance set amount_cents = ?, currency = ?, balance_date = ?, balance_type = null, as_of = null, as_of_basis = null
+                        where id = ? and account_id = ?
+                        """)
                 .params(amount.cents(), amount.currency(), date.toString(), entryId, accountId)
                 .update();
         return getEntry(accountId, entryId);

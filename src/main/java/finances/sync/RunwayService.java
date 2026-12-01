@@ -260,7 +260,7 @@ public class RunwayService {
             if (values.isEmpty()) {
                 return OptionalLong.empty();
             }
-            OptionalLong value = valueOn(BalanceSeries.of(values, day, freshness.limitDays(line.account())), day);
+            OptionalLong value = BalanceSeries.valueOn(BalanceSeries.of(values, day, freshness.limitDays(line.account())), day);
             if (value.isEmpty()) {
                 return OptionalLong.empty();
             }
@@ -271,18 +271,5 @@ public class RunwayService {
             }
         }
         return OptionalLong.of(total);
-    }
-
-    /** What the line shows on {@code day}: of the steps that cover it, the one that starts last (a new balance replaces the old on its day). */
-    private static OptionalLong valueOn(List<BalanceSeries.Segment> segments, LocalDate day) {
-        BalanceSeries.Step found = null;
-        for (BalanceSeries.Segment segment : segments) {
-            for (BalanceSeries.Step step : segment.steps()) {
-                if (!day.isBefore(step.from()) && !day.isAfter(step.to()) && (found == null || step.from().isAfter(found.from()))) {
-                    found = step;
-                }
-            }
-        }
-        return found == null ? OptionalLong.empty() : OptionalLong.of(found.cents());
     }
 }

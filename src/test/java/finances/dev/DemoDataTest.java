@@ -139,6 +139,7 @@ class DemoDataTest {
                 .contains("differs from what the calculation expected").contains("Interest in ");
         assertThat(page("/runway")).contains("Savings (Sample Savings Bank)").contains("estimate");
         assertThat(overview).contains("id=\"runway-line\"");
+        assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"");
         page("/settings");
     }
 

@@ -12,7 +12,7 @@
 
   <!--
     The navigation: plain links, no script. The current page carries aria-current and a visible mark (never colour alone). It wraps into
-    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, forecast, settings or null.
+    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, forecast, yearlyReview, wealth, settings or null.
   -->
   <nav th:fragment="nav(current)" class="nav" th:aria-label="#{nav.label}">
     <a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.overview}"></a>
@@ -22,6 +22,7 @@
     <a th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a>
     <a th:href="@{/monthly-review}" th:attr="aria-current=${current == 'monthlyReview'} ? 'page'" th:text="#{nav.monthlyReview}"></a>
     <a th:href="@{/yearly-review}" th:attr="aria-current=${current == 'yearlyReview'} ? 'page'" th:text="#{nav.yearlyReview}"></a>
+    <a th:href="@{/wealth}" th:attr="aria-current=${current == 'wealth'} ? 'page'" th:text="#{nav.wealth}"></a>
     <a th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a>
     <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
     <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>

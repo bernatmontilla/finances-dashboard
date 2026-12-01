@@ -147,13 +147,21 @@
       <p th:if="${debtTerms.kindKey != null}" class="muted" th:text="#{${debtTerms.kindHintKey}}"></p>
       <p th:if="${debtTerms.kindKey == null}" class="muted" th:text="#{debt.kind.none}"></p>
       <p th:each="line : ${debtTerms.lines}">
-        <span th:text="#{${line.key}(${line.a}, ${line.b}, ${line.c}, ${line.d})}"></span>
         <th:block th:if="${line.aged}"><th:block th:replace="~{fragments :: stale(${stale})}"></th:block></th:block>
+        <span th:text="#{${line.key}(${line.a}, ${line.b}, ${line.c}, ${line.d})}"></span>
       </p>
 
-      <h3 th:text="#{debt.terms}"></h3>
-      <p th:if="${termsError != null}" class="error" role="alert" th:text="#{${termsError}}"></p>
+      <h3 id="terms" th:text="#{debt.terms}"></h3>
       <p class="muted" th:text="#{debt.terms.hint}"></p>
+      <p th:if="${debtTerms.terms.empty}" th:text="#{debt.terms.none}"></p>
+      <ul class="list" th:unless="${debtTerms.terms.empty}">
+        <li th:each="row : ${debtTerms.terms}">
+          <span th:if="${!row.pause}" th:text="#{debt.terms.row(${row.from}, ${row.rate}, ${row.payment})}"></span>
+          <span th:if="${row.pause}" th:text="#{debt.terms.pause(${row.from}, ${row.rate})}"></span>
+          <a th:if="${termsAllowed}" th:href="@{/accounts/{id}/terms/{terms}/edit(id=${account.id}, terms=${row.id})}" th:text="#{debt.terms.edit}"></a>
+        </li>
+      </ul>
+      <p th:if="${termsError != null}" class="error" role="alert" th:text="#{${termsError}}"></p>
       <th:block th:if="${termsAllowed}">
         <form method="post" th:action="@{/accounts/{id}/terms(id=${account.id})}">
           <p th:unless="${hasDebtKind}">
@@ -168,7 +176,7 @@
           </p>
           <p>
             <label for="termsRate" th:text="#{debt.terms.field.rate}"></label>
-            <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}">
+            <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}" th:attr="autofocus=${termsError != null} ? 'autofocus'">
           </p>
           <p>
             <label for="termsPayment" th:text="#{debt.terms.field.payment}"></label>
@@ -187,14 +195,6 @@
         </form>
       </th:block>
       <p th:unless="${termsAllowed}" class="muted" th:text="#{debt.terms.archived}"></p>
-      <p th:if="${debtTerms.terms.empty}" th:text="#{debt.terms.none}"></p>
-      <ul class="list" th:unless="${debtTerms.terms.empty}">
-        <li th:each="row : ${debtTerms.terms}">
-          <span th:if="${!row.pause}" th:text="#{debt.terms.row(${row.from}, ${row.rate}, ${row.payment})}"></span>
-          <span th:if="${row.pause}" th:text="#{debt.terms.pause(${row.from}, ${row.rate})}"></span>
-          <a th:if="${termsAllowed}" th:href="@{/accounts/{id}/terms/{terms}/edit(id=${account.id}, terms=${row.id})}" th:text="#{debt.terms.edit}"></a>
-        </li>
-      </ul>
     </th:block>
 
     <h2 th:text="#{transactions.title}"></h2>

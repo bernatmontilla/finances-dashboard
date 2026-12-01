@@ -81,7 +81,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
             } else if (d.cents() == 0) {
                 lines.add(Line.of("debt.difference.none", on));
             } else {
-                lines.add(Line.of("debt.difference", (d.cents() > 0 ? "+" : "") + Money.eur(d.cents()).format(), on));
+                lines.add(Line.of("debt.difference", d.cents() > 0 ? "+" + Money.eur(d.cents()).format() : "\u2212" + Money.eur(-d.cents()).format(), on)); // U+2212: no line break after it
             }
         });
 

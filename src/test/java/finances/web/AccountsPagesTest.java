@@ -537,6 +537,8 @@ class AccountsPagesTest {
         HttpResponse<String> badRate = terms(loan, "general", days(5), "6%", "100,00");
         assertThat(badRate.statusCode()).isEqualTo(400);
         assertThat(badRate.body()).contains("The rate is not a number").doesNotContain("??");
+        assertThat(badRate.body()).as("the browser scrolls to the form that was refused").contains("autofocus");
+        assertThat(get("/accounts/" + loan).body()).as("no autofocus on a plain page").doesNotContain("autofocus");
         assertThat(badRate.body().indexOf("The rate is not a number")).as("the reason sits in the terms form")
                 .isGreaterThan(badRate.body().indexOf("Debt terms and payoff"));
         assertThat(terms(loan, "general", days(5), "2.5655", "100,00").body()).contains("at most three decimals");

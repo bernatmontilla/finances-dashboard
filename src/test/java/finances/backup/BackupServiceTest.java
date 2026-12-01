@@ -64,7 +64,8 @@ class BackupServiceTest {
         assertThat(before).contains(BackupFixtures.NOTE).contains("Corner Grocery").contains("NL51XMPL0000000001")
                 .contains("counterparty=corner grocery").contains("transaction_category: {transaction_id=")
                 .contains("transaction_split: {transaction_id=").contains("note=Fruit and bread")
-                .contains("transfer_choice: {transaction_id=").contains("choice=not_transfer").contains("choice=transfer,");
+                .contains("transfer_choice: {transaction_id=").contains("choice=not_transfer").contains("choice=transfer,")
+                .contains("transfer_rejection: {out_transaction_id=");
         Path file = backup(folder, temp.resolve("backup.zip"));
         assertThat(file).exists();
 
@@ -116,7 +117,7 @@ class BackupServiceTest {
             assertThat(zip.stream().map(ZipEntry::getName).toList()).containsExactly("manifest.properties", "finances.db");
             String manifest = new String(zip.getInputStream(zip.getEntry("manifest.properties")).readAllBytes(), StandardCharsets.UTF_8);
             assertThat(manifest).contains("format=finances-backup").contains("formatVersion=1").contains("applicationVersion=1.2.3")
-                    .contains("schemaVersion=22").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
+                    .contains("schemaVersion=23").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
         }
         assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)).as("no secret in the file").doesNotContain("not-a-real-key");
         assertNothingStaged(folder);
@@ -769,7 +770,7 @@ class BackupServiceTest {
 
         BackupFixtures restored = BackupFixtures.open(folder);
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(22);
+                .isEqualTo(23);
         assertThat(restored.count("account")).isEqualTo(1);
         assertThat(restored.transactions.all(0).items()).singleElement().satisfies(t -> {
             assertThat(t.note()).isEqualTo("a note");
@@ -798,13 +799,40 @@ class BackupServiceTest {
 
         BackupFixtures restored = BackupFixtures.open(folder);
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(22);
+                .isEqualTo(23);
         assertThat(restored.count("budget")).as("an old backup holds no budgets").isZero();
         assertThat(restored.count("category")).isGreaterThan(10);
         assertThat(restored.count("transaction_split_part")).isEqualTo(2);
         restored.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
                 + "'2026-06', 40000, '2026-06-15T10:00:00Z')").update();
         assertThat(restored.count("budget")).isEqualTo(1);
+    }
+
+    /**
+     * A backup made before hand pairing (database version 22, issue #148) still restores, is migrated to the newest version, keeps its
+     * transfer choices and gets an empty rejection table; a rejection set afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion22RestoresAndGetsAnEmptyRejectionTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "22");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v22.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("22");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(23);
+        assertThat(restored.count("transfer_rejection")).as("an old backup holds no rejections").isZero();
+        assertThat(restored.count("transfer_choice")).isEqualTo(3);
+        restored.jdbc.sql("insert into transfer_rejection (out_transaction_id, in_transaction_id, set_at) select a.id, b.id, '2026-06-15T10:00:00Z' "
+                + "from transactions a join transactions b on b.description = 'Invoice 1' where a.description = 'Groceries'").update();
+        assertThat(restored.count("transfer_rejection")).isEqualTo(1);
     }
 
     @Test

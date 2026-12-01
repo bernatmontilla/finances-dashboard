@@ -187,7 +187,17 @@ class TransactionsController {
         return transferAction(id, model, transfers::undoChoice);
     }
 
+    /** Pairs this transaction by hand with the one the owner picked from the candidates (issue #148). */
+    @PostMapping(PATH + "/{id}/transfer/pair")
+    String pairTransfer(@PathVariable long id, @RequestParam long with, Model model) {
+        return transferAction(id, model, mine -> transfers.pairByHand(mine, with), "#transfer");
+    }
+
     private String transferAction(long id, Model model, java.util.function.LongConsumer action) {
+        return transferAction(id, model, action, "");
+    }
+
+    private String transferAction(long id, Model model, java.util.function.LongConsumer action, String anchor) {
         try {
             action.accept(id);
         } catch (TransferException e) {
@@ -198,11 +208,14 @@ class TransactionsController {
             model.addAttribute("transferError", switch (e.reason()) {
                 case NOT_BOOKED -> "error.transfer.not_booked";
                 case BOOKKEEPING -> "error.transfer.bookkeeping";
+                case SAME_ACCOUNT -> "error.transfer.same_account";
+                case NOT_A_CANDIDATE -> "error.transfer.not_a_candidate";
+                case IN_PAIR -> "error.transfer.in_pair";
                 default -> "error.transfer.already";
             });
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id;
+        return "redirect:" + PATH + "/" + id + anchor;
     }
 
     /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
@@ -281,6 +294,8 @@ class TransactionsController {
                 fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
+        model.addAttribute("pairDays", TransferService.PAIR_DAYS);
+        model.addAttribute("transferCandidates", TransactionViews.candidates(transfers.candidates(id)));
         model.addAttribute("category", label);
         model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
         model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),

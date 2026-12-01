@@ -188,6 +188,9 @@ public final class DemoData {
             business.add(row(back(25, month), 500_000, "Example Client BV", null, "Invoice"));
             business.add(row(back(9, month), -4_500, "Example Insurance", null, "Business insurance"));
         }
+        // A move between two own accounts that neither bank labelled with an IBAN: no pair is recognised, so the demo shows a proposed transfer (#148).
+        everyday.add(row(today.minusDays(6), -7_500, OWNER, null, "Move to the holiday pot"));
+        savings.add(row(today.minusDays(5), 7_500, OWNER, null, "Move from the current account"));
         for (int i = 0; i < 60; i++) {
             everyday.add(row(today.minusDays(1 + (i * 3) / 2), -GROCERY_CENTS[i % GROCERY_CENTS.length], "Corner Grocery", null,
                     "Groceries"));

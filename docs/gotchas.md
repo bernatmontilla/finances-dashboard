@@ -138,7 +138,9 @@ mention the test here.
   (`docs/decisions/88-categories-and-rules.md`).
 - Transfers between own accounts (#96): `is_transfer` and `transfer_with` on `transactions` are derived data written only by `TransferService.recognise()` and the three
   hand actions (`transfer_choice` is the owner's and is never written by a delivery, sync, import or recognition); a new sum of spending or income must add
-  `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`).
+  `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`). A pair the owner made by hand
+  (#148) is two `transfer_choice` rows of choice `transfer` that point at each other, and `transfer_rejection` is the owner's too: no delivery, sync, import or
+  recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`).
 - Review inbox (#92): what is in it is `TransactionService.REVIEW_INBOX_WHERE` only (page, overview count and every write of a remembered rule use it); "left
   uncategorised" is `transaction_review_skip`, written only by `CategoryService` and never a category; a remembered rule's catch writes only rows still in the
   inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic

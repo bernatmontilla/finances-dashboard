@@ -54,6 +54,7 @@
         <label for="max" th:text="#{transactions.filter.max}"></label>
         <input id="max" name="max" type="text" inputmode="decimal" autocomplete="off" th:value="${form.max}">
       </details>
+      <p th:if="${form.category == 'transfers'}" class="muted transfer-proposals-link"><a th:href="@{/transfers/proposals}" th:text="#{transactions.transferProposals}"></a></p>
       <p class="actions">
         <button type="submit" class="secondary" th:text="#{transactions.filter.apply}"></button>
         <a th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>

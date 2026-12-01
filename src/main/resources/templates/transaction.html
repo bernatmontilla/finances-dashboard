@@ -89,6 +89,21 @@
             th:action="@{/transactions/{id}/transfer/not(id=${transaction.id})}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.not}"></button></p>
       </form>
+      <div th:if="${!transferCandidates.empty}" id="transfer-candidates">
+        <h3 th:text="#{transaction.transfer.candidates}"></h3>
+        <p class="muted" th:text="#{transaction.transfer.candidates.intro(${pairDays})}"></p>
+        <ul class="list candidates">
+          <li th:each="c : ${transferCandidates}">
+            <a th:href="@{/transactions/{id}(id=${c.id})}">
+              <span th:text="${c.date}"></span> <strong th:text="${c.accountName}"></strong> <span th:text="${c.amount}"></span>
+            </a>
+            <form method="post" th:action="@{/transactions/{id}/transfer/pair(id=${transaction.id})}">
+              <input type="hidden" name="with" th:value="${c.id}">
+              <button type="submit" class="secondary" th:text="#{transaction.transfer.pair}"></button>
+            </form>
+          </li>
+        </ul>
+      </div>
       <form th:if="${!transaction.pending and transaction.hasTransfer() and transaction.transfer.byHand}" method="post"
             th:action="@{/transactions/{id}/transfer/undo(id=${transaction.id})}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.undo}"></button></p>

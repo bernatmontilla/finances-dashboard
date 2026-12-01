@@ -24,7 +24,7 @@ The kind decides one thing: a **pause** (a payment of 0) is allowed only on a st
 in: both kinds are calculated the same way. A pause is just a terms row with payment 0. "Interest still accrues during a pause, unless the
 terms say otherwise" means the owner enters rate 0 on that row. The first terms of a debt choose its kind (the form asks for it only
 then); it can be changed on the account page afterwards. Terms are taken for an account of kind `debt` of any source, not the bookkeeping
-account and not while archived; a change of the account's kind away from debt is refused while it has terms (`KIND_CHANGE_HAS_TERMS`, the
+account and not while archived; a change of the account's kind away from debt is refused while it has a kind of debt or terms (`KIND_CHANGE_HAS_TERMS`; a kind stays when its terms are removed, so the export never lists a debt for an account that is not one; the
 same idea as `KIND_CHANGE_HAS_PUT_IN`). A date in the future is accepted (a rate the lender announced) and shapes the projection from its day.
 Terms of another account are a 404.
 

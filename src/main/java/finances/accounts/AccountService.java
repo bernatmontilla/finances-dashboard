@@ -134,7 +134,8 @@ public class AccountService {
         if (current.kind() == Kind.INVESTMENT && kind != Kind.INVESTMENT && hasFlows(id)) {
             throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_PUT_IN);
         }
-        // The terms of a debt (issue #125) only mean something on a debt account: they would silently stop counting.
+        // The kind and terms of a debt (issue #125) only mean something on a debt account: they would silently stop counting, and the export
+        // would list a debt for an account that is none.
         if (current.kind() == Kind.DEBT && kind != Kind.DEBT && hasTerms(id)) {
             throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_TERMS);
         }
@@ -516,7 +517,7 @@ public class AccountService {
     }
 
     private boolean hasTerms(long accountId) {
-        return jdbc.sql("select count(*) from debt_terms where account_id = ?")
+        return jdbc.sql("select count(*) from debt where account_id = ?")
                 .param(accountId)
                 .query(Integer.class)
                 .single() > 0;

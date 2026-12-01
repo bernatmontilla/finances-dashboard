@@ -182,9 +182,13 @@ public class DebtService {
             storeKind(accountId, kind);
         }
         KeyHolder key = new GeneratedKeyHolder();
-        jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, currency, entered_at) values (?, ?, ?, ?, ?, ?)")
-                .params(accountId, appliesFrom.toString(), rateThousandths, payment.cents(), Money.EUR, Instant.now(clock).toString())
-                .update(key);
+        try {
+            jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, currency, entered_at) values (?, ?, ?, ?, ?, ?)")
+                    .params(accountId, appliesFrom.toString(), rateThousandths, payment.cents(), Money.EUR, Instant.now(clock).toString())
+                    .update(key);
+        } catch (DataIntegrityViolationException e) { // two submits of the same day at once: the unique index decides
+            throw new DebtException(DebtException.Reason.DATE_TAKEN);
+        }
         return getTerms(accountId, key.getKey().longValue());
     }
 
@@ -194,9 +198,13 @@ public class DebtService {
         getTerms(accountId, termsId);
         check(kind(accountId).orElseThrow(() -> new DebtException(DebtException.Reason.KIND_REQUIRED)), appliesFrom, rateThousandths, payment);
         requireDayFree(accountId, appliesFrom, termsId);
-        jdbc.sql("update debt_terms set applies_from = ?, rate_thousandths = ?, monthly_amount_cents = ? where id = ? and account_id = ?")
-                .params(appliesFrom.toString(), rateThousandths, payment.cents(), termsId, accountId)
-                .update();
+        try {
+            jdbc.sql("update debt_terms set applies_from = ?, rate_thousandths = ?, monthly_amount_cents = ? where id = ? and account_id = ?")
+                    .params(appliesFrom.toString(), rateThousandths, payment.cents(), termsId, accountId)
+                    .update();
+        } catch (DataIntegrityViolationException e) {
+            throw new DebtException(DebtException.Reason.DATE_TAKEN);
+        }
         return getTerms(accountId, termsId);
     }
 

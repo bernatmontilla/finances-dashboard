@@ -604,7 +604,7 @@ class AccountsPagesTest {
 
         HttpResponse<String> away = post("/accounts/" + plain, Map.of("name", "Kind Loan", "scope", "private", "kind", "savings", "iban", ""));
         assertThat(away.statusCode()).isEqualTo(400);
-        assertThat(away.body()).contains("debt terms entered");
+        assertThat(away.body()).contains("kind of debt and terms entered");
     }
 
     @Test

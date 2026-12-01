@@ -214,6 +214,16 @@ class DebtServiceTest {
     }
 
     @Test
+    void aDebtWhoseTermsAreAllRemovedKeepsItsKindAndSoCannotLeaveTheDebtKind() {
+        DebtTerms terms = debts.addTerms(loan.id(), DebtKind.GENERAL, JAN_1, 2_000, eur("100.00"));
+        debts.removeTerms(loan.id(), terms.id());
+
+        assertThatThrownBy(() -> accounts.update(loan.id(), "Student loan", Scope.PRIVATE, Kind.SAVINGS, ""))
+                .isInstanceOfSatisfying(AccountException.class, e -> assertThat(e.reason()).isEqualTo(AccountException.Reason.KIND_CHANGE_HAS_TERMS));
+        assertThat(debts.storedDebts()).hasSize(1);
+    }
+
+    @Test
     void termsBatchReadsEveryRowInIdOrderAfterTheGivenId() {
         debts.addTerms(loan.id(), DebtKind.STUDENT, JAN_1.plusMonths(2), 1_000, eur("1.00"));
         debts.addTerms(loan.id(), null, JAN_1, 2_000, eur("2.00")); // older day, later id

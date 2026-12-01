@@ -80,7 +80,7 @@ class BookkeepingSourceMigrationTest {
                 + "from (select * from transactions order by id)").query(String.class).single()).isEqualTo(transactionsBefore);
         assertThat(jdbc.sql("pragma integrity_check").query(String.class).list()).containsExactly("ok");
         assertThat(jdbc.sql("pragma foreign_key_check").query(String.class).list()).isEmpty();
-        assertThat(jdbc.sql("select max(version + 0) from flyway_schema_history where success = 1").query(Integer.class).single()).isEqualTo(25);
+        assertThat(jdbc.sql("select max(version + 0) from flyway_schema_history where success = 1").query(Integer.class).single()).isEqualTo(NewestMigration.version());
     }
 
     @Test

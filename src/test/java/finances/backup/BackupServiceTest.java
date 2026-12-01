@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.backup.BackupException.Reason;
+import finances.data.NewestMigration;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -117,7 +118,7 @@ class BackupServiceTest {
             assertThat(zip.stream().map(ZipEntry::getName).toList()).containsExactly("manifest.properties", "finances.db");
             String manifest = new String(zip.getInputStream(zip.getEntry("manifest.properties")).readAllBytes(), StandardCharsets.UTF_8);
             assertThat(manifest).contains("format=finances-backup").contains("formatVersion=1").contains("applicationVersion=1.2.3")
-                    .contains("schemaVersion=25").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
+                    .contains("schemaVersion=" + NewestMigration.version()).contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
         }
         assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)).as("no secret in the file").doesNotContain("not-a-real-key");
         assertNothingStaged(folder);
@@ -770,7 +771,7 @@ class BackupServiceTest {
 
         BackupFixtures restored = BackupFixtures.open(folder);
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(25);
+                .isEqualTo(NewestMigration.version());
         assertThat(restored.count("account")).isEqualTo(1);
         assertThat(restored.transactions.all(0).items()).singleElement().satisfies(t -> {
             assertThat(t.note()).isEqualTo("a note");
@@ -799,7 +800,7 @@ class BackupServiceTest {
 
         BackupFixtures restored = BackupFixtures.open(folder);
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(25);
+                .isEqualTo(NewestMigration.version());
         assertThat(restored.count("budget")).as("an old backup holds no budgets").isZero();
         assertThat(restored.count("category")).isGreaterThan(10);
         assertThat(restored.count("transaction_split_part")).isEqualTo(2);
@@ -827,7 +828,7 @@ class BackupServiceTest {
 
         BackupFixtures restored = BackupFixtures.open(folder);
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(25);
+                .isEqualTo(NewestMigration.version());
         assertThat(restored.count("transfer_rejection")).as("an old backup holds no rejections").isZero();
         assertThat(restored.count("transfer_choice")).isEqualTo(3);
         restored.jdbc.sql("insert into transfer_rejection (out_transaction_id, in_transaction_id, set_at) select a.id, b.id, '2026-06-15T10:00:00Z' "

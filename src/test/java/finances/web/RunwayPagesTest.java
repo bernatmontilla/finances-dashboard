@@ -247,6 +247,91 @@ class RunwayPagesTest {
         assertThat(get("/").statusCode()).isEqualTo(200);
     }
 
+    // ----- the same line on the wealth page (issue #293)
+
+    @Test
+    void theWealthPageShowsTheSameLineBetweenNetWorthAndHistory() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+
+        String wealth = get("/wealth").body();
+
+        assertThat(wealth).contains("id=\"wealth-runway\"").contains("Runway: 8.1 months (estimate)").contains("href=\"/runway\"")
+                .doesNotContain("<script");
+        assertThat(wealth.indexOf("id=\"wealth-runway\"")).isGreaterThan(wealth.indexOf("id=\"wealth-total\""));
+        assertThat(wealth.indexOf("id=\"wealth-runway\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+    }
+
+    @Test
+    void theWealthPageHasNoLineWithoutAPrivateSavingsAccount() throws Exception {
+        everyday(100_000, today());
+        assertThat(get("/wealth").body()).contains("id=\"wealth-total\"").doesNotContain("id=\"wealth-runway\"");
+
+        long business = accounts.addManual("Business savings", Scope.BUSINESS, Kind.SAVINGS, "NL94XMPL0000000003").id();
+        accounts.addBalance(business, Money.eur(500_000), today());
+        assertThat(get("/wealth").body()).doesNotContain("id=\"wealth-runway\"");
+    }
+
+    @Test
+    void theWealthPageWithoutAccountsShowsNoLine() throws Exception {
+        String wealth = get("/wealth").body();
+
+        assertThat(wealth).contains("id=\"wealth-none\"").doesNotContain("id=\"wealth-runway\"");
+    }
+
+    @Test
+    void theWealthLineIsMarkedStaleForAStaleSavingsOrSpendingAccount() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today().minusDays(400));
+        spendEveryMonth(everyday, 123_456);
+
+        String wealth = get("/wealth").body();
+
+        assertThat(wealth).contains("Runway: 8.1 months (estimate)");
+        assertThat(wealth.substring(wealth.indexOf("id=\"wealth-runway\""))).contains("Stale").contains("400 days ago");
+
+        emptyDatabase();
+        long old = everyday(100_000, today().minusDays(400));
+        savings(1_000_000, today());
+        spendEveryMonth(old, 123_456);
+
+        String other = get("/wealth").body();
+        assertThat(other.substring(other.indexOf("id=\"wealth-runway\""))).contains("Stale");
+    }
+
+    @Test
+    void theWealthLineSaysWhenTheFigureIsNotKnownOrHasNoHistory() throws Exception {
+        everyday(100_000, today());
+        savings(1_000_000, today());
+        assertThat(get("/wealth").body()).contains("Runway: no history").contains("href=\"/runway\"");
+
+        emptyDatabase();
+        long everyday = everyday(100_000, today());
+        accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        spendEveryMonth(everyday, 123_456);
+        assertThat(get("/wealth").body()).contains("Runway: not known").contains("href=\"/runway\"");
+    }
+
+    @Test
+    void theWealthLineChangesNoFigureAndGetStoresNothing() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        String before = totalOf(get("/wealth").body());
+        spendEveryMonth(everyday, 123_456);
+        List<Long> counts = rowCounts();
+
+        String wealth = get("/wealth").body();
+
+        assertThat(totalOf(wealth)).as("net worth section is byte-identical").isEqualTo(before);
+        assertThat(rowCounts()).isEqualTo(counts);
+    }
+
+    private static String totalOf(String wealth) {
+        int start = wealth.indexOf("id=\"wealth-total\"");
+        return wealth.substring(start, wealth.indexOf("</section>", start));
+    }
+
     @Test
     void loadingThePagesStoresNothingAndLogsNoNameOrAmount() throws Exception {
         long everyday = everyday(100_000, today());

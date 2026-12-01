@@ -119,6 +119,10 @@
         <p class="muted" th:text="#{wealth.debts.note}"></p>
       </section>
 
+      <div th:if="${runway != null}" class="notice" id="wealth-runway">
+        <th:block th:replace="~{fragments :: runwayLine(${runway})}"></th:block>
+      </div>
+
       <section id="wealth-history">
         <h2 th:text="#{wealth.history}"></h2>
         <th:block th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></th:block>

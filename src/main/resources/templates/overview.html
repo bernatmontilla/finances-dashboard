@@ -52,12 +52,7 @@
       <div th:replace="~{fragments :: forecastAge(${forecastWarning.headline}, ${forecastWarning.basis})}"></div>
     </div>
     <div th:if="${runway != null}" class="notice" id="runway-line">
-      <p>
-        <a th:href="@{/runway}" th:if="${runway.savings.shown()}" th:text="#{overview.runway(${runway.savings.months})}"></a>
-        <a th:href="@{/runway}" th:unless="${runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${runway.savings.shortKey}})}"></a>
-        <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
-      </p>
-      <div th:replace="~{fragments :: runwayAge(${runway})}"></div>
+      <th:block th:replace="~{fragments :: runwayLine(${runway})}"></th:block>
     </div>
     <section th:each="group : ${fixedCostsComing}" class="fixed-costs-glance" th:id="${'fixed-costs-' + group.slug}">
       <details>

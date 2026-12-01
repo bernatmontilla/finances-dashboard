@@ -1095,6 +1095,7 @@ public class CategoryService {
      * values the rules read, as the batch read them (compared with {@code is}, so null equals null). A delivery that changed one of them in
      * between has found the row at 0, so its reset did nothing; this write then touches nothing and the row stays at 0 for the next pass.
      * A row the owner marked "no category" (issue #144) is only marked as looked at, with empty rule columns.
+     * The text blocks are joined on purpose: Java strips the trailing space of {@code and }, which gives {@code and(case ...}, valid SQL.
      */
     private static final String WRITE_CHECKED = """
             update transactions as t set

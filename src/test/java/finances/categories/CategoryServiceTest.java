@@ -1973,7 +1973,7 @@ class CategoryServiceTest {
 
     // ----- the write of categoriseNew is bound to the values it read (issue #273, docs/decisions/273-bind-categorise-write.md)
 
-    /** Runs one {@code categoriseNew()} pass; {@code delivery} runs just before its write transaction begins, as a delivery that changes the row would. */
+    /** Runs one {@code categoriseNew()} pass; {@code update} runs just before its write transaction begins, as a delivery that changes the row would. */
     private int passWithDeliveryInBetween(String update, Object... params) {
         manager.fireAt = manager.begun + 1;
         manager.beforeBegin = () -> jdbc.sql(update).params(params).update();
@@ -1998,6 +1998,21 @@ class CategoryServiceTest {
         assertThat(categories.categoriseNew()).isEqualTo(1);
         assertThat(shown("G1")).isEqualTo("Energy|RULE");
         assertThat(categories.assignment(txId("G1")).ruleId()).isEqualTo(energyRule);
+    }
+
+    @Test
+    void aRefusedWriteKeepsTheOldRuleColumnsOfARowThatWasSetBack() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.addRule(byCounterparty("example energy", energy));
+        categories.categoriseNew();
+        String before = ruleColumns("G1");
+        jdbc.sql("update transactions set rules_checked = 0").update();
+
+        int written = passWithDeliveryInBetween("update transactions set clean_counterparty = 'Example Energy', counterparty_name = 'Example Energy'");
+
+        assertThat(written).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0" + before.substring(1));
     }
 
     @Test

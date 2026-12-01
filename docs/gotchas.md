@@ -134,7 +134,7 @@ mention the test here.
 
 - Cut-off counterparty names (#113): `CleaningService.repairTruncated()` (run at the end of `rederive()`) sets `clean_counterparty` to the one longer name seen for the same
   clean IBAN, decided by the pure `TruncatedNames`; it starts from `CleanText.derive` again, never from the stored name, so a repair never feeds itself and is undone when its
-  evidence goes. Its only side effect outside `clean_counterparty` is `rules_checked = 0` on a row without a hand choice, "no category" mark or split (#143; `docs/decisions/113-truncated-counterparty-names.md`).
+  evidence goes. Its only side effect outside `clean_counterparty` is `rules_checked = 0` on a row without a "no category" mark (#143, widened by #271; `docs/decisions/113-truncated-counterparty-names.md`).
 - Transaction search (#84): the filter is `TransactionFilter` and its `where` is `TransactionService.where` only, shared by the page and the
   totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
   booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
@@ -143,7 +143,7 @@ mention the test here.
   import, a sync or a migration; what rules gave a row is `rule_category_id`, `rule_id` and `rules_checked` on `transactions`, also written only there. The category
   of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply
   rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), until a field the rules read changes (clean counterparty, description, IBAN, direction): then `storeOne`,
-  `CleaningService.derive()` and `repairTruncated()` set `rules_checked = 0` on a row without a hand choice, "no category" mark or split (`TransactionService.RULES_MAY_RESET_WHERE`, #143; only that column is written). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
+  `CleaningService.derive()` and `repairTruncated()` set `rules_checked = 0` on a row without a "no category" mark, a hand choice or split included (`TransactionService.RULES_MAY_RESET_WHERE`, #143, #271; only that column is written). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
   (`docs/decisions/88-categories-and-rules.md`). "No category" chosen by hand (#144) is `transaction_no_category`, written only by `CategoryService`; unlike a
   category choice it keeps the rule columns empty, so a new writer of `rule_category_id` must skip a marked row and a new place that deletes a transaction must keep it
   (`docs/decisions/144-no-category-by-hand.md`).

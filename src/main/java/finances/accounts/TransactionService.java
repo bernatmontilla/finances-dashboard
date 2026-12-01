@@ -345,7 +345,7 @@ public class TransactionService {
             return true;
         }
         // A field the category rules read changes (issue #143): the rule result of this row is out of date, so the rules look at it
-        // again (CategoryService.categoriseNew). Only rules_checked is written, and never on a row with a choice of the owner.
+        // again (CategoryService.categoriseNew). Only rules_checked is written (also under a hand choice or a split, #271), and never on a row marked "no category".
         String newShown = clean.description() != null ? clean.counterparty() : wanted.counterpartyName();
         String newDescription = clean.description() != null ? clean.description() : wanted.description();
         String newIban = clean.counterpartyIban() != null ? clean.counterpartyIban() : wanted.counterpartyIban();
@@ -509,15 +509,14 @@ public class TransactionService {
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
 
     /**
-     * Which rows the category rules may look at again when a field they read changes (issue #143), on the alias {@code t}: a row
-     * with a category chosen by hand, a "no category" mark (issue #144) or a split is never set back (hard rule 10). A row with a
-     * rule category, or with no category at all, is: a rule result is derived data. A mark "leave uncategorised" (issue #92) does not
-     * stop it; it only keeps the row out of the inbox.
+     * Which rows the category rules may look at again when a field they read changes (issue #143, widened by #271), on the alias {@code t}:
+     * every row except one with a "no category" mark (issue #144), which keeps its rule columns empty and its check flag. A row with a rule
+     * category, with no category at all, with a category chosen by hand or with a split qualifies: the rule columns are derived data, also
+     * under the owner's choice, and only {@code rules_checked} is written, so the choice itself is never touched (hard rule 10). A mark
+     * "leave uncategorised" (issue #92) does not stop it; it only keeps the row out of the inbox.
      */
     static final String RULES_MAY_RESET_WHERE = """
-            not exists (select 1 from transaction_category h where h.transaction_id = t.id)
-              and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
-              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)""";
+            not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)""";
 
     /** What the category rules read as the counterparty of a row ({@code CategoryService.ROW_SELECT}), on the alias {@code t}. */
     public static final String SHOWN_NOW = "(case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end)";

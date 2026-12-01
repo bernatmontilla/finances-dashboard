@@ -42,7 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * docs/decisions/88-categories-and-rules.md), and the only writer of the {@code rule_*} columns of {@code transactions}. A delivery never
  * writes any of it (hard rule 10). One exception, to the check flag only: when a field the rules read changes (a delivery that changes the clean counterparty,
  * description, IBAN or direction of a row, a new derivation of the clean text, a completed cut-off name; #113, #143), the delivery or
- * {@code CleaningService} sets {@code rules_checked = 0} on a row that has no category chosen by hand, no "no category" mark and no split, so that
+ * {@code CleaningService} sets {@code rules_checked = 0} on a row that has no "no category" mark (also one with a hand choice or a split, #271), so that
  * {@link #categoriseNew} looks at it again; it never writes a category, a rule id or anything the owner entered. A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
  * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
  * in its own short one, so a small machine never holds a long writer; the write of {@link #categoriseNew} is bound to the values it read, so a row a
@@ -591,7 +591,7 @@ public class CategoryService {
         LOG.info("Saved a split of {} parts", parts.size());
     }
 
-    /** Takes the split away: the transaction has the category it had before (the owner's choice, else what a rule gave it). */
+    /** Takes the split away: the transaction has the category it had before (the owner's choice, else what the rules gave it for its current fields, issue #271). */
     public synchronized void removeSplit(long transactionId) {
         long exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Long.class).single();
         if (exists == 0) {
@@ -1125,8 +1125,8 @@ public class CategoryService {
 
     /**
      * Looks at every transaction the rules have not looked at yet (and that has its clean fields), in id order, in batches, each batch
-     * written in its own short transaction whose first statement is a write. Rows with a hand choice are marked too: the hand choice wins
-     * when the category is shown. A row whose counterparty, description, IBAN or direction changed since the batch was read is not written
+     * written in its own short transaction whose first statement is a write. Rows with a hand choice or a split are written too (issue #271): the choice wins
+     * when the category is shown, and the rule columns underneath stay current. A row whose counterparty, description, IBAN or direction changed since the batch was read is not written
      * and not counted: it stays unchecked for the next pass (issue #273). Safe to run again and again; returns how many rows it wrote.
      */
     public synchronized int categoriseNew() {

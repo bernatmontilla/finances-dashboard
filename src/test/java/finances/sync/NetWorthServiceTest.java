@@ -3,10 +3,13 @@ package finances.sync;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.Account;
+import finances.accounts.InvestmentFlow;
+import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.BalanceSeries;
 import finances.money.Freshness;
+import finances.money.InvestmentTotal;
 import finances.money.Money;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -27,13 +30,15 @@ class NetWorthServiceTest {
 
     BankHarness h;
     NetWorthService netWorth;
+    InvestmentService investments;
 
     @BeforeEach
     void open() throws Exception {
         h = new BankHarness(folder.resolve("data"), false);
         h.clock.set(Instant.parse("2027-03-10T12:00:00Z"));
         FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
-        netWorth = new NetWorthService(h.accounts, freshness);
+        investments = new InvestmentService(h.jdbc, h.clock, h.accounts);
+        netWorth = new NetWorthService(h.accounts, freshness, investments);
     }
 
     @AfterEach
@@ -126,5 +131,50 @@ class NetWorthServiceTest {
         assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-02"))).as("the loan has no value yet").isEmpty();
         assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-04")).getAsLong()).isEqualTo(6_000);
         assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-05")).getAsLong()).isEqualTo(11_000);
+    }
+
+    private void deposit(Account account, String amount, String day) {
+        investments.addFlow(account.id(), InvestmentFlow.Direction.DEPOSIT, Money.parse(amount), LocalDate.parse(day));
+    }
+
+    @Test
+    void theTotalGainAddsTheInvestmentAccountsWithTheirOwnGainAndNamesTheOnesLeftOut() {
+        Account a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null);
+        deposit(a, "1000.00", "2027-01-05");
+        balance(a, "1234.56", "2027-03-01");
+        deposit(a, "500.00", "2027-03-05");
+        Account b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(b, "1000.00", "2027-01-05");
+        balance(b, "900.00", "2027-03-02");
+        Account none = account("Investments without value", Scope.PRIVATE, Kind.INVESTMENT, null);
+        deposit(none, "100.00", "2027-01-05");
+        Account later = account("Investments late deposit", Scope.PRIVATE, Kind.INVESTMENT, null);
+        balance(later, "50.00", "2027-03-01");
+        deposit(later, "50.00", "2027-03-02");
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "10.00", "2027-03-10");
+
+        InvestmentTotal.Outcome total = netWorth.wealth().investments();
+
+        assertThat(total.accounts()).isEqualTo(4);
+        assertThat(total.counted()).containsExactlyInAnyOrder(a.id(), b.id());
+        assertThat(total.gain()).as("a deposit after the day of a value does not count").isEqualTo(13_456);
+        assertThat(total.putIn()).hasValue(200_000);
+        assertThat(total.leftOut()).extracting(InvestmentTotal.LeftOut::name, InvestmentTotal.LeftOut::reason).containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple("Investments without value", InvestmentTotal.Reason.NO_VALUE),
+                org.assertj.core.groups.Tuple.tuple("Investments late deposit", InvestmentTotal.Reason.NO_PUT_IN));
+    }
+
+    @Test
+    void anArchivedInvestmentAccountIsNeitherCountedNorNamedAndWithoutAnyTheTotalHasNoAccounts() {
+        Account old = account("Old investments", Scope.PRIVATE, Kind.INVESTMENT, null);
+        deposit(old, "100.00", "2027-01-05");
+        balance(old, "120.00", "2027-03-01");
+        h.accounts.archive(old.id());
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "10.00", "2027-03-10");
+
+        InvestmentTotal.Outcome total = netWorth.wealth().investments();
+
+        assertThat(total.accounts()).isZero();
+        assertThat(total.leftOut()).isEmpty();
     }
 }

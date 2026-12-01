@@ -3,6 +3,8 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
+import finances.accounts.InvestmentFlow;
+import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Money;
@@ -66,13 +68,16 @@ class WealthPagesTest {
     AccountService accounts;
 
     @Autowired
+    InvestmentService investments;
+
+    @Autowired
     Clock clock;
 
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"savings_goal", "fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept",
                 "fixed_cost", "reservation", "budget", "income_choice", "income_expected", "income_source", "transaction_split_part",
-                "transaction_split", "transaction_category", "transactions", "balance", "account"}) {
+                "transaction_split", "transaction_category", "transactions", "investment_flow", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
     }
@@ -195,5 +200,86 @@ class WealthPagesTest {
         String page = get("/wealth").body();
 
         assertThat(page).contains("class=\"line-chart\"").contains("The line stops on " + today().minusDays(60 - 45) + ":");
+    }
+
+    private void deposit(long account, long cents, int daysAgo) {
+        investments.addFlow(account, InvestmentFlow.Direction.DEPOSIT, Money.eur(cents), today().minusDays(daysAgo));
+    }
+
+    @Test
+    void theTotalGainOfTheInvestmentAccountsShowsWithWhatWasPutInTheReturnAndTheAgeOfTheValues() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+        long b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null, 90_000, 10);
+        deposit(b, 100_000, 60);
+        deposit(b, 50_000, 2);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("id=\"wealth-investments\"").contains("€134.56").contains("€2,000.00").contains("6.7%").contains("not per year")
+                .contains("Oldest value:").contains("40 days ago").doesNotContain("Over 2 of 2").doesNotContain("Left out of the total");
+        assertThat(page).doesNotContain("class=\"amount negative\">€134.56");
+    }
+
+    @Test
+    void aTotalBelowZeroShowsItsMinusSignAndTheNegativeClass() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 110_000, 5);
+        deposit(a, 100_000, 30);
+        long b = account("Investments B", Scope.PRIVATE, Kind.INVESTMENT, null, 75_000, 5);
+        deposit(b, 100_000, 30);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("class=\"amount negative\"").contains("-€150.00").contains("Below zero: the investment accounts counted");
+    }
+
+    @Test
+    void anInvestmentAccountWithoutAGainIsLeftOutByNameAndThePageSaysHowManyCount() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 120_000, 5);
+        deposit(a, 100_000, 30);
+        account("Investments empty", Scope.PRIVATE, Kind.INVESTMENT, null);
+        long late = account("Investments late", Scope.PRIVATE, Kind.INVESTMENT, null, 5_000, 10);
+        deposit(late, 5_000, 2);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("€200.00").contains("Over 1 of 3 investment accounts").contains("Left out of the total").contains("Investments empty")
+                .contains("no value entered yet").contains("Investments late").contains("no deposit or withdrawal on or before the day of its value");
+    }
+
+    @Test
+    void withInvestmentAccountsButNoneCountedThereIsNoAmountOnlyTheNames() throws Exception {
+        account("Investments empty", Scope.PRIVATE, Kind.INVESTMENT, null);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("id=\"wealth-investments\"").contains("No total gain or loss yet").contains("Investments empty")
+                .doesNotContain("Put in (at the day of each value)");
+    }
+
+    @Test
+    void withoutAnInvestmentAccountTheSectionIsAbsentAndAnArchivedOneDoesNotCount() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 0);
+        long old = account("Old investments", Scope.PRIVATE, Kind.INVESTMENT, null, 12_000, 5);
+        deposit(old, 10_000, 30);
+        accounts.archive(old);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).doesNotContain("id=\"wealth-investments\"").doesNotContain("Old investments");
+    }
+
+    @Test
+    void aStaleCountedValueCarriesTheStaleMarkButAStaleLeftOutAccountDoesNot() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 120_000, 200);
+        deposit(a, 100_000, 300);
+        account("Investments stale empty", Scope.PRIVATE, Kind.INVESTMENT, null, 5_000, 200);
+
+        String page = get("/wealth").body();
+        String section = page.substring(page.indexOf("id=\"wealth-investments\""), page.indexOf("id=\"wealth-scopes\""));
+
+        assertThat(section).contains("investment value that may be out of date").contains("200 days ago");
+        assertThat(section.indexOf("<strong>Investments A</strong>")).isPositive();
+        assertThat(section).doesNotContain("<strong>Investments stale empty</strong>");
     }
 }

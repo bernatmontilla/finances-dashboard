@@ -1,0 +1,49 @@
+package finances.web;
+
+import finances.accounts.BalanceEntry;
+import finances.accounts.InvestmentFlow;
+import finances.money.InvestmentResult;
+import finances.money.Money;
+import java.util.List;
+
+/**
+ * What the page of an investment account shows about the amount put in (issue #124): the figures of {@link InvestmentResult} as text
+ * and message keys. Nothing is added or compared here; the rules are in the money package.
+ *
+ * @param valueDate the day of the newest value, null when there is none
+ * @param putIn everything put in, null when there are no entries or the sum does not fit
+ * @param putInSince what was put in after the day of the value, null when there is nothing since or nothing to compare
+ * @param gain gain or loss in euros at the day of the value, null when it cannot be worked out
+ * @param percent the simple return, null when it cannot be worked out
+ */
+public record InvestmentViews(String value, String valueDate, boolean hasFlows, String putIn, String putInSince, String gain, String percent,
+        List<FlowRow> flows) {
+
+    /** @param deposit false for a withdrawal; {@code amount} has no sign either way */
+    public record FlowRow(long id, boolean deposit, String amount, String date) {
+    }
+
+    static InvestmentViews of(List<InvestmentFlow> flows, BalanceEntry newest) {
+        List<InvestmentResult.Flow> plain = flows.stream().map(f -> new InvestmentResult.Flow(f.date(), f.amount().cents())).toList();
+        InvestmentResult result = InvestmentResult.of(plain,
+                newest == null ? null : new InvestmentResult.Value(newest.date(), newest.amount().cents()));
+        String since = result.putInSince().isPresent() && result.putInSince().getAsLong() != 0
+                ? Money.eur(result.putInSince().getAsLong()).format() : null;
+        List<FlowRow> rows = flows.reversed().stream()
+                .map(f -> new FlowRow(f.id(), !f.amount().isNegative(), Money.eur(Math.abs(f.amount().cents())).format(), f.date().toString()))
+                .toList();
+        return new InvestmentViews(
+                newest == null ? null : newest.amount().format(),
+                newest == null ? null : newest.date().toString(),
+                !flows.isEmpty(),
+                flows.isEmpty() || result.putIn().isEmpty() ? null : Money.eur(result.putIn().getAsLong()).format(),
+                since,
+                result.gain().isPresent() ? Money.eur(result.gain().getAsLong()).format() : null,
+                result.tenthsOfPercent().isPresent() ? InvestmentResult.percent(result.tenthsOfPercent().getAsLong()) : null,
+                rows);
+    }
+
+    public boolean hasValue() {
+        return valueDate != null;
+    }
+}

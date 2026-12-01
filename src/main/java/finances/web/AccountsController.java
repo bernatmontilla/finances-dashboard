@@ -4,6 +4,9 @@ import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
 import finances.accounts.BalanceEntry;
+import finances.accounts.InvestmentException;
+import finances.accounts.InvestmentFlow;
+import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
@@ -14,6 +17,8 @@ import finances.accounts.TransferService;
 import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.money.BalanceSeries;
+import finances.money.InvestmentResult;
+import finances.money.PutInSeries;
 import finances.sync.BankStatus;
 import finances.sync.FreshnessService;
 import finances.money.Money;
@@ -51,9 +56,11 @@ class AccountsController {
     private final FreshnessService freshness;
     private final CategoryService categories;
     private final TransferService transfers;
+    private final InvestmentService investments;
 
-    AccountsController(AccountService accounts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
+    AccountsController(AccountService accounts, InvestmentService investments, TransactionService transactions, BankStatus bank, FreshnessService freshness,
             CategoryService categories, TransferService transfers) {
+        this.investments = investments;
         this.categories = categories;
         this.transfers = transfers;
         this.accounts = accounts;
@@ -191,6 +198,61 @@ class AccountsController {
         }
     }
 
+    // ----- deposits and withdrawals of an investment account (issue #124)
+
+    @PostMapping("/accounts/{id}/flows")
+    String addFlow(@PathVariable long id, @RequestParam(defaultValue = "") String amount,
+            @RequestParam(defaultValue = "deposit") String direction, @RequestParam(defaultValue = "") String date, Model model,
+            HttpServletResponse response) {
+        Account account = found(id);
+        try {
+            investments.addFlow(id, InvestmentFlow.Direction.parse(direction), InvestmentService.parseTyped(amount),
+                    InvestmentService.parseDate(date));
+            return "redirect:/accounts/" + id;
+        } catch (InvestmentException | AmountFormatException e) {
+            String view = detailPage(model, account, "", "");
+            model.addAttribute("flowAmount", amount);
+            model.addAttribute("flowDirection", direction);
+            model.addAttribute("flowDate", date.isEmpty() ? accounts.today().toString() : date);
+            return refused(response, model, e, view);
+        }
+    }
+
+    @GetMapping("/accounts/{id}/flows/{flowId}/edit")
+    String editFlowForm(@PathVariable long id, @PathVariable long flowId, Model model) {
+        InvestmentFlow flow = flow(id, flowId);
+        return flowForm(model, found(id), flow, plainAmount(Money.eur(Math.abs(flow.amount().cents()))), flow.direction().code(),
+                flow.date().toString());
+    }
+
+    @PostMapping("/accounts/{id}/flows/{flowId}")
+    String correctFlow(@PathVariable long id, @PathVariable long flowId, @RequestParam(defaultValue = "") String amount,
+            @RequestParam(defaultValue = "deposit") String direction, @RequestParam(defaultValue = "") String date, Model model,
+            HttpServletResponse response) {
+        Account account = found(id);
+        InvestmentFlow flow = flow(id, flowId);
+        try {
+            investments.correctFlow(id, flowId, InvestmentFlow.Direction.parse(direction), InvestmentService.parseTyped(amount),
+                    InvestmentService.parseDate(date));
+            return "redirect:/accounts/" + id;
+        } catch (InvestmentException | AmountFormatException e) {
+            return refused(response, model, e, flowForm(model, account, flow, amount, direction, date));
+        }
+    }
+
+    @PostMapping("/accounts/{id}/flows/{flowId}/remove")
+    String removeFlow(@PathVariable long id, @PathVariable long flowId, Model model, HttpServletResponse response) {
+        Account account = found(id);
+        InvestmentFlow flow = flow(id, flowId);
+        try {
+            investments.removeFlow(id, flowId);
+            return "redirect:/accounts/" + id;
+        } catch (InvestmentException e) {
+            return refused(response, model, e, flowForm(model, account, flow, plainAmount(Money.eur(Math.abs(flow.amount().cents()))),
+                    flow.direction().code(), flow.date().toString()));
+        }
+    }
+
     // ----- pages
 
     private String accountForm(Model model, Account account, String name, String scope, String kind, String iban, String source) {
@@ -237,8 +299,17 @@ class AccountsController {
                     .map(e -> new BalanceSeries.DayValue(e.date(), e.amount().cents()))
                     .toList();
             model.addAttribute("chartNotEnough", days.size() < 2);
+            var putIn = account.kind() == Kind.INVESTMENT
+                    ? PutInSeries.of(investments.flows(account.id()).stream()
+                            .map(f -> new InvestmentResult.Flow(f.date(), f.amount().cents())).toList(), today).stream().toList()
+                    : List.<BalanceSeries.Segment>of();
             model.addAttribute("chart", days.size() < 2 ? null
-                    : LineChart.of(BalanceSeries.of(days, today, freshness.limitDays(account)), account.kind() == Kind.DEBT).orElse(null));
+                    : LineChart.of(BalanceSeries.of(days, today, freshness.limitDays(account)), putIn, account.kind() == Kind.DEBT).orElse(null));
+        }
+        if (account.kind() == Kind.INVESTMENT && account.source() != Source.BOOKKEEPING) {
+            var flows = investments.flows(account.id());
+            model.addAttribute("investment", InvestmentViews.of(flows, entries.isEmpty() ? null : entries.getFirst()));
+            model.addAttribute("flowAllowed", !account.archived());
         }
         // The newest balance is the current figure; the older ones are history and are never marked.
         model.addAttribute("stale", account.archived() ? null
@@ -249,6 +320,9 @@ class AccountsController {
                 .orElse(null));
         model.addAttribute("amount", amount);
         model.addAttribute("date", date.isEmpty() ? today.toString() : date);
+        model.addAttribute("flowAmount", "");
+        model.addAttribute("flowDirection", "deposit");
+        model.addAttribute("flowDate", today.toString());
         model.addAttribute("today", today.toString());
         return "account";
     }
@@ -261,6 +335,16 @@ class AccountsController {
         model.addAttribute("today", accounts.today().toString());
         model.addAttribute("debt", account.kind() == Kind.DEBT);
         return "balance-form";
+    }
+
+    private String flowForm(Model model, Account account, InvestmentFlow flow, String amount, String direction, String date) {
+        model.addAttribute("account", account);
+        model.addAttribute("flow", flow);
+        model.addAttribute("amount", amount);
+        model.addAttribute("direction", direction);
+        model.addAttribute("date", date);
+        model.addAttribute("today", accounts.today().toString());
+        return "investment-flow-form";
     }
 
     // ----- helpers
@@ -279,7 +363,18 @@ class AccountsController {
         if (e instanceof AmountFormatException amount) {
             return "error.amount." + amount.reason().name().toLowerCase(Locale.ROOT);
         }
+        if (e instanceof InvestmentException investment) {
+            return "error.investment." + investment.reason().name().toLowerCase(Locale.ROOT);
+        }
         throw e;
+    }
+
+    private InvestmentFlow flow(long id, long flowId) {
+        try {
+            return investments.getFlow(id, flowId);
+        } catch (InvestmentException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
     private Account found(long id) {

@@ -19,9 +19,11 @@ import java.util.Optional;
  * @param paths one path (SVG {@code d} data) per continuous segment: a gap is a break between two paths, never a zero
  * @param width the width of the view box, in days (1 or more)
  * @param zeroY the y of the line for zero when the values cross it, else -1
+ * @param putInPaths the second line, the amount put in (issue #124), drawn on the same scale; empty when there is none
  * @param owed whether the figures are an amount owed (drawn in the colour of debts)
  */
-public record LineChart(List<String> paths, int width, int zeroY, String first, String last, String lowest, String highest, boolean owed) {
+public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
+        String highest, boolean owed) {
 
     /** The y of the middle: a line that never changes has no scale. */
     static final int MIDDLE = 50;
@@ -29,6 +31,11 @@ public record LineChart(List<String> paths, int width, int zeroY, String first, 
 
     public LineChart {
         paths = List.copyOf(paths);
+        putInPaths = List.copyOf(putInPaths);
+    }
+
+    public boolean hasPutIn() {
+        return !putInPaths.isEmpty();
     }
 
     public String viewBox() {
@@ -44,14 +51,24 @@ public record LineChart(List<String> paths, int width, int zeroY, String first, 
      * {@code long} (refused rather than drawn wrong).
      */
     public static Optional<LineChart> of(List<Segment> segments, boolean owed) {
+        return of(segments, List.of(), owed);
+    }
+
+    /**
+     * Draws the segments and, on the same scale, a second line (the amount put in, issue #124): the days run from the earliest start to
+     * the latest end of both, and the highest and lowest figure are the extremes of both lines. The second line alone is never drawn.
+     */
+    public static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed) {
         if (segments.isEmpty()) {
             return Optional.empty();
         }
-        LocalDate first = segments.getFirst().from();
-        LocalDate last = segments.getLast().to();
+        List<Segment> every = new ArrayList<>(segments);
+        every.addAll(putIn);
+        LocalDate first = every.stream().map(Segment::from).min(LocalDate::compareTo).orElseThrow();
+        LocalDate last = every.stream().map(Segment::to).max(LocalDate::compareTo).orElseThrow();
         long lowest = Long.MAX_VALUE;
         long highest = Long.MIN_VALUE;
-        for (Segment segment : segments) {
+        for (Segment segment : every) {
             for (Step step : segment.steps()) {
                 lowest = Math.min(lowest, step.cents());
                 highest = Math.max(highest, step.cents());
@@ -63,6 +80,13 @@ public record LineChart(List<String> paths, int width, int zeroY, String first, 
         } catch (ArithmeticException e) {
             return Optional.empty();
         }
+        int width = (int) Math.max(1, ChronoUnit.DAYS.between(first, last));
+        int zero = lowest < 0 && highest > 0 ? y(0, highest, range) : -1;
+        return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
+                first.toString(), last.toString(), Money.eur(lowest).format(), Money.eur(highest).format(), owed));
+    }
+
+    private static List<String> paths(List<Segment> segments, LocalDate first, long highest, long range) {
         List<String> paths = new ArrayList<>();
         for (Segment segment : segments) {
             StringBuilder path = new StringBuilder();
@@ -77,10 +101,7 @@ public record LineChart(List<String> paths, int width, int zeroY, String first, 
             }
             paths.add(path.toString());
         }
-        int width = (int) Math.max(1, ChronoUnit.DAYS.between(first, last));
-        int zero = lowest < 0 && highest > 0 ? y(0, highest, range) : -1;
-        return Optional.of(new LineChart(paths, width, zero, first.toString(), last.toString(), Money.eur(lowest).format(),
-                Money.eur(highest).format(), owed));
+        return paths;
     }
 
     /** 0 for the highest value, 100 for the lowest, 50 for everything when there is no range; integer arithmetic that cannot wrap. */

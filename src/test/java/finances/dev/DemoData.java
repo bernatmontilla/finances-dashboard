@@ -7,6 +7,8 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
 import finances.accounts.IncomeService;
+import finances.accounts.InvestmentFlow;
+import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
@@ -58,6 +60,7 @@ public final class DemoData {
     private static final long[] GROCERY_CENTS = {1234, 2345, 4560, 6789, 1000, 3250, 890, 5500, 2000, 7815, 1550, 4210};
 
     private final AccountService accounts;
+    private final InvestmentService investmentFlows;
     private final TransactionService transactions;
     private final CategoryService categories;
     private final ReservationService reservations;
@@ -74,6 +77,7 @@ public final class DemoData {
 
     DemoData(ApplicationContext context) {
         this.accounts = context.getBean(AccountService.class);
+        this.investmentFlows = context.getBean(InvestmentService.class);
         this.transactions = context.getBean(TransactionService.class);
         this.categories = context.getBean(CategoryService.class);
         this.reservations = context.getBean(ReservationService.class);
@@ -119,11 +123,10 @@ public final class DemoData {
         accounts.addBalance(saving.id(), Money.eur(1_250_000), today.minusDays(100));
         accounts.addBalance(company.id(), Money.eur(1_234_567), today.minusDays(2));
         accounts.addBalance(loan.id(), Money.eur(1_500_000), today.minusDays(10));
-        accounts.addBalance(investments.id(), Money.eur(4_321_000), today.minusDays(5));
         history(current, today.minusDays(1), 10, 73, 245_067, 2_500, 150_000);
         history(company, today.minusDays(2), 10, 73, 1_234_567, 10_000, 300_000);
         history(saving, today.minusDays(100), 30, 24, 1_250_000, 30_000, 0);
-        history(investments, today.minusDays(5), 30, 24, 4_321_000, 60_000, 90_000);
+        investmentHistory(investments);
         history(loan, today.minusDays(10), 30, 24, 1_500_000, -50_000, 0);
 
         fixedCosts.create("Rent", Scope.PRIVATE, Money.eur(95_000), Rhythm.MONTHLY, back(20, 2), "Example Landlord", LANDLORD_IBAN, null);
@@ -139,6 +142,30 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         budget();
+    }
+
+    /**
+     * Two years of an investment account (issue #124): a deposit of 100.00 every month, one withdrawal of 300.00, and a value every
+     * quarter (inside the freshness limit, so the line is not broken). The values are set as a share of what was put in up to their day:
+     * a gain that grows for six quarters, then a loss at the newest value. Amounts are round and invented.
+     */
+    private void investmentHistory(Account investments) {
+        for (int month = 23; month >= 0; month--) {
+            investmentFlows.addFlow(investments.id(), InvestmentFlow.Direction.DEPOSIT, Money.eur(10_000), today.minusMonths(month));
+        }
+        LocalDate withdrawn = today.minusMonths(10).minusDays(3);
+        investmentFlows.addFlow(investments.id(), InvestmentFlow.Direction.WITHDRAWAL, Money.eur(30_000), withdrawn);
+        long[] thousandths = {1_040, 1_060, 1_090, 1_120, 1_150, 1_100, 1_030, 970}; // oldest quarter first, the newest value a loss
+        for (int i = 0; i < thousandths.length; i++) {
+            LocalDate day = today.minusDays(5).minusMonths(3L * (thousandths.length - 1 - i));
+            long putIn = 0;
+            for (var flow : investmentFlows.flows(investments.id())) {
+                if (!flow.date().isAfter(day)) {
+                    putIn += flow.amount().cents();
+                }
+            }
+            accounts.addBalance(investments.id(), Money.eur(putIn * thousandths[i] / 1_000), day);
+        }
     }
 
     /**

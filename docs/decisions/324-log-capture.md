@@ -54,3 +54,10 @@ Library log lines (Spring MVC, Tomcat, the JDK `HttpClient`) on a thread other t
 because they cannot be told apart from the same libraries working for other cached contexts. #326 holds the idea of
 checking them again for the page tests' own request threads. The stricter part of the rule (the application's own
 loggers, on any thread) is unchanged.
+
+The four page tests (`ForecastPagesTest`, `RunwayPagesTest`, `MonthlyReviewPagesTest`, `YearlyReviewPagesTest`) are the ones
+that lose the most: `finances.web` has no log calls, so on a plain GET their capture is close to empty and their
+`doesNotContain` checks pass almost trivially (they have no "the log was captured" check). The own review (reviewer and
+risk-checker) suggested keeping library events of level INFO and above from any thread as well; it was not done here
+because a leftover thread's INFO line can still hold a forbidden string by chance, which is what this issue removes, and
+the spec leaves this coverage to #326, which now names that option.

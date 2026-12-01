@@ -21,11 +21,15 @@ next to this one.
   `categories.csv`, `rules.csv`, `reservations.csv`, `fixed_costs.csv`, `after_tax_values.csv`,
   `after_tax_reserved.csv`, `fixed_cost_paid.csv`, `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`,
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
-  `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`. A file with no rows is still there, holding the header line only.
+  `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
+  `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
-  cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv`.
+  cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv`, `source_id` an income source's
+  `id` in `income_sources.csv`; `with_transaction_id`, `out_transaction_id` and `in_transaction_id`
+  are transaction ids in `transactions.csv`.
 
 ## Every file
 
@@ -43,7 +47,12 @@ next to this one.
   `id`, which are ordered by their key: `fixed_cost_id` then `month` (`fixed_cost_paid.csv`,
   `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`, `fixed_cost_matches.csv`), `fixed_cost_id` then
   `transaction_id` (`fixed_cost_prices_kept.csv`), `proposal_id` then `transaction_id`
-  (`fixed_cost_proposal_charges.csv`). `after_tax_reserved.csv` keeps the source's order.
+  (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
+  `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`), `category_id` then
+  `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
+  (`transfer_rejections.csv`). `split_parts.csv` is ordered by `transaction_id` then `position`, not
+  by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
+  owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
 
 ## transactions.csv
@@ -297,3 +306,117 @@ What the owner said is not a fixed cost ("not a fixed cost").
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `rejected_at` | when it was rejected (UTC) |
+
+## income_sources.csv
+
+Where the private income comes from, entered by hand. What was received is not a column: it is
+worked out from the booked incoming transactions and belongs with its age on the page.
+
+| Column | Content |
+|---|---|
+| `id` | the source's number |
+| `name` | the name |
+| `kind` | `repeating` or `irregular` |
+| `amount` | the amount of one payment, decimal euros; empty for an irregular source |
+| `amount_cents` | the same in whole cents; empty for an irregular source |
+| `currency` | `EUR` |
+| `rhythm` | how often it pays (for example `monthly`, `yearly`); empty for an irregular source |
+| `first_due` | the first expected payment; empty for an irregular source |
+| `ended_on` | the last day it may pay; empty until ended and for an irregular source |
+| `counterparty` | who pays it; may be empty |
+| `counterparty_iban` | the IBAN of who pays it; may be empty |
+| `created_at` | when it was created (UTC) |
+| `changed_at` | when the owner last edited it (UTC); empty until then |
+
+## income_expected.csv
+
+The amount the owner expects from an irregular source in one month.
+
+| Column | Content |
+|---|---|
+| `source_id` | the source |
+| `source` | its name |
+| `month` | the month |
+| `amount` | the expected amount, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `set_at` | when it was set (UTC) |
+
+## income_choices.csv
+
+The owner's word about one booked incoming transaction. It beats the match by payer.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `source_id` | the source it counts for; empty when the owner said it is income of no source |
+| `source` | that source's name; empty with `source_id` |
+| `month` | the month it counts for; empty with `source_id` |
+| `chosen_at` | when the owner chose (UTC) |
+
+## budgets.csv
+
+A row means "from `from_month` on, the limit is this". The limit of a month is the row with the
+greatest `from_month` not after it. What was spent is not a column.
+
+| Column | Content |
+|---|---|
+| `category_id` | the category |
+| `category` | its name |
+| `from_month` | the first month the limit applies to |
+| `limit` | the monthly limit, decimal euros; empty when the budget was removed from this month on |
+| `limit_cents` | the same in whole cents; empty when removed |
+| `currency` | `EUR` |
+| `set_at` | when it was set (UTC) |
+
+## transfer_choices.csv
+
+The owner's word that a booked transaction is, or is not, a transfer between their own accounts.
+Whether a row counts as a transfer now is the `transfer` column of `transactions.csv`.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `choice` | `transfer` or `not_transfer` |
+| `with_transaction_id` | the other side, when the owner paired by hand or broke a pair; otherwise empty |
+| `set_at` | when the owner chose (UTC) |
+
+## transfer_rejections.csv
+
+Proposed pairs the owner said are no pair.
+
+| Column | Content |
+|---|---|
+| `out_transaction_id` | the outgoing side, in `transactions.csv` |
+| `in_transaction_id` | the incoming side, in `transactions.csv` |
+| `set_at` | when it was rejected (UTC) |
+
+## splits.csv
+
+A transaction the owner split over several categories. `amount` is the transaction's amount when
+the split was saved; when it differs from the transaction in `transactions.csv`, the bank changed
+the amount since and the split needs review (worked out by the reader, not a column).
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `amount` | the amount the split was made for, decimal euros, signed like the transaction |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `set_at` | when the split was saved (UTC) |
+
+## split_parts.csv
+
+The parts of each split, in the owner's order.
+
+| Column | Content |
+|---|---|
+| `id` | the part's number |
+| `transaction_id` | the split's transaction |
+| `position` | the part's place, from 1 |
+| `category_id` | the part's category |
+| `category` | its name |
+| `amount` | the part's amount, decimal euros, signed like the transaction |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `note` | the owner's note; may be empty |

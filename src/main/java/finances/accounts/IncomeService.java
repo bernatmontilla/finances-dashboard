@@ -58,6 +58,24 @@ public class IncomeService {
         return jdbc.sql("select " + COLUMNS + " from income_source order by name collate nocase, id").query(IncomeService::map).list();
     }
 
+    /** Every stored expected amount, by source then month (the CSV export, issue #213). */
+    public List<StoredIncomeExpected> storedExpected() {
+        return jdbc.sql("select source_id, month, amount_cents, set_at from income_expected order by source_id, month")
+                .query((rs, row) -> new StoredIncomeExpected(rs.getLong("source_id"), YearMonth.parse(rs.getString("month")),
+                        Money.eur(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every stored word about an incoming transaction, "no income of any source" included, by transaction (the CSV export, issue #213). */
+    public List<StoredIncomeChoice> storedChoices() {
+        return jdbc.sql("select transaction_id, source_id, month, chosen_at from income_choice order by transaction_id")
+                .query((rs, row) -> new StoredIncomeChoice(rs.getLong("transaction_id"),
+                        rs.getObject("source_id") == null ? null : rs.getLong("source_id"),
+                        rs.getString("month") == null ? null : YearMonth.parse(rs.getString("month")),
+                        Instant.parse(rs.getString("chosen_at"))))
+                .list();
+    }
+
     public Optional<IncomeSource> find(long id) {
         return jdbc.sql("select " + COLUMNS + " from income_source where id = ?").param(id).query(IncomeService::map).optional();
     }

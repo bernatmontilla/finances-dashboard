@@ -641,6 +641,23 @@ public class TransferService {
         }
     }
 
+    /** Every stored word of the owner about a transaction being a transfer or not, by transaction (the CSV export, issue #213). */
+    public List<StoredTransferChoice> storedChoices() {
+        return jdbc.sql("select transaction_id, choice, with_transaction_id, set_at from transfer_choice order by transaction_id")
+                .query((rs, row) -> new StoredTransferChoice(rs.getLong("transaction_id"), rs.getString("choice"),
+                        rs.getObject("with_transaction_id") == null ? null : rs.getLong("with_transaction_id"),
+                        Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every stored rejection of a proposed pair, by out then in transaction (the CSV export, issue #213). */
+    public List<StoredTransferRejection> storedRejections() {
+        return jdbc.sql("select out_transaction_id, in_transaction_id, set_at from transfer_rejection order by out_transaction_id, in_transaction_id")
+                .query((rs, row) -> new StoredTransferRejection(rs.getLong("out_transaction_id"), rs.getLong("in_transaction_id"),
+                        Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
     /** The pairs the owner rejected, newest first. */
     public List<TransferProposal> rejections() {
         return jdbc.sql("""

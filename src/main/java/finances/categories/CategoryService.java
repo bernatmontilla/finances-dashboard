@@ -6,6 +6,7 @@ import finances.accounts.TransferService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
+import finances.money.Money;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -569,6 +570,23 @@ public class CategoryService {
             jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
         });
         LOG.info("Removed a split");
+    }
+
+    /** Every stored split with the amount it was made for, by transaction (the CSV export, issue #213). */
+    public List<StoredSplit> storedSplits() {
+        return jdbc.sql("select transaction_id, amount_cents, set_at from transaction_split order by transaction_id")
+                .query((rs, row) -> new StoredSplit(rs.getLong("transaction_id"), Money.eur(rs.getLong("amount_cents")),
+                        Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every stored split part, by transaction then position, the owner's order (the CSV export, issue #213). */
+    public List<StoredSplitPart> storedSplitParts() {
+        return jdbc.sql("select id, transaction_id, position, category_id, amount_cents, note from transaction_split_part "
+                + "order by transaction_id, position")
+                .query((rs, row) -> new StoredSplitPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
+                        rs.getLong("category_id"), Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                .list();
     }
 
     /** The split of a transaction, with the parts in order; empty when it has none. */

@@ -1,6 +1,8 @@
 package finances.categories;
 
 import finances.categories.BudgetHistory.Step;
+import finances.money.Money;
+import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Objects;
@@ -22,6 +24,14 @@ final class BudgetRows {
                 .param(categoryId)
                 .query((rs, row) -> new Step(YearMonth.parse(rs.getString("from_month")),
                         rs.getObject("limit_cents") == null ? null : rs.getLong("limit_cents")))
+                .list();
+    }
+
+    /** Every row, removals included, by category then month (the CSV export, issue #213). */
+    static List<StoredBudget> all(JdbcClient jdbc) {
+        return jdbc.sql("select category_id, from_month, limit_cents, set_at from budget order by category_id, from_month")
+                .query((rs, row) -> new StoredBudget(rs.getLong("category_id"), YearMonth.parse(rs.getString("from_month")),
+                        rs.getObject("limit_cents") == null ? null : Money.eur(rs.getLong("limit_cents")), Instant.parse(rs.getString("set_at"))))
                 .list();
     }
 

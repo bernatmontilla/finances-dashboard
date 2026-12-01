@@ -856,8 +856,8 @@ public class CategoryService {
         Integer set = inTransaction.execute(status -> {
             int count = 0;
             for (long id : chosen) {
-                // Only a row still in the inbox: it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
-                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and "
+                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
                                 + TransactionService.REVIEW_INBOX_WHERE)
                         .params(categoryId, now, id)
                         .update();

@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -45,8 +46,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@code CleaningService} sets {@code rules_checked = 0} on a row that has no "no category" mark (also one with a hand choice or a split, #271), so that
  * {@link #categoriseNew} looks at it again; it never writes a category, a rule id or anything the owner entered. A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
  * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
- * in its own short one, so a small machine never holds a long writer; the write of {@link #categoriseNew} is bound to the values it read, so a row a
- * delivery changed in between stays unchecked (issue #273). Methods that write rules or run a pass share one lock, so a pass sees
+ * in its own short one, so a small machine never holds a long writer; the writes of {@link #categoriseNew}, {@link #apply}, {@link #removeHand} and {@link #rememberRule}
+ * are bound to the values they read, so a row a delivery changed in between stays unchecked (issues #273, #344). Methods that write rules or run a pass share one lock, so a pass sees
  * one set of rules. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).
  */
 @Service
@@ -510,7 +511,11 @@ public class CategoryService {
         });
     }
 
-    /** Takes the owner's choice (a category, or "no category") away and runs the rules on that one transaction right away. */
+    /**
+     * Takes the owner's choice (a category, or "no category") away and runs the rules on that one transaction right away. The rule result is
+     * written only if the row still shows the values it was read with (issue #344); if a delivery changed them in between, the row stays at 0 and
+     * the {@link #categoriseNew} after that delivery gives it its result.
+     */
     public synchronized void removeHand(long transactionId) {
         inTransaction.executeWithoutResult(status -> {
             jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update();
@@ -523,8 +528,10 @@ public class CategoryService {
         }
         Row row = rows.getFirst();
         Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
-        inTransaction.executeWithoutResult(status -> jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ?")
-                .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), transactionId)
+        inTransaction.executeWithoutResult(status -> jdbc.sql("update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1 where t.id = ? and "
+                        + READ_VALUES_UNCHANGED)
+                .params(concat(new Object[] {match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), transactionId},
+                        readValues(row.subject())))
                 .update());
     }
 
@@ -946,14 +953,15 @@ public class CategoryService {
      * <p>A row is written only while it is still in the inbox (booked, no hand choice, no skip mark, no rule category): a choice the owner makes
      * between the count and the write is left alone, and so is every transaction with a hand choice, the source included. This narrows decision 88
      * ("a changed rule changes no existing row") for transactions that have no category at all. The writes are in batches, each in its own short
-     * transaction that starts with a write.
+     * transaction that starts with a write, and a row whose counterparty, description, IBAN or direction changed since it was read is not written
+     * and not counted (issue #344).
      */
     public synchronized long rememberRule(RuleInput input, long sourceTransactionId) {
         checkOffered(input, sourceTransactionId);
         CategoryRule added = addRule(input);
         List<CategoryRule> rules = rules();
         String rulesAtStart = fingerprint(rules);
-        record Catch(long id, CategoryRule rule) {
+        record Catch(long id, CategoryRule rule, RuleMatcher.Subject read) {
         }
         long caught = 0;
         long after = 0;
@@ -972,7 +980,7 @@ public class CategoryService {
             List<Catch> writes = new ArrayList<>();
             for (Row row : batch) {
                 if (RuleMatcher.matches(added, row.subject())) {
-                    RuleMatcher.firstMatch(rules, row.subject()).ifPresent(rule -> writes.add(new Catch(row.id(), rule)));
+                    RuleMatcher.firstMatch(rules, row.subject()).ifPresent(rule -> writes.add(new Catch(row.id(), rule, row.subject())));
                 }
             }
             if (!writes.isEmpty()) {
@@ -980,8 +988,8 @@ public class CategoryService {
                     int count = 0;
                     for (Catch write : writes) {
                         count += jdbc.sql("update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1 where t.id = ? and "
-                                        + TransactionService.REVIEW_INBOX_WHERE)
-                                .params(write.rule().categoryId(), write.rule().id(), write.id())
+                                        + READ_VALUES_UNCHANGED + " and " + TransactionService.REVIEW_INBOX_WHERE)
+                                .params(concat(new Object[] {write.rule().categoryId(), write.rule().id(), write.id()}, readValues(write.read())))
                                 .update();
                     }
                     return count;
@@ -1091,11 +1099,33 @@ public class CategoryService {
             """;
 
     /**
+     * The values a writer of {@code rules_checked = 1} read, as a condition on the alias {@code t} (issues #273, #344): the shown counterparty,
+     * the description, the IBAN (compared with {@code is}, so null equals null) and the direction. Its four parameters are {@link #readValues}, in
+     * this order. A delivery that changed one of them after the read has reset the row to 0; a write bound to this condition then touches
+     * nothing, so the reset is not lost.
+     */
+    private static final String READ_VALUES_UNCHANGED = TransactionService.SHOWN_NOW + " is ? "
+            + "and coalesce(t.clean_description, t.description) is ? "
+            + "and coalesce(t.clean_counterparty_iban, t.counterparty_iban) is ? "
+            + "and " + TransactionService.DIRECTION_NOW + " = ?";
+
+    /** The four parameters of {@link #READ_VALUES_UNCHANGED}: what the row showed when it was read. */
+    private static Object[] readValues(RuleMatcher.Subject read) {
+        return new Object[] {read.counterparty(), read.description(), read.iban(), Long.signum(read.amountCents())};
+    }
+
+    private static Object[] concat(Object[] first, Object... second) {
+        Object[] all = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, all, first.length, second.length);
+        return all;
+    }
+
+    /**
      * Marks one row as looked at and gives it the result of the rules (issue #273): bound to the id, to {@code rules_checked = 0} and to the four
      * values the rules read, as the batch read them (compared with {@code is}, so null equals null). A delivery that changed one of them in
      * between has found the row at 0, so its reset did nothing; this write then touches nothing and the row stays at 0 for the next pass.
      * A row the owner marked "no category" (issue #144) is only marked as looked at, with empty rule columns.
-     * The text blocks are joined on purpose: Java strips the trailing space of {@code and }, which gives {@code and(case ...}, valid SQL.
+     * The text block ends in {@code and\s} on purpose: Java strips a trailing space, and {@code \s} keeps it.
      */
     private static final String WRITE_CHECKED = """
             update transactions as t set
@@ -1104,14 +1134,7 @@ public class CategoryService {
                 rule_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
                                then null else ? end,
                 rules_checked = 1
-            where t.id = ? and t.rules_checked = 0
-              and """ + TransactionService.SHOWN_NOW + """
-             is ?
-              and coalesce(t.clean_description, t.description) is ?
-              and coalesce(t.clean_counterparty_iban, t.counterparty_iban) is ?
-              and """ + TransactionService.DIRECTION_NOW + """
-             = ?
-            """;
+            where t.id = ? and t.rules_checked = 0 and\s""" + READ_VALUES_UNCHANGED;
 
     private static Row row(ResultSet rs, int n) throws SQLException {
         long categoryId = rs.getLong("rule_category_id");
@@ -1151,10 +1174,9 @@ public class CategoryService {
                 for (Row row : batch) {
                     Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
                     // A row the owner marked "no category" (issue #144) is only marked as looked at, and keeps its rule columns empty.
-                    RuleMatcher.Subject read = row.subject();
                     count += jdbc.sql(WRITE_CHECKED)
-                            .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id(),
-                                    read.counterparty(), read.description(), read.iban(), Long.signum(read.amountCents()))
+                            .params(concat(new Object[] {match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id()},
+                                    readValues(row.subject())))
                             .update();
                 }
                 return count;
@@ -1184,7 +1206,8 @@ public class CategoryService {
     /**
      * Runs the rules on the existing transactions: every transaction without a category chosen by hand then has what the current rules
      * give. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
-     * written. Written in batches, each in its own transaction, and a row the owner set by hand in between is left alone.
+     * written. Written in batches, each in its own transaction, and a row the owner set by hand in between is left alone, and so is a row whose
+     * counterparty, description, IBAN or direction a delivery changed since it was read: it stays unchecked and is not counted (issue #344).
      */
     public synchronized ApplyResult apply(String fingerprint) {
         List<CategoryRule> rules = rules();
@@ -1238,14 +1261,17 @@ public class CategoryService {
             if (write && !changes.isEmpty()) {
                 inTransaction.executeWithoutResult(status -> {
                     for (Change change : changes) {
+                        // Bound to the old rule columns and, as #273 does, to the four values read (issue #344): a delivery that changed one of
+                        // them has reset the row to 0, and this write must not set it back to 1.
                         int done = jdbc.sql("""
-                                        update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1
-                                        where id = ? and rule_category_id is ? and rule_id is ?
-                                          and not exists (select 1 from transaction_category h where h.transaction_id = transactions.id)
-                                          and not exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
-                                          and not exists (select 1 from transaction_split sp where sp.transaction_id = transactions.id)
-                                        """)
-                                .params(change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(), change.row().ruleId())
+                                        update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1
+                                        where t.id = ? and t.rule_category_id is ? and t.rule_id is ?
+                                          and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                                          and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
+                                          and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                                          and\s""" + READ_VALUES_UNCHANGED)
+                                .params(concat(new Object[] {change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(),
+                                        change.row().ruleId()}, readValues(change.row().subject())))
                                 .update();
                         if (done == 1 && change.kind() >= 0) {
                             counts[change.kind()]++;

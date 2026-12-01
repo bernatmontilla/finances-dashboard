@@ -2181,4 +2181,160 @@ class CategoryServiceTest {
         assertThat(categories.categoriseNew()).isEqualTo(1);
         assertThat(ruleColumns("N1")).isEqualTo("1|-|-");
     }
+
+    // ----- the writes of apply, removeHand and rememberRule are bound the same way (issue #344, docs/decisions/344-bind-other-rule-writes.md)
+
+    private static final String DELIVERY_TO_ENERGY = "update transactions set clean_counterparty = 'Example Energy', counterparty_name = 'Example Energy', "
+            + "rules_checked = 0 where reference = 'G1'";
+
+    /** A row the rules looked at (no rule matched it), then a rule that would give it Groceries; {@code update} runs just before the apply's write begins. */
+    private CategoryService.ApplyResult applyWithDeliveryInBetween(String update, Object... params) {
+        String fingerprint = categories.preview().fingerprint();
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = () -> jdbc.sql(update).params(params).update();
+        return categories.apply(fingerprint);
+    }
+
+    private void aCheckedRowThatTheNextRuleWouldCategorise(DeliveredTransaction row) {
+        deliver(everyday, row);
+        categories.addRule(byCounterparty("example energy", energy));
+        categories.categoriseNew();
+        assertThat(ruleColumns(row.reference())).isEqualTo("1|-|-");
+    }
+
+    @Test
+    void aChangedCounterpartyInTheGapStopsTheWriteOfApplyAndTheResetIsNotLost() {
+        aCheckedRowThatTheNextRuleWouldCategorise(bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+
+        CategoryService.ApplyResult result = applyWithDeliveryInBetween(DELIVERY_TO_ENERGY);
+
+        assertThat(result.applied()).isTrue();
+        assertThat(result.changed()).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("Energy|RULE");
+    }
+
+    @Test
+    void aChangedDescriptionIbanOrDirectionInTheGapStopsTheWriteOfApply() {
+        aCheckedRowThatTheNextRuleWouldCategorise(bookedFrom(ENERGY_IBAN, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+
+        assertThat(applyWithDeliveryInBetween("update transactions set clean_description = 'Monthly bill', description = 'Monthly bill', rules_checked = 0")
+                .changed()).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+
+        jdbc.sql("update transactions set rules_checked = 1").update();
+        assertThat(applyWithDeliveryInBetween("update transactions set clean_counterparty_iban = ?, counterparty_iban = ?, rules_checked = 0",
+                OTHER_IBAN, OTHER_IBAN).changed()).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+
+        jdbc.sql("update transactions set rules_checked = 1").update();
+        assertThat(applyWithDeliveryInBetween("update transactions set clean_counterparty_iban = null, counterparty_iban = null, rules_checked = 0")
+                .changed()).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+
+        jdbc.sql("update transactions set rules_checked = 1").update();
+        assertThat(applyWithDeliveryInBetween("update transactions set amount_cents = 1234, rules_checked = 0").changed()).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+    }
+
+    @Test
+    void aChangeOfAFieldTheRulesDoNotReadInTheGapDoesNotStopTheWriteOfApply() {
+        aCheckedRowThatTheNextRuleWouldCategorise(bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        long groceryRule = categories.addRule(byCounterparty("corner grocery", groceries)).id();
+
+        CategoryService.ApplyResult result = applyWithDeliveryInBetween("update transactions set amount_cents = -1200, booking_date = '2026-10-11'");
+
+        assertThat(result.changed()).isEqualTo(1);
+        assertThat(ruleColumns("G1")).isEqualTo("1|" + groceries + "|" + groceryRule);
+    }
+
+    @Test
+    void aRowReadAtZeroAndChangedInTheGapIsNotWrittenByApplyEither() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+
+        CategoryService.ApplyResult result = applyWithDeliveryInBetween(DELIVERY_TO_ENERGY);
+
+        assertThat(result.changed()).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+    }
+
+    @Test
+    void applyStillWritesARowWithNullFieldsAndAZeroAmountThatDidNotChange() {
+        deliver(everyday, bookedFrom(null, 0, "Corner Grocery", null, "Z1"));
+        jdbc.sql("update transactions set clean_description = null where reference = 'Z1'").update();
+        categories.addRule(byCounterparty("corner grocery", groceries));
+
+        assertThat(categories.apply(categories.preview().fingerprint()).changed()).isEqualTo(1);
+        assertThat(shown("Z1")).isEqualTo("Groceries|RULE");
+        assertThat(ruleColumns("Z1")).startsWith("1|");
+    }
+
+    @Test
+    void aCounterpartyChangedBeforeTheRuleWriteOfRemoveHandLeavesTheRowUnchecked() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.addRule(byCounterparty("example energy", energy));
+        categories.categoriseNew();
+        categories.setHand(txId("G1"), eatingOut);
+        // The first write transaction of removeHand deletes the choice, the second one writes the rule result.
+        manager.fireAt = manager.begun + 2;
+        manager.beforeBegin = () -> jdbc.sql(DELIVERY_TO_ENERGY).update();
+
+        categories.removeHand(txId("G1"));
+
+        assertThat(ruleColumns("G1")).startsWith("0|");
+        assertThat(jdbc.sql("select count(*) from transaction_category where transaction_id = ?").param(txId("G1")).query(Long.class).single()).isZero();
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("Energy|RULE");
+    }
+
+    @Test
+    void removeHandStillWritesTheRuleResultOfARowWithNullFieldsAndAZeroAmount() {
+        deliver(everyday, bookedFrom(null, 0, "Corner Grocery", null, "Z1"));
+        jdbc.sql("update transactions set clean_description = null where reference = 'Z1'").update();
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.setHand(txId("Z1"), eatingOut);
+
+        categories.removeHand(txId("Z1"));
+
+        assertThat(shown("Z1")).isEqualTo("Groceries|RULE");
+        assertThat(ruleColumns("Z1")).startsWith("1|");
+    }
+
+    @Test
+    void aRowChangedBeforeTheWriteOfRememberRuleIsNotWrittenAndNotCounted() {
+        deliver(everyday,
+                bookedFrom(null, -1234, "Corner Grocery", "source", "SRC"),
+                bookedFrom(null, -500, "Corner Grocery", "raced", "G1"),
+                bookedFrom(null, -501, "Corner Grocery", "plain", "PLAIN"));
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+        CategoryService.RuleInput input = offerOf(txId("SRC")).toInput();
+        // The first write transaction of the save adds the rule, the second one writes the catch.
+        manager.fireAt = manager.begun + 2;
+        manager.beforeBegin = () -> jdbc.sql(DELIVERY_TO_ENERGY).update();
+
+        long caught = categories.rememberRule(input, txId("SRC"));
+
+        assertThat(caught).isEqualTo(1);
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(shown("PLAIN")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void rememberRuleStillWritesARowWithNullFieldsAndAZeroAmountThatDidNotChange() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "source", "SRC"), bookedFrom(null, 0, "Corner Grocery", null, "Z1"));
+        jdbc.sql("update transactions set clean_description = null where reference = 'Z1'").update();
+        categories.categoriseNew();
+        categories.setHand(txId("SRC"), groceries);
+
+        // The offered rule has the direction of its source (out); a rule without one also matches the zero amount.
+        assertThat(categories.rememberRule(byCounterparty("corner grocery", groceries), txId("SRC"))).isEqualTo(1);
+        assertThat(shown("Z1")).isEqualTo("Groceries|RULE");
+    }
 }

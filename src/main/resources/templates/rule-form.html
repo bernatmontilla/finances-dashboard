@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" th:attr="data-theme=${@theme.value()}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="${rule == null} ? #{rule.new.title} : #{rule.edit.title}"></title>
 </head>

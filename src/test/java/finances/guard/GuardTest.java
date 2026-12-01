@@ -123,6 +123,23 @@ class GuardTest {
         assertThat(fragments.split("<nav\\b", -1).length - 1).as("<nav> elements in fragments.html").isEqualTo(1);
     }
 
+    /** Every page writes the owner's theme on its html element (issue #305), so the stylesheet can apply it without script. */
+    @Test
+    void everyTemplateWritesTheThemeOnItsHtmlElement() throws IOException {
+        List<String> missing = new ArrayList<>();
+        try (Stream<Path> templates = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path template : templates.filter(p -> p.toString().endsWith(".html")).sorted().toList()) {
+                String html = Files.readString(template);
+                int start = html.indexOf("<html");
+                String tag = start < 0 ? "" : html.substring(start, html.indexOf('>', start) + 1);
+                if (!tag.contains("th:attr=\"data-theme=${@theme.value()}\"")) {
+                    missing.add(template.getFileName().toString());
+                }
+            }
+        }
+        assertThat(missing).as("templates whose <html> tag does not carry data-theme=${@theme.value()}").isEmpty();
+    }
+
     @Test
     void theStylesheetKeepsItsDarkModeAndTabularFigures() throws IOException {
         String css = Files.readString(STATIC.resolve("app.css"));

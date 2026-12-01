@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -517,3 +517,13 @@ on a day are the row with the newest `applies_from` on or before it. Ordered by 
 | `currency` | `EUR` |
 | `pause` | `yes` when the payment is 0 (a pause of a student loan) |
 | `entered_at` | when it was typed in (UTC) |
+
+## appearance.csv
+
+The theme the owner chose in Settings (issue #305): exactly one row, always present. `theme` is `system` until the owner saves a choice, so a
+database from before this file existed exports `system` with an empty `changed_at`.
+
+| Column | Content |
+|---|---|
+| `theme` | `system` (follow the device), `light` or `dark` |
+| `changed_at` | when the owner last saved the choice (UTC); empty until the first save |

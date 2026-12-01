@@ -66,16 +66,17 @@ class ContrastGuardTest {
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     }
 
-    /** The colour tokens (name without the two dashes) of the nth {@code :root} block of the stylesheet. */
-    private static Map<String, String> tokens(String css, int block) {
-        Matcher root = Pattern.compile(":root\\s*\\{([^}]*)\\}").matcher(css);
-        String body = null;
-        for (int i = 0; i <= block; i++) {
-            assertThat(root.find()).as("the stylesheet has :root block number %d (light, then dark)", block + 1).isTrue();
-            body = root.group(1);
-        }
+    /** The three blocks that hold colours: the light one, the dark one of a device that is dark (System) and the dark one of the chosen Dark (issue #305). */
+    private static final String LIGHT_BLOCK = "(?m)^:root\\s*\\{([^}]*)\\}";
+    private static final String DEVICE_DARK_BLOCK = ":root:not\\(\\[data-theme=\"light\"\\]\\)\\s*\\{([^}]*)\\}";
+    private static final String CHOSEN_DARK_BLOCK = ":root\\[data-theme=\"dark\"\\]\\s*\\{([^}]*)\\}";
+
+    /** The colour tokens (name without the two dashes) of the block that {@code selector} finds; fails when there is no such block. */
+    private static Map<String, String> tokens(String css, String selector, String what) {
+        Matcher block = Pattern.compile(selector).matcher(css);
+        assertThat(block.find()).as("the stylesheet has the %s block", what).isTrue();
         Map<String, String> found = new LinkedHashMap<>();
-        Matcher declaration = Pattern.compile("--([a-z0-9-]+)\\s*:\\s*([^;]+);").matcher(body);
+        Matcher declaration = Pattern.compile("--([a-z0-9-]+)\\s*:\\s*([^;]+);").matcher(block.group(1));
         while (declaration.find()) {
             found.put(declaration.group(1), declaration.group(2).trim());
         }
@@ -85,8 +86,13 @@ class ContrastGuardTest {
     private static List<String> failures(String css) {
         List<String> failures = new ArrayList<>();
         String[] modes = {"light", "dark"};
+        String[] selectors = {LIGHT_BLOCK, DEVICE_DARK_BLOCK};
+        // The chosen Dark must be the very same colours as the device's dark, or Dark would look different from System on a dark device.
+        if (!tokens(css, DEVICE_DARK_BLOCK, "dark (device)").equals(tokens(css, CHOSEN_DARK_BLOCK, "dark (chosen)"))) {
+            failures.add("dark: the dark block of the device and the dark block of the chosen theme must hold the same tokens and values");
+        }
         for (int mode = 0; mode < modes.length; mode++) {
-            Map<String, String> colours = tokens(css, mode);
+            Map<String, String> colours = tokens(css, selectors[mode], modes[mode]);
             boolean complete = true;
             for (String token : TOKENS) {
                 String value = colours.get(token);
@@ -140,12 +146,34 @@ class ContrastGuardTest {
     }
 
     @Test
-    void theStylesheetUsesNoHexColourOutsideItsTwoTokenBlocks() throws IOException {
+    void theStylesheetUsesNoHexColourOutsideItsThreeTokenBlocks() throws IOException {
         String css = Files.readString(CSS);
-        String outside = css.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll(":root\\s*\\{[^}]*\\}", "");
-        assertThat(Pattern.compile("#[0-9a-fA-F]{3,8}\\b").matcher(outside).find()).as("a hex colour outside the :root blocks").isFalse();
+        assertThat(hexOutsideTheBlocks(css)).as("a hex colour outside the three token blocks").isFalse();
         for (String gone : List.of("--fg", "--danger", "--danger-bg", "--owed", "--incoming")) {
             assertThat(css).doesNotContainPattern(Pattern.quote(gone) + "(?![a-z-])");
         }
+    }
+
+    private static boolean hexOutsideTheBlocks(String css) {
+        String outside = css.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll(LIGHT_BLOCK, "").replaceAll(DEVICE_DARK_BLOCK, "").replaceAll(CHOSEN_DARK_BLOCK, "");
+        return Pattern.compile("#[0-9a-fA-F]{3,8}\\b").matcher(outside).find();
+    }
+
+    @Test
+    void aHexColourInAnyOtherRuleFailsEvenInTheLightThemeOverride() throws IOException {
+        String css = Files.readString(CSS);
+        assertThat(hexOutsideTheBlocks(css + "\n.x { color: #123456; }\n")).isTrue();
+        assertThat(hexOutsideTheBlocks(css.replace(":root[data-theme=\"light\"] {", ":root[data-theme=\"light\"] { --bg: #ffffff;"))).isTrue();
+    }
+
+    @Test
+    void theTwoDarkBlocksMustHoldTheSameTokensAndValues() throws IOException {
+        String css = Files.readString(CSS);
+        int chosen = css.indexOf(":root[data-theme=\"dark\"]");
+        String changedValue = css.substring(0, chosen) + css.substring(chosen).replaceFirst("--bg:\\s*#0f172a;", "--bg: #0f172b;");
+        assertThat(failures(changedValue)).anyMatch(f -> f.startsWith("dark: the dark block of the device"));
+        String missingToken = css.substring(0, chosen) + css.substring(chosen).replaceFirst("--cat-8:[^;]*;", "");
+        assertThat(failures(missingToken)).anyMatch(f -> f.startsWith("dark: the dark block of the device"));
+        assertThat(failures(css)).isEmpty();
     }
 }

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" th:attr="data-theme=${@theme.value()}">
 <!-- The shared layout (issue #78): every page takes its head, its navigation and its footer from here. -->
 <head th:fragment="pageHead(title)">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" th:content="${@theme.colorScheme()}" content="light dark">
   <title th:replace="${title}"></title>
   <link rel="stylesheet" th:href="@{/app.css}">
 </head>

@@ -87,6 +87,42 @@ class BackupServiceTest {
                 .isEmpty();
     }
 
+    /** The theme (issue #305) is owner-entered data: a backup keeps it, a restore brings it back over a later choice. */
+    @Test
+    void theThemeTravelsInABackupAndARestoreBringsItBack() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        new finances.settings.ThemeService(live.jdbc, BackupFixtures.CLOCK).set(finances.settings.Theme.DARK);
+        Path file = backup(folder, temp.resolve("theme.zip"));
+        new finances.settings.ThemeService(live.jdbc, BackupFixtures.CLOCK).set(finances.settings.Theme.LIGHT);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(new finances.settings.ThemeService(restored.jdbc, BackupFixtures.CLOCK).current()).isEqualTo(finances.settings.Theme.DARK);
+    }
+
+    /** A backup made before the theme existed (database version 30) still restores and the pages follow the system. */
+    @Test
+    void aBackupFromBeforeTheThemeRestoresAndFollowsTheSystem() throws Exception {
+        Path old = folder("old");
+        BackupFixtures older = BackupFixtures.openOlder(old, "30");
+        older.accounts.addManual("Everyday", finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT, "NL51XMPL0000000001");
+        Path file = backup(old, temp.resolve("v30.zip"));
+
+        Path fresh = folder("fresh");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("30");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(new finances.settings.ThemeService(restored.jdbc, BackupFixtures.CLOCK).stored())
+                .isEqualTo(new finances.settings.ThemeService.Stored(finances.settings.Theme.SYSTEM, null));
+    }
+
     @Test
     void restoringTheBackupThatWasJustMadeChangesNothingVisibleAndDuplicatesNothing() throws Exception {
         Path folder = folder("data");

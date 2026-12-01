@@ -87,6 +87,7 @@ class AccountsController {
             @RequestParam(defaultValue = "manual") String source, Model model, HttpServletResponse response) {
         try {
             Account account = accounts.add(name, Scope.parse(scope), Kind.parse(kind), iban, Source.choose(source));
+            transfers.recogniseAfterChange();
             return "redirect:/accounts/" + account.id();
         } catch (AccountException e) {
             return refused(response, model, e, accountForm(model, null, name, scope, kind, iban, source));
@@ -110,6 +111,7 @@ class AccountsController {
         Account account = found(id);
         try {
             accounts.update(id, name, Scope.parse(scope), Kind.parse(kind), iban);
+            transfers.recogniseAfterChange();
             return "redirect:/accounts/" + id;
         } catch (AccountException e) {
             return refused(response, model, e, accountForm(model, account, name, scope, kind, iban, account.source().code()));

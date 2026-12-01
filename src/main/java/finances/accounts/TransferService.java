@@ -76,6 +76,19 @@ public class TransferService {
     }
 
     /**
+     * Recognises after the owner changed something it depends on (an account added or edited, a backup restored or undone, issue #150).
+     * The change is already committed, so a failure here never undoes it: it is logged (the exception class only, never a value) and the
+     * next sync, import or start-up catches up.
+     */
+    public void recogniseAfterChange() {
+        try {
+            recognise();
+        } catch (RuntimeException e) {
+            LOG.warn("Recognising transfers failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
      * Works out which booked transactions are transfers and writes only what differs from what is stored. Pending rows are never
      * transfers; a row with a hand choice is left as the owner decided. Safe to run again and again. Returns how many rows it changed.
      *

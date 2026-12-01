@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.accounts.TransferService;
 import finances.backup.BackupException;
 import finances.backup.BackupService;
 import finances.backup.DataExport;
@@ -44,14 +45,17 @@ class SettingsController {
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
     private final Clock clock;
+    private final TransferService transfers;
 
-    SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock) {
+    SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock,
+            TransferService transfers) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
         this.clock = clock;
+        this.transfers = transfers;
     }
 
     @GetMapping("/settings")
@@ -216,6 +220,7 @@ class SettingsController {
     String restore(@PathVariable String token, @RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.restore(token, confirm);
+            transfers.recogniseAfterChange();
             return "redirect:/settings?done=restored";
         } catch (BackupException e) {
             if (e.reason() == BackupException.Reason.NOT_CONFIRMED) {
@@ -251,6 +256,7 @@ class SettingsController {
     String undo(@RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.undoRestore(confirm);
+            transfers.recogniseAfterChange();
             return "redirect:/settings?done=undone";
         } catch (BackupException e) {
             return refused(model, response, e);

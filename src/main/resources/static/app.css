@@ -1,40 +1,86 @@
+/* Colour tokens (issue #302). One meaning per colour, in light and dark: green = money in / on track, red = over, below zero, stale or an error,
+   amber = needs attention, slate = reserved or planned, teal = the one accent (actions, links, the current menu item). Colour never carries a
+   meaning alone: every coloured place also has a word or a sign. Every colour is #rrggbb and lives only in these two blocks; the pairs that carry
+   text or UI parts are checked for WCAG 2.2 AA by ContrastGuardTest, so a change here that drops below it fails the build. */
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #1b1f23;
-  --muted: #5b6570;
-  --line: #d5dae0;
-  --accent: #1a5fb4;
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --text: #1b2430;
+  --muted: #566170;
+  --line: #d9dee4;
+  --control-line: #7b8794;
+  --accent: #0f766e;
   --accent-fg: #ffffff;
-  --danger: #b3261e;
-  --owed: #8a4b00;
-  --incoming: #1b7a3a;
-  --surface: #f5f7f9;
-  --danger-bg: #fdecea;
+  --in: #15803d;
+  --over: #b42318;
+  --over-bg: #fdecea;
+  --over-fg: #ffffff;
+  --attention: #92400e;
+  --planned: #475569;
+  --cat-1: #2563eb;
+  --cat-2: #c2410c;
+  --cat-3: #7c3aed;
+  --cat-4: #0e7490;
+  --cat-5: #be185d;
+  --cat-6: #4d7c0f;
+  --cat-7: #a16207;
+  --cat-8: #a21caf;
+  /* Spacing steps and the card, for the rows that restyle the pages. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius: 0.5rem;
+  --card-padding: var(--space-3);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14181c;
-    --fg: #e6e9ec;
-    --muted: #9aa5b1;
-    --line: #333a42;
-    --accent: #6ea8fe;
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --text: #e2e8f0;
+    --muted: #a3b0c2;
+    --line: #334155;
+    --control-line: #7c8aa0;
+    --accent: #5eead4;
     --accent-fg: #0b1220;
-    --danger: #ff8a80;
-    --owed: #ffb870;
-    --incoming: #6fd08c;
-    --surface: #1c2227;
-    --danger-bg: #3a1d1b;
+    --in: #4ade80;
+    --over: #fca5a5;
+    --over-bg: #3b1d1d;
+    --over-fg: #3b0a0a;
+    --attention: #fbbf24;
+    --planned: #a5b4c8;
+    --cat-1: #60a5fa;
+    --cat-2: #fb923c;
+    --cat-3: #a78bfa;
+    --cat-4: #22d3ee;
+    --cat-5: #f472b6;
+    --cat-6: #a3e635;
+    --cat-7: #facc15;
+    --cat-8: #e879f9;
   }
 }
+
+/* A card, and the colour of a category (CategoryColour picks the class from the category's id): a chart uses fill: var(--cat) or color: var(--cat). */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--card-padding); }
+.cat-1 { --cat: var(--cat-1); }
+.cat-2 { --cat: var(--cat-2); }
+.cat-3 { --cat: var(--cat-3); }
+.cat-4 { --cat: var(--cat-4); }
+.cat-5 { --cat: var(--cat-5); }
+.cat-6 { --cat: var(--cat-6); }
+.cat-7 { --cat: var(--cat-7); }
+.cat-8 { --cat: var(--cat-8); }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--fg);
+  color: var(--text);
   font: 16px/1.5 system-ui, sans-serif;
 }
 
@@ -50,7 +96,7 @@ a { color: var(--accent); }
 .muted { color: var(--muted); }
 
 .nav { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 1rem; padding: 0 0 0.5rem; border-bottom: 1px solid var(--line); }
-.nav a { padding: 0.5rem 0.75rem; border-radius: 0.375rem; border-bottom: 3px solid transparent; color: var(--fg); text-decoration: none; }
+.nav a { padding: 0.5rem 0.75rem; border-radius: 0.375rem; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; }
 .nav a:hover { background: var(--surface); }
 /* The current page: a thick rule under it and a boxed background, so it does not depend on colour (issue #78). The weight stays equal, else a label breaks in its cell at 360 px. */
 .nav a[aria-current="page"] { border-bottom-color: var(--accent); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
@@ -72,11 +118,11 @@ h3 { font-size: 1rem; margin: 1rem 0 0.25rem; color: var(--muted); }
 .list .balance { display: block; }
 
 .amount { font-variant-numeric: tabular-nums; }
-.amount.owed { color: var(--owed); }
+.amount.owed { color: var(--attention); }
 /* Money coming in is shown in its own colour; the figure itself has no extra sign, outgoing money keeps its minus (issue #78). */
-.amount.incoming { color: var(--incoming); }
+.amount.incoming { color: var(--in); }
 .transactions li { border-left: 3px solid transparent; padding-left: 0.5rem; }
-.transactions li.incoming { border-left-color: var(--incoming); }
+.transactions li.incoming { border-left-color: var(--in); }
 /* The age of a figure: one short phrase, the details open on tap or hover. */
 details.age { display: inline-block; vertical-align: top; max-width: 100%; }
 details.age summary { cursor: pointer; display: inline-block; list-style: none; text-decoration: underline dotted; }
@@ -89,7 +135,7 @@ details.age summary::after { content: " \25BE"; }
 
 label { display: block; font-weight: 600; margin-top: 0.75rem; }
 label.check { margin-top: 0.5rem; }
-input, select, textarea { width: 100%; font: inherit; padding: 0.5rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 0.25rem; }
+input, select, textarea { width: 100%; font: inherit; padding: 0.5rem; color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: 0.25rem; }
 
 button, .button {
   display: inline-block;
@@ -105,18 +151,20 @@ button, .button {
   cursor: pointer;
 }
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-/* A destructive action: filled red, never mistaken for the primary blue or the outlined secondary. */
-button.danger { background: var(--danger); color: var(--bg); border: 1px solid var(--danger); font-weight: 600; }
+/* A destructive action: filled red, never mistaken for the primary teal or the outlined secondary. */
+button.danger { background: var(--over); color: var(--over-fg); border: 1px solid var(--over); font-weight: 600; }
 button.link { background: none; color: var(--accent); padding: 0; min-height: 0; font-weight: 400; text-decoration: underline; }
+/* A link-looking button that is also a destructive action (Remove budget): red text, no box. */
+button.link.danger { border: 0; color: var(--over); }
 button:focus-visible, .button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 form.inline { display: inline; }
 .actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
 
 /* One message style: error, notice and warning share the box; the kind differs by border and weight, and a word where there is one. */
-.error, .notice { border: 1px solid var(--line); background: var(--surface); padding: 0.5rem 0.75rem; border-radius: 0.375rem; margin: 0.75rem 0; }
-.error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); font-weight: 600; }
-.notice.warning { border-color: var(--danger); border-left-width: 4px; font-weight: 600; }
+.error, .notice { border: 1px solid var(--line); background: var(--surface); padding: 0.5rem 0.75rem; border-radius: var(--radius); margin: 0.75rem 0; }
+.error { border-color: var(--over); background: var(--over-bg); color: var(--over); font-weight: 600; }
+.notice.warning { border-color: var(--attention); border-left-width: 4px; font-weight: 600; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline; }
@@ -161,11 +209,11 @@ label.check input { width: auto; }
 .goal-block p { margin: 0.25rem 0; }
 .goal-row { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
 .goal-row > strong:first-child { flex-basis: 100%; }
-.goal-mark { display: inline-block; border: 1px solid var(--danger); border-radius: 0.25rem; padding: 0 0.375rem; color: var(--danger); font-weight: 600; }
+.goal-mark { display: inline-block; border: 1px solid var(--over); border-radius: 0.25rem; padding: 0 0.375rem; color: var(--over); font-weight: 600; }
 
 /* A stale figure: a word and a sign (never colour alone); the reason opens on tap, with the keyboard or on hover. */
 details.stale { display: inline-block; vertical-align: top; max-width: 100%; }
-details.stale summary { display: inline-block; cursor: pointer; color: var(--danger); border: 1px solid var(--danger); border-radius: 0.25rem; padding: 0 0.375rem; font-weight: 600; }
+details.stale summary { display: inline-block; cursor: pointer; color: var(--over); border: 1px solid var(--over); border-radius: 0.25rem; padding: 0 0.375rem; font-weight: 600; }
 details.stale[open] > span { display: block; margin-top: 0.25rem; }
 
 /* The accounts that need attention, as a comma separated run of links on the line at the top of the overview. */
@@ -178,13 +226,13 @@ ul.attention li:not(:last-child)::after { content: ","; }
 /* The two headline numbers (issue #19): side by side, also at 360 px; a long amount wraps inside its own column. */
 .headlines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 1rem 0; }
 .headlines.single { grid-template-columns: minmax(0, 1fr); }
-.headline { border: 1px solid var(--line); background: var(--surface); border-radius: 0.5rem; padding: 0.75rem; min-width: 0; }
-.headline:has(.negative) { border: 2px solid var(--danger); background: var(--danger-bg); }
+.headline { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: var(--card-padding); min-width: 0; }
+.headline:has(.negative) { border: 2px solid var(--over); background: var(--over-bg); }
 .headline-title { font-size: 1rem; margin: 0 0 0.25rem; color: var(--muted); }
 .headline-amount { font-size: clamp(1rem, 4.8vw, 2.25rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
 .headline-amount a { text-decoration: none; }
-.headline-amount.negative, .buildup-total .negative { color: var(--danger); }
-.headline-negative { margin: 0; font-weight: 700; color: var(--danger); }
+.headline-amount.negative, .buildup-total .negative { color: var(--over); }
+.headline-negative { margin: 0; font-weight: 700; color: var(--over); }
 .headline-negative::before { content: "\26A0\FE0E "; }
 .headline-age { margin: 0 0 0.5rem; font-size: 0.875rem; }
 details.age.headline-age { display: block; }
@@ -221,15 +269,15 @@ ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min
 .row-detail { grid-column: 1 / -1; font-size: 0.875rem; color: var(--muted); min-width: 0; }
 /* The parts of a detail line sit side by side with a gap and wrap, instead of running together. */
 .row-detail, .row-detail .fc-status, .row-detail .payment { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
-.row-detail .pending { color: var(--fg); }
-.row-detail strong { color: var(--fg); }
+.row-detail .pending { color: var(--text); }
+.row-detail strong { color: var(--text); }
 ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form, ul.rows > li > ul { grid-column: 1 / -1; }
 ul.rows > li > .actions { margin-top: 0.25rem; }
 
 /* Fixed costs (issue #21): at phone width the name, the amount and the dates each sit on their own line, so the amount is easy to find. */
 .fixed-costs li > .fixed-cost-flag { margin: 0.5rem 0; }
 .fixed-costs-glance details > summary { cursor: pointer; font-weight: 600; }
-.fixed-costs-glance details > summary::marker { color: var(--accent, currentColor); }
+.fixed-costs-glance details > summary::marker { color: var(--accent); }
 
 /* Sync now sits with the accounts it acts on (issue #78). */
 form.sync { margin: 0.5rem 0; }
@@ -298,7 +346,7 @@ h2.counterparty { overflow-wrap: anywhere; }
 .proposals button, .candidates button { min-height: 2.75rem; }
 .candidates li a { display: flex; align-items: center; min-height: 2.75rem; overflow-wrap: anywhere; }
 .transfer-proposals-link a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.offer { border: 1px solid var(--line); background: var(--surface); border-radius: 0.375rem; padding: 0 0.75rem 0.75rem; margin: 1rem 0; }
+.offer { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 0 var(--card-padding) var(--card-padding); margin: 1rem 0; }
 .offer select, .offer .actions button { min-height: 2.75rem; }
 .offer-source { overflow-wrap: anywhere; }
 .offer-count { font-weight: 600; }
@@ -347,8 +395,8 @@ ul.rows .received li { padding: 0.375rem 0; }
 .budgets .budget-forms .expected-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 /* The state of a budget is a word first; its colour only helps (issue #119). Both tokens have a dark-mode value. */
 .budget-state { font-weight: 600; }
-.budget-state.over { color: var(--danger); border-color: var(--danger); }
-.budget-state.near { color: var(--owed); border-color: var(--owed); }
+.budget-state.over { color: var(--over); border-color: var(--over); }
+.budget-state.near { color: var(--attention); border-color: var(--attention); }
 /* The links to the months before and after are tap targets. */
 .month-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.5rem; }
 
@@ -362,17 +410,17 @@ form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-sh
 /* The yearly review (issue #121): bars drawn on the server as inline SVG. The figures stay in the text beside them; the colours are tokens
    that have a dark-mode value, and an amount that is zero or below draws no bar. */
 ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; margin-top: 0.25rem; }
-.bar-income { fill: var(--incoming); }
+.bar-income { fill: var(--in); }
 .bar-spent { fill: var(--accent); }
-.legend-income { color: var(--incoming); }
+.legend-income { color: var(--in); }
 .legend-spent { color: var(--accent); }
 .year-months .row-amount > span, .year-months .row-amount > strong { display: inline-block; margin-left: 0.5rem; }
 
-/* A line over time drawn on the server (issue #123): a step line in the accent colour, an amount owed in the colour of debts. */
+/* A line over time drawn on the server (issue #123): a step line in the accent colour, an amount owed in the attention colour. */
 .line-chart { margin: 0.75rem 0; }
-.line-chart svg { display: block; box-sizing: border-box; width: 100%; height: 8rem; padding: 4px 6px; overflow: visible; border: 1px solid var(--line); border-radius: 0.375rem; background: var(--surface); }
+.line-chart svg { display: block; box-sizing: border-box; width: 100%; height: 8rem; padding: 4px 6px; overflow: visible; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .line-chart path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.line-chart.owed path { stroke: var(--owed); }
+.line-chart.owed path { stroke: var(--attention); }
 .line-chart path.put-in { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
 .line-chart .chart-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
 .line-chart figcaption { font-size: 0.875rem; margin-top: 0.25rem; }

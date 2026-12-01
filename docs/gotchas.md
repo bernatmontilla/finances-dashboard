@@ -40,6 +40,10 @@ mention the test here.
   further change of such a CHECK needs the same care, and a Java migration is not seen by `BackupService.newestKnownMigration` (it reads `*.sql`), so the newest
   migration stays an SQL one. The answer is read as a token stream: Jackson 3's `readTree(parser)` fails on trailing tokens unless
   `FAIL_ON_TRAILING_TOKENS` is off, and leaves no current token (`docs/decisions/117-private-expenses.md`).
+  An expense with a `counterparty_iban` that is one of the owner's own IBANs (an account's, archived and shared ones too, or an own-IBAN entry of either scope) is a
+  one-sided transfer (`is_transfer = 1`, `transfer_with` null) whatever its sign and scope, recognised by `TransferService.recognise()`; every other one is also income
+  of the built-in source "Paid by the business" (#296). A bookkeeping row is never one side of a pair: `row()`/`pairable()` treat it as `foreign` and the `others` pass
+  skips it, so a private incoming bank row stays income. Keep `stored()`, `candidates()`, `pairByHand` and `NO_EVIDENCE` refusing it (`docs/decisions/296-business-paid-income.md`).
 
 ## Enable Banking (documented, not yet tried against a real account: `docs/decisions/6-enable-banking.md`)
 
@@ -178,6 +182,12 @@ mention the test here.
   from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
   by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a
   new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
+  The one built-in source "Paid by the business" (#296) is an `income_source` row with `builtin = 'business_paid'` (V30, unique), made only by
+  `IncomeService.ensureBusinessPaidSource()` and the migration. What it received is a second, separate query of `IncomeService.month` (`paidByTheBusiness`): the bookkeeping
+  rows booked in the month with `is_transfer = 0` and `no_longer_reported_at is null`, amount negated. It is never a bank row, so `INCOMING_ROWS`, `countedForASource`,
+  `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update` and `link` refuse it (`BUILT_IN`), and `remove` does
+  while expenses are stored (`HAS_EXPENSES`); the view reads `IncomeSource.builtIn()`, never the name. The income page uses `BudgetViews.staleOf`, so the private-expenses
+  source's age marks it.
 - Budgets (#119): `budget` is written only by `BudgetService` (its SQL is `BudgetRows`; `CategoryService.merge` calls `BudgetRows.merge` inside its own transaction), and
   a row means "from this month on", written for the current month only, so an earlier month never changes. What was spent is never stored but worked out on read by
   `BudgetService.spent` (booked, private, `is_transfer = 0`, `no_longer_reported_at is null`, a split row by its parts); a new sum of spending per category must not use
@@ -188,7 +198,8 @@ mention the test here.
   category spending whatever its category or split; otherwise with a split or a category it is a refund that lowers that category and is not income; with neither it is other
   income. `IncomeService.month` and `SpendingService` both follow it (`IncomeService.countedForASource` / `countedAsIncome` use the same `where` and the same `IncomeAttribution`
   call as `month`, never a second rule), so a category used for unlinked income may show negative spending. A bookkeeping row is never income (#170): a positive one is a refund in
-  its category or in "no category". A new sum of income or spending must not add its own rule (`docs/decisions/120-monthly-review.md`).
+  its category or in "no category". The one exception is the built-in source (#296): an expense is also income of "Paid by the business" through its own query in `IncomeService.month` and still counts as
+  spending, so each side counts it once and the savings amount does not change; an expense that is a transfer counts as neither. A new sum of income or spending must not add its own rule (`docs/decisions/120-monthly-review.md`).
 - Monthly review (#120): `/monthly-review` (`/review` is the review inbox, #92). Averages, differences, biggest changes, the savings rate and "is this month complete" are
   `MonthlyReview` (pure) only; `MonthlyReviewService` gathers the facts, the view only shows them. Every figure must add up from `/transactions` with the same filters
   (`MonthlyReviewServiceTest` checks three months of a fictional year), and a month an account may not fully cover says so instead of showing a confident total.

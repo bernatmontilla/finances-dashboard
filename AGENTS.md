@@ -150,8 +150,10 @@ bind the code.
   page has a unit test that does not start the web layer.
 - Every text a user sees is in `messages.properties` (English), never in a template or in Java;
   a guard test enforces it.
-- Every page works at phone width (360 px) without horizontal scrolling, and with the browser's
-  dark mode.
+- Every page works at phone width (360 px) without horizontal scrolling, uses the whole screen on a
+  laptop, and works in light and dark. It follows *Look and use* in `docs/product/PRODUCT.md`:
+  number first and details folded, colour never alone, WCAG 2.2 AA, and it works without the one
+  local script (`docs/decisions/arch-local-script.md`).
 - The words of `docs/product/PRODUCT.md` (*scope*, *kind*, *source*, *reservation*, *stale* …)
   are the names in code, issues and the interface. Do not invent synonyms.
 

@@ -1,0 +1,20 @@
+# One local script file (planning round 4)
+
+**Decision.** The app may serve one script file of its own (`static/app.js`), loaded with
+`<script src="/app.js" defer>` from the layout fragment. No inline script, no event-handler
+attributes, nothing from another host. Every page works without it: the script only adds
+conveniences (values on hover in a chart, keyboard shortcuts in the inbox, a filter that applies
+without a reload).
+
+**Why.** The owner asked for a simpler, quicker interface in round 4. Almost all of it (the sidebar,
+the phone bar, folding details, the theme switch) is plain HTML and CSS; a few conveniences are not.
+One file served from the jar keeps hard rule 7 (nothing loaded from another host) and keeps the
+pages fast on a small machine.
+
+**Bound by tests.** The guard test that forbids `<script` in templates is narrowed, not removed: it
+allows exactly that one tag in `fragments.html`, and still forbids inline script and `on…=`
+attributes everywhere. Page tests keep asserting on the server-rendered HTML, so they prove the
+pages work without the script.
+
+**Not chosen.** A front-end framework or build step (a new dependency, and a second way to render
+pages). Staying fully script-free (the owner chose the conveniences).

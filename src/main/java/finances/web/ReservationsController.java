@@ -131,7 +131,7 @@ class ReservationsController {
      * Closes a reservation. A blank {@code transaction} closes it without a payment, as before; otherwise it is closed against that
      * booked payment, and a refusal shows the list of payments again. For a yearly reservation the owner may ask that next year's round
      * takes the paid amount (issue #60): the page has two boxes and the one that counts is decided here, by whether another reservation
-     * is already closed against the payment, so it is right with or without {@code :has} in the browser.
+     * is already closed against the payment, so the browser's hidden box never decides.
      */
     @PostMapping("/reservations/{id}/close")
     String close(@PathVariable long id, @RequestParam(defaultValue = "") String transaction,

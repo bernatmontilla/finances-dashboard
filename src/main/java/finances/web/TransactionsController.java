@@ -41,6 +41,8 @@ import org.springframework.web.server.ResponseStatusException;
 class TransactionsController {
 
     private static final String PATH = "/transactions";
+    /** The value of the category select that means "no category" chosen by hand (issue #144). */
+    private static final String NO_CATEGORY = "none";
 
     private final AccountService accounts;
     private final TransactionService transactions;
@@ -152,6 +154,11 @@ class TransactionsController {
     @PostMapping(PATH + "/{id}/category")
     String setCategory(@PathVariable long id, @RequestParam(defaultValue = "") String category, Model model) {
         try {
+            if (NO_CATEGORY.equals(category.strip())) {
+                // "No category" chosen by hand (issue #144): there is no category to offer a rule for.
+                categories.setNone(id);
+                return "redirect:" + PATH + "/" + id + "#category";
+            }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
             showOne(id, model, null, null, "error.rule.unknown_category");
@@ -297,6 +304,8 @@ class TransactionsController {
         model.addAttribute("pairDays", TransferService.PAIR_DAYS);
         model.addAttribute("transferCandidates", TransactionViews.candidates(transfers.candidates(id)));
         model.addAttribute("category", label);
+        model.addAttribute("noCategoryValue", NO_CATEGORY);
+        model.addAttribute("noCategoryChosen", assignment.how() == Assignment.How.NONE_BY_HAND);
         model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
         model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));

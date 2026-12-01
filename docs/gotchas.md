@@ -138,7 +138,9 @@ mention the test here.
   of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply
   rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), also when its delivered
   fields or the clean text change later (#143). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
-  (`docs/decisions/88-categories-and-rules.md`).
+  (`docs/decisions/88-categories-and-rules.md`). "No category" chosen by hand (#144) is `transaction_no_category`, written only by `CategoryService`; unlike a
+  category choice it keeps the rule columns empty, so a new writer of `rule_category_id` must skip a marked row and a new place that deletes a transaction must keep it
+  (`docs/decisions/144-no-category-by-hand.md`).
 - Transfers between own accounts (#96): `is_transfer` and `transfer_with` on `transactions` are derived data written only by `TransferService.recognise()` and the three
   hand actions (`transfer_choice` is the owner's and is never written by a delivery, sync, import or recognition); a new sum of spending or income must add
   `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`). A pair the owner made by hand

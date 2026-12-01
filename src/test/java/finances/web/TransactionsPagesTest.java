@@ -17,6 +17,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.categories.Assignment;
 import finances.categories.CategoryService;
 import java.io.IOException;
 import java.net.URI;
@@ -615,6 +616,33 @@ class TransactionsPagesTest {
         assertThat(post("/transactions/999999/skip/remove", Map.of()).statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void choosingNoCategoryByHandShowsItAndTheChoiceCanBeRemoved() throws Exception {
+        long account = accounts.addManual("No Category Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -1234, "Nocat Shop", "no category", "NC-1")));
+        categories.categoriseNew();
+        long id = idOf(account, "NC-1");
+        String before = get("/transactions/" + id).body();
+        assertThat(before).contains("<option value=\"none\"").contains("No category (rules leave it alone)")
+                .doesNotContain("Remove my choice and use the rules");
+
+        HttpResponse<String> chosen = post("/transactions/" + id + "/category", Map.of("category", "none"));
+
+        assertThat(chosen.statusCode()).isEqualTo(302);
+        assertThat(chosen.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + id + "#category");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("No category").contains("chosen by you").contains("Remove my choice and use the rules")
+                .contains("<option value=\"none\" selected=\"selected\"");
+        assertThat(post("/transactions/" + id + "/category", Map.of("category", "abc")).body()).contains("Category: choose a category. Nothing was saved.");
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.NONE_BY_HAND);
+
+        assertThat(post("/transactions/" + id + "/category/remove", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.NONE);
+        assertThat(get("/transactions/" + id).body()).doesNotContain("chosen by you");
+        assertThat(post("/transactions/99999999/category", Map.of("category", "none")).statusCode()).isEqualTo(404);
+    }
+
     // ----- splitting a transaction over several categories (issue #99)
 
     /** Posts a form whose fields repeat, as the rows of the split form do: pairs of name and value. */
@@ -799,6 +827,32 @@ class TransactionsPagesTest {
         assertThat(response.headers().firstValue("Content-Disposition")).hasValue("attachment; filename=\"transactions-" + accounts.today() + ".csv\"");
         assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
         assertThat(response.body()).contains("Corner Grocery").contains("-12.34,-1234,EUR").doesNotContain("Example Gym");
+    }
+
+    @Test
+    void theExportOfARowMarkedNoCategoryByHandHasNoCategoryEvenWhenARuleMatches() throws Exception {
+        long id = accounts.addManual("Export Nocat Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 3), -1234, "Nocat Export Shop", "Weekly", "NX1")));
+        categories.addRule(new CategoryService.RuleInput("nocat export shop", null, null, null, null, null, categoryByName("Groceries")));
+        categories.categoriseNew();
+        assertThat(postExport(Map.of("q", "Nocat Export")).body()).contains("Groceries");
+
+        categories.setNone(idOf(id, "NX1"));
+
+        assertThat(postExport(Map.of("q", "Nocat Export")).body()).contains("Nocat Export Shop").doesNotContain("Groceries");
+    }
+
+    @Test
+    void theCategoryOptionNoCategoryIsNotOfferedOnATransfer() throws Exception {
+        long id = accounts.addManual("Transfer Option Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 3), -1234, "Transfer Option Shop", "Move", "TO1")));
+        long tx = idOf(id, "TO1");
+        categories.categoriseNew();
+        assertThat(get("/transactions/" + tx).body()).contains("No category (rules leave it alone)");
+
+        assertThat(post("/transactions/" + tx + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions/" + tx).body()).doesNotContain("No category (rules leave it alone)");
     }
 
     @Test

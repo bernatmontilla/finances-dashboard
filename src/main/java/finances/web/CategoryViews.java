@@ -71,7 +71,7 @@ final class CategoryViews {
     // ----- how a transaction got its category (lists and the transaction page)
 
     /**
-     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code rule}, {@code split} or {@code none}, the end of a
+     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code handNone} ("no category" by hand), {@code rule}, {@code split} or {@code none}, the end of a
      * message key. A split has no category of its own (issue #99): {@code splitReview} says its amount changed since it was made.
      */
     record Label(Long categoryId, String name, boolean archived, String how, Long ruleId, boolean splitReview) {
@@ -100,6 +100,9 @@ final class CategoryViews {
     static Label label(Assignment assignment) {
         if (assignment != null && assignment.isSplit()) {
             return new Label(null, null, false, "split", null, assignment.splitNeedsReview());
+        }
+        if (assignment != null && assignment.how() == Assignment.How.NONE_BY_HAND) {
+            return new Label(null, null, false, "handNone", null, false);
         }
         if (assignment == null || !assignment.has()) {
             return new Label(null, null, false, "none", null, false);

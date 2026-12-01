@@ -125,6 +125,19 @@ class SpendingServiceTest {
     }
 
     @Test
+    void aRowMarkedNoCategoryByHandCountsToNoCategoryEvenWhenARuleWouldMatch() {
+        long marked = book(everyday, "2026-11-03", -1000, null);
+        categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, groceries));
+        categories.categoriseNew();
+        assertThat(spent(groceries, "2026-11")).isEqualTo(1000);
+
+        categories.setNone(marked);
+
+        assertThat(spent(groceries, "2026-11")).isZero();
+        assertThat(spending.spent(NOVEMBER)).containsEntry(null, 1000L);
+    }
+
+    @Test
     void transfersPendingRowsAndRemovedPrivateExpensesAddNothing() {
         Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
         long out = deliver(everyday, "2026-11-03", -10000, TransactionStatus.BOOKED, "Sam Voorbeeld", "NL24XMPL0000000002");

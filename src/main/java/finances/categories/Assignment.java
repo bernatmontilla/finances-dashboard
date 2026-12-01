@@ -14,10 +14,14 @@ public record Assignment(Long categoryId, String categoryName, boolean archived,
         HAND,
         RULE,
         NONE,
-        SPLIT
+        SPLIT,
+        NONE_BY_HAND
     }
 
     public static final Assignment NONE = new Assignment(null, null, false, How.NONE, null);
+
+    /** The owner chose "no category" (issue #144): no category, and no rule gives it one. */
+    public static final Assignment NONE_BY_HAND = new Assignment(null, null, false, How.NONE_BY_HAND, null);
 
     public Assignment(Long categoryId, String categoryName, boolean archived, How how, Long ruleId) {
         this(categoryId, categoryName, archived, how, ruleId, false);

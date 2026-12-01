@@ -14,7 +14,33 @@ runs on that person's own machine; the repository contains code only.
 A single user per installation, on a private network.
 - **Phone, at a glance**: the overview with the headline numbers and what is still to come.
 - **Laptop, periodic review**: categorising, the monthly review, and maintaining reservations,
-  budgets, fixed costs, investments and debts.
+  budgets, fixed costs, investments and debts. On a laptop the app uses the whole screen.
+- **Notifications** tell the owner when something needs them, so they do not have to look every day.
+
+## Look and use
+The app does a lot; it should look simple. These hold for every page:
+- **Number first, details on tap.** A page leads with its one to three key figures or a chart.
+  Explanations, assumptions and build-up lines fold away behind *Details* or a *?* help; nothing is
+  removed, only folded. An age is a small badge (*today*, *3 d*, a red *stale*), with the date on
+  hover or tap.
+- **Layout.** On a phone, one column and a bottom bar (Home, Inbox, Transactions, Plan, More). From
+  about 1024 px wide, a menu on the left and the page filling the rest of the screen: the overview
+  as a grid of cards, lists as tables with more columns, forms at a comfortable reading width.
+- **Menu.** Home · Inbox (with its count) · Transactions · Plan (Budgets, Reservations, Fixed costs,
+  Income, Advances, Forecast) · Reports (Monthly review, Yearly review) · Wealth (Net worth, Accounts,
+  Savings goals, Runway), and Settings (Categories and rules, History clean-up, Transfers and own
+  IBANs, Bank links, Sources, Notifications, Backup and export). No page is reachable only from inside another page, forms and
+  detail pages excepted.
+- **Colour with one meaning.** A calm neutral background with cards and one accent (teal) for
+  actions and the current menu item. Green is money in or on track, red is over, below zero or
+  stale, amber needs attention, slate is reserved or planned. Eight category colours are used the
+  same way in every chart. Colour never carries meaning alone: there is always a word or a sign.
+  Light and dark follow the system, with a switch in Settings.
+- **Accessible.** WCAG 2.2 AA: contrast in light and dark, every control reachable and visible by
+  keyboard, labels on every field, tap targets of at least 44 px, landmarks and headings a screen
+  reader can follow.
+- **Script is an extra.** One script file served by the app itself may add conveniences (values on
+  hover in a chart, keyboard shortcuts in the inbox); every page works without it.
 
 ## Features
 
@@ -63,7 +89,13 @@ A single user per installation, on a private network.
 - Transactions are categorised automatically by local rules on counterparty, description or IBAN.
   Each transaction shows which rule matched.
 - Correcting a category offers to save the correction as a rule for that counterparty.
-- A review inbox lists the transactions that have no category yet.
+- A review inbox lists the transactions without a category from the **inbox start date** on
+  (default: the first day of the previous month, changeable in Settings). Older rows without a
+  category are not asked about; the reviews show them as *not categorised*.
+- A row in the inbox comes with a **suggestion**: the category the same counterparty got most
+  recently, accepted in one tap. Suggestions are local; they never set a category by themselves.
+- A **history clean-up** view groups older rows without a category by counterparty, biggest first,
+  so a few choices categorise most of the history. Using it is optional.
 - A transaction can be split over several categories.
 - Part of a payment can be marked as advanced for someone else, with tracking of whether it was
   paid back; the advanced part does not count as own spending.
@@ -101,14 +133,34 @@ A single user per installation, on a private network.
 - Runway: the number of months savings cover average spending, per scope.
 
 ### Notifications
-- Messages through a configurable channel for: a bank consent about to expire, a sync that keeps
-  failing, a fixed cost that changed price, a budget that was passed, a balance below a threshold.
+- Pushed through **ntfy**: one HTTP POST to a topic URL the owner configures (a self-hosted ntfy on
+  the private network, or a public server). A test button in Settings.
+- A message says what happened and links to the page. By default it names only the kind of event
+  and the owner's own labels for a category, budget or savings goal; it carries **no amount,
+  counterparty, fixed-cost or account name** ("A fixed cost changed price", "Budget
+  Going out passed its limit"). One switch, *include amounts and names* (meant for a self-hosted
+  server), adds amounts, fixed-cost and account names and counterparties. A person's name and an IBAN are
+  never sent. The owner's own labels are sent as typed, so Settings says next to the switch that a
+  label should hold no amount or name; Settings also warns when the switch is on and the ntfy host
+  is not on the private network.
+- The link needs the address the dashboard is reached at on the private network; without it a
+  message has no link. That address is visible to the ntfy server.
+- Sent once per event, never repeated every day:
+  - data problems: a bank consent ends within 7 days; the bank sync, the after-tax source or the
+    private-expenses source failed two days in a row;
+  - money warnings: a budget was passed; *Private free to spend* goes below zero or below a
+    threshold the owner sets; the forecast low point goes below the threshold the overview's
+    forecast warning already uses (zero unless configured);
+  - fixed costs and goals: a fixed cost changed price or did not arrive; a savings goal fell behind;
+  - a weekly digest: how many rows wait in the inbox and how many proposals wait.
+- Each kind can be switched off.
 
 ## What must always hold
 1. **Read-only.** The app never moves money and never starts a payment.
 2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax
    and private-expenses sources and the configured notification channel. No telemetry, no external fonts, scripts or
-   images.
+   images. A notification carries no amount, counterparty, fixed-cost or account name
+   unless the owner turned on *include amounts and names*; a person's name and an IBAN never.
 3. **Amounts are integer cents with a currency**, never floating point.
 4. **No figure without its age.** A value whose source failed, expired or is older than its limit
    is shown as stale, never as if it were current.
@@ -125,7 +177,8 @@ A single user per installation, on a private network.
 - No bookkeeping, invoices or tax calculation.
 - No live stock prices and no per-share positions.
 - No currency other than the euro, and no conversion. An account in another currency is refused.
-- No cloud AI and no third-party analytics; categorising is local rules only.
+- No cloud AI and no third-party analytics; categorising is local rules and local suggestions only.
+  The history is not categorised for the owner: older rows may stay *not categorised*.
 - No native mobile app; it is a web page that works well on a phone.
 - No receipt scanning and no document storage.
 - No interface language other than English (texts are in message files, so one could be added in
@@ -154,7 +207,13 @@ A single user per installation, on a private network.
   IBANs. A private expense paid to one of them is *money between own accounts*: not a *Transfer*
   (it has no pair on the business side), and counted as neither spending nor income.
 - **Rule**: a local match on counterparty, description or IBAN that sets a category.
-- **Review inbox**: the transactions without a category.
+- **Review inbox** (*Inbox* in the menu): the transactions without a category from the inbox start
+  date on.
+- **Inbox start date**: the first booking date the inbox asks about.
+- **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
+  recent category. Never set without the owner's tap.
+- **Advance**: part of a payment made for someone else, owed back to the owner.
+- **Notification**: a short message pushed through ntfy when something needs the owner.
 - **Stale**: older than allowed, or from a source that last failed.
 - **Holding**: a savings, investment or debt account seen as a balance over time.
 - **Runway**: months of average spending covered by savings.

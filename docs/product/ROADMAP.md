@@ -101,10 +101,43 @@ Acceptance:
 - [ ] Two goals sharing one savings account each show their progress and the monthly amount needed.
 - [ ] Runway shows how many months private savings cover average spending.
 
-Plan issue: #129 (starts after the last M4 rows)
+
+Plan issue: #129. Round 4 added #265 (the wealth page with net worth, which the acceptance above
+asks for) and #281, #285, #289, #293 (the figures that go on it).
+
+## M6: simple and clear
+**Delivers**: a dashboard that looks simple on a phone and uses the whole screen on a laptop, a
+menu that reaches every page, colours that always mean the same, an inbox that only asks about
+recent rows and suggests the category, notifications through ntfy, and money advanced for others.
+Also the seven open correctness bugs, because a wrong number beats everything.
+
+After this I can open the dashboard on a laptop and see at a glance what is free to spend and what
+needs me, sort this month's transactions in a few taps, and get a message on my phone when
+something needs me, without reading paragraphs.
+
+Planned in round 4. The design rules are in `PRODUCT.md`, section *Look and use*.
+
+Acceptance:
+- [ ] On a laptop every page fills the screen with the menu on the left; on a phone there is a
+      bottom bar. Every page except forms and detail pages is in the menu.
+- [ ] The overview reads at a glance: the headline numbers, what needs me, still to come,
+      budgets and net worth as cards; every figure has an age badge, and the details are one tap away.
+- [ ] Colours mean the same on every page, in light and dark; the switch in Settings overrides the
+      system; nothing is told by colour alone.
+- [ ] With the keyboard only I can reach every page and categorise a row; focus is always visible.
+- [ ] The inbox only shows rows from the inbox start date; moving the date changes it; older rows
+      show as *not categorised* in the monthly review.
+- [ ] An inbox row shows the suggested category and one tap accepts it; the history clean-up
+      categorises all old rows of one counterparty at once.
+- [ ] The test notification arrives on my phone; a passed budget sends one message without an
+      amount and does not repeat the next day; the weekly digest arrives.
+- [ ] Part of a split marked as advanced for someone does not count as my spending, shows in a list
+      of open advances, and is settled when the money comes back.
+- [ ] Every page still works with the script switched off in the browser.
+
+Plan issue: #323 (starts after the last M5 rows)
 
 ## Later
-- M6 Notifications, and money advanced for others. Follow-ups: #43, #55.
 - Business fixed costs from the bookkeeping tool, through another endpoint. Low priority: they
   are already reflected in *Business available*.
-- Small polish without a milestone yet: #44, #45, #49, #53, #54, #67, #68.
+- Small polish without a milestone yet: #44, #45, #49, #53, #54, #55, #67, #68.

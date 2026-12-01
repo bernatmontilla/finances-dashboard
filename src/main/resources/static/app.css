@@ -109,36 +109,45 @@ a { color: var(--accent); }
 .menu a[aria-current="page"] { border-bottom-color: var(--accent); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
 .menu [aria-current="true"] { border-bottom-color: var(--accent); font-weight: 600; }
 .menu-count { display: inline-block; min-width: 1.5rem; padding: 0 var(--space-2); border-radius: 0.75rem; background: var(--accent); color: var(--accent-fg); font-size: 0.875rem; line-height: 1.5rem; text-align: center; }
-.skip { position: absolute; left: var(--space-2); top: var(--space-2); }
-.skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
-.skip:focus { z-index: 20; background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+.skip-link { position: absolute; left: var(--space-2); top: var(--space-2); }
+.skip-link:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
+.skip-link:focus { z-index: 20; background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
 .menu-close { display: none !important; }
 
-/* Phone: the bar shows Home, Inbox, Transactions, Plan and More; the rest of the menu waits in the sheet. */
+/* Phone: the bar shows Home, Inbox, Transactions, Plan and More; the rest of the menu waits in the sheet. Labels may wrap and the count sits in the
+   corner of its cell, so nothing is cut off at 360 px. */
 .menu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.menu-list > li { position: relative; min-width: 0; }
 .menu-list > li:not(.menu-bar):not(.menu-more) { display: none; }
 .menu-group > ul, .menu-group > .menu-label { display: none; }
-.menu-list a { padding: 0 var(--space-1); }
+.menu-list a { min-width: 0; padding: 0 2px; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.menu-list .menu-count { position: absolute; top: 2px; right: 2px; min-width: 1.25rem; padding: 0 0.25rem; font-size: 0.75rem; line-height: 1.25rem; }
+html { scroll-padding-bottom: 5.5rem; }
 
-.menu:target, .menu:has(:target) { top: 0; overflow-y: auto; padding: var(--space-3) var(--space-3) var(--space-5); border-top: 0; }
-.menu:target .menu-close, .menu:has(:target) .menu-close { display: flex !important; justify-content: flex-start; font-weight: 600; }
-.menu:target .menu-list, .menu:has(:target) .menu-list { display: block; }
-.menu:target .menu-list > li, .menu:has(:target) .menu-list > li { display: block !important; }
-.menu:target .menu-group > ul, .menu:has(:target) .menu-group > ul { display: block; }
-.menu:target .menu-group > .menu-label, .menu:has(:target) .menu-group > .menu-label { display: flex; }
-.menu:target .menu-list a, .menu:has(:target) .menu-list a { justify-content: flex-start; text-align: left; padding: 0 var(--space-3); }
-.menu:target .menu-group > ul a, .menu:has(:target) .menu-group > ul a { padding-left: var(--space-5); }
-.menu:target .menu-list > .menu-more, .menu:has(:target) .menu-list > .menu-more { display: none !important; }
-.menu:target .menu-plan-link, .menu:has(:target) .menu-plan-link { display: none; }
-.menu:target .menu-group > .menu-label, .menu:has(:target) .menu-group > .menu-label { justify-content: flex-start; padding: 0 var(--space-3); color: var(--muted); font-weight: 600; }
+/* The sheet: More or Plan in the bar open the whole menu over the page, through :target, below 64rem only. */
+@media (max-width: 63.999rem) {
+  .menu:target, .menu:has(:target) { top: 0; overflow-y: auto; padding: var(--space-3) var(--space-3) var(--space-5); border-top: 0; }
+  .menu:target .menu-close, .menu:has(:target) .menu-close { display: flex !important; justify-content: flex-start; position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; background: var(--surface); font-weight: 600; }
+  .menu:target .menu-list, .menu:has(:target) .menu-list { display: block; }
+  .menu:target .menu-list > li, .menu:has(:target) .menu-list > li { display: block !important; }
+  .menu:target .menu-group > ul, .menu:has(:target) .menu-group > ul { display: block; }
+  .menu:target .menu-group > .menu-label, .menu:has(:target) .menu-group > .menu-label { display: flex; justify-content: flex-start; padding: 0 var(--space-3); color: var(--muted); font-weight: 600; }
+  .menu:target .menu-list a, .menu:has(:target) .menu-list a { justify-content: flex-start; text-align: left; padding: 0 var(--space-3); font-size: 1rem; }
+  .menu:target .menu-group > ul a, .menu:has(:target) .menu-group > ul a { padding-left: var(--space-5); }
+  .menu:target .menu-list > .menu-more, .menu:has(:target) .menu-list > .menu-more { display: none !important; }
+  .menu:target .menu-plan-link, .menu:has(:target) .menu-plan-link { display: none; }
+  .menu:target .menu-count, .menu:has(:target) .menu-count { position: static; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
+}
 
 @media (min-width: 64rem) {
+  html { scroll-padding-bottom: 0; }
   body { padding-left: 15rem; }
   main { padding-bottom: 1rem; }
-  .menu { top: 0; right: auto; bottom: auto; width: 15rem; overflow-y: auto; padding: var(--space-3); border-top: 0; border-right: 1px solid var(--line); }
+  .menu { top: 0; right: auto; bottom: 0; width: 15rem; overflow-y: auto; padding: var(--space-3); border-top: 0; border-right: 1px solid var(--line); }
   .menu-list { display: flex; flex-direction: column; min-height: 100%; }
   .menu-list > li { display: block !important; }
-  .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); }
+  .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); font-size: 1rem; }
+  .menu-list .menu-count { position: static; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
   .menu-group > .menu-label { display: flex !important; justify-content: flex-start; padding: 0 var(--space-3); color: var(--muted); font-weight: 600; }
   .menu-group > ul { display: block !important; }
   .menu-group > ul a { padding-left: var(--space-5); }
@@ -289,7 +298,7 @@ details.age.headline-age { display: block; }
 @media (max-width: 30rem) {
   .headlines { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
   .headline { padding: 0.5rem; }
-  main { padding: 0.75rem; }
+  main { padding: 0.75rem 0.75rem 5.5rem; }
 }
 .buildup .balance { display: block; }
 .list.nested { margin-left: 1rem; }

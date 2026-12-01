@@ -22,7 +22,7 @@
                 reports=${current == 'monthlyReview' or current == 'yearlyReview'},
                 wealthGroup=${current == 'wealth' or current == 'accounts' or current == 'goals' or current == 'runway'},
                 inbox=${@menu.inboxCount()}">
-    <a class="skip" href="#content" th:text="#{nav.skip}"></a>
+    <a class="skip-link" href="#content" th:text="#{nav.skip}"></a>
     <a class="menu-close" href="#content" th:text="#{nav.close}"></a>
     <ul class="menu-list">
       <li class="menu-bar"><a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.home}"></a></li>

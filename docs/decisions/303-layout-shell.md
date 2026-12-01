@@ -20,3 +20,5 @@ The pages got one new shell: a fixed menu on the left from 64rem, a bar at the b
 - **Changed assertions** (the spec asked for them): the build-up page's mark reads "Home" instead of "Overview"
   (`LayoutPagesTest`), and the link to Categories is checked on `/settings` instead of `/` (`CategoriesPagesTest`).
 - Left for later rows: entries for Advances (#156), History clean-up (#311) and Notifications (#318); Settings expanded inside the menu (#353).
+- Without script, Close sets the address to `#content`, so Back reopens the sheet (`#menu`); the sheet cannot lock the page behind it or close on Esc.
+- At 360 px the bar's labels may wrap and the Inbox count sits in the corner of its cell; the sheet rules apply below 64rem only.

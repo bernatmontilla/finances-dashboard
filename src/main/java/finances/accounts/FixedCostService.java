@@ -75,6 +75,44 @@ public class FixedCostService {
         return jdbc.sql("select " + COLUMNS + " from fixed_cost order by id").query(FixedCostService::map).list();
     }
 
+    /** Every stored tick (marked paid) of every fixed cost and month, by fixed cost then month (the CSV export, issue #212). */
+    public List<FixedCostTick> ticks() {
+        return monthRows("fixed_cost_paid", "ticked_at");
+    }
+
+    /** Every stored untick of a matched month, by fixed cost then month (the CSV export, issue #212). */
+    public List<FixedCostTick> unticks() {
+        return monthRows("fixed_cost_unpaid", "unticked_at");
+    }
+
+    /** Every stored skip of a missing charge, by fixed cost then month (the CSV export, issue #212). */
+    public List<FixedCostTick> skips() {
+        return monthRows("fixed_cost_skipped", "skipped_at");
+    }
+
+    /** Every stored link of a fixed cost's month to a transaction, by fixed cost then month (the CSV export, issue #212). */
+    public List<StoredFixedCostMatch> links() {
+        return jdbc.sql("select fixed_cost_id, month, transaction_id, matched_at from fixed_cost_match order by fixed_cost_id, month")
+                .query((rs, row) -> new StoredFixedCostMatch(rs.getLong(1), YearMonth.parse(rs.getString(2)), rs.getLong(3),
+                        Instant.parse(rs.getString(4)))).list();
+    }
+
+    /** Every kept price, by fixed cost then transaction (the CSV export, issue #212). */
+    public List<KeptPrice> keptPrices() {
+        return jdbc.sql("select fixed_cost_id, transaction_id, amount_cents, kept_at from fixed_cost_price_kept "
+                + "order by fixed_cost_id, transaction_id").query((rs, row) -> {
+                    long cents = rs.getLong(3);
+                    Money amount = rs.wasNull() ? null : Money.eur(cents);
+                    return new KeptPrice(rs.getLong(1), rs.getLong(2), amount, Instant.parse(rs.getString(4)));
+                }).list();
+    }
+
+    // The table and column names are constants of this class, never input.
+    private List<FixedCostTick> monthRows(String table, String momentColumn) {
+        return jdbc.sql("select fixed_cost_id, month, " + momentColumn + " from " + table + " order by fixed_cost_id, month")
+                .query((rs, row) -> new FixedCostTick(rs.getLong(1), YearMonth.parse(rs.getString(2)), Instant.parse(rs.getString(3)))).list();
+    }
+
     /** Every fixed cost of a scope as it stands this month, by name: the running ones, then paused, then ended. */
     public List<FixedCostMonth> months(Scope scope) {
         LocalDate today = accounts.today();

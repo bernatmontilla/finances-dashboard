@@ -3,10 +3,17 @@ package finances.backup;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCost;
+import finances.accounts.FixedCostProposalService;
+import finances.accounts.FixedCostRejection;
 import finances.accounts.FixedCostService;
+import finances.accounts.FixedCostTick;
+import finances.accounts.KeptPrice;
 import finances.accounts.Reservation;
 import finances.accounts.ReservationService;
 import finances.accounts.StoredBalance;
+import finances.accounts.StoredFixedCostMatch;
+import finances.accounts.StoredProposal;
+import finances.accounts.StoredProposalCharge;
 import finances.accounts.TransactionFilter;
 import finances.categories.Category;
 import finances.categories.CategoryRule;
@@ -49,10 +56,20 @@ public class DataExport {
     public static final String FIXED_COSTS_ENTRY = "fixed_costs.csv";
     public static final String AFTER_TAX_VALUES_ENTRY = "after_tax_values.csv";
     public static final String AFTER_TAX_RESERVED_ENTRY = "after_tax_reserved.csv";
+    public static final String FIXED_COST_PAID_ENTRY = "fixed_cost_paid.csv";
+    public static final String FIXED_COST_UNPAID_ENTRY = "fixed_cost_unpaid.csv";
+    public static final String FIXED_COST_SKIPPED_ENTRY = "fixed_cost_skipped.csv";
+    public static final String FIXED_COST_MATCHES_ENTRY = "fixed_cost_matches.csv";
+    public static final String FIXED_COST_PRICES_KEPT_ENTRY = "fixed_cost_prices_kept.csv";
+    public static final String FIXED_COST_PROPOSALS_ENTRY = "fixed_cost_proposals.csv";
+    public static final String FIXED_COST_PROPOSAL_CHARGES_ENTRY = "fixed_cost_proposal_charges.csv";
+    public static final String FIXED_COST_REJECTIONS_ENTRY = "fixed_cost_rejections.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
-            RESERVATIONS_ENTRY, FIXED_COSTS_ENTRY, AFTER_TAX_VALUES_ENTRY, AFTER_TAX_RESERVED_ENTRY);
+            RESERVATIONS_ENTRY, FIXED_COSTS_ENTRY, AFTER_TAX_VALUES_ENTRY, AFTER_TAX_RESERVED_ENTRY, FIXED_COST_PAID_ENTRY,
+            FIXED_COST_UNPAID_ENTRY, FIXED_COST_SKIPPED_ENTRY, FIXED_COST_MATCHES_ENTRY, FIXED_COST_PRICES_KEPT_ENTRY,
+            FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -70,18 +87,38 @@ public class DataExport {
             "gross_balance", "gross_balance_cents", "currency", "mismatch");
     public static final List<String> AFTER_TAX_RESERVED_COLUMNS = List.of("value_id", "position", "label", "amount", "amount_cents",
             "currency");
+    public static final List<String> FIXED_COST_PAID_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "ticked_at");
+    public static final List<String> FIXED_COST_UNPAID_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "unticked_at");
+    public static final List<String> FIXED_COST_SKIPPED_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "skipped_at");
+    public static final List<String> FIXED_COST_MATCH_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "transaction_id",
+            "matched_at");
+    public static final List<String> FIXED_COST_PRICE_KEPT_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "transaction_id", "amount",
+            "amount_cents", "currency", "kept_at");
+    public static final List<String> FIXED_COST_PROPOSAL_COLUMNS = List.of("id", "name", "scope", "counterparty", "counterparty_iban",
+            "amount", "amount_cents", "currency", "rhythm", "first_due", "latest_booked", "detected_at");
+    public static final List<String> FIXED_COST_PROPOSAL_CHARGE_COLUMNS = List.of("proposal_id", "transaction_id");
+    public static final List<String> FIXED_COST_REJECTION_COLUMNS = List.of("id", "scope", "name", "counterparty_iban", "amount",
+            "amount_cents", "currency", "rejected_at");
 
     /** The columns of each file, by entry name. */
-    public static final Map<String, List<String>> COLUMNS = Map.of(
-            TRANSACTIONS_ENTRY, TransactionExport.COLUMNS,
-            ACCOUNTS_ENTRY, ACCOUNT_COLUMNS,
-            BALANCES_ENTRY, BALANCE_COLUMNS,
-            CATEGORIES_ENTRY, CATEGORY_COLUMNS,
-            RULES_ENTRY, RULE_COLUMNS,
-            RESERVATIONS_ENTRY, RESERVATION_COLUMNS,
-            FIXED_COSTS_ENTRY, FIXED_COST_COLUMNS,
-            AFTER_TAX_VALUES_ENTRY, AFTER_TAX_VALUE_COLUMNS,
-            AFTER_TAX_RESERVED_ENTRY, AFTER_TAX_RESERVED_COLUMNS);
+    public static final Map<String, List<String>> COLUMNS = Map.ofEntries(
+            Map.entry(TRANSACTIONS_ENTRY, TransactionExport.COLUMNS),
+            Map.entry(ACCOUNTS_ENTRY, ACCOUNT_COLUMNS),
+            Map.entry(BALANCES_ENTRY, BALANCE_COLUMNS),
+            Map.entry(CATEGORIES_ENTRY, CATEGORY_COLUMNS),
+            Map.entry(RULES_ENTRY, RULE_COLUMNS),
+            Map.entry(RESERVATIONS_ENTRY, RESERVATION_COLUMNS),
+            Map.entry(FIXED_COSTS_ENTRY, FIXED_COST_COLUMNS),
+            Map.entry(AFTER_TAX_VALUES_ENTRY, AFTER_TAX_VALUE_COLUMNS),
+            Map.entry(AFTER_TAX_RESERVED_ENTRY, AFTER_TAX_RESERVED_COLUMNS),
+            Map.entry(FIXED_COST_PAID_ENTRY, FIXED_COST_PAID_COLUMNS),
+            Map.entry(FIXED_COST_UNPAID_ENTRY, FIXED_COST_UNPAID_COLUMNS),
+            Map.entry(FIXED_COST_SKIPPED_ENTRY, FIXED_COST_SKIPPED_COLUMNS),
+            Map.entry(FIXED_COST_MATCHES_ENTRY, FIXED_COST_MATCH_COLUMNS),
+            Map.entry(FIXED_COST_PRICES_KEPT_ENTRY, FIXED_COST_PRICE_KEPT_COLUMNS),
+            Map.entry(FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_COLUMNS),
+            Map.entry(FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_PROPOSAL_CHARGE_COLUMNS),
+            Map.entry(FIXED_COST_REJECTIONS_ENTRY, FIXED_COST_REJECTION_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -89,22 +126,25 @@ public class DataExport {
     private static final String EUR = "EUR";
     private static final List<String> NUMERIC_NAMES = List.of("id", "position", "balance_date", "amount", "amount_cents", "entered_at",
             "as_of", "due_date", "closed_at", "created_at", "changed_at", "anchor_date", "anchor_amount", "anchor_cents", "first_due",
-            "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents");
+            "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
+            "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at");
 
     private final AccountService accounts;
     private final CategoryService categories;
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
+    private final FixedCostProposalService proposals;
     private final AfterTaxService afterTax;
     private final TransactionExport transactions;
     private final Clock clock;
 
     public DataExport(AccountService accounts, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
-            AfterTaxService afterTax, TransactionExport transactions, Clock clock) {
+            FixedCostProposalService proposals, AfterTaxService afterTax, TransactionExport transactions, Clock clock) {
         this.accounts = accounts;
         this.categories = categories;
         this.reservations = reservations;
         this.fixedCosts = fixedCosts;
+        this.proposals = proposals;
         this.afterTax = afterTax;
         this.transactions = transactions;
         this.clock = clock;
@@ -200,9 +240,55 @@ public class DataExport {
                 }
             }
         });
+        Map<Long, String> fixedCostNames = new HashMap<>();
+        fixedCosts.all().forEach(cost -> fixedCostNames.put(cost.id(), cost.name()));
+        monthTable(zip, FIXED_COST_PAID_ENTRY, now, fixedCosts.ticks(), fixedCostNames);
+        monthTable(zip, FIXED_COST_UNPAID_ENTRY, now, fixedCosts.unticks(), fixedCostNames);
+        monthTable(zip, FIXED_COST_SKIPPED_ENTRY, now, fixedCosts.skips(), fixedCostNames);
+        table(zip, FIXED_COST_MATCHES_ENTRY, now, csv -> {
+            for (StoredFixedCostMatch m : fixedCosts.links()) {
+                csv.row(List.of(Long.toString(m.fixedCostId()), name(fixedCostNames, m.fixedCostId()), m.month().toString(),
+                        Long.toString(m.transactionId()), moment(m.matchedAt())));
+            }
+        });
+        table(zip, FIXED_COST_PRICES_KEPT_ENTRY, now, csv -> {
+            for (KeptPrice k : fixedCosts.keptPrices()) {
+                csv.row(List.of(Long.toString(k.fixedCostId()), name(fixedCostNames, k.fixedCostId()), Long.toString(k.transactionId()),
+                        k.amount() == null ? "" : k.amount().plain(), k.amount() == null ? "" : Long.toString(k.amount().cents()), EUR,
+                        moment(k.keptAt())));
+            }
+        });
+        table(zip, FIXED_COST_PROPOSALS_ENTRY, now, csv -> {
+            for (StoredProposal p : proposals.storedProposals()) {
+                csv.row(List.of(Long.toString(p.id()), p.name(), p.scope().code(), text(p.counterpartyName()), text(p.counterpartyIban()),
+                        p.amount().plain(), Long.toString(p.amount().cents()), p.amount().currency(), p.rhythm().code(),
+                        p.firstDue().toString(), p.latestBooked().toString(), moment(p.detectedAt())));
+            }
+        });
+        table(zip, FIXED_COST_PROPOSAL_CHARGES_ENTRY, now, csv -> {
+            for (StoredProposalCharge c : proposals.storedCharges()) {
+                csv.row(List.of(Long.toString(c.proposalId()), Long.toString(c.transactionId())));
+            }
+        });
+        table(zip, FIXED_COST_REJECTIONS_ENTRY, now, csv -> {
+            for (FixedCostRejection r : proposals.rejections().stream().sorted(Comparator.comparingLong(FixedCostRejection::id)).toList()) {
+                csv.row(List.of(Long.toString(r.id()), r.scope().code(), r.name(), text(r.counterpartyIban()), r.amount().plain(),
+                        Long.toString(r.amount().cents()), r.amount().currency(), moment(r.rejectedAt())));
+            }
+        });
 
         zip.finish();
         zip.flush();
+    }
+
+    /** A file of the owner's answers about a month of a fixed cost: the fixed cost, its name, the month and when. */
+    private void monthTable(ZipOutputStream zip, String entry, FileTime now, List<FixedCostTick> ticks, Map<Long, String> fixedCostNames)
+            throws IOException {
+        table(zip, entry, now, csv -> {
+            for (FixedCostTick t : ticks) {
+                csv.row(List.of(Long.toString(t.fixedCostId()), name(fixedCostNames, t.fixedCostId()), t.month().toString(), moment(t.at())));
+            }
+        });
     }
 
     // ----- one file

@@ -236,7 +236,9 @@ class SettingsBackupPagesTest {
             }
         }
         assertThat(names).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
-                "reservations.csv", "fixed_costs.csv", "after_tax_values.csv", "after_tax_reserved.csv");
+                "reservations.csv", "fixed_costs.csv", "after_tax_values.csv", "after_tax_reserved.csv", "fixed_cost_paid.csv",
+                "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
+                "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv");
         assertThat(Files.exists(scratch) ? listNames(scratch) : List.<String>of()).as("no new file in the scratch folder").isEqualTo(before);
     }
 

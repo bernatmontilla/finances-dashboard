@@ -86,6 +86,26 @@ class FixedCostServiceTest {
     }
 
     @Test
+    void theStoredAnswersAreReadWholeByFixedCostThenMonthWithTheirMoments() {
+        var gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        var rent = fixedCosts.create("Example Landlord rent", Scope.PRIVATE, Money.eur(90000), Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2027-01', '2026-12-01T08:00:00Z')").param(gym.id()).update();
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-09', '2026-12-02T08:00:00Z')").param(gym.id()).update();
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-12', '2026-12-03T08:00:00Z')").param(rent.id()).update();
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-10', '2026-12-04T08:00:00Z')").param(gym.id()).update();
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-11', '2026-12-05T08:00:00Z')").param(gym.id()).update();
+
+        assertThat(fixedCosts.ticks()).containsExactly(
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2026, 9), java.time.Instant.parse("2026-12-02T08:00:00Z")),
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2027, 1), java.time.Instant.parse("2026-12-01T08:00:00Z")),
+                new FixedCostTick(rent.id(), java.time.YearMonth.of(2026, 12), java.time.Instant.parse("2026-12-03T08:00:00Z")));
+        assertThat(fixedCosts.unticks()).containsExactly(
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2026, 10), java.time.Instant.parse("2026-12-04T08:00:00Z")));
+        assertThat(fixedCosts.skips()).containsExactly(
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2026, 11), java.time.Instant.parse("2026-12-05T08:00:00Z")));
+    }
+
+    @Test
     void createsAFixedCostTrimsTheNameAndKeepsTheOptionalPartsEmpty() {
         FixedCost created = fixedCosts.create("  Example Telecom  ", Scope.PRIVATE, eur("12,34"), Rhythm.MONTHLY, date("2026-06-03"), " ", "", null);
 

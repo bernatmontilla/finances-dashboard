@@ -133,6 +133,23 @@ public class FixedCostProposalService {
         return accounts.find(usable.get(0)).filter(account -> !account.archived()).map(Account::id);
     }
 
+    /** Every stored proposal, also one that a fixed cost or a rejection now hides, in {@code id} order (the CSV export, issue #212). */
+    public List<StoredProposal> storedProposals() {
+        return jdbc.sql("""
+                select id, scope, name, counterparty_name, counterparty_iban, amount_cents, rhythm, first_due, latest_booked, detected_at
+                from fixed_cost_proposal order by id""").query((rs, row) -> new StoredProposal(rs.getLong("id"),
+                        Scope.parse(rs.getString("scope")), rs.getString("name"), rs.getString("counterparty_name"),
+                        rs.getString("counterparty_iban"), Money.eur(rs.getLong("amount_cents")), Rhythm.parse(rs.getString("rhythm")),
+                        LocalDate.parse(rs.getString("first_due")), LocalDate.parse(rs.getString("latest_booked")),
+                        Instant.parse(rs.getString("detected_at")))).list();
+    }
+
+    /** Every stored charge of every stored proposal, by proposal then transaction (the CSV export, issue #212). */
+    public List<StoredProposalCharge> storedCharges() {
+        return jdbc.sql("select proposal_id, transaction_id from fixed_cost_proposal_charge order by proposal_id, transaction_id")
+                .query((rs, row) -> new StoredProposalCharge(rs.getLong(1), rs.getLong(2))).list();
+    }
+
     public List<FixedCostRejection> rejections() {
         return jdbc.sql("select id, scope, name, counterparty_iban, name_key, amount_cents, rejected_at from fixed_cost_rejection "
                 + "order by name collate nocase, id").query(FixedCostProposalService::mapRejection).list();

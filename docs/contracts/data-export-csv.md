@@ -19,10 +19,13 @@ next to this one.
 - Named `finances-export-<yyyy-MM-dd>.zip`.
 - Exactly these entries, in this order: `transactions.csv`, `accounts.csv`, `balances.csv`,
   `categories.csv`, `rules.csv`, `reservations.csv`, `fixed_costs.csv`, `after_tax_values.csv`,
-  `after_tax_reserved.csv`. A file with no rows is still there, holding the header line only.
+  `after_tax_reserved.csv`, `fixed_cost_paid.csv`, `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`,
+  `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
+  `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
-  `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`.
+  `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
+  cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv`.
 
 ## Every file
 
@@ -36,7 +39,12 @@ next to this one.
 - Amounts are euros as a decimal with a point and two decimals (`-1234.56`), next to the exact whole
   cents. The currency is always `EUR`. Dates are ISO `yyyy-MM-dd`. A moment is UTC, as
   `2026-10-10T08:00:00Z`. A yes/no flag is `yes` or `no`. A missing value is an empty field.
-- Rows are ordered by `id`, oldest first, except `rules.csv` (by `position`).
+- Rows are ordered by `id`, oldest first, except `rules.csv` (by `position`) and the files with no
+  `id`, which are ordered by their key: `fixed_cost_id` then `month` (`fixed_cost_paid.csv`,
+  `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`, `fixed_cost_matches.csv`), `fixed_cost_id` then
+  `transaction_id` (`fixed_cost_prices_kept.csv`), `proposal_id` then `transaction_id`
+  (`fixed_cost_proposal_charges.csv`). `after_tax_reserved.csv` keeps the source's order.
+- A `month` is `yyyy-MM`, as stored.
 
 ## transactions.csv
 
@@ -183,3 +191,108 @@ What the source held back, one row per line, in the order the source sent them.
 | `amount` | decimal euros |
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
+
+## fixed_cost_paid.csv
+
+The months the owner ticked as paid, one row per fixed cost and month. A month that counts as paid
+because a transaction was matched to it has no row here (see `fixed_cost_matches.csv`).
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month that was ticked |
+| `ticked_at` | when it was ticked (UTC) |
+
+## fixed_cost_unpaid.csv
+
+The months the owner unticked although a transaction was matched to them.
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month that was unticked |
+| `unticked_at` | when it was unticked (UTC) |
+
+## fixed_cost_skipped.csv
+
+The months in which the owner said a missing charge is not coming.
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month that was skipped |
+| `skipped_at` | when it was skipped (UTC) |
+
+## fixed_cost_matches.csv
+
+The booked transaction the app matched to a month of a fixed cost.
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month of the expected charge |
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `matched_at` | when it was matched (UTC) |
+
+## fixed_cost_prices_kept.csv
+
+The charges whose price the owner accepted as it was ("keep the amount").
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `transaction_id` | the charge, in `transactions.csv` |
+| `amount` | the price that was kept, decimal euros; empty when it was not stored |
+| `amount_cents` | the same in whole cents; empty when it was not stored |
+| `currency` | `EUR` |
+| `kept_at` | when it was kept (UTC) |
+
+## fixed_cost_proposals.csv
+
+Every stored proposal of a fixed cost, also one that is hidden now because a fixed cost or a
+rejection covers it. A proposal is detected from the transactions and replaced when detection runs
+again; `detected_at` says when it was stored.
+
+| Column | Content |
+|---|---|
+| `id` | the proposal's number |
+| `name` | the name it was given |
+| `scope` | `private` or `business` |
+| `counterparty` | who was paid; may be empty |
+| `counterparty_iban` | the IBAN of who was paid; may be empty |
+| `amount` | the amount of the newest charge, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
+| `first_due` | the booking date of the newest charge; sets the day |
+| `latest_booked` | the booking date of the newest charge |
+| `detected_at` | when the proposal was stored (UTC) |
+
+## fixed_cost_proposal_charges.csv
+
+The charges each proposal rests on.
+
+| Column | Content |
+|---|---|
+| `proposal_id` | the proposal |
+| `transaction_id` | the charge, in `transactions.csv` |
+
+## fixed_cost_rejections.csv
+
+What the owner said is not a fixed cost ("not a fixed cost").
+
+| Column | Content |
+|---|---|
+| `id` | the rejection's number |
+| `scope` | `private` or `business` |
+| `name` | the name of the proposal that was rejected |
+| `counterparty_iban` | its IBAN; may be empty |
+| `amount` | its amount, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rejected_at` | when it was rejected (UTC) |

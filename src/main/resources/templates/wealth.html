@@ -69,6 +69,56 @@
         </ul>
       </section>
 
+      <section id="wealth-investments" th:if="${page.hasInvestments()}">
+        <h2 th:text="#{wealth.investments}"></h2>
+        <p th:if="${page.investments.gain.shown()}">
+          <strong class="amount" th:classappend="${page.investments.gain.negative} ? 'negative'" th:text="${page.investments.gain.amount}"></strong>
+        </p>
+        <p th:if="${page.investments.gain.shown() and page.investments.gain.negative}" class="muted" th:text="#{wealth.investments.loss}"></p>
+        <p th:unless="${page.investments.gain.shown()}" class="headline-hidden" th:text="#{${page.investments.gain.hiddenKey}}"></p>
+        <p th:if="${page.investments.partial()}" class="muted wealth-investments-partial" th:text="#{wealth.investments.partial(${page.investments.counted}, ${page.investments.accounts})}"></p>
+        <ul th:if="${page.investments.gain.shown() and (page.investments.hasPutIn() or page.investments.hasPercent())}" class="list rows">
+          <li th:if="${page.investments.hasPutIn()}">
+            <span class="row-name" th:text="#{wealth.investments.putIn}"></span>
+            <span class="row-amount"><strong class="amount" th:text="${page.investments.putIn}"></strong></span>
+          </li>
+          <li th:if="${page.investments.hasPercent()}">
+            <span class="row-name" th:text="#{wealth.investments.percent}"></span>
+            <span class="row-amount"><strong class="amount" th:text="${page.investments.percent}"></strong></span>
+          </li>
+        </ul>
+        <div th:if="${page.investments.hasLeftOut()}" class="wealth-investments-left-out">
+          <p class="muted" th:text="#{wealth.investments.leftOut}"></p>
+          <ul class="list rows">
+            <li th:each="left : ${page.investments.leftOut}">
+              <span class="row-name" th:text="${left.name}"></span>
+              <span class="row-detail muted" th:text="#{${left.reasonKey}}"></span>
+            </li>
+          </ul>
+        </div>
+        <div class="muted wealth-age">
+          <details th:if="${page.investments.hasOldest()}" class="age muted" th:title="#{balance.asOf(${page.investments.oldest.date})}">
+            <summary><span th:text="#{wealth.investments.age.label}"></span> <span th:text="#{${page.investments.oldest.ageKey}(${page.investments.oldest.ageArg})}"></span></summary>
+            <span th:text="#{wealth.investments.age.values}"></span>
+            <span th:text="#{balance.asOf(${page.investments.oldest.date})}"></span>
+          </details>
+          <details th:if="${page.investments.hasStale()}" class="stale wealth-stale">
+            <summary th:text="#{stale.mark}"></summary>
+            <div>
+              <p th:text="#{wealth.investments.stale.intro}"></p>
+              <ul class="stale-parts">
+                <li th:each="row : ${page.investments.staleRows}">
+                  <strong th:text="${row.name}"></strong>
+                  <span th:if="${!row.stale.hasDetail()}" th:text="#{${row.stale.key}(${row.stale.arg})}"></span>
+                  <span th:if="${row.stale.hasDetail()}" th:text="#{${row.stale.key}(#{${row.stale.detailKey}})}"></span>
+                </li>
+              </ul>
+            </div>
+          </details>
+        </div>
+        <p class="muted" th:text="#{wealth.investments.since}"></p>
+      </section>
+
       <section id="wealth-scopes">
         <h2 th:text="#{wealth.byScope}"></h2>
         <p class="muted" th:text="#{wealth.byScope.intro}"></p>

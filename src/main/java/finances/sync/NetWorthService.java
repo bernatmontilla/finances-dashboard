@@ -4,10 +4,14 @@ import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.AccountSummary;
 import finances.accounts.BalanceEntry;
+import finances.accounts.InvestmentFlow;
+import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.Source;
 import finances.money.BalanceSeries;
 import finances.money.Freshness;
+import finances.money.InvestmentResult;
+import finances.money.InvestmentTotal;
 import finances.money.Money;
 import finances.money.NetWorth;
 import java.time.LocalDate;
@@ -31,10 +35,12 @@ public class NetWorthService {
 
     private final AccountService accounts;
     private final FreshnessService freshness;
+    private final InvestmentService investments;
 
-    NetWorthService(AccountService accounts, FreshnessService freshness) {
+    NetWorthService(AccountService accounts, FreshnessService freshness, InvestmentService investments) {
         this.accounts = accounts;
         this.freshness = freshness;
+        this.investments = investments;
     }
 
     /** One counted account with its newest balance ({@code balance} and {@code date} are null while it has none) and why it is stale. */
@@ -49,8 +55,8 @@ public class NetWorthService {
         }
     }
 
-    /** What the wealth page shows: the counted accounts, today's figures and the history. */
-    public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history) {
+    /** What the wealth page shows: the counted accounts, today's figures, the history and the total gain or loss of the investment accounts. */
+    public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments) {
 
         /** The oldest balance date of the counted accounts, empty when none has a balance. */
         public Optional<LocalDate> oldest() {
@@ -84,6 +90,21 @@ public class NetWorthService {
                     .map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
             series.add(new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account()))));
         }
-        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series));
+        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines));
+    }
+
+    /** The total gain or loss (issue #281): each counted investment account's own {@link InvestmentResult}, added up by {@link InvestmentTotal}. */
+    private InvestmentTotal.Outcome investmentTotal(List<Line> lines) {
+        List<InvestmentTotal.Item> items = new ArrayList<>();
+        for (Line line : lines) {
+            if (line.account().kind() != Kind.INVESTMENT) {
+                continue;
+            }
+            List<InvestmentResult.Flow> flows = investments.flows(line.account().id()).stream()
+                    .map((InvestmentFlow flow) -> new InvestmentResult.Flow(flow.date(), flow.amount().cents())).toList();
+            InvestmentResult result = InvestmentResult.of(flows, line.hasBalance() ? new InvestmentResult.Value(line.date(), line.balance().cents()) : null);
+            items.add(new InvestmentTotal.Item(line.account().id(), line.account().name(), line.hasBalance(), result));
+        }
+        return InvestmentTotal.of(items);
     }
 }

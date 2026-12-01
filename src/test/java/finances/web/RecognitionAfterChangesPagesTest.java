@@ -88,8 +88,19 @@ class RecognitionAfterChangesPagesTest {
     @MockitoSpyBean
     TransferService transfers;
 
+    /** The thread that looks at the data once at start-up (it recognises transfers too) must be done before a test sets its rows up. */
+    private static void awaitTheStartUpPass() throws InterruptedException {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if ("categorise-transactions".equals(thread.getName())) {
+                thread.join(30_000);
+                assertThat(thread.isAlive()).as("the start-up pass has finished").isFalse();
+            }
+        }
+    }
+
     @BeforeEach
-    void emptyTheData() {
+    void emptyTheData() throws InterruptedException {
+        awaitTheStartUpPass();
         reset(transfers);
         jdbc.sql("delete from transfer_choice").update();
         jdbc.sql("delete from transfer_rejection").update();

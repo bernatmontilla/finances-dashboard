@@ -125,4 +125,44 @@ class AccountViewsTest {
         assertThat(old.ageDays()).isEqualTo(3);
         assertThat(old.date()).isEqualTo("2026-11-23");
     }
+
+    @Test
+    void theBadgeShowsTheAgeInAWordOrTwo() {
+        BalanceEntry old = new BalanceEntry(1, 1, Money.eur(123456), TODAY.minusDays(3), FETCHED);
+
+        AccountViews.BalanceView shown = AccountViews.balance(old, TODAY);
+
+        assertThat(shown.shortAge()).isEqualTo(new ShortAge("age.short.days", 3));
+    }
+
+    @Test
+    void aBankTimeOfTodayIsTodayInTheBadgeAndKeepsItsTimeInTheLongPhrase() {
+        Instant morning = Instant.parse("2026-11-26T07:10:00Z");
+        AccountViews.BalanceView shown = view(new BankBalanceInfo(Money.eur(123456), TODAY, "CLBD", morning, AsOfBasis.BANK_TIME));
+
+        assertThat(shown.shortAge()).isEqualTo(new ShortAge("age.short.today", 0));
+        assertThat(shown.ageKey()).isEqualTo("age.todayAt");
+        assertThat(shown.ageArg()).isEqualTo("07:10");
+    }
+
+    @Test
+    void aDeliveryHasTheSameBadgeAndNoNoteAboutItsAge() {
+        AccountViews.DeliveryView delivery = AccountViews.delivery(Instant.parse("2026-11-25T08:00:00Z"), ZoneOffset.UTC, TODAY);
+
+        assertThat(delivery.shortAge()).isEqualTo(new ShortAge("age.short.yesterday", 1));
+        assertThat(delivery.ageArg()).isEqualTo(1L);
+        assertThat(delivery.hasAgeNote()).isFalse();
+    }
+
+    @Test
+    void theAgeOfThePrivateExpensesListCountsDaysForTheBadge() {
+        ZoneOffset utc = ZoneOffset.UTC;
+
+        assertThat(PrivateExpensesViews.age(Instant.parse("2026-11-26T06:00:00Z"), TODAY, utc).ageDays()).isZero();
+        assertThat(PrivateExpensesViews.age(Instant.parse("2026-11-25T06:00:00Z"), TODAY, utc).ageDays()).isEqualTo(1);
+        PrivateExpensesViews.AgeView old = PrivateExpensesViews.age(Instant.parse("2026-11-16T06:00:00Z"), TODAY, utc);
+        assertThat(old.ageDays()).isEqualTo(10);
+        assertThat(old.shortAge()).isEqualTo(new ShortAge("age.short.days", 10));
+        assertThat(old.hasAgeNote()).isFalse();
+    }
 }

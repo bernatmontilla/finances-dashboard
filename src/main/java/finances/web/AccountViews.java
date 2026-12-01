@@ -56,6 +56,11 @@ final class AccountViews {
             this(amount, date, ageKey, ageDays, noteKey, noteArg, ageDays);
         }
 
+        /** The age as the badge shows it ("today", "3 d", "2 w"); the long phrase stays in the part that opens. */
+        public ShortAge shortAge() {
+            return ShortAge.of(ageDays);
+        }
+
         public boolean hasNote() {
             return noteKey != null;
         }
@@ -83,6 +88,20 @@ final class AccountViews {
 
     /** When an account's transactions were last delivered, as a day and its age (hard rule 9). */
     record DeliveryView(String date, String ageKey, long ageDays) {
+
+        public ShortAge shortAge() {
+            return ShortAge.of(ageDays);
+        }
+
+        /** The argument of the long age phrase: the number of days. */
+        public Object ageArg() {
+            return ageDays;
+        }
+
+        /** A delivery has no note about where its age comes from. */
+        public boolean hasAgeNote() {
+            return false;
+        }
     }
 
     record AccountRow(long id, String name, String scopeKey, String kindKey, String iban, boolean debt,

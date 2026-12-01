@@ -26,11 +26,10 @@
           <strong th:if="${page.hasUnknown()}" th:text="${page.unknownNames()}"></strong>
         </p>
         <div class="muted wealth-age">
-          <details th:if="${page.hasOldest()}" class="age muted" th:title="#{balance.asOf(${page.oldest.date})}">
-            <summary><span th:text="#{wealth.age.label}"></span> <span th:text="#{${page.oldest.ageKey}(${page.oldest.ageArg})}"></span></summary>
-            <span th:text="#{wealth.age.balances}"></span>
-            <span th:text="#{balance.asOf(${page.oldest.date})}"></span>
-          </details>
+          <div th:if="${page.hasOldest()}" class="age-line">
+            <span th:text="#{wealth.age.label}"></span>
+            <th:block th:replace="~{fragments :: ageBadge(${page.oldest}, 'balance.asOf', 'wealth.age.balances', null)}"></th:block>
+          </div>
           <details th:if="${page.hasStale()}" class="stale wealth-stale">
             <summary th:text="#{stale.mark}"></summary>
             <div>
@@ -69,11 +68,10 @@
           </li>
         </ul>
         <div class="muted wealth-age">
-          <details th:if="${page.debts.hasOldest()}" class="age muted" th:title="#{balance.asOf(${page.debts.oldest.date})}">
-            <summary><span th:text="#{wealth.debts.age.label}"></span> <span th:text="#{${page.debts.oldest.ageKey}(${page.debts.oldest.ageArg})}"></span></summary>
-            <span th:text="#{wealth.debts.age.balances}"></span>
-            <span th:text="#{balance.asOf(${page.debts.oldest.date})}"></span>
-          </details>
+          <div th:if="${page.debts.hasOldest()}" class="age-line">
+            <span th:text="#{wealth.debts.age.label}"></span>
+            <th:block th:replace="~{fragments :: ageBadge(${page.debts.oldest}, 'balance.asOf', 'wealth.debts.age.balances', null)}"></th:block>
+          </div>
           <details th:if="${page.debts.hasStale()}" class="stale wealth-stale">
             <summary th:text="#{stale.mark}"></summary>
             <div>
@@ -173,11 +171,10 @@
           </ul>
         </div>
         <div class="muted wealth-age">
-          <details th:if="${page.investments.hasOldest()}" class="age muted" th:title="#{balance.asOf(${page.investments.oldest.date})}">
-            <summary><span th:text="#{wealth.investments.age.label}"></span> <span th:text="#{${page.investments.oldest.ageKey}(${page.investments.oldest.ageArg})}"></span></summary>
-            <span th:text="#{wealth.investments.age.values}"></span>
-            <span th:text="#{balance.asOf(${page.investments.oldest.date})}"></span>
-          </details>
+          <div th:if="${page.investments.hasOldest()}" class="age-line">
+            <span th:text="#{wealth.investments.age.label}"></span>
+            <th:block th:replace="~{fragments :: ageBadge(${page.investments.oldest}, 'balance.asOf', 'wealth.investments.age.values', null)}"></th:block>
+          </div>
           <details th:if="${page.investments.hasStale()}" class="stale wealth-stale">
             <summary th:text="#{stale.mark}"></summary>
             <div>

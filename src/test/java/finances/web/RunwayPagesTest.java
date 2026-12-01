@@ -289,7 +289,7 @@ class RunwayPagesTest {
         String wealth = get("/wealth").body();
 
         assertThat(wealth).contains("Runway: 8.1 months (estimate)");
-        assertThat(wealth.substring(wealth.indexOf("id=\"wealth-runway\""))).contains("Stale").contains("400 days ago");
+        assertThat(lineOf(wealth)).contains("Stale").contains("400 days ago");
 
         emptyDatabase();
         long old = everyday(100_000, today().minusDays(400));
@@ -297,7 +297,7 @@ class RunwayPagesTest {
         spendEveryMonth(old, 123_456);
 
         String other = get("/wealth").body();
-        assertThat(other.substring(other.indexOf("id=\"wealth-runway\""))).contains("Stale");
+        assertThat(lineOf(other)).contains("Stale");
     }
 
     @Test
@@ -325,6 +325,11 @@ class RunwayPagesTest {
 
         assertThat(totalOf(wealth)).as("net worth section is byte-identical").isEqualTo(before);
         assertThat(rowCounts()).isEqualTo(counts);
+    }
+
+    private static String lineOf(String wealth) {
+        int start = wealth.indexOf("id=\"wealth-runway\"");
+        return wealth.substring(start, wealth.indexOf("id=\"wealth-history\"", start));
     }
 
     private static String totalOf(String wealth) {

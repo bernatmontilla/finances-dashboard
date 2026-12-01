@@ -22,12 +22,66 @@
     <a th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a>
     <a th:href="@{/monthly-review}" th:attr="aria-current=${current == 'monthlyReview'} ? 'page'" th:text="#{nav.monthlyReview}"></a>
     <a th:href="@{/yearly-review}" th:attr="aria-current=${current == 'yearlyReview'} ? 'page'" th:text="#{nav.yearlyReview}"></a>
+    <a th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a>
     <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
     <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
     <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
     <a th:href="@{/forecast}" th:attr="aria-current=${current == 'forecast'} ? 'page'" th:text="#{nav.forecast}"></a>
     <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
   </nav>
+
+  <!--
+    The savings goals of one account (issue #126): the balance with its age and the stale mark, what is assigned and what is not (or by how much the
+    goals are under water), then the open goals and the reached ones. `showName` adds the account's name as a link (the goals page).
+  -->
+  <section th:fragment="goalBlock(block, showName)" class="goal-block">
+    <h2 th:if="${showName}"><a th:href="@{/accounts/{id}(id=${block.accountId})}" th:text="${block.name}"></a></h2>
+    <p th:if="${block.hasBalance()}">
+      <strong class="amount" th:text="#{goals.account.balance(${block.balance})}"></strong>
+      <span class="muted" th:text="#{goals.progressAsOf(${block.balanceDate})}"></span>
+      <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
+    </p>
+    <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
+    <p th:if="${block.hasGoals()}" class="muted" th:text="#{goals.account.assigned(${block.assigned})}"></p>
+    <p th:if="${block.hasUnassigned()}" th:text="#{goals.account.unassigned(${block.unassigned})}"></p>
+    <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+    <ul class="list" th:unless="${block.open.empty}">
+      <li th:each="row : ${block.open}">
+        <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+        <a th:href="@{/goals/{id}/edit(id=${row.id})}" th:text="#{goals.edit}"></a>
+      </li>
+    </ul>
+    <th:block th:unless="${block.reached.empty}">
+      <h3 th:text="#{goals.history}"></h3>
+      <ul class="list">
+        <li th:each="row : ${block.reached}">
+          <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+          <a th:href="@{/goals/{id}/edit(id=${row.id})}" th:text="#{goals.edit}"></a>
+        </li>
+      </ul>
+    </th:block>
+  </section>
+
+  <!-- One goal (issue #126). The marks are words and a sign, never colour alone. -->
+  <span th:fragment="goalRow(row)" class="goal-row">
+    <strong th:text="${row.name}"></strong>
+    <span class="muted" th:text="#{goals.target(${row.target})}"></span>
+    <span class="muted" th:if="${row.hasShare()}" th:text="#{goals.share(${row.share})}"></span>
+    <span class="muted" th:unless="${row.hasShare()}" th:text="#{goals.share.whole}"></span>
+    <span class="muted" th:if="${row.hasTargetDate()}" th:text="#{goals.targetDate(${row.targetDate})}"></span>
+    <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
+    <strong th:if="${row.reached()}" th:text="#{goals.reachedOn(${row.reachedOn})}"></strong>
+    <strong th:if="${row.underWater}" class="goal-mark" th:text="#{goals.underWater}"></strong>
+    <strong th:if="${row.pastDate}" class="goal-mark" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
+    <th:block th:if="${!row.reached()}">
+      <span class="amount" th:if="${row.hasProgress()}" th:text="#{goals.progress(${row.progress}, ${row.target})}"></span>
+      <span class="muted" th:if="${row.hasPercent()}" th:text="#{goals.percent(${row.percent})}"></span>
+      <strong th:if="${row.targetMet}" th:text="#{goals.targetMet}"></strong>
+      <span th:if="${row.hasProgress() and !row.targetMet}" th:text="#{goals.stillNeeded(${row.stillNeeded})}"></span>
+      <span th:if="${row.hasMonthly()}" th:text="#{goals.monthly(${row.monthly}, ${row.targetDate})}"></span>
+      <span class="muted" th:if="${!row.hasTargetDate() and !row.paused()}" th:text="#{goals.noDate}"></span>
+    </th:block>
+  </span>
 
   <footer th:fragment="footer" class="footer">
     <p th:if="${version != null}" class="muted" th:text="#{overview.version(${version})}"></p>

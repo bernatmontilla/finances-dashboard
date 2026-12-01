@@ -13,6 +13,8 @@ import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
+import finances.accounts.SavingsGoal;
+import finances.accounts.SavingsGoalService;
 import finances.accounts.KeptPrice;
 import finances.accounts.Reservation;
 import finances.accounts.ReservationService;
@@ -93,6 +95,7 @@ public class DataExport {
     public static final String CATEGORY_CHOICES_ENTRY = "category_choices.csv";
     public static final String REVIEW_SKIPS_ENTRY = "review_skips.csv";
     public static final String INVESTMENT_FLOWS_ENTRY = "investment_flows.csv";
+    public static final String SAVINGS_GOALS_ENTRY = "savings_goals.csv";
     public static final String DEBTS_ENTRY = "debts.csv";
     public static final String DEBT_TERMS_ENTRY = "debt_terms.csv";
 
@@ -102,7 +105,7 @@ public class DataExport {
             FIXED_COST_UNPAID_ENTRY, FIXED_COST_SKIPPED_ENTRY, FIXED_COST_MATCHES_ENTRY, FIXED_COST_PRICES_KEPT_ENTRY,
             FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
-            SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY);
+            SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -148,6 +151,8 @@ public class DataExport {
     public static final List<String> REVIEW_SKIP_COLUMNS = List.of("transaction_id", "set_at");
     public static final List<String> INVESTMENT_FLOW_COLUMNS = List.of("id", "account_id", "account", "flow_date", "direction", "amount",
             "amount_cents", "currency", "entered_at");
+    public static final List<String> SAVINGS_GOAL_COLUMNS = List.of("id", "account_id", "account", "name", "target", "target_cents", "currency",
+            "target_date", "share", "share_cents", "status", "created_at", "changed_at");
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
@@ -182,6 +187,7 @@ public class DataExport {
             Map.entry(CATEGORY_CHOICES_ENTRY, CATEGORY_CHOICE_COLUMNS),
             Map.entry(REVIEW_SKIPS_ENTRY, REVIEW_SKIP_COLUMNS),
             Map.entry(INVESTMENT_FLOWS_ENTRY, INVESTMENT_FLOW_COLUMNS),
+            Map.entry(SAVINGS_GOALS_ENTRY, SAVINGS_GOAL_COLUMNS),
             Map.entry(DEBTS_ENTRY, DEBT_COLUMNS),
             Map.entry(DEBT_TERMS_ENTRY, DEBT_TERMS_COLUMNS));
 
@@ -193,10 +199,12 @@ public class DataExport {
             "as_of", "due_date", "closed_at", "created_at", "changed_at", "anchor_date", "anchor_amount", "anchor_cents", "first_due",
             "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
             "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at", "from_month", "limit", "limit_cents", "set_at",
-            "chosen_at", "flow_date", "applies_from", "rate_percent", "rate_thousandths", "monthly_amount", "monthly_amount_cents");
+            "chosen_at", "flow_date", "target", "target_cents", "target_date", "share", "share_cents", "applies_from", "rate_percent",
+            "rate_thousandths", "monthly_amount", "monthly_amount_cents");
 
     private final AccountService accounts;
     private final InvestmentService investments;
+    private final SavingsGoalService savingsGoals;
     private final DebtService debts;
     private final CategoryService categories;
     private final ReservationService reservations;
@@ -209,11 +217,12 @@ public class DataExport {
     private final TransactionExport transactions;
     private final Clock clock;
 
-    public DataExport(AccountService accounts, InvestmentService investments, DebtService debts, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
+    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
             TransferService transfers, TransactionExport transactions, Clock clock) {
         this.accounts = accounts;
         this.investments = investments;
+        this.savingsGoals = savingsGoals;
         this.debts = debts;
         this.categories = categories;
         this.reservations = reservations;
@@ -426,6 +435,25 @@ public class DataExport {
                     csv.row(List.of(Long.toString(f.id()), Long.toString(f.accountId()), name(accountNames, f.accountId()), f.date().toString(),
                             f.direction().code(), f.amount().plain(), Long.toString(f.amount().cents()), f.amount().currency(),
                             f.enteredAt().toString()));
+                }
+                csv.flush();
+                if (batch.size() < BATCH) {
+                    break;
+                }
+                after = batch.get(batch.size() - 1).id();
+            }
+        });
+
+        table(zip, SAVINGS_GOALS_ENTRY, now, csv -> {
+            Long after = null;
+            while (true) {
+                List<SavingsGoal> batch = savingsGoals.batch(after, BATCH);
+                for (SavingsGoal g : batch) {
+                    csv.row(List.of(Long.toString(g.id()), Long.toString(g.accountId()), name(accountNames, g.accountId()), g.name(),
+                            g.target().plain(), Long.toString(g.target().cents()), g.target().currency(),
+                            g.targetDate() == null ? "" : g.targetDate().toString(), g.share() == null ? "" : g.share().plain(),
+                            g.share() == null ? "" : Long.toString(g.share().cents()), g.status().code(), g.createdAt().toString(),
+                            g.changedAt() == null ? "" : g.changedAt().toString()));
                 }
                 csv.flush();
                 if (batch.size() < BATCH) {

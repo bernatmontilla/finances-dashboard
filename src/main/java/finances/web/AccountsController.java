@@ -12,6 +12,7 @@ import finances.accounts.InvestmentException;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
+import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.Transaction;
@@ -63,11 +64,13 @@ class AccountsController {
     private final CategoryService categories;
     private final TransferService transfers;
     private final InvestmentService investments;
+    private final SavingsGoalService savingsGoals;
     private final DebtService debts;
 
-    AccountsController(AccountService accounts, InvestmentService investments, DebtService debts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
+    AccountsController(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
             CategoryService categories, TransferService transfers) {
         this.investments = investments;
+        this.savingsGoals = savingsGoals;
         this.debts = debts;
         this.categories = categories;
         this.transfers = transfers;
@@ -400,8 +403,13 @@ class AccountsController {
             model.addAttribute("hasDebtKind", debts.kind(account.id()).isPresent());
         }
         // The newest balance is the current figure; the older ones are history and are never marked.
-        model.addAttribute("stale", account.archived() ? null
-                : AccountViews.stale(freshness.standing(account, entries.isEmpty() ? null : entries.getFirst()).orElse(null)));
+        var staleView = account.archived() ? null
+                : AccountViews.stale(freshness.standing(account, entries.isEmpty() ? null : entries.getFirst()).orElse(null));
+        model.addAttribute("stale", staleView);
+        // The goals of a savings or investment account (issue #126): their progress is this balance, so it carries the same age and stale mark.
+        if ((account.kind() == Kind.SAVINGS || account.kind() == Kind.INVESTMENT) && account.source() != Source.BOOKKEEPING) {
+            model.addAttribute("goals", GoalViews.block(savingsGoals.ofAccount(account), staleView, accounts.zone()));
+        }
         model.addAttribute("bank", account.source() != Source.BANK ? null : bank.consentOfAccount(account.id())
                 .map(consent -> BankViews.account(consent, accounts.latestBankBalance(account.id()).orElse(null),
                         bank.lastRun(account.id()).orElse(null), transactions.zone()))

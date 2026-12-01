@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `debts.csv`, `debt_terms.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -462,6 +462,29 @@ in of an account is the sum of its rows. Ordered by `id`.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `entered_at` | when it was typed in (UTC) |
+
+## savings_goals.csv
+
+The savings goals the owner entered by hand on savings and investment accounts (issue #126), one row per
+goal, as stored. Progress, what is still needed and the monthly amount are worked out when read, from the
+account's newest balance and today, so they are not in this file. A reached goal is a row with
+`status` `reached`. Ordered by `id`.
+
+| Column | Content |
+|---|---|
+| `id` | the goal's number |
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `name` | the goal's name (text) |
+| `target` | decimal euros |
+| `target_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `target_date` | the day the goal is meant to be reached; empty when there is none |
+| `share` | decimal euros of the account's balance set aside for the goal; empty when the goal takes the whole balance |
+| `share_cents` | the same in whole cents; empty with no share |
+| `status` | `active`, `paused` or `reached` |
+| `created_at` | when it was entered (UTC) |
+| `changed_at` | when it was last changed (UTC); empty when never |
 
 ## debts.csv
 

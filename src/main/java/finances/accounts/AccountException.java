@@ -24,6 +24,8 @@ public class AccountException extends RuntimeException {
         KIND_CHANGE_HAS_PUT_IN,
         /** A debt account with terms entered (issue #125) cannot become another kind: the terms would stop counting. */
         KIND_CHANGE_HAS_TERMS,
+        /** A savings or investment account with a goal that is not reached (issue #126) cannot become another kind: the goal would stop meaning anything. */
+        KIND_CHANGE_HAS_GOALS,
         ALREADY_BANK,
         /** The account of the private-expenses source: read-only, nothing about it is changed by hand. */
         BOOKKEEPING

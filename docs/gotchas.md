@@ -200,6 +200,10 @@ mention the test here.
 - After-tax history chart (#42): one value per local day is `AfterTaxService.days` (latest `as_of` instant of the day, then highest id; never the receipt order),
   the gaps use `AfterTaxService.limitDays()` (the freshness limit in whole days, at least 1) and the drawing is the chart of #123; the page only reads the stored
   history, never the source (`docs/decisions/42-after-tax-history-chart.md`).
+- Savings goals (#126): `savings_goal` is written only by `SavingsGoalService`; progress, still needed, the monthly amount, "past its date" and "under water" are worked out on read
+  by `finances.money.Saving` (months as `Reserving.monthsLeft`), never stored, never in a template, and a goal never feeds a headline number. A share is checked only when it is saved,
+  against the newest balance; a later drop flags the goals as under water and never changes a share. A goal without a share is the one open goal of its account. A new place that
+  shows a goal's progress must show the date of the balance and the `stale` fragment (`docs/decisions/126-savings-goals.md`).
 
 ## The target machine
 

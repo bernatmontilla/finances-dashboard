@@ -91,7 +91,7 @@
       </form>
       <div th:if="${!transferCandidates.empty}" id="transfer-candidates">
         <h3 th:text="#{transaction.transfer.candidates}"></h3>
-        <p class="muted" th:text="#{transaction.transfer.candidates.intro}"></p>
+        <p class="muted" th:text="#{transaction.transfer.candidates.intro(${pairDays})}"></p>
         <ul class="list candidates">
           <li th:each="c : ${transferCandidates}">
             <a th:href="@{/transactions/{id}(id=${c.id})}">

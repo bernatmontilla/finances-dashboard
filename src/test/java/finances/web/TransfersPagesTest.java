@@ -164,7 +164,7 @@ class TransfersPagesTest {
     @Test
     void theOverviewNoticeAndThePageListAProposalAndPairingOrRejectingItAnswersIt() throws Exception {
         assertThat(get("/").body()).doesNotContain("id=\"transfer-proposals\"");
-        assertThat(get("/transfers/proposals").body()).contains("Proposed transfers").contains("Nothing is proposed.").contains("Nothing is rejected.");
+        assertThat(get("/transfers/proposals").body()).contains("Proposed transfers").contains("Nothing is proposed.").contains("You have not rejected any pair yet.");
         deliver(current, -10000, "Q-OUT", DAY);
         deliver(savings, 10000, "Q-IN", DAY.plusDays(1));
         deliver(company, -5000, "Q-BIZ", DAY);

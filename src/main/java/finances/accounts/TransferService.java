@@ -1,5 +1,6 @@
 package finances.accounts;
 
+import finances.money.Money;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -14,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import finances.money.Money;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -426,7 +426,7 @@ public class TransferService {
                     } else if (transfer && with != null) {
                         String otherScope = rs.getString("other_scope");
                         found.put(id, new Transfer(id, "transfer".equals(choice) ? Transfer.Kind.HAND_PAIRED : Transfer.Kind.PAIRED, with,
-                                rs.getString("other_account"), named, !otherScope.equals(rs.getString("account_scope"))));
+                                rs.getString("other_account"), named, otherScope != null && !otherScope.equals(rs.getString("account_scope"))));
                     } else if (transfer) {
                         String namedScope = rs.getString("named_scope");
                         found.put(id, new Transfer(id, choice != null ? Transfer.Kind.HAND : Transfer.Kind.OWN_ACCOUNT, null, null, named,

@@ -294,6 +294,7 @@ class TransactionsController {
                 fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
+        model.addAttribute("pairDays", TransferService.PAIR_DAYS);
         model.addAttribute("transferCandidates", TransactionViews.candidates(transfers.candidates(id)));
         model.addAttribute("category", label);
         model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());

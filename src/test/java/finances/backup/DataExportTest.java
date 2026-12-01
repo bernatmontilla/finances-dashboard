@@ -151,7 +151,7 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheTwentyFiveEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheTwentySevenEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
@@ -159,7 +159,7 @@ class DataExportTest {
                 "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
                 "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv", "income_sources.csv",
                 "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
-                "split_parts.csv");
+                "split_parts.csv", "category_choices.csv", "review_skips.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -176,7 +176,8 @@ class DataExportTest {
                 "after_tax_values.csv", "after_tax_reserved.csv", "fixed_cost_paid.csv", "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv",
                 "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv", "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv",
                 "fixed_cost_rejections.csv", "income_sources.csv", "income_expected.csv", "income_choices.csv", "budgets.csv",
-                "transfer_choices.csv", "transfer_rejections.csv", "splits.csv", "split_parts.csv")) {
+                "transfer_choices.csv", "transfer_rejections.csv", "splits.csv", "split_parts.csv",
+                "category_choices.csv", "review_skips.csv")) {
             String file = new String(entries.get(name), StandardCharsets.UTF_8);
             assertThat(file).as(name).isEqualTo("﻿" + String.join(",", DataExport.COLUMNS.get(name)) + "\r\n");
         }
@@ -672,6 +673,88 @@ class DataExportTest {
 
         assertThat(rows("split_parts.csv").getFirst()).containsEntry("note", "first\nsecond");
         assertThat(new String(entries().get("split_parts.csv"), StandardCharsets.UTF_8).replace("\r\n", "")).contains("\"first\nsecond\"");
+    }
+
+    // ----- category choices and review skips (issue #214)
+
+    @Test
+    void aHandChoiceIsOneRowPerTransactionByTransactionIdWithTheCategoryNameAndWhenItWasMade() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "H1"), booked(-5000, "H2")));
+        long groceries = categories.add("Groceries Choice", Scope.PRIVATE).id();
+        long energy = categories.add("Energy Choice", Scope.PRIVATE).id();
+        categories.setHand(transactionId("H2"), energy);
+        categories.setHand(transactionId("H1"), groceries);
+
+        List<Map<String, String>> choices = rows("category_choices.csv");
+        assertThat(choices).hasSize(2);
+        assertThat(choices.get(0)).containsEntry("transaction_id", Long.toString(transactionId("H1")))
+                .containsEntry("category_id", Long.toString(groceries)).containsEntry("category", "Groceries Choice")
+                .containsEntry("set_at", "2026-11-15T10:00:00Z");
+        assertThat(choices.get(1)).containsEntry("transaction_id", Long.toString(transactionId("H2")))
+                .containsEntry("category_id", Long.toString(energy)).containsEntry("category", "Energy Choice");
+    }
+
+    @Test
+    void aChoiceOfACategoryArchivedLaterIsStillThereWithItsName() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "H3")));
+        long old = categories.add("Old Choice", Scope.PRIVATE).id();
+        categories.setHand(transactionId("H3"), old);
+        categories.archive(old);
+
+        assertThat(rows("category_choices.csv")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("category_id", Long.toString(old)).containsEntry("category", "Old Choice"));
+    }
+
+    @Test
+    void aChoiceShowsTheTargetCategoryAfterAMerge() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "H4")));
+        long from = categories.add("Merge From", Scope.PRIVATE).id();
+        long to = categories.add("Merge To", Scope.PRIVATE).id();
+        categories.setHand(transactionId("H4"), from);
+        jdbc.sql("update transaction_category set category_id = ? where category_id = ?").params(to, from).update();
+
+        assertThat(rows("category_choices.csv")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("category_id", Long.toString(to)).containsEntry("category", "Merge To"));
+    }
+
+    @Test
+    void aCategoryGivenOnlyByARuleHasNoChoiceRow() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "H5")));
+        long groceries = categories.add("Rule Only", Scope.PRIVATE).id();
+        jdbc.sql("update transactions set rule_category_id = ?, rules_checked = 1 where id = ?").params(groceries, transactionId("H5")).update();
+
+        assertThat(rows("category_choices.csv")).isEmpty();
+    }
+
+    @Test
+    void aCategoryNameThatStartsWithAnEqualsSignIsGuardedButTheIdsAndTheMomentAreNot() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "H6")));
+        long odd = categories.add("=Example", Scope.PRIVATE).id();
+        categories.setHand(transactionId("H6"), odd);
+
+        assertThat(rows("category_choices.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("category", "'=Example")
+                .containsEntry("transaction_id", Long.toString(transactionId("H6"))).containsEntry("category_id", Long.toString(odd))
+                .containsEntry("set_at", "2026-11-15T10:00:00Z"));
+    }
+
+    @Test
+    void aSkipMarkIsOneRowAndIsGoneAfterUnskipOrAHandChoice() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "K1"), booked(-2000, "K2"), booked(-3000, "K3")));
+        long chosen = categories.add("Skip Then Choose", Scope.PRIVATE).id();
+        categories.skip(transactionId("K3"));
+        categories.skip(transactionId("K1"));
+        categories.skip(transactionId("K2"));
+
+        List<Map<String, String>> skips = rows("review_skips.csv");
+        assertThat(skips).hasSize(3);
+        assertThat(skips.get(0)).containsEntry("transaction_id", Long.toString(transactionId("K1")))
+                .containsEntry("set_at", "2026-11-15T10:00:00Z");
+
+        categories.unskip(transactionId("K1"));
+        categories.setHand(transactionId("K2"), chosen);
+
+        assertThat(rows("review_skips.csv")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("transaction_id", Long.toString(transactionId("K3"))));
     }
 
     // ----- what must not happen

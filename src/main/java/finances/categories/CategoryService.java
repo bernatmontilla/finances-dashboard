@@ -572,6 +572,21 @@ public class CategoryService {
         LOG.info("Removed a split");
     }
 
+    /** Every category the owner chose by hand, by transaction (the CSV export, issue #214). */
+    public List<StoredCategoryChoice> storedChoices() {
+        return jdbc.sql("select transaction_id, category_id, set_at from transaction_category order by transaction_id")
+                .query((rs, row) -> new StoredCategoryChoice(rs.getLong("transaction_id"), rs.getLong("category_id"),
+                        Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every review-inbox "leave uncategorised" mark, by transaction (the CSV export, issue #214). */
+    public List<StoredReviewSkip> storedSkips() {
+        return jdbc.sql("select transaction_id, set_at from transaction_review_skip order by transaction_id")
+                .query((rs, row) -> new StoredReviewSkip(rs.getLong("transaction_id"), Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
     /** Every stored split with the amount it was made for, by transaction (the CSV export, issue #213). */
     public List<StoredSplit> storedSplits() {
         return jdbc.sql("select transaction_id, amount_cents, set_at from transaction_split order by transaction_id")

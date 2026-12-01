@@ -33,6 +33,7 @@ another, both with the same counterparty IBAN. The owner decided the design on t
   update sets `rules_checked = 0` on a repaired row that has no `rule_category_id`, no hand choice (`transaction_category`) and no split,
   and the `categoriseNew()` that follows looks at it with the current rules. A row that already shows a category by rule, hand or split
   is not looked at again ("a changed rule changes no existing row", #88, still holds for those).
+  *Replaced by #143 for a row that shows a category by rule: it is looked at again too (`docs/decisions/143-rerun-rules-on-changed-fields.md`).*
 - A rule that matches only the short name keeps matching rows that still carry the short name and no longer matches repaired ones.
 - Owner entries (hand choices, notes, rules, splits, fixed costs, rejections, reservations) are never written (hard rule 10).
 

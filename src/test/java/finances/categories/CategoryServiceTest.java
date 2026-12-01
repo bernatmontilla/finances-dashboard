@@ -1727,7 +1727,7 @@ class CategoryServiceTest {
     }
 
     @Test
-    void aRepairedRowThatAlreadyHadARuleCategoryKeepsIt() {
+    void aRepairedRowWithARuleCategoryIsLookedAtAgainAndTheFirstMatchingRuleStillWins() {
         categories.addRule(byCounterparty("example gy", groceries));
         cutOffAndFull();
         categories.categoriseNew();
@@ -1767,5 +1767,239 @@ class CategoryServiceTest {
         assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'C1'").query(String.class).single())
                 .isEqualTo("Example Gym");
         assertThat(ownerEntries()).isEqualTo(before);
+    }
+
+    // ----- a field the rules read changes: the rule result is derived data and is worked out again (#143)
+
+    private int checked(String reference) {
+        return jdbc.sql("select rules_checked from transactions where reference = ?").param(reference).query(Integer.class).single();
+    }
+
+    /** What a pass must leave alone on a protected row: its check flag and its rule columns. */
+    private String ruleColumns(String... references) {
+        return String.join(";", jdbc.sql("select reference || ':' || rules_checked || ':' || coalesce(rule_category_id, '-') || ':' || coalesce(rule_id, '-') "
+                + "from transactions where reference in (" + "?,".repeat(references.length - 1) + "?) order by reference")
+                .params((Object[]) references).query(String.class).list());
+    }
+
+    private DeliveredTransaction bookedAt(LocalDate date, String iban, long cents, String counterparty, String description, String reference) {
+        return new DeliveredTransaction(date, null, cents, "EUR", counterparty, iban, description, TransactionStatus.BOOKED, reference, "raw");
+    }
+
+    @Test
+    void aChangedCounterpartyDescriptionOrIbanSetsARuleRowBackAndTheRulesGiveItTheCategoryOfNow() {
+        categories.addRule(new CategoryService.RuleInput(null, null, "premium", null, null, null, eatingOut));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.addRule(new CategoryService.RuleInput(null, "NL53SHOP0000000103", null, null, null, null, energy));
+        deliver(everyday, booked(-1234, "Corner Grocery", "Weekly shop", "A1"), booked(-1234, "Corner Grocery", "Weekly shop", "A2"),
+                booked(-1234, "Corner Grocery", "Weekly shop", "A3"));
+        categories.categoriseNew();
+        assertThat(checked("A1")).isEqualTo(1);
+
+        deliver(everyday, booked(-1234, "Example Landlord", "Weekly shop", "A1"), booked(-1234, "Corner Grocery", "Premium shop", "A2"),
+                bookedFrom("NL53SHOP0000000103", -1234, "Corner Grocery", "Weekly shop", "A3"));
+
+        assertThat(checked("A1")).isZero();
+        assertThat(checked("A2")).isZero();
+        assertThat(checked("A3")).isZero();
+        assertThat(shown("A1")).as("the old result stays shown until the rules have looked again").isEqualTo("Groceries|RULE");
+        categories.categoriseNew();
+        assertThat(shown("A1")).isEqualTo("-|NONE");
+        assertThat(shown("A2")).isEqualTo("Eating out|RULE");
+        assertThat(shown("A3")).isEqualTo("Groceries|RULE");
+    }
+
+    @Test
+    void anIbanThatAppearsOnARowWithoutOneSetsItBackAndARowWithoutACategoryGetsOneWhenARuleMatchesNow() {
+        categories.addRule(new CategoryService.RuleInput(null, "NL80SHOP0000000102", null, null, null, null, energy));
+        deliver(everyday, bookedFrom(null, -1234, "Example Energy", "Bill", "B1"), bookedFrom("NL10SHOP0000000101", -1234, "Example Gym", "Plan", "B2"));
+        categories.categoriseNew();
+        assertThat(shown("B1")).isEqualTo("-|NONE");
+        assertThat(shown("B2")).isEqualTo("-|NONE");
+
+        deliver(everyday, bookedFrom("NL80SHOP0000000102", -1234, "Example Energy", "Bill", "B1"));
+        assertThat(checked("B1")).isZero();
+        assertThat(checked("B2")).isEqualTo(1);
+        categories.categoriseNew();
+
+        assertThat(shown("B1")).isEqualTo("Energy|RULE");
+    }
+
+    @Test
+    void aChangeOfDirectionSetsARowBackAndAChangeOfSizeOnTheSameSideDoesNot() {
+        categories.addRule(new CategoryService.RuleInput("example gym", null, null, null, null, TransactionFilter.Direction.OUT, eatingOut));
+        deliver(everyday, booked(-1234, "Example Gym", "Plan", "D1"), booked(-1234, "Example Gym", "Plan", "D2"), booked(-1234, "Example Gym", "Plan", "D3"));
+        categories.categoriseNew();
+        assertThat(shown("D1")).isEqualTo("Eating out|RULE");
+
+        deliver(everyday, booked(1234, "Example Gym", "Plan", "D1"), booked(-10000, "Example Gym", "Plan", "D2"), booked(0, "Example Gym", "Plan", "D3"));
+
+        assertThat(checked("D1")).as("out to in").isZero();
+        assertThat(checked("D2")).as("-12.34 to -100.00").isEqualTo(1);
+        assertThat(checked("D3")).as("out to zero, which has no direction").isZero();
+        categories.categoriseNew();
+        assertThat(shown("D1")).isEqualTo("-|NONE");
+        assertThat(shown("D2")).isEqualTo("Eating out|RULE");
+    }
+
+    @Test
+    void aChangeOnlyInDatesStatusOrRawLeavesTheRulesAlone() {
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        deliver(everyday, new DeliveredTransaction(DAY, null, -1234, "EUR", "Example Gym", "NL10SHOP0000000101", "Plan",
+                TransactionStatus.PENDING, "S1", "raw"), bookedAt(DAY, "NL10SHOP0000000101", -1234, "Example Gym", "Plan", "S2"));
+        categories.categoriseNew();
+
+        deliver(everyday, bookedAt(DAY, "NL10SHOP0000000101", -1234, "Example Gym", "Plan", "S1"),
+                new DeliveredTransaction(DAY.plusDays(2), DAY.plusDays(3), -1234, "EUR", "Example Gym", "NL10SHOP0000000101", "Plan",
+                        TransactionStatus.BOOKED, "S2", "other raw"));
+
+        assertThat(checked("S1")).isEqualTo(1);
+        assertThat(checked("S2")).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transactions where booking_date <> ? or raw = 'other raw'").param(DAY.toString()).query(Integer.class)
+                .single()).as("the rows did change").isEqualTo(1);
+    }
+
+    @Test
+    void aPendingRowTakenOverByABookedRowWithAnotherDescriptionTextIsSetBack() {
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        deliver(everyday, pendingFrom("NL10SHOP0000000101", -1234, "Example Gym", "monthly plan"));
+        categories.categoriseNew();
+        assertThat(jdbc.sql("select rules_checked from transactions").query(Integer.class).single()).isEqualTo(1);
+
+        deliver(everyday, bookedFrom("NL10SHOP0000000101", -1234, "Example Gym", "MONTHLY PLAN", "T1"));
+
+        assertThat(jdbc.sql("select count(*) from transactions").query(Integer.class).single()).isEqualTo(1);
+        assertThat(checked("T1")).isZero();
+    }
+
+    /** One row of each kind of choice of the owner, all with a rule result, and a row that is only a rule result. */
+    private void protectedRows() {
+        categories.addRule(byCounterparty("example gy", groceries));
+        deliver(everyday, booked(-1500, "Example Gy", "Membership", "H1"), booked(-1500, "Example Gy", "Membership", "H2"),
+                booked(-1500, "Example Gy", "Membership", "H3"), booked(-1500, "Example Gy", "Membership", "H4"));
+        categories.categoriseNew();
+        categories.setHand(txId("H1"), eatingOut);
+        categories.setNone(txId("H2"));
+        categories.setSplit(txId("H3"), List.of(part(groceries, "10.00"), part(eatingOut, "")));
+    }
+
+    @Test
+    void aRowWithAHandChoiceANoCategoryMarkOrASplitIsNeverSetBackOnADelivery() {
+        protectedRows();
+        String before = ruleColumns("H1", "H2", "H3");
+        String entries = ownerEntries();
+        long marks = jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single();
+
+        deliver(everyday, booked(-1500, "Example Landlord", "Other text", "H1"), booked(-1500, "Example Landlord", "Other text", "H2"),
+                booked(-1500, "Example Landlord", "Other text", "H3"), booked(-1500, "Example Landlord", "Other text", "H4"));
+        categories.categoriseNew();
+
+        assertThat(ruleColumns("H1", "H2", "H3")).isEqualTo(before);
+        assertThat(checked("H4")).as("the row with only a rule result is looked at again").isEqualTo(1);
+        assertThat(shown("H4")).isEqualTo("-|NONE");
+        assertThat(ownerEntries()).isEqualTo(entries);
+        assertThat(jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()).isEqualTo(marks);
+        assertThat(shown("H1")).isEqualTo("Eating out|HAND");
+        assertThat(shown("H2")).isEqualTo("-|NONE_BY_HAND");
+    }
+
+    @Test
+    void aRowWithAHandChoiceANoCategoryMarkOrASplitIsNeverSetBackWhenTheCleanTextIsDerivedAgain() {
+        protectedRows();
+        String before = ruleColumns("H1", "H2", "H3");
+        String entries = ownerEntries();
+        jdbc.sql("update transactions set clean_version = 0, clean_counterparty = 'stale', clean_description = 'stale'").update();
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'H1'").query(String.class).single()).isEqualTo("Example Gy");
+        assertThat(ruleColumns("H1", "H2", "H3")).isEqualTo(before);
+        assertThat(checked("H4")).as("the row with only a rule result is looked at again").isZero();
+        assertThat(ownerEntries()).isEqualTo(entries);
+    }
+
+    @Test
+    void aRowWithANoCategoryMarkIsNeverSetBackWhenACutOffNameIsRepaired() {
+        categories.addRule(byCounterparty("example gy", groceries));
+        cutOffAndFull();
+        categories.categoriseNew();
+        categories.setNone(txId("C1"));
+        String before = ruleColumns("C1");
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'C1'").query(String.class).single()).isEqualTo("Example Gym");
+        assertThat(ruleColumns("C1")).isEqualTo(before);
+        assertThat(shown("C1")).isEqualTo("-|NONE_BY_HAND");
+    }
+
+    @Test
+    void aDerivationThatChangesNothingTheRulesReadLeavesTheRowAloneAndOneThatChangesItSetsItBack() {
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        deliver(everyday, booked(-1500, "Example Gym", "Membership", "V1"), booked(-1500, "Example Gym", "Membership", "V2"));
+        categories.categoriseNew();
+        // V1 is at an older version with the clean values the current patterns give; V2 has an out-of-date clean name.
+        jdbc.sql("update transactions set clean_version = 0").update();
+        jdbc.sql("update transactions set clean_counterparty = 'stale', clean_description = 'Membership' where reference = 'V2'").update();
+
+        assertThat(new CleaningService(jdbc, manager).rederive()).isEqualTo(2);
+
+        assertThat(checked("V1")).isEqualTo(1);
+        assertThat(checked("V2")).isZero();
+        categories.categoriseNew();
+        assertThat(shown("V2")).isEqualTo("Eating out|RULE");
+    }
+
+    @Test
+    void aRepairedRowThatNoRuleMatchesAnyMoreComesBackInTheInboxUnlessItWasLeftOut() {
+        categories.addRule(byCounterparty("example gy", groceries));
+        cutOffAndFull();
+        categories.categoriseNew();
+        assertThat(shown("C1")).isEqualTo("Groceries|RULE");
+        categories.deleteRule(categories.rules().getFirst().id());
+        categories.addRule(byCounterparty("something else", groceries));
+        deliver(everyday, booked(-1500, "Example Gy", "Membership", "C3"), booked(-1500, "Example Gym", "Membership", "C4"));
+        categories.categoriseNew();
+        categories.skip(txId("C3"));
+        // A rule result that came later on a row the owner left out stays out of the inbox; it is set back like any other.
+        jdbc.sql("update transactions set rules_checked = 1, rule_category_id = ?, rule_id = ? where reference in ('C1', 'C3')")
+                .params(groceries, categories.rules().getFirst().id()).update();
+
+        new CleaningService(jdbc, manager).rederive();
+        categories.categoriseNew();
+
+        assertThat(shown("C1")).isEqualTo("-|NONE");
+        assertThat(shown("C3")).isEqualTo("-|NONE");
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).contains("C1").doesNotContain("C3");
+    }
+
+    @Test
+    void onlyACountIsLoggedWhenRowsAreSetBackAndNothingWhenNoneAre() {
+        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Level before = root.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        root.setLevel(Level.DEBUG);
+        try {
+            categories.addRule(byCounterparty("secretshop", groceries));
+            deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretShop", "secretwords", "G1"));
+            categories.categoriseNew();
+            deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretShop", "secretwords", "G1"));
+            long quiet = log.list.stream().filter(e -> e.getFormattedMessage().contains("back for the category rules")).count();
+            deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretShop", "othersecretwords", "G1"));
+            categories.categoriseNew();
+            jdbc.sql("update transactions set clean_version = 0, clean_counterparty = 'x', clean_description = 'x'").update();
+            new CleaningService(jdbc, manager).rederive();
+            assertThat(quiet).isZero();
+        } finally {
+            root.detachAppender(log);
+            root.setLevel(before);
+        }
+
+        List<String> lines = log.list.stream().map(ILoggingEvent::getFormattedMessage).filter(m -> m.contains("back for the category rules")).toList();
+        assertThat(lines).containsExactly("Set 1 transactions back for the category rules", "Set 1 transactions back for the category rules");
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).doesNotContain("SecretShop", "secretwords", "NL80SHOP", "Groceries", "987", "G1");
     }
 }

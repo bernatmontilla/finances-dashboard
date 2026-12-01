@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -48,7 +48,7 @@ next to this one.
   `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`, `fixed_cost_matches.csv`), `fixed_cost_id` then
   `transaction_id` (`fixed_cost_prices_kept.csv`), `proposal_id` then `transaction_id`
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
-  `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`), `category_id` then
+  `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
   (`transfer_rejections.csv`). `split_parts.csv` is ordered by `transaction_id` then `position`, not
   by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
@@ -420,3 +420,27 @@ The parts of each split, in the owner's order.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `note` | the owner's note; may be empty |
+
+## category_choices.csv
+
+The category the owner chose by hand for a transaction, one row per choice, as stored. A category a
+rule gave is not here, and neither is whether the choice shows now (a split or a transfer hides it
+in `transactions.csv`): the `category` column there is the one that counts.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `category_id` | the chosen category |
+| `category` | its name (an archived category keeps its name) |
+| `set_at` | when the owner chose (UTC) |
+
+## review_skips.csv
+
+The transactions the owner left uncategorised in the review inbox ("Leave uncategorised"), one row
+per mark, as stored. A row is not removed from this file when a rule later categorises the
+transaction.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `set_at` | when the owner left it (UTC) |

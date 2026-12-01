@@ -27,6 +27,8 @@ import finances.categories.Category;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
 import finances.categories.StoredBudget;
+import finances.categories.StoredCategoryChoice;
+import finances.categories.StoredReviewSkip;
 import finances.categories.StoredSplit;
 import finances.categories.StoredSplitPart;
 import finances.sync.AfterTaxService;
@@ -83,6 +85,8 @@ public class DataExport {
     public static final String TRANSFER_REJECTIONS_ENTRY = "transfer_rejections.csv";
     public static final String SPLITS_ENTRY = "splits.csv";
     public static final String SPLIT_PARTS_ENTRY = "split_parts.csv";
+    public static final String CATEGORY_CHOICES_ENTRY = "category_choices.csv";
+    public static final String REVIEW_SKIPS_ENTRY = "review_skips.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -90,7 +94,7 @@ public class DataExport {
             FIXED_COST_UNPAID_ENTRY, FIXED_COST_SKIPPED_ENTRY, FIXED_COST_MATCHES_ENTRY, FIXED_COST_PRICES_KEPT_ENTRY,
             FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
-            SPLIT_PARTS_ENTRY);
+            SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -132,6 +136,8 @@ public class DataExport {
     public static final List<String> SPLIT_COLUMNS = List.of("transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> SPLIT_PART_COLUMNS = List.of("id", "transaction_id", "position", "category_id", "category", "amount",
             "amount_cents", "currency", "note");
+    public static final List<String> CATEGORY_CHOICE_COLUMNS = List.of("transaction_id", "category_id", "category", "set_at");
+    public static final List<String> REVIEW_SKIP_COLUMNS = List.of("transaction_id", "set_at");
 
     /** The columns of each file, by entry name. */
     public static final Map<String, List<String>> COLUMNS = Map.ofEntries(
@@ -159,7 +165,9 @@ public class DataExport {
             Map.entry(TRANSFER_CHOICES_ENTRY, TRANSFER_CHOICE_COLUMNS),
             Map.entry(TRANSFER_REJECTIONS_ENTRY, TRANSFER_REJECTION_COLUMNS),
             Map.entry(SPLITS_ENTRY, SPLIT_COLUMNS),
-            Map.entry(SPLIT_PARTS_ENTRY, SPLIT_PART_COLUMNS));
+            Map.entry(SPLIT_PARTS_ENTRY, SPLIT_PART_COLUMNS),
+            Map.entry(CATEGORY_CHOICES_ENTRY, CATEGORY_CHOICE_COLUMNS),
+            Map.entry(REVIEW_SKIPS_ENTRY, REVIEW_SKIP_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -377,6 +385,17 @@ public class DataExport {
                 csv.row(List.of(Long.toString(p.id()), Long.toString(p.transactionId()), Integer.toString(p.position()),
                         Long.toString(p.categoryId()), name(categoryNames, p.categoryId()), p.amount().plain(),
                         Long.toString(p.amount().cents()), p.amount().currency(), text(p.note())));
+            }
+        });
+        table(zip, CATEGORY_CHOICES_ENTRY, now, csv -> {
+            for (StoredCategoryChoice c : categories.storedChoices()) {
+                csv.row(List.of(Long.toString(c.transactionId()), Long.toString(c.categoryId()), name(categoryNames, c.categoryId()),
+                        moment(c.setAt())));
+            }
+        });
+        table(zip, REVIEW_SKIPS_ENTRY, now, csv -> {
+            for (StoredReviewSkip s : categories.storedSkips()) {
+                csv.row(List.of(Long.toString(s.transactionId()), moment(s.setAt())));
             }
         });
 

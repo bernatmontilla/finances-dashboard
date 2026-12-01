@@ -22,6 +22,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -33,11 +35,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  * The one place transactions are stored (AGENTS.md hard rule 10; docs/decisions/8-transactions-store.md).
  * {@link #deliver} takes what a source delivered and is safe to call with the same data again and
  * again. It writes the fields a source owns and nothing else: the owner's note is set only by
- * {@link #setNote}. Nothing here is logged: no amount, IBAN or counterparty reaches a log or a
+ * {@link #setNote}. The one thing it logs is a count: how many rows it set back for the category rules
+ * (issue #143, {@link #RULES_MAY_RESET_WHERE}); no amount, IBAN or counterparty reaches a log or a
  * message (hard rule 11).
  */
 @Service
 public class TransactionService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TransactionService.class);
 
     public static final int PAGE_SIZE = 50;
     /**
@@ -257,6 +262,9 @@ public class TransactionService {
             }
         });
         deferred.forEach(delivered -> storeOne(accountId, source, delivered, now, identical, tally, true));
+        if (tally.rulesReset > 0) {
+            LOG.info("Set {} transactions back for the category rules", tally.rulesReset);
+        }
         return tally;
     }
 
@@ -336,6 +344,17 @@ public class TransactionService {
             tally.known++;
             return true;
         }
+        // A field the category rules read changes (issue #143): the rule result of this row is out of date, so the rules look at it
+        // again (CategoryService.categoriseNew). Only rules_checked is written, and never on a row with a choice of the owner.
+        String newShown = clean.description() != null ? clean.counterparty() : wanted.counterpartyName();
+        String newDescription = clean.description() != null ? clean.description() : wanted.description();
+        String newIban = clean.counterpartyIban() != null ? clean.counterpartyIban() : wanted.counterpartyIban();
+        tally.rulesReset += jdbc.sql("update transactions as t set rules_checked = 0 where t.id = ? and t.rules_checked = 1 and "
+                        + RULES_MAY_RESET_WHERE
+                        + " and (" + SHOWN_NOW + " is not ? or coalesce(t.clean_description, t.description) is not ?"
+                        + " or coalesce(t.clean_counterparty_iban, t.counterparty_iban) is not ? or " + DIRECTION_NOW + " <> ?)")
+                .params(stored.id(), newShown, newDescription, newIban, Long.signum(wanted.amountCents()))
+                .update();
         jdbc.sql("""
                         update transactions set booking_date = ?, value_date = ?, amount_cents = ?, counterparty_name = ?,
                             counterparty_iban = ?, description = ?, status = ?, source = ?, reference = ?, fingerprint = ?,
@@ -488,6 +507,23 @@ public class TransactionService {
               and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
+
+    /**
+     * Which rows the category rules may look at again when a field they read changes (issue #143), on the alias {@code t}: a row
+     * with a category chosen by hand, a "no category" mark (issue #144) or a split is never set back (hard rule 10). A row with a
+     * rule category, or with no category at all, is: a rule result is derived data. A mark "leave uncategorised" (issue #92) does not
+     * stop it; it only keeps the row out of the inbox.
+     */
+    static final String RULES_MAY_RESET_WHERE = """
+            not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+              and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
+              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)""";
+
+    /** What the category rules read as the counterparty of a row ({@code CategoryService.ROW_SELECT}), on the alias {@code t}. */
+    static final String SHOWN_NOW = "(case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end)";
+
+    /** The direction the category rules read: below zero, zero, above zero; on the alias {@code t}. */
+    static final String DIRECTION_NOW = "(case when t.amount_cents < 0 then -1 when t.amount_cents > 0 then 1 else 0 end)";
 
     /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */
     public TransactionPage reviewInbox(int page) {
@@ -793,6 +829,8 @@ public class TransactionService {
         int updated;
         int known;
         int refused;
+        /** Rows set back for the category rules (issue #143): a count for the log, never part of the report. */
+        int rulesReset;
         /** The rows this batch stored, matched or took over: what "delivered in this batch" means. */
         final Set<Long> touched = new HashSet<>();
 

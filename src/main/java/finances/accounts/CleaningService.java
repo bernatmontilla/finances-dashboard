@@ -19,8 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * already derives them for each delivery; this is for the rows that were stored before, restored from an older backup, or
  * derived by patterns that have since improved. It writes only the {@code clean_*} columns: never a delivered field, the
  * identity or anything the owner entered. After the derivation, {@link #repairTruncated()} replaces a counterparty name that was
- * delivered cut off by the one longer name seen for the same IBAN (issue #113); it too writes only {@code clean_counterparty}
- * (and, for a row without any category, asks the category rules to look at it again). Nothing here logs a counterparty, IBAN, description or amount (hard rule 11).
+ * delivered cut off by the one longer name seen for the same IBAN (issue #113); it too writes only {@code clean_counterparty}.
+ * Both also set {@code rules_checked = 0} on a row whose rule result is out of date because a field the category rules read changed, unless
+ * the owner chose for it (issue #143, {@link TransactionService#RULES_MAY_RESET_WHERE}). Only a count is logged, never a counterparty, IBAN, description or amount (hard rule 11).
  */
 @Service
 public class CleaningService {
@@ -55,10 +56,15 @@ public class CleaningService {
      * again; returns how many rows it wrote, the repaired counterparty names included.
      */
     public synchronized int rederive() {
-        return derive() + repairTruncated();
+        int[] reset = {0};
+        int written = derive(reset) + repairTruncated(reset);
+        if (reset[0] > 0) {
+            LOG.info("Set {} transactions back for the category rules", reset[0]);
+        }
+        return written;
     }
 
-    private int derive() {
+    private int derive(int[] reset) {
         int written = 0;
         long after = 0;
         while (true) {
@@ -78,6 +84,18 @@ public class CleaningService {
                 int count = 0;
                 for (Delivered row : batch) {
                     Cleaned clean = CleanText.derive(row.counterpartyName(), row.counterpartyIban(), row.description());
+                    // A new derivation that changes what the category rules read (issue #143): the rules look at the row again. Bound
+                    // like the write below, and run first, so the old clean values are still there to compare with.
+                    String newShown = clean.description() != null ? clean.counterparty() : row.counterpartyName();
+                    String newIban = clean.counterpartyIban() != null ? clean.counterpartyIban() : row.counterpartyIban();
+                    reset[0] += jdbc.sql("update transactions as t set rules_checked = 0 where t.id = ? and (t.clean_version is null or t.clean_version < ?)"
+                                    + " and t.counterparty_name is ? and t.counterparty_iban is ? and t.description = ?"
+                                    + " and t.rules_checked = 1 and " + TransactionService.RULES_MAY_RESET_WHERE
+                                    + " and (" + TransactionService.SHOWN_NOW + " is not ? or coalesce(t.clean_description, t.description) is not ?"
+                                    + " or coalesce(t.clean_counterparty_iban, t.counterparty_iban) is not ?)")
+                            .params(row.id(), CleanText.VERSION, row.counterpartyName(), row.counterpartyIban(), row.description(),
+                                    newShown, clean.description() != null ? clean.description() : row.description(), newIban)
+                            .update();
                     count += jdbc.sql("""
                                     update transactions set clean_counterparty = ?, clean_counterparty_iban = ?, clean_description = ?,
                                         clean_pattern = ?, clean_version = ?
@@ -110,10 +128,20 @@ public class CleaningService {
      * row back to its own name when the evidence is gone. Rows are read in order of IBAN, one group in memory at a time, outside any
      * write transaction; the writes then go in batches, each in a short transaction of its own that starts with a write. A write is
      * bound to the clean name and the delivered text the row was read with, so a sync, a re-derive or a restore in between leaves it
-     * alone. Writes only {@code clean_counterparty}, and sets {@code rules_checked = 0} on a row that has no rule category, no
-     * hand-chosen category and no split, so the category rules look at it again; never anything the owner entered. Returns the writes.
+     * alone. Writes only {@code clean_counterparty}, and sets {@code rules_checked = 0} on a row that has no category chosen by hand, no
+     * "no category" mark and no split (a rule category it had is looked at again, issue #143), so the category rules look at it again;
+     * never anything the owner entered. Returns the writes.
      */
     int repairTruncated() {
+        int[] reset = {0};
+        int written = repairTruncated(reset);
+        if (reset[0] > 0) {
+            LOG.info("Set {} transactions back for the category rules", reset[0]);
+        }
+        return written;
+    }
+
+    private int repairTruncated(int[] reset) {
         List<Repair> plan = new ArrayList<>();
         List<Seen> group = new ArrayList<>();
         String[] key = {null};
@@ -150,12 +178,15 @@ public class CleaningService {
                 int count = 0;
                 for (Repair repair : batch) {
                     Seen row = repair.row();
+                    // The name the rules read changes: set the row back first, in the same short transaction, bound like the write.
+                    reset[0] += jdbc.sql("update transactions as t set rules_checked = 0 where t.id = ? and t.clean_version = ?"
+                                    + " and t.clean_counterparty is ? and t.counterparty_name is ? and t.counterparty_iban is ? and t.description = ?"
+                                    + " and t.rules_checked = 1 and " + TransactionService.RULES_MAY_RESET_WHERE)
+                            .params(row.id(), CleanText.VERSION, row.cleanCounterparty(), row.counterpartyName(),
+                                    row.counterpartyIban(), row.description())
+                            .update();
                     count += jdbc.sql("""
-                                    update transactions set clean_counterparty = ?,
-                                        rules_checked = case when rule_category_id is null
-                                            and not exists (select 1 from transaction_category c where c.transaction_id = transactions.id)
-                                            and not exists (select 1 from transaction_split s where s.transaction_id = transactions.id)
-                                            then 0 else rules_checked end
+                                    update transactions set clean_counterparty = ?
                                     where id = ? and clean_version = ? and clean_counterparty is ?
                                         and counterparty_name is ? and counterparty_iban is ? and description = ?
                                     """)

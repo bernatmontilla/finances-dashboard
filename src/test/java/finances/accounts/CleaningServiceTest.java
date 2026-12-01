@@ -164,6 +164,20 @@ class CleaningServiceTest {
         assertThat(clean(2)).as("not derived from text it no longer has").isEqualTo("-|-|-");
     }
 
+    @Test
+    void aRowWhoseDeliveredTextChangedBetweenTheReadAndTheWriteIsNeitherWrittenNorSetBackForTheRules() {
+        insert(1, "Example Landlord", "Rent January");
+        jdbc.sql("update transactions set clean_counterparty = 'old', clean_description = 'old', clean_pattern = 'none', clean_version = ?, "
+                + "rules_checked = 1 where id = 1").param(CleanText.VERSION - 1).update();
+        manager.beforeBegin = () -> jdbc.sql("update transactions set counterparty_name = 'Example Gym', description = 'Membership' where id = 1")
+                .update();
+
+        assertThat(new CleaningService(jdbc, manager).rederive()).isZero();
+
+        assertThat(jdbc.sql("select rules_checked from transactions where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(clean(1)).isEqualTo("old|old|" + (CleanText.VERSION - 1));
+    }
+
     // ----- a cut-off counterparty name is completed from the same IBAN (#113)
 
     private static final String GYM_IBAN = "NL10SHOP0000000101";

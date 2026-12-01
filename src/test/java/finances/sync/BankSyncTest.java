@@ -419,6 +419,27 @@ class BankSyncTest {
     }
 
     @Test
+    void aSyncThatDeliversARowAgainWithAChangedDescriptionGivesItTheCategoryOfTheCurrentRules() {
+        long energy = h.categories.categories().stream().filter(c -> c.name().equals("Energy")).findFirst().orElseThrow().id();
+        long eatingOut = h.categories.categories().stream().filter(c -> c.name().equals("Eating out")).findFirst().orElseThrow().id();
+        h.categories.addRule(new finances.categories.CategoryService.RuleInput(null, null, "premium", null, null, null, eatingOut));
+        h.categories.addRule(new finances.categories.CategoryService.RuleInput("example gym", null, null, null, null, null, energy));
+        h.bank.transactionsBody(transactionsJson(item("E-1", "BOOK", "12.34", "DBIT", "2026-11-20", "Basic plan")));
+        linkBothAsNewAccounts();
+        long id = h.jdbc.sql("select id from transactions where reference = 'E-1'").query(Long.class).single();
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Energy");
+
+        // The bank delivers the same item again, now with another text: the rule result is derived data and is worked out again.
+        h.bank.transactionsBody(transactionsJson(item("E-1", "BOOK", "12.34", "DBIT", "2026-11-20", "Premium plan")));
+        nextDay();
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Eating out");
+        assertThat(h.categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.RULE);
+        assertThat(h.count("select count(*) from transactions where rules_checked = 0")).isZero();
+    }
+
+    @Test
     void aFailureOfTheCategoryRulesDoesNotFailTheSyncAndLogsOnlyTheClass() {
         linkBothAsNewAccounts();
         h.jdbc.sql("update transactions set rules_checked = 0").update();

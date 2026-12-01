@@ -356,7 +356,7 @@ class IncomePagesTest {
         assertThat(page).doesNotContain("/income/" + paid + "/edit").contains("/income/" + subsidy + "/edit");
         assertThat(page).doesNotContain("<option value=\"" + paid + "\"").contains("<option value=\"" + subsidy + "\"");
         assertThat(page).as("an expense has no unlink or decide action").doesNotContain("/unlink").contains("action=\"/income/transactions/");
-        assertThat(get("/income/" + paid + "/edit").statusCode()).isEqualTo(200);
+        assertThat(get("/income/" + paid + "/edit").statusCode()).as("nothing to edit: back to the income page").isEqualTo(302);
         HttpResponse<String> edited = post("/income/" + paid, source("Another name", "irregular", "", "", ""));
         assertThat(edited.statusCode()).isEqualTo(400);
         assertThat(edited.body()).contains("kept by the dashboard");

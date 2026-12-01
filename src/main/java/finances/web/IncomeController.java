@@ -102,6 +102,9 @@ class IncomeController {
     @GetMapping("/income/{id}/edit")
     String editForm(@PathVariable long id, Model model) {
         IncomeSource source = found(id);
+        if (source.builtIn()) {
+            return "redirect:/income"; // kept by the dashboard: nothing to edit, and no remove button
+        }
         return form(model, source, source.name(), source.kind().code(), source.amount() == null ? "" : AccountsController.plainAmount(source.amount()),
                 source.rhythm() == null ? "" : source.rhythm().code(), source.firstDue() == null ? "" : source.firstDue().toString(),
                 source.endedOn() == null ? "" : source.endedOn().toString(), source.counterpartyName() == null ? "" : source.counterpartyName(),

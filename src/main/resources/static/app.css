@@ -326,6 +326,7 @@ h2.counterparty { overflow-wrap: anywhere; }
 
 /* Income (issue #118): like the fixed costs, each part of a source sits on its own line at phone width; the link form wraps. */
 .income-sources li > .fc-name, .income-sources li > .balance, .income-sources li > .expected-form { display: block; }
+.income-sources li > .builtin-note { margin: 0.25rem 0; }
 .income-sources li > .actions { margin-top: 0.25rem; }
 .income-sources .received { margin-top: 0.5rem; padding-left: 0.75rem; }
 .income-sources .received li { padding: 0.375rem 0; }

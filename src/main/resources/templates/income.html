@@ -44,7 +44,7 @@
             <span class="muted" th:if="${row.repeating}" th:text="#{income.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
             <span class="muted" th:unless="${row.repeating}" th:text="#{income.irregular}"></span>
             <span class="muted" th:if="${row.hasPayer()}" th:text="#{income.payer(${row.payer})}"></span>
-            <span class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></span>
+            <p class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></p>
             <span class="balance">
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
               <span class="muted" th:unless="${row.hasExpected()}" th:text="#{income.expectedNone}"></span>

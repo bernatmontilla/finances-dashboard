@@ -23,3 +23,11 @@ The private-expenses source gained the optional `counterparty_iban` (contract ve
 ## Tests
 
 The classes the issue names, plus two new ones: `BusinessPaidIncomeTest` (monthly and yearly review, removed expense, headline and balances unchanged; one fixture of its own, because `MonthlyReviewServiceTest` and `YearlyReviewServiceTest` build one shared year that tests only read) and `MigrationV30Test`. One existing assertion was changed because the spec changes that behaviour: `OwnIbanServiceTest.aPendingRowAndARowOfTheBookkeepingAccountAreNeverTransfers` (renamed) now expects a bookkeeping row that names an own-IBAN entry to be a one-sided transfer. `NewestMigration` moves the pinned version by itself.
+
+## Forecast
+
+The forecast reads "Paid by the business" through `IncomeService.month` like any other irregular source, as the issue asks ("the forecast use it like any other income source"). An expected amount for it raises the projected private balance on the last day of that month. This is deliberate: the business-paid purchases are also counted as spending (budget events), so the two offset each other. A forecast that wanted only money that reaches a private account would skip `IncomeSource.builtIn()` in `ForecastService.incomeEvents`; the owner can ask for that as a follow-up.
+
+## Edit page
+
+`GET /income/{id}/edit` of the built-in source redirects to `/income` (there is nothing to edit and no remove button to offer).

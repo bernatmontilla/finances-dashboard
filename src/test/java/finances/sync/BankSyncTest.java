@@ -136,6 +136,46 @@ class BankSyncTest {
                 .noneMatch(m -> m.contains("Example") || m.contains("NL80") || m.contains("100"));
     }
 
+    // ----- clean values are derived before matching (issue #178)
+
+    /** A booked 100.00 debit of 21 November that names its counterparty only inside the text: the bank gives no creditor at all. */
+    private static String textOnlyCharge(String text) {
+        return transactionsJson("{\"entry_reference\":\"E-9001\",\"transaction_amount\":{\"currency\":\"EUR\",\"amount\":\"100.00\"},"
+                + "\"debtor\":{\"name\":\"Sam Voorbeeld\"},\"credit_debit_indicator\":\"DBIT\",\"status\":\"BOOK\","
+                + "\"booking_date\":\"2026-11-21\",\"remittance_information\":[\"" + text + "\"]}");
+    }
+
+    private long matchCount() {
+        return h.jdbc.sql("select count(*) from fixed_cost_match").query(Long.class).single();
+    }
+
+    @Test
+    void aChargeWhoseIbanIsOnlyInTheTextIsMatchedInTheRunThatDeliversIt() {
+        h.bank.transactionsBody(textOnlyCharge("SEPA Incasso IBAN: NL10SHOP0000000101 Naam: Example Gym Omschrijving: Premium"));
+        FixedCost gym = h.fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(10000), Rhythm.MONTHLY, LocalDate.of(2026, 11, 22), null,
+                "NL10SHOP0000000101", null);
+
+        linkBothAsNewAccounts();
+
+        assertThat(h.fixedCosts.month(gym.id()).status()).isEqualTo(FixedCostMonth.Status.PAID);
+        long matches = matchCount();
+        assertThat(matches).isPositive();
+        nextDay();
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+        assertThat(matchCount()).as("the same data read twice links nothing twice").isEqualTo(matches);
+    }
+
+    @Test
+    void aChargeWhoseNameIsOnlyTheCleanCounterpartyIsMatchedInTheRunThatDeliversIt() {
+        h.bank.transactionsBody(textOnlyCharge("SEPA Overboeking Naam: Example Gym via Example Pay Omschrijving: Premium"));
+        FixedCost gym = h.fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(10000), Rhythm.MONTHLY, LocalDate.of(2026, 11, 22),
+                "Example Gym", null, null);
+
+        linkBothAsNewAccounts();
+
+        assertThat(h.fixedCosts.month(gym.id()).status()).isEqualTo(FixedCostMonth.Status.PAID);
+    }
+
     @Test
     void aRunLooksForProposalsAndAFailureThereDoesNotFailTheSyncAndLogsOnlyTheClass() {
         linkBothAsNewAccounts();

@@ -247,7 +247,7 @@ The charges whose price the owner accepted as it was ("keep the amount").
 | `fixed_cost_id` | the fixed cost |
 | `fixed_cost` | its name |
 | `transaction_id` | the charge, in `transactions.csv` |
-| `amount` | the price that was kept, decimal euros; empty when it was not stored |
+| `amount` | the price that was kept, decimal euros, positive (the charge is negative in `transactions.csv`); empty when it was not stored |
 | `amount_cents` | the same in whole cents; empty when it was not stored |
 | `currency` | `EUR` |
 | `kept_at` | when it was kept (UTC) |
@@ -266,7 +266,7 @@ when the proposal was first stored.
 | `scope` | `private` or `business` |
 | `counterparty` | who was paid; may be empty |
 | `counterparty_iban` | the IBAN of who was paid; may be empty |
-| `amount` | the amount of the newest charge, decimal euros |
+| `amount` | the amount of the newest charge, decimal euros, positive |
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `rhythm` | how often it repeats (for example `monthly`, `yearly`) |

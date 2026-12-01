@@ -137,6 +137,8 @@ class DemoDataTest {
         long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
         assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("paused: no payment").contains("Paid off in")
                 .contains("differs from what the calculation expected").contains("Interest in ");
+        assertThat(page("/runway")).contains("Savings (Sample Savings Bank)").contains("estimate");
+        assertThat(overview).contains("id=\"runway-line\"");
         page("/settings");
     }
 

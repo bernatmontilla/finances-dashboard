@@ -17,6 +17,7 @@ import finances.sync.BankStatus;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
+import finances.sync.RunwayService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -49,11 +50,12 @@ class OverviewController {
     private final ForecastService forecast;
     private final TransferService transfers;
     private final AfterTaxService afterTax;
+    private final RunwayService runway;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
-            TransferService transfers, AfterTaxService afterTax) {
+            TransferService transfers, AfterTaxService afterTax, RunwayService runway) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -66,6 +68,7 @@ class OverviewController {
         this.forecast = forecast;
         this.transfers = transfers;
         this.afterTax = afterTax;
+        this.runway = runway;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -101,6 +104,11 @@ class OverviewController {
         ForecastService.Estimate estimate = forecast.estimate(both);
         model.addAttribute("forecastWarning", forecast.warns(estimate)
                 ? ForecastViews.page(forecast, estimate, accounts.zone(), accounts.today(), banks, ForecastViews.basis(estimate, accounts, freshness))
+                : null);
+        // Runway of the private savings (issue #127): one line with its age, only when a private savings account is in use.
+        RunwayService.Estimate runwayEstimate = runway.estimate();
+        model.addAttribute("runway", runwayEstimate.hasSavings()
+                ? RunwayViews.page(runwayEstimate, RunwayViews.basis(runwayEstimate, accounts, freshness), accounts.today())
                 : null);
         model.addAttribute("reservationGroups", reservationGroups());
         // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top

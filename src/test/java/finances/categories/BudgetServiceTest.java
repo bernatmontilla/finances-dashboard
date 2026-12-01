@@ -12,6 +12,8 @@ import finances.accounts.AccountService;
 import finances.accounts.BookkeepingDeliveryReport;
 import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.IncomeKind;
+import finances.accounts.IncomeService;
 import finances.accounts.Kind;
 import finances.accounts.Removal;
 import finances.accounts.Scope;
@@ -102,6 +104,7 @@ class BudgetServiceTest {
     private TransferService transfers;
     private CategoryService categories;
     private BudgetService budgets;
+    private IncomeService income;
     private Account everyday;
     private Account savings;
     private Account company;
@@ -125,6 +128,7 @@ class BudgetServiceTest {
         transfers = new TransferService(jdbc, clock, manager);
         categories = new CategoryService(jdbc, clock, manager, new CleaningService(jdbc, manager), transfers, 500);
         budgets = new BudgetService(jdbc, clock, manager, accounts, transactions, 80);
+        income = new IncomeService(jdbc, clock, accounts, transactions);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
         company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
@@ -350,6 +354,49 @@ class BudgetServiceTest {
         }
         assertThat(new BudgetService(jdbc, clock, manager, accounts, transactions, 1).nearPercent()).isEqualTo(1);
         assertThat(new BudgetService(jdbc, clock, manager, accounts, transactions, 100).nearPercent()).isEqualTo(100);
+    }
+
+    // ----- rule 1 (issue #120): an incoming row counts exactly once
+
+    @Test
+    void aCategorisedRefundLowersWhatWasSpentInItsCategory() {
+        budgets.set(groceries, 40000, "EUR");
+        book(everyday, "2026-11-03", -5000, groceries);
+        long refund = deliver(everyday, "2026-11-09", 1234, TransactionStatus.BOOKED, "Corner Grocery", "NL10SHOP0000000101");
+        categories.setHand(refund, groceries);
+
+        assertThat(spent(groceries, "2026-11")).isEqualTo(5000 - 1234);
+    }
+
+    @Test
+    void aPaymentLinkedToAnIncomeSourceDoesNotLowerTheCategoryItWasGiven() {
+        budgets.set(groceries, 40000, "EUR");
+        income.create("Monthly subsidy", IncomeKind.IRREGULAR, null, null, null, null, "Example Client BV", "NL53SHOP0000000103");
+        long payment = deliver(everyday, "2026-11-09", 123456, TransactionStatus.BOOKED, "Example Client BV", "NL53SHOP0000000103");
+        categories.setHand(payment, groceries);
+        long byHand = deliver(everyday, "2026-11-10", 5000, TransactionStatus.BOOKED, "Robin Example", null);
+        categories.setHand(byHand, groceries);
+        income.link(byHand, income.sources().getFirst().id(), month("2026-11"));
+
+        assertThat(spent(groceries, "2026-11")).isZero();
+    }
+
+    @Test
+    void aCategoryWhoseOnlyRowIsUnlinkedIncomingMoneyShowsANegativeSpentFigure() {
+        budgets.set(shopping, 10000, "EUR");
+        long payment = deliver(everyday, "2026-11-09", 2500, TransactionStatus.BOOKED, "Robin Example", null);
+        categories.setHand(payment, shopping);
+
+        assertThat(spent(shopping, "2026-11")).isEqualTo(-2500);
+    }
+
+    @Test
+    void anUncategorisedIncomingRowIsOtherIncomeAndLowersNoCategory() {
+        budgets.set(groceries, 40000, "EUR");
+        deliver(everyday, "2026-11-09", 2500, TransactionStatus.BOOKED, "Robin Example", null);
+
+        assertThat(spent(groceries, "2026-11")).isZero();
+        assertThat(new SpendingService(jdbc, income).spent(month("2026-11"))).doesNotContainKey(null);
     }
 
     // ----- what counts as spent

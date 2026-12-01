@@ -78,6 +78,10 @@ class IncomeServiceTest {
                 .query(Long.class).single();
     }
 
+    private long pay(Account account, long cents, TransactionStatus status, String name, String iban, String day) {
+        return pay(account, day, cents, status, name, iban);
+    }
+
     private IncomeSource subsidy() {
         return income.create("Monthly subsidy", IncomeKind.REPEATING, eur("1000.00"), Rhythm.MONTHLY, date("2026-01-28"), null, "Example Client BV",
                 SUBSIDY_IBAN);
@@ -610,6 +614,129 @@ class IncomeServiceTest {
     @Test
     void thisMonthIsTheCalendarMonthOfTodayInTheApplicationsZone() {
         assertThat(income.thisMonth()).isEqualTo(YearMonth.of(2026, 12));
+    }
+
+    // ----- rule 1 (issue #120): incoming money counts exactly once
+
+    private void categorise(long transactionId, String category) {
+        long categoryId = jdbc.sql("select id from category where name = ?").param(category).query(Long.class).single();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-12-01T00:00:00Z')")
+                .params(transactionId, categoryId).update();
+    }
+
+    private void split(long transactionId, long cents, String first, String second) {
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, ?, '2026-12-01T00:00:00Z')")
+                .params(transactionId, cents).update();
+        int position = 0;
+        for (String name : new String[] {first, second}) {
+            long categoryId = jdbc.sql("select id from category where name = ?").param(name).query(Long.class).single();
+            jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, ?, ?, ?)")
+                    .params(transactionId, ++position, cents / 2, categoryId).update();
+        }
+    }
+
+    @Test
+    void incomingMoneyWithACategoryThatCountsForNoSourceIsARefundAndNotIncome() {
+        subsidy();
+        long refund = pay(everyday, "2026-11-12", "12.34", "Corner Grocery", "NL10SHOP0000000199");
+        categorise(refund, "Groceries");
+        long plain = pay(everyday, "2026-11-13", "20.00", "Corner Grocery", "NL10SHOP0000000199");
+
+        IncomeMonth month = income.month(month("2026-11"));
+
+        assertThat(month.other()).extracting(IncomeMonth.Received::transactionId).containsExactly(plain);
+        assertThat(month.otherTotal()).isEqualTo(eur("20.00"));
+        assertThat(month.allIncome()).isEqualTo(eur("20.00"));
+    }
+
+    @Test
+    void incomingMoneyWithASplitThatCountsForNoSourceIsARefundAndNotIncome() {
+        long refund = pay(everyday, "2026-11-12", "100.00", "Corner Grocery", null);
+        split(refund, 10000, "Groceries", "Shopping");
+
+        IncomeMonth month = income.month(month("2026-11"));
+
+        assertThat(month.other()).isEmpty();
+        assertThat(month.allIncome()).isEqualTo(Money.zero());
+    }
+
+    @Test
+    void aRuleCategoryMakesARefundJustAsAHandChoiceDoes() {
+        long refund = pay(everyday, "2026-11-12", "12.34", "Corner Grocery", null);
+        jdbc.sql("update transactions set rule_category_id = (select id from category where name = 'Groceries') where id = ?").param(refund)
+                .update();
+
+        assertThat(income.month(month("2026-11")).other()).isEmpty();
+    }
+
+    @Test
+    void aPaymentCountedForASourceByPayerOrByHandStaysIncomeWhateverItsCategoryOrSplit() {
+        IncomeSource subsidy = subsidy();
+        IncomeSource irregular = irregular("Odd jobs", null, null);
+        long byPayer = pay(everyday, "2026-11-28", "1234.56", "Example Client BV", SUBSIDY_IBAN);
+        categorise(byPayer, "Groceries");
+        long byHand = pay(everyday, "2026-11-14", "50.00", "Robin Example", null);
+        income.link(byHand, irregular.id(), month("2026-11"));
+        split(byHand, 5000, "Groceries", "Shopping");
+
+        IncomeMonth month = income.month(month("2026-11"));
+
+        assertThat(row(month, subsidy).received()).isEqualTo(eur("1234.56"));
+        assertThat(row(month, irregular).received()).isEqualTo(eur("50.00"));
+        assertThat(month.allIncome()).isEqualTo(eur("1284.56"));
+    }
+
+    @Test
+    void aHandChoiceOfNoSourceMakesACategorisedRowARefundAndAnUncategorisedOneOtherIncome() {
+        subsidy();
+        long categorised = pay(everyday, "2026-11-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        income.unlink(categorised);
+        categorise(categorised, "Groceries");
+        long uncategorised = pay(everyday, "2026-11-29", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        income.unlink(uncategorised);
+
+        IncomeMonth month = income.month(month("2026-11"));
+
+        assertThat(month.other()).extracting(IncomeMonth.Received::transactionId).containsExactly(uncategorised);
+    }
+
+    @Test
+    void aPositiveUncategorisedBookkeepingRowIsNeverOtherIncomeAndNeverCountedAsIncome() {
+        long row = bookkeepingRow("r1", "2026-11-15", 2500, "Corner Grocery", null);
+
+        assertThat(income.month(month("2026-11")).other()).isEmpty();
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).doesNotContain(row);
+        assertThat(income.countedForASource(date("2026-11-01"), date("2026-11-30"))).doesNotContain(row);
+    }
+
+    @Test
+    void countedForASourceNamesTheRowsAttributionGivesToASourceInAnyMonthAndCountedAsIncomeAddsOtherIncome() {
+        IncomeSource subsidy = subsidy();
+        long byPayerForFebruary = pay(everyday, "2026-03-02", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long byHand = pay(everyday, "2026-03-05", "40.00", "Robin Example", null);
+        income.link(byHand, subsidy.id(), month("2026-04"));
+        long other = pay(everyday, "2026-03-06", "10.00", "Alex Sample", null);
+        long refund = pay(everyday, "2026-03-07", "12.34", "Corner Grocery", null);
+        categorise(refund, "Groceries");
+        long outgoing = pay(everyday, "2026-03-08", "-5.00", "Corner Grocery", null);
+        long pending = pay(everyday, 30000, TransactionStatus.PENDING, "Example Client BV", SUBSIDY_IBAN, "2026-03-09");
+        long outsideTheRange = pay(everyday, "2026-04-02", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+
+        assertThat(income.countedForASource(date("2026-03-01"), date("2026-03-31"))).containsExactlyInAnyOrder(byPayerForFebruary, byHand);
+        assertThat(income.countedAsIncome(date("2026-03-01"), date("2026-03-31")))
+                .containsExactlyInAnyOrder(byPayerForFebruary, byHand, other)
+                .doesNotContain(refund, outgoing, pending, outsideTheRange);
+    }
+
+    @Test
+    void theRangeOfCountedForASourceIsTheBookingDateAndBothEndsAreIncluded() {
+        subsidy();
+        long first = pay(everyday, "2026-03-01", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long last = pay(everyday, "2026-03-31", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        pay(everyday, "2026-02-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        pay(everyday, "2026-04-01", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+
+        assertThat(income.countedForASource(date("2026-03-01"), date("2026-03-31"))).containsExactlyInAnyOrder(first, last);
     }
 
     private static final class FixedClock extends Clock {

@@ -171,8 +171,17 @@ mention the test here.
 - Budgets (#119): `budget` is written only by `BudgetService` (its SQL is `BudgetRows`; `CategoryService.merge` calls `BudgetRows.merge` inside its own transaction), and
   a row means "from this month on", written for the current month only, so an earlier month never changes. What was spent is never stored but worked out on read by
   `BudgetService.spent` (booked, private, `is_transfer = 0`, `no_longer_reported_at is null`, a split row by its parts); a new sum of spending per category must not use
-  `TransactionService.totals` (its outgoing ignores refunds) and must add the same four conditions. Near, over and pace are `BudgetProgress` only, never decided in a view or
+  `TransactionService.totals` (its outgoing ignores refunds); since #120 a new sum of spending per category goes through `SpendingService` (the one calculation, which also
+  applies rule 1 below). Near, over and pace are `BudgetProgress` only, never decided in a view or
   a template. A category with a limit this month cannot be archived and one with any budget row cannot be deleted (`docs/decisions/119-budgets.md`).
+- Rule 1 (#120, lead): an incoming private transaction counts exactly once. Counted for an income source (`IncomeAttribution`: hand link or payer) it is income and is left out of
+  category spending whatever its category or split; otherwise with a split or a category it is a refund that lowers that category and is not income; with neither it is other
+  income. `IncomeService.month` and `SpendingService` both follow it (`IncomeService.countedForASource` / `countedAsIncome` use the same `where` and the same `IncomeAttribution`
+  call as `month`, never a second rule), so a category used for unlinked income may show negative spending. A bookkeeping row is never income (#170): a positive one is a refund in
+  its category or in "no category". A new sum of income or spending must not add its own rule (`docs/decisions/120-monthly-review.md`).
+- Monthly review (#120): `/monthly-review` (`/review` is the review inbox, #92). Averages, differences, biggest changes, the savings rate and "is this month complete" are
+  `MonthlyReview` (pure) only; `MonthlyReviewService` gathers the facts, the view only shows them. Every figure must add up from `/transactions` with the same filters
+  (`MonthlyReviewServiceTest` checks three months of a fictional year), and a month an account may not fully cover says so instead of showing a confident total.
 
 ## The target machine
 

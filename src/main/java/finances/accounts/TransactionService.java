@@ -496,6 +496,32 @@ public class TransactionService {
         return jdbc.sql("select count(*) from transactions t where " + REVIEW_INBOX_WHERE).query(Long.class).single();
     }
 
+    /**
+     * How many transactions of the accounts of a scope wait in the review inbox among those booked from {@code from} to {@code to} (both
+     * days included): {@link #REVIEW_INBOX_WHERE} plus the scope of the account and the booking-date range, every value bound.
+     */
+    public long reviewInboxCount(Scope scope, LocalDate from, LocalDate to) {
+        return jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.scope = ?"
+                        + " and t.booking_date >= ? and t.booking_date <= ? and " + REVIEW_INBOX_WHERE)
+                .params(scope.code(), from.toString(), to.toString())
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * The earliest booking date per account, for the accounts that have a booked row that is not a transfer and that its source still
+     * reports: how far back the transactions of an account reach (an account without such a row is not in the map).
+     */
+    public Map<Long, LocalDate> firstBooked() {
+        Map<Long, LocalDate> first = new HashMap<>();
+        jdbc.sql("select account_id, min(booking_date) as first from transactions where status = 'booked' and is_transfer = 0"
+                        + " and no_longer_reported_at is null group by account_id")
+                .query(rs -> {
+                    first.put(rs.getLong("account_id"), LocalDate.parse(rs.getString("first")));
+                });
+        return first;
+    }
+
     /** The database's plan for the page query of a filter, for the test that says it uses an index and sorts nothing. */
     List<String> queryPlan(TransactionFilter filter) {
         Where where = where(filter);

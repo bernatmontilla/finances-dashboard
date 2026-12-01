@@ -4,8 +4,8 @@
   <title th:text="#{yearlyReview.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('yearlyReview')}"></nav>
+  <nav th:replace="~{fragments :: nav('yearlyReview')}"></nav>
+  <main id="content">
     <h1 th:text="#{yearlyReview.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
 

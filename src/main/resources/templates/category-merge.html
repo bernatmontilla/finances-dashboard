@@ -4,8 +4,8 @@
   <title th:text="#{merge.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="narrow">
     <h1 th:text="#{merge.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <p th:text="#{merge.intro(${category.name})}"></p>

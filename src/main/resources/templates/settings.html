@@ -4,13 +4,23 @@
   <title th:text="#{settings.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content">
     <h1 th:text="#{settings.title}"></h1>
+    <ul class="hub" th:aria-label="#{settings.hub.label}">
+      <li><a th:href="@{/categories}" th:text="#{settings.hub.categories}"></a></li>
+      <li><a th:href="@{/rules}" th:text="#{settings.hub.rules}"></a></li>
+      <li><a th:href="@{/transfers/proposals}" th:text="#{settings.hub.proposals}"></a></li>
+      <li><a th:href="@{/transfers/own-ibans}" th:text="#{settings.hub.ownIbans}"></a></li>
+      <li><a href="#bank" th:text="#{settings.hub.bank}"></a></li>
+      <li><a href="#after-tax" th:text="#{settings.hub.afterTax}"></a></li>
+      <li><a href="#private-expenses" th:text="#{settings.hub.privateExpenses}"></a></li>
+      <li><a href="#backup" th:text="#{settings.hub.backup}"></a></li>
+    </ul>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
 
-    <section>
+    <section id="bank">
       <h2 th:text="#{bank.title}"></h2>
       <p th:text="#{bank.intro}"></p>
       <p th:if="${bank.configured}" th:text="#{bank.configured}"></p>
@@ -51,7 +61,7 @@
       </ul>
     </section>
 
-    <section>
+    <section id="after-tax">
       <h2 th:text="#{aftertax.title}"></h2>
       <p th:text="#{aftertax.intro}"></p>
       <p th:if="${afterTax.hasNotice()}" class="notice" role="status" th:text="#{${afterTax.noticeKey}}"></p>
@@ -173,7 +183,7 @@
       </th:block>
     </section>
 
-    <section>
+    <section id="backup">
       <h2 th:text="#{backup.title}"></h2>
       <p th:text="#{backup.intro}"></p>
       <p class="notice" th:text="#{backup.secrets}"></p>

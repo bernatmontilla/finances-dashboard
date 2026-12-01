@@ -4,8 +4,8 @@
   <title th:text="#{rules.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content">
     <h1 th:text="#{rules.title}"></h1>
     <p class="muted" th:text="#{rules.intro}"></p>
     <p class="actions">

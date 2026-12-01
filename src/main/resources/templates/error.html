@@ -4,8 +4,8 @@
   <title th:text="#{'error.' + ${kind} + '.title'}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav(null)}"></nav>
+  <nav th:replace="~{fragments :: nav(null)}"></nav>
+  <main id="content">
     <h1 th:text="#{'error.' + ${kind} + '.title'}"></h1>
     <p th:text="#{'error.' + ${kind} + '.text'}"></p>
     <p><a th:href="@{/}" th:text="#{error.page.back}"></a></p>

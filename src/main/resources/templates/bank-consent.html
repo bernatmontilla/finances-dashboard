@@ -4,8 +4,8 @@
   <title th:text="#{bank.consent.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content">
     <h1 th:text="${consent.bankName}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}}"></p>

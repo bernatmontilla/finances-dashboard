@@ -115,6 +115,11 @@ class ReviewPagesTest {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> getHtml(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Accept", "text/html").build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     private static DeliveredTransaction row(TransactionStatus status, String iban, long cents, String counterparty, String description,
             String reference, LocalDate date) {
         return new DeliveredTransaction(date, null, cents, "EUR", counterparty, iban, description, status, reference, "raw");
@@ -167,7 +172,7 @@ class ReviewPagesTest {
 
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.body()).contains("Review inbox").contains("Nothing to review").doesNotContain("<li id=\"review-");
-        assertThat(get("/").body()).doesNotContain("to categorise").doesNotContain("id=\"review-inbox\"");
+        assertThat(get("/").body()).doesNotContain("to categorise").doesNotContain("id=\"review-inbox\"").doesNotContain("menu-count");
     }
 
     @Test
@@ -195,6 +200,10 @@ class ReviewPagesTest {
         assertThat(page).doesNotContain("<script").doesNotContain("Remember this as a rule?");
         String overview = get("/").body();
         assertThat(overview).contains("id=\"review-inbox\"").contains("2 transactions to categorise").contains("href=\"/review\"");
+        // Issue #303: the menu of every page shows the same count as the overview, with a text for a screen reader.
+        for (String path : new String[] {"/", "/accounts", "/no-such-page"}) {
+            assertThat(getHtml(path).body()).as(path).contains("<span class=\"menu-count\"><span>2</span><span class=\"visually-hidden\">2 waiting</span>");
+        }
 
         categories.setHand(idOf("V1"), categoryByName("Groceries"));
         assertThat(get("/").body()).contains("1 transaction to categorise");

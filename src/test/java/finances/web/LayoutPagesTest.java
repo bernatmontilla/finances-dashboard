@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -91,7 +93,7 @@ class LayoutPagesTest {
         assertThat(fixed.group(2)).isEqualTo("Fixed costs");
         Matcher buildUp = CURRENT.matcher(get("/build-up/private").body());
         assertThat(buildUp.find()).isTrue();
-        assertThat(buildUp.group(2)).isEqualTo("Overview");
+        assertThat(buildUp.group(2)).isEqualTo("Home");
     }
 
     @Test
@@ -144,5 +146,69 @@ class LayoutPagesTest {
                 + "</span>").matcher(page);
 
         assertThat(age.find()).as("the age as a summary with the date inside").isTrue();
+    }
+
+    // ----- the grouped menu (issue #303)
+
+    private static final Pattern HREF = Pattern.compile("<a [^>]*?href=\"([^\"]*)\"");
+
+    private static String nav(String page) {
+        int start = page.indexOf("<nav");
+        return page.substring(start, page.indexOf("</nav>", start));
+    }
+
+    @Test
+    void theMenuListsEveryEntryInOrderWithTheSkipLinkFirst() throws Exception {
+        List<String> hrefs = new ArrayList<>();
+        Matcher found = HREF.matcher(nav(get("/").body()));
+        while (found.find()) {
+            hrefs.add(found.group(1));
+        }
+
+        assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "#menu-plan", "/budgets", "/reservations",
+                "/fixed-costs", "/income", "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/accounts", "/goals", "/runway", "/settings",
+                "#menu");
+        assertThat(get("/").body()).contains("<main id=\"content\">").doesNotContain("<script");
+    }
+
+    @Test
+    void thePageAndItsGroupAreMarked() throws Exception {
+        String accounts = get("/accounts").body();
+        assertThat(count(accounts, "aria-current=\"page\"")).isEqualTo(1);
+        assertThat(accounts).containsPattern("aria-current=\"true\"[^>]*>Wealth</span>").doesNotContainPattern("aria-current=\"true\"[^>]*>Reports<");
+        String fixed = get("/fixed-costs/new").body();
+        assertThat(fixed).containsPattern("aria-current=\"true\"[^>]*>Plan</span>").containsPattern("aria-current=\"page\">Fixed costs</a>");
+        String buildUp = get("/build-up/private").body();
+        assertThat(buildUp).doesNotContain("aria-current=\"true\"");
+        assertThat(get("/review").body()).containsPattern("href=\"/review\" aria-current=\"page\">");
+        assertThat(get("/runway").body()).containsPattern("aria-current=\"page\">Runway</a>").containsPattern("aria-current=\"true\"[^>]*>Wealth</span>");
+        for (String path : new String[] {"/categories", "/rules", "/transfers/own-ibans", "/transfers/proposals"}) {
+            Matcher current = CURRENT.matcher(get(path).body());
+            assertThat(current.find()).as(path).isTrue();
+            assertThat(current.group(2)).as(path).isEqualTo("Settings");
+        }
+        assertThat(get("/no-such-page").body()).doesNotContain("aria-current");
+    }
+
+    @Test
+    void settingsStartsWithLinksToItsSections() throws Exception {
+        String page = get("/settings").body();
+        int hub = page.indexOf("class=\"hub\"");
+        assertThat(hub).isPositive();
+        String list = page.substring(hub, page.indexOf("</ul>", hub));
+        for (String href : new String[] {"/categories", "/rules", "/transfers/proposals", "/transfers/own-ibans", "#bank", "#after-tax", "#private-expenses",
+                "#backup"}) {
+            assertThat(list).contains("href=\"" + href + "\"");
+        }
+        for (String id : new String[] {"bank", "after-tax", "private-expenses", "backup"}) {
+            assertThat(page).contains("id=\"" + id + "\"");
+        }
+    }
+
+    @Test
+    void aFormGetsTheNarrowWidthAndAListDoesNot() throws Exception {
+        assertThat(get("/fixed-costs/new").body()).contains("<main id=\"content\" class=\"narrow\">");
+        assertThat(get("/transactions").body()).contains("<main id=\"content\">");
+        assertThat(get("/").body()).contains("<main id=\"content\">");
     }
 }

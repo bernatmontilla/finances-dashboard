@@ -85,26 +85,81 @@ body {
 }
 
 main {
-  max-width: 44rem;
   margin: 0 auto;
-  padding: 1rem;
+  padding: 1rem 1rem 5.5rem;
   overflow-wrap: anywhere;
 }
+/* A form keeps a comfortable reading width on a wide screen (issue #303). */
+main.narrow { max-width: 40rem; }
 
 a { color: var(--accent); }
 
 .muted { color: var(--muted); }
 
-.nav { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 1rem; padding: 0 0 0.5rem; border-bottom: 1px solid var(--line); }
-.nav a { padding: 0.5rem 0.75rem; border-radius: 0.375rem; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; }
-.nav a:hover { background: var(--surface); }
-/* The current page: a thick rule under it and a boxed background, so it does not depend on colour (issue #78). The weight stays equal, else a label breaks in its cell at 360 px. */
-.nav a[aria-current="page"] { border-bottom-color: var(--accent); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-@media (max-width: 30rem) {
-  /* Six tap targets in a grid of three: no horizontal scrolling at 360 px, no script. */
-  .nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .nav a { text-align: center; padding: 0.625rem 0.25rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The menu (issue #303): one list in the HTML. Below 64rem it is a bar at the bottom of the screen and More (or Plan) opens the whole menu as a
+   full-screen sheet through :target, no script; from 64rem it is the fixed sidebar. Every entry is at least 44 px tall. */
+.menu { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); }
+.menu ul { list-style: none; margin: 0; padding: 0; }
+.menu a, .menu-label { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 2.75rem; min-width: 2.75rem; padding: 0 var(--space-2); border-radius: 0.375rem; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; text-align: center; overflow-wrap: normal; }
+.menu a:hover { background: var(--bg); }
+.menu a:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+/* The current page: a thick rule under it and a boxed background; its group label gets the rule too, so neither depends on colour. */
+.menu a[aria-current="page"] { border-bottom-color: var(--accent); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+.menu [aria-current="true"] { border-bottom-color: var(--accent); font-weight: 600; }
+.menu-count { display: inline-block; min-width: 1.5rem; padding: 0 var(--space-2); border-radius: 0.75rem; background: var(--accent); color: var(--accent-fg); font-size: 0.875rem; line-height: 1.5rem; text-align: center; }
+.skip-link { position: absolute; left: var(--space-2); top: var(--space-2); }
+.skip-link:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
+.skip-link:focus { z-index: 20; background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+.menu-close { display: none !important; }
+
+/* Phone: the bar shows Home, Inbox, Transactions, Plan and More; the rest of the menu waits in the sheet. Labels may wrap and the count sits in the
+   corner of its cell, so nothing is cut off at 360 px. */
+.menu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.menu-list > li { position: relative; min-width: 0; }
+.menu-list > li:not(.menu-bar):not(.menu-more) { display: none; }
+.menu-group > ul, .menu-group > .menu-label { display: none; }
+.menu-list a { min-width: 0; padding: 0 0 0.3125rem; align-items: flex-end; font-size: 0.75rem; line-height: 1.25; overflow-wrap: normal; }
+.menu-list .menu-count { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); min-width: 1rem; padding: 0 0.25rem; font-size: 0.6875rem; line-height: 1rem; }
+html { scroll-padding-bottom: 5.5rem; }
+
+/* The sheet: More or Plan in the bar open the whole menu over the page, through :target, below 64rem only. */
+@media (max-width: 63.999rem) {
+  .menu:target, .menu:has(:target) { top: 0; overflow-y: auto; padding: var(--space-3) var(--space-3) var(--space-5); border-top: 0; }
+  .menu:target .menu-close, .menu:has(:target) .menu-close { display: flex !important; justify-content: flex-start; position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; background: var(--surface); font-weight: 600; }
+  .menu:target .menu-list, .menu:has(:target) .menu-list { display: block; }
+  .menu:target .menu-list > li, .menu:has(:target) .menu-list > li { display: block !important; }
+  .menu:target .menu-group > ul, .menu:has(:target) .menu-group > ul { display: block; }
+  .menu:target .menu-group > .menu-label, .menu:has(:target) .menu-group > .menu-label { display: flex; justify-content: flex-start; padding: 0 var(--space-3); color: var(--muted); font-weight: 600; }
+  .menu:target .menu-list a, .menu:has(:target) .menu-list a { justify-content: flex-start; text-align: left; padding: 0 var(--space-3); font-size: 1rem; align-items: center; line-height: 1.5; }
+  .menu:target .menu-group > ul a, .menu:has(:target) .menu-group > ul a { padding-left: var(--space-5); }
+  .menu:target .menu-list > .menu-more, .menu:has(:target) .menu-list > .menu-more { display: none !important; }
+  .menu:target .menu-plan-link, .menu:has(:target) .menu-plan-link { display: none; }
+  .menu:target .menu-count, .menu:has(:target) .menu-count { position: static; transform: none; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
 }
+
+@media (min-width: 64rem) {
+  html { scroll-padding-bottom: 0; }
+  body { padding-left: 15rem; }
+  main { padding-bottom: 1rem; }
+  .menu:target { outline: none; }
+  .menu { top: 0; right: auto; bottom: 0; width: 15rem; overflow-y: auto; padding: var(--space-3); border-top: 0; border-right: 1px solid var(--line); }
+  .menu-list { display: flex; flex-direction: column; min-height: 100%; }
+  .menu-list > li { display: block !important; }
+  .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); font-size: 1rem; align-items: center; line-height: 1.5; }
+  .menu-list .menu-count { position: static; transform: none; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
+  .menu-group > .menu-label { display: flex !important; justify-content: flex-start; padding: 0 var(--space-3); color: var(--muted); font-weight: 600; }
+  .menu-group > ul { display: block !important; }
+  .menu-group > ul a { padding-left: var(--space-5); }
+  .menu-list > .menu-more, .menu-plan-link, .menu-close { display: none !important; }
+  .menu-settings { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .menu-group { margin-top: var(--space-2); }
+  .hub { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+}
+
+.hub { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.hub a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 
 h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 1rem; }
 h2 { font-size: 1.125rem; margin: 1.5rem 0 0.5rem; }
@@ -244,7 +299,7 @@ details.age.headline-age { display: block; }
 @media (max-width: 30rem) {
   .headlines { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
   .headline { padding: 0.5rem; }
-  main { padding: 0.75rem; }
+  main { padding: 0.75rem 0.75rem 5.5rem; }
 }
 .buildup .balance { display: block; }
 .list.nested { margin-left: 1rem; }

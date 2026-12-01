@@ -88,6 +88,27 @@ class GuardTest {
     }
 
     @Test
+    void theNavigationSitsBeforeMainAndMainCanBeSkippedTo() throws IOException {
+        // Issue #303: the menu is a landmark of its own (not inside <main>), and the skip link needs an id to land on.
+        List<String> found = new ArrayList<>();
+        for (Path file : files(TEMPLATES)) {
+            String html = Files.readString(file);
+            int main = html.indexOf("<main");
+            if (main < 0) {
+                continue;
+            }
+            if (!html.substring(main, html.indexOf('>', main)).contains("id=\"content\"")) {
+                found.add(file + ": <main> has no id=\"content\"");
+            }
+            int nav = html.indexOf("fragments :: nav(");
+            if (nav >= 0 && nav > main) {
+                found.add(file + ": the navigation is inside <main>");
+            }
+        }
+        assertThat(found).as("pages that break the layout shell").isEmpty();
+    }
+
+    @Test
     void noTemplateHoldsAScriptAndFragmentsHoldExactlyOneNav() throws IOException {
         // Issue #78: no JavaScript at all. Thymeleaf's "nav" selector also picks every other <nav>, so there must be only one.
         List<String> found = new ArrayList<>();

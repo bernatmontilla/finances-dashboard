@@ -4,8 +4,8 @@
   <title th:text="#{runway.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('runway')}"></nav>
+  <nav th:replace="~{fragments :: nav('runway')}"></nav>
+  <main id="content">
     <h1 th:text="#{runway.title}"></h1>
     <p class="muted" th:text="#{runway.intro}"></p>
 

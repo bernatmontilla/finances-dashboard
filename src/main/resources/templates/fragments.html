@@ -11,24 +11,54 @@
 <body>
 
   <!--
-    The navigation: plain links, no script. The current page carries aria-current and a visible mark (never colour alone). It wraps into
-    a grid of tap targets at phone width. `current` is overview, accounts, transactions, categories, reservations, fixedCosts, income, forecast, yearlyReview, wealth, settings or null.
+    The navigation (issue #303): one grouped menu, plain links, no script. From 64rem it is the fixed sidebar on the left; below that it is a bar at the
+    bottom (Home, Inbox, Transactions, Plan, More) and More opens the same menu as a full-screen sheet through :target. The current page carries
+    aria-current="page" and a mark of shape (never colour alone); the label of its group carries aria-current="true".
+    `current` is overview, inbox, transactions, budgets, reservations, fixedCosts, income, forecast, monthlyReview, yearlyReview, wealth, accounts, goals,
+    runway, settings or null. The inbox count comes from the menu bean, so it is read only when a page with the menu is rendered.
   -->
-  <nav th:fragment="nav(current)" class="nav" th:aria-label="#{nav.label}">
-    <a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.overview}"></a>
-    <a th:href="@{/accounts}" th:attr="aria-current=${current == 'accounts'} ? 'page'" th:text="#{nav.accounts}"></a>
-    <a th:href="@{/transactions}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{nav.transactions}"></a>
-    <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.categories}"></a>
-    <a th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a>
-    <a th:href="@{/monthly-review}" th:attr="aria-current=${current == 'monthlyReview'} ? 'page'" th:text="#{nav.monthlyReview}"></a>
-    <a th:href="@{/yearly-review}" th:attr="aria-current=${current == 'yearlyReview'} ? 'page'" th:text="#{nav.yearlyReview}"></a>
-    <a th:href="@{/wealth}" th:attr="aria-current=${current == 'wealth'} ? 'page'" th:text="#{nav.wealth}"></a>
-    <a th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a>
-    <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
-    <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
-    <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
-    <a th:href="@{/forecast}" th:attr="aria-current=${current == 'forecast'} ? 'page'" th:text="#{nav.forecast}"></a>
-    <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
+  <nav th:fragment="nav(current)" id="menu" class="menu" th:aria-label="#{nav.label}"
+       th:with="plan=${current == 'budgets' or current == 'reservations' or current == 'fixedCosts' or current == 'income' or current == 'forecast'},
+                reports=${current == 'monthlyReview' or current == 'yearlyReview'},
+                wealthGroup=${current == 'wealth' or current == 'accounts' or current == 'goals' or current == 'runway'},
+                inbox=${@menu.inboxCount()}">
+    <a class="skip-link" href="#content" th:text="#{nav.skip}"></a>
+    <a class="menu-close" href="#content" th:text="#{nav.close}"></a>
+    <ul class="menu-list">
+      <li class="menu-bar"><a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.home}"></a></li>
+      <li class="menu-bar"><a th:href="@{/review}" th:attr="aria-current=${current == 'inbox'} ? 'page'"><span th:text="#{nav.inbox}"></span>
+        <span th:if="${inbox != null and inbox gt 0}" class="menu-count"><span th:text="${inbox}"></span><span class="visually-hidden" th:text="#{nav.inbox.waiting(${inbox})}"></span></span></a></li>
+      <li class="menu-bar"><a th:href="@{/transactions}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{nav.transactions}"></a></li>
+      <li class="menu-group menu-bar" id="menu-plan">
+        <a class="menu-plan-link" href="#menu-plan" th:attr="aria-current=${plan} ? 'true'" th:text="#{nav.plan}"></a>
+        <span class="menu-label" th:attr="aria-current=${plan} ? 'true'" th:text="#{nav.plan}"></span>
+        <ul>
+          <li><a th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a></li>
+          <li><a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a></li>
+          <li><a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a></li>
+          <li><a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a></li>
+          <li><a th:href="@{/forecast}" th:attr="aria-current=${current == 'forecast'} ? 'page'" th:text="#{nav.forecast}"></a></li>
+        </ul>
+      </li>
+      <li class="menu-group">
+        <span class="menu-label" th:attr="aria-current=${reports} ? 'true'" th:text="#{nav.reports}"></span>
+        <ul>
+          <li><a th:href="@{/monthly-review}" th:attr="aria-current=${current == 'monthlyReview'} ? 'page'" th:text="#{nav.monthlyReview}"></a></li>
+          <li><a th:href="@{/yearly-review}" th:attr="aria-current=${current == 'yearlyReview'} ? 'page'" th:text="#{nav.yearlyReview}"></a></li>
+        </ul>
+      </li>
+      <li class="menu-group">
+        <span class="menu-label" th:attr="aria-current=${wealthGroup} ? 'true'" th:text="#{nav.wealth}"></span>
+        <ul>
+          <li><a th:href="@{/wealth}" th:attr="aria-current=${current == 'wealth'} ? 'page'" th:text="#{nav.netWorth}"></a></li>
+          <li><a th:href="@{/accounts}" th:attr="aria-current=${current == 'accounts'} ? 'page'" th:text="#{nav.accounts}"></a></li>
+          <li><a th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a></li>
+          <li><a th:href="@{/runway}" th:attr="aria-current=${current == 'runway'} ? 'page'" th:text="#{nav.runway}"></a></li>
+        </ul>
+      </li>
+      <li class="menu-settings"><a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a></li>
+      <li class="menu-more"><a href="#menu" th:text="#{nav.more}"></a></li>
+    </ul>
   </nav>
 
   <!--

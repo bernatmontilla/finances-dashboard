@@ -4,8 +4,8 @@
   <title th:text="#{split.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <main id="content" class="narrow">
     <h1 th:text="#{split.title}"></h1>
     <p>
       <strong th:if="${form.hasCounterparty()}" th:text="${form.counterparty}"></strong>

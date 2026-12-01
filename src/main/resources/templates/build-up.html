@@ -4,8 +4,8 @@
   <title th:text="#{buildup.title(#{${page.headline.titleKey}})}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('overview')}"></nav>
+  <nav th:replace="~{fragments :: nav('overview')}"></nav>
+  <main id="content">
     <h1 th:text="#{buildup.title(#{${page.headline.titleKey}})}"></h1>
     <p><a th:href="@{/}" th:text="#{buildup.back}"></a></p>
     <p class="muted" th:text="${page.headline.slug == 'private'} ? #{buildup.private.intro} : #{buildup.business.intro}"></p>

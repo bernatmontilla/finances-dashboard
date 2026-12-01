@@ -4,8 +4,8 @@
   <title th:text="#{transaction.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <main id="content">
     <h1 th:if="${transaction.hasCounterparty()}" th:text="${transaction.counterparty}"></h1>
     <h1 th:unless="${transaction.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></h1>
     <p th:if="${transaction.hasDescription()}" th:text="${transaction.description}"></p>

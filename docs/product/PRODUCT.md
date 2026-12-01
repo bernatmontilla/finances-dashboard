@@ -48,9 +48,14 @@ A single user per installation, on a private network.
 - Private expenses that were paid from a business account (for example with the company card) are
   read from the bookkeeping tool through a second small contract
   ([docs/contracts/private-expenses-source.md](../contracts/private-expenses-source.md)).
-- They count as private spending: in categories, budgets and the reviews. They do not change any
-  headline number, *Private free to spend* included; *Business available* already reflects them.
+- They count as private spending: in categories, budgets and the reviews; and, because the business
+  paid them, as income from the business, so the savings rate is not hurt by them. One paid to one of
+  the owner's own IBANs is money moved between own accounts and counts as neither (it counts where it
+  arrives). They do not change any headline number, *Private free to spend* included; *Business
+  available* already reflects them.
   They are stored on an account of their own that holds no balance.
+- Money moved from a private account back to the business account (for example repaying a
+  company-card purchase) lowers the income from the business; it is not spending.
 - Like every figure from a source they show their age and go stale (see the contract).
 - The source is optional and read-only; without it nothing about it is shown.
 
@@ -145,6 +150,9 @@ A single user per installation, on a private network.
 - **Private expense**: a private payment made from a business account, as the bookkeeping tool
   reports it.
 - **Transfer**: a pair of transactions between two own accounts.
+- **Own IBANs**: the IBANs of the accounts in the dashboard plus any the owner added to a list of own
+  IBANs. A private expense paid to one of them is *money between own accounts*: not a *Transfer*
+  (it has no pair on the business side), and counted as neither spending nor income.
 - **Rule**: a local match on counterparty, description or IBAN that sets a category.
 - **Review inbox**: the transactions without a category.
 - **Stale**: older than allowed, or from a source that last failed.

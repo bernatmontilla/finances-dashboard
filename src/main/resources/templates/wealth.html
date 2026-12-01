@@ -47,28 +47,6 @@
         </div>
       </section>
 
-      <section id="wealth-history">
-        <h2 th:text="#{wealth.history}"></h2>
-        <th:block th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></th:block>
-        <p th:if="${page.hasChartEnd()}" class="muted wealth-chart-end" th:text="#{wealth.history.endsBefore(${page.chartEnd})}"></p>
-        <p th:unless="${page.hasChart()}" class="muted" th:text="#{wealth.history.notEnough}"></p>
-        <p class="muted" th:text="#{wealth.history.intro}"></p>
-      </section>
-
-      <section id="wealth-kinds">
-        <h2 th:text="#{wealth.byKind}"></h2>
-        <ul class="list rows">
-          <li th:each="part : ${page.kinds}">
-            <span class="row-name" th:text="#{${part.labelKey}}"></span>
-            <span class="row-amount">
-              <strong th:if="${part.figure.shown() and !part.figure.owed}" class="amount" th:text="${part.figure.amount}"></strong>
-              <strong th:if="${part.figure.shown() and part.figure.owed}" class="amount owed" th:text="#{balance.owed(${part.figure.amount})}"></strong>
-              <span th:unless="${part.figure.shown()}" class="pending" th:text="#{${part.figure.hiddenKey}}"></span>
-            </span>
-          </li>
-        </ul>
-      </section>
-
       <section id="wealth-debts" th:if="${page.hasDebts()}">
         <h2 th:text="#{wealth.debts}"></h2>
         <p>
@@ -122,19 +100,45 @@
           <ul class="list rows">
             <li th:each="debt : ${page.debts.rows}">
               <a class="row-name" th:href="@{/accounts/{id}(id=${debt.id})}" th:text="${debt.name}"></a>
-              <span class="row-amount">
-                <strong th:if="${debt.thisYear.shown()}" class="amount" th:text="${debt.thisYear.amount}"></strong>
-                <span th:unless="${debt.thisYear.shown()}" class="pending" th:text="#{${debt.thisYear.reasonKey}}"></span>
-              </span>
-              <span class="row-detail muted">
-                <span th:if="${debt.thisYear.hasFrom()}" th:text="#{wealth.debts.countedFrom(${debt.thisYear.from})}"></span>
-                <span th:if="${debt.hasPayoffMonth()}" th:text="#{wealth.debts.payoffIn(${debt.payoffMonth})}"></span>
-                <span th:unless="${debt.hasPayoffMonth()}" th:text="#{${debt.payoffKey}}"></span>
+              <span class="row-detail">
+                <th:block th:each="y : ${debt.years}">
+                  <span th:text="#{wealth.debts.interest(${y.year})}"></span>
+                  <strong th:if="${y.cell.shown()}" class="amount" th:text="${y.cell.amount}"></strong>
+                  <span th:if="${y.cell.shown() and y.cell.hasFrom()}" class="muted" th:text="#{wealth.debts.countedFrom(${y.cell.from})}"></span>
+                  <span th:unless="${y.cell.shown()}" class="pending" th:text="#{${y.cell.reasonKey}}"></span>
+                  <br/>
+                </th:block>
+                <span class="muted">
+                  <span th:if="${debt.hasPayoffMonth()}" th:text="#{wealth.debts.payoffIn(${debt.payoffMonth})}"></span>
+                  <span th:unless="${debt.hasPayoffMonth()}" th:text="#{${debt.payoffKey}}"></span>
+                </span>
               </span>
             </li>
           </ul>
         </details>
         <p class="muted" th:text="#{wealth.debts.note}"></p>
+      </section>
+
+      <section id="wealth-history">
+        <h2 th:text="#{wealth.history}"></h2>
+        <th:block th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></th:block>
+        <p th:if="${page.hasChartEnd()}" class="muted wealth-chart-end" th:text="#{wealth.history.endsBefore(${page.chartEnd})}"></p>
+        <p th:unless="${page.hasChart()}" class="muted" th:text="#{wealth.history.notEnough}"></p>
+        <p class="muted" th:text="#{wealth.history.intro}"></p>
+      </section>
+
+      <section id="wealth-kinds">
+        <h2 th:text="#{wealth.byKind}"></h2>
+        <ul class="list rows">
+          <li th:each="part : ${page.kinds}">
+            <span class="row-name" th:text="#{${part.labelKey}}"></span>
+            <span class="row-amount">
+              <strong th:if="${part.figure.shown() and !part.figure.owed}" class="amount" th:text="${part.figure.amount}"></strong>
+              <strong th:if="${part.figure.shown() and part.figure.owed}" class="amount owed" th:text="#{balance.owed(${part.figure.amount})}"></strong>
+              <span th:unless="${part.figure.shown()}" class="pending" th:text="#{${part.figure.hiddenKey}}"></span>
+            </span>
+          </li>
+        </ul>
       </section>
 
       <section id="wealth-investments" th:if="${page.hasInvestments()}">

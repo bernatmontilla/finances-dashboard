@@ -225,6 +225,23 @@ class WealthPagesTest {
     }
 
     @Test
+    void aDebtLeftOutOfLastYearsTotalIsNamedWithItsReasonUnderTheDetails() throws Exception {
+        int lastYear = today().getYear() - 1;
+        long full = account("Full loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        accounts.addBalance(full, Money.eur(100_000), LocalDate.of(lastYear, 6, 30));
+        debts.addTerms(full, DebtKind.GENERAL, LocalDate.of(lastYear - 1, 1, 1), 6_000, Money.eur(10_000));
+        long late = account("Late loan", Scope.PRIVATE, Kind.DEBT, null);
+        accounts.addBalance(late, Money.eur(50_000), today().minusDays(2));
+        debts.addTerms(late, DebtKind.GENERAL, today().minusDays(2), 6_000, Money.eur(10_000));
+
+        String page = get("/wealth").body();
+
+        String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        assertThat(section).contains("Interest in " + lastYear + ":").contains("Over 1 of 2 debt accounts").contains("Late loan")
+                .contains("no month of the year with a balance and terms");
+    }
+
+    @Test
     void aGetStoresNothing() throws Exception {
         account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 0);
         List<Long> before = rowCounts();

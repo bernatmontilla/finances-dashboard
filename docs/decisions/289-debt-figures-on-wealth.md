@@ -2,7 +2,7 @@
 
 Follow-up of #125 (debt terms), after #265 (wealth page). The wealth page gets a section `wealth-debts` right before the investments
 section: **interest this year** added up over the debt accounts, and **debt-free in**, the latest payoff month. Last year's interest and
-one line per debt are under *Details per debt*. The interest still to pay and a projection of net worth are left out (#338, #339).
+one block per debt (both years and the payoff, with the reason where a figure is missing) are under *Details per debt*. The interest still to pay and a projection of net worth are left out (#338, #339).
 
 ## The rules stay where they were
 

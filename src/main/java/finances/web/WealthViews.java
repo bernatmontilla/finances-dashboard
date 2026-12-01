@@ -96,8 +96,12 @@ final class WealthViews {
         }
     }
 
-    /** One debt in the details: both years and the payoff month ({@code payoffMonth}) or the key of why there is none ({@code payoffKey}). */
-    record DebtRow(long id, String name, Cell thisYear, Cell lastYear, String payoffMonth, String payoffKey) {
+    /** The interest of one debt in one year, with the year as text (a number would be shown with a thousands separator). */
+    record YearCell(String year, Cell cell) {
+    }
+
+    /** One debt in the details: the interest of both years, this year first, and the payoff month ({@code payoffMonth}) or the key of why there is none ({@code payoffKey}). */
+    record DebtRow(long id, String name, List<YearCell> years, String payoffMonth, String payoffKey) {
 
         public boolean hasPayoffMonth() {
             return payoffMonth != null;
@@ -244,7 +248,7 @@ final class WealthViews {
         return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1),
                 free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
-                outcome.debts().stream().map(WealthViews::debtRow).toList(),
+                outcome.debts().stream().map(debt -> debtRow(debt, today.getYear())).toList(),
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows);
     }
 
@@ -257,11 +261,12 @@ final class WealthViews {
         return new DebtYear(Integer.toString(number), figure, year.counted(), year.debts(), year.missingMonths());
     }
 
-    private static DebtRow debtRow(DebtTotal.Debt debt) {
+    private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear) {
         DebtTotal.Payoff payoff = debt.payoff();
         String month = payoff.hasEnd() && !payoff.owesNothing() ? payoff.month().toString() : null;
         String key = payoff.hasEnd() ? (payoff.owesNothing() ? "wealth.debts.paid" : null) : reasonKey(payoff.reason());
-        return new DebtRow(debt.id(), debt.name(), cell(debt.thisYear()), cell(debt.lastYear()), month, key);
+        return new DebtRow(debt.id(), debt.name(), List.of(new YearCell(Integer.toString(thisYear), cell(debt.thisYear())),
+                new YearCell(Integer.toString(thisYear - 1), cell(debt.lastYear()))), month, key);
     }
 
     private static Cell cell(DebtTotal.Interest interest) {

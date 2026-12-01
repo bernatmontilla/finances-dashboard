@@ -744,6 +744,132 @@ public class CategoryService {
     }
 
     /**
+     * The review-inbox rows of one counterparty (issue #147, docs/decisions/147-categorise-several.md).
+     *
+     * @param scope the scope of the source's account: every row is on an account of this scope
+     * @param counterparty the counterparty as the source shows it
+     * @param ids the newest {@link TransactionService#PAGE_SIZE} rows, in inbox order ({@code booking_date desc, id desc}), the source included
+     * @param more whether there are more rows of this counterparty than {@code ids} holds
+     */
+    public record CounterpartyGroup(Scope scope, String counterparty, List<Long> ids, boolean more) {
+    }
+
+    private record Source(long id, String scope, String counterparty, boolean transfer, boolean inInbox) {
+    }
+
+    /** One transaction's counterparty, scope and transfer flag, whether or not it is in the inbox. */
+    private Optional<Source> source(long transactionId) {
+        return jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer, case when (" + TransactionService.REVIEW_INBOX_WHERE + ") then 1 else 0 end as inbox "
+                        + "from transactions t join account a on a.id = t.account_id where t.id = ?")
+                .param(transactionId)
+                .query((rs, row) -> new Source(rs.getLong("id"), rs.getString("scope"), rs.getString("counterparty"), rs.getInt("is_transfer") == 1,
+                        rs.getInt("inbox") == 1))
+                .optional();
+    }
+
+    /**
+     * The review-inbox rows that have the same counterparty (equal after {@link RuleMatcher#fold}, never empty) and the same account scope as
+     * this one, the rows the owner can give one category in one step. Empty when the transaction is not in the inbox or has no counterparty.
+     * A transfer between own accounts is left out: it has no category (issue #96). Read in batches outside any write transaction; writes nothing.
+     */
+    public Optional<CounterpartyGroup> inboxOfCounterparty(long sourceId) {
+        Optional<Source> found = source(sourceId).filter(Source::inInbox);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        String own = RuleMatcher.fold(found.get().counterparty());
+        if (own.isEmpty()) {
+            return Optional.empty();
+        }
+        record Member(long id, LocalDate date) {
+        }
+        List<Member> members = new ArrayList<>();
+        long after = 0;
+        while (true) {
+            List<Member> batch = new ArrayList<>();
+            List<String> shown = new ArrayList<>();
+            jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty from transactions t join account a on a.id = t.account_id "
+                            + "where t.id > ? and a.scope = ? and t.is_transfer = 0 and " + TransactionService.REVIEW_INBOX_WHERE + " order by t.id limit ?")
+                    .params(after, found.get().scope(), batchSize)
+                    .query((RowCallbackHandler) rs -> {
+                        batch.add(new Member(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date"))));
+                        shown.add(rs.getString("counterparty"));
+                    });
+            if (batch.isEmpty()) {
+                break;
+            }
+            for (int i = 0; i < batch.size(); i++) {
+                if (RuleMatcher.fold(shown.get(i)).equals(own)) {
+                    members.add(batch.get(i));
+                }
+            }
+            after = batch.getLast().id();
+        }
+        members.sort((a, b) -> a.date().equals(b.date()) ? Long.compare(b.id(), a.id()) : b.date().compareTo(a.date()));
+        int limit = TransactionService.PAGE_SIZE;
+        List<Long> ids = members.stream().limit(limit).map(Member::id).toList();
+        return Optional.of(new CounterpartyGroup(Scope.parse(found.get().scope()), found.get().counterparty().strip(), ids, members.size() > limit));
+    }
+
+    /**
+     * Gives several review-inbox rows of one counterparty the same category by hand, in one step and without a rule (issue #147). {@code sourceId}
+     * names the group ({@link #inboxOfCounterparty}); the category is checked as {@link #setHand} checks it against the group's scope. All is checked
+     * before anything is written, and one refusal stores nothing: no id or more than {@link TransactionService#PAGE_SIZE}
+     * ({@code NOTHING_CHOSEN}, {@code TOO_MANY_CHOSEN}), an unknown id ({@code NOT_FOUND}), a transfer ({@code TRANSFER}) or a row of another
+     * counterparty or scope ({@code NOT_SAME_COUNTERPARTY}). A row that left the inbox since it was shown (the owner set it elsewhere, split it, a rule
+     * gave it a category) is left alone and not counted (hard rule 10). Returns how many rows were set. No rule is added or run.
+     */
+    public synchronized int setHandForCounterparty(long sourceId, Collection<Long> ids, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        Source group = source(sourceId).filter(Source::inInbox).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        String own = RuleMatcher.fold(group.counterparty());
+        if (own.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+        }
+        if (!category.appliesTo(Scope.parse(group.scope()))) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+        List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
+        }
+        for (long id : chosen) {
+            Source row = source(id).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+            if (row.transfer()) {
+                throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+            }
+            if (!group.scope().equals(row.scope()) || !own.equals(RuleMatcher.fold(row.counterparty()))) {
+                throw new CategoryException(CategoryException.Reason.NOT_SAME_COUNTERPARTY, "transaction");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        Integer set = inTransaction.execute(status -> {
+            int count = 0;
+            for (long id : chosen) {
+                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.REVIEW_INBOX_WHERE)
+                        .params(categoryId, now, id)
+                        .update();
+            }
+            return count;
+        });
+        int done = set == null ? 0 : set;
+        LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        return done;
+    }
+
+    /**
      * The rule to offer after the owner chose this transaction's category by hand: empty when it has no hand choice, or neither a counterparty
      * nor a usable IBAN to base a rule on.
      */
@@ -949,6 +1075,9 @@ public class CategoryService {
     /** One transaction as the rules see it. */
     private record Row(long id, RuleMatcher.Subject subject, Long ruleCategoryId, Long ruleId, boolean checked) {
     }
+
+    /** The counterparty a transaction is shown and matched with (the same as {@code Transaction.shownCounterparty}), on the alias {@code t}. */
+    private static final String SHOWN_COUNTERPARTY = "case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end";
 
     private static final String ROW_SELECT = """
             select t.id, t.account_id, a.scope, t.amount_cents,

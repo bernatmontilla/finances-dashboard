@@ -18,6 +18,7 @@ import finances.money.Money;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -53,6 +54,9 @@ final class CategoryViews {
             case TOO_BROAD -> "error.rule.too_broad";
             case NOT_MATCHING_SOURCE -> "error.rule.not_matching_source";
             case NOT_SKIPPABLE -> "error.review.not_skippable";
+            case NOTHING_CHOSEN -> "error.review.nothing_chosen";
+            case TOO_MANY_CHOSEN -> "error.review.too_many_chosen";
+            case NOT_SAME_COUNTERPARTY -> "error.review.not_same_counterparty";
             case SPLIT_TOO_FEW -> "error.split.too_few";
             case SPLIT_TOO_MANY -> "error.split.too_many";
             case SPLIT_NEGATIVE_AMOUNT -> "error.split.negative_amount";
@@ -311,6 +315,34 @@ final class CategoryViews {
     static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope) {
         return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null));
+    }
+
+    // ----- several rows of one counterparty (issue #147)
+
+    /** One row of the page of a counterparty: ticked when it is to get the category. */
+    record GroupRow(long id, String date, String accountName, String description, String amount, boolean incoming, boolean checked) {
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
+    }
+
+    /** The page of one counterparty: its rows (ticked as posted, or all), the categories of its scope and where to go back to. */
+    record GroupView(long sourceId, String counterparty, boolean more, int page, List<GroupRow> rows, List<Option> options) {
+    }
+
+    /** {@code ticked} is the set of ids to show ticked, or null for every row. {@code selected} is the category chosen before, or null. */
+    static GroupView group(CategoryService.CounterpartyGroup group, long sourceId, List<Transaction> rows, Set<Long> ticked,
+            List<Category> categories, Long selected, int page) {
+        List<GroupRow> shown = rows.stream()
+                .map(t -> new GroupRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownDescription(), t.amount().format(),
+                        TransactionViews.isIncoming(t.amount()), ticked == null || ticked.contains(t.id())))
+                .toList();
+        return new GroupView(sourceId, group.counterparty(), group.more(), page, shown, optionsFor(categories, group.scope(), selected));
     }
 
     /**

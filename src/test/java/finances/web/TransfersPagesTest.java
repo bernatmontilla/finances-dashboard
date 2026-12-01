@@ -76,6 +76,9 @@ class TransfersPagesTest {
     TransferService transfers;
 
     @Autowired
+    finances.accounts.OwnIbanService ownIbans;
+
+    @Autowired
     JdbcClient jdbc;
 
     private long current;
@@ -84,7 +87,7 @@ class TransfersPagesTest {
 
     @BeforeEach
     void empty() {
-        for (String table : List.of("transfer_rejection", "transfer_choice", "transaction_split_part", "transaction_split", "transaction_category",
+        for (String table : List.of("own_iban", "transfer_rejection", "transfer_choice", "transaction_split_part", "transaction_split", "transaction_category",
                 "transaction_review_skip", "transaction_note")) {
             jdbc.sql("delete from " + table).update();
         }
@@ -206,5 +209,57 @@ class TransfersPagesTest {
         assertThat(reversed.body()).contains("Nothing was saved.");
         assertThat(post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", "99999999")).statusCode()).isEqualTo(404);
         assertThat(jdbc.sql("select count(*) from transfer_rejection").query(Integer.class).single()).isZero();
+    }
+
+    // ----- own IBANs without an account (issue #149)
+
+    @Test
+    void theOwnIbansPageListsAddsAndRemovesEntriesAndTheTransactionShowsTheTransfer() throws Exception {
+        assertThat(get("/accounts").body()).contains("href=\"/transfers/own-ibans\"");
+        assertThat(get("/transfers/proposals").body()).contains("href=\"/transfers/own-ibans\"");
+        String empty = get("/transfers/own-ibans").body();
+        assertThat(empty).contains("Own IBANs without an account").contains("No own IBANs yet.").contains("action=\"/transfers/own-ibans\"");
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Integer.class).single()).isZero();
+        transactions.deliver(current, Source.CSV, List.of(new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL67XMPL0000000004",
+                "Move O-OUT", TransactionStatus.BOOKED, "O-OUT", "raw"), new DeliveredTransaction(DAY.plusDays(1), null, 2500, "EUR",
+                "Sam Voorbeeld", "NL67XMPL0000000004", "Move O-IN", TransactionStatus.BOOKED, "O-IN", "raw")));
+        long out = idOf("O-OUT");
+        long in = idOf("O-IN");
+        assertThat(get("/transactions/" + out).body()).doesNotContain("Transfer to Old savings");
+
+        HttpResponse<String> added = post("/transfers/own-ibans", Map.of("iban", " nl67 xmpl 0000 0000 04 ", "name", "Old savings", "scope", "private"));
+
+        assertThat(added.statusCode()).isEqualTo(302);
+        String page = get("/transfers/own-ibans").body();
+        assertThat(page).contains("Old savings").contains("NL67XMPL0000000004").contains("Private").doesNotContain("No own IBANs yet.");
+        assertThat(get("/transactions/" + out).body()).contains("Transfer to Old savings");
+        assertThat(get("/transactions/" + in).body()).contains("Transfer from Old savings");
+        assertThat(get("/transactions?account=" + current).body()).contains("2 transfers, not in the sums");
+        long id = jdbc.sql("select id from own_iban").query(Long.class).single();
+        assertThat(page).contains("action=\"/transfers/own-ibans/" + id + "/remove\"")
+                .contains("aria-label=\"Remove Old savings\"");
+
+        assertThat(post("/transfers/own-ibans/" + id + "/remove", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transfers/own-ibans").body()).contains("No own IBANs yet.");
+        assertThat(get("/transactions/" + out).body()).doesNotContain("Transfer to Old savings");
+        assertThat(post("/transfers/own-ibans/" + id + "/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aRefusedEntryShowsWhyKeepsWhatWasTypedAndStoresNothing() throws Exception {
+        HttpResponse<String> invalid = post("/transfers/own-ibans", Map.of("iban", "nonsense", "name", "Old savings", "scope", "private"));
+        HttpResponse<String> blank = post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", " ", "scope", "private"));
+        HttpResponse<String> scope = post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", "Old savings", "scope", "family"));
+        long account = accounts.addManual("Pair Linked", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        HttpResponse<String> linked = post("/transfers/own-ibans", Map.of("iban", "NL24XMPL0000000002", "name", "Linked", "scope", "private"));
+
+        assertThat(invalid.statusCode()).isEqualTo(200);
+        assertThat(invalid.body()).contains("That is not a valid IBAN. Nothing was saved.").contains("value=\"nonsense\"");
+        assertThat(blank.body()).contains("Give the IBAN a name. Nothing was saved.");
+        assertThat(scope.body()).contains("Choose private or business. Nothing was saved.");
+        assertThat(linked.body()).contains("use the account instead");
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Integer.class).single()).isZero();
+        jdbc.sql("update account set iban = null where id = ?").param(account).update();
     }
 }

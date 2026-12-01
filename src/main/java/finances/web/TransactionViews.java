@@ -145,6 +145,8 @@ final class TransactionViews {
             case HAND_PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), true,
                     transfer.crossesScope(), false);
             case OWN_ACCOUNT -> new TransferView("transfer.own", null, null, false, transfer.crossesScope(), false);
+            case OWN_IBAN -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.ownAccountName(), null, false, transfer.crossesScope(),
+                    false);
             case HAND -> new TransferView("transfer.own", null, null, true, transfer.crossesScope(), false);
             case NOT_TRANSFER -> new TransferView("transfer.not", null, null, true, false, true);
         };

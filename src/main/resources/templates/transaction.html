@@ -74,7 +74,9 @@
       <p th:if="${transaction.transferred}">
         <a th:if="${transaction.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${transaction.transfer.otherId})}"
            th:text="#{${transaction.transfer.key}(${transaction.transfer.account})}"></a>
-        <strong th:unless="${transaction.transfer.hasOther()}" th:text="#{${transaction.transfer.key}}"></strong>
+        <strong th:if="${!transaction.transfer.hasOther() and transaction.transfer.hasAccount()}"
+                th:text="#{${transaction.transfer.key}(${transaction.transfer.account})}"></strong>
+        <strong th:if="${!transaction.transfer.hasOther() and !transaction.transfer.hasAccount()}" th:text="#{${transaction.transfer.key}}"></strong>
         <span th:if="${transaction.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
         <span th:if="${transaction.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
       </p>

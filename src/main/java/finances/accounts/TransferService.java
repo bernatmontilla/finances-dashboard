@@ -61,9 +61,15 @@ public class TransferService {
     }
 
     /** A booked row without a hand choice, as plain values: what recognition looks at. {@code ownAccount} is the own account its IBAN names, or -1;
-     * {@code foreign} is true when it has an IBAN that is not an own account's, so it is a payment to or from somebody else. */
-    private record Row(long id, long account, long day, long cents, long ownAccount, boolean foreign, boolean isTransfer, Long with) {
+     * {@code foreign} is true when it has an IBAN that is not an own account's, so it is a payment to or from somebody else. {@code listed} is
+     * the scope of the entry on the list of own IBANs that its IBAN names (issue #149): {@link #NOT_LISTED}, {@link #LISTED_PRIVATE} or
+     * {@link #LISTED_BUSINESS}. A listed row is {@code foreign} too: its other side is not a transaction here, so it is never paired. */
+    private record Row(long id, long account, long day, long cents, long ownAccount, boolean foreign, int listed, boolean isTransfer, Long with) {
     }
+
+    private static final int NOT_LISTED = -1;
+    private static final int LISTED_PRIVATE = 0;
+    private static final int LISTED_BUSINESS = 1;
 
     /** What a row should be: a transfer or not, and the other side. */
     private record Want(boolean transfer, Long with) {
@@ -90,6 +96,16 @@ public class TransferService {
                 ambiguous.add(iban);
             }
         });
+        // The list of own IBANs without an account (issue #149). An IBAN that an account has always wins, so it is not listed here.
+        Set<String> accountIbans = new HashSet<>(byIban.keySet());
+        accountIbans.addAll(ambiguous);
+        Map<String, Integer> listed = new HashMap<>();
+        jdbc.sql("select iban, scope from own_iban").query((RowCallbackHandler) rs -> {
+            String iban = FixedCostService.compactIban(rs.getString("iban"));
+            if (!accountIbans.contains(iban)) {
+                listed.put(iban, "business".equals(rs.getString("scope")) ? LISTED_BUSINESS : LISTED_PRIVATE);
+            }
+        });
         ambiguous.forEach(byIban::remove);
 
         // First pass: the rows that have evidence (their IBAN names an own account) or that are transfers now. Second pass: the rows that
@@ -98,8 +114,8 @@ public class TransferService {
         Set<Long> amounts = new HashSet<>();
         Set<Long> seen = new HashSet<>();
         jdbc.sql(BOOKED).query((RowCallbackHandler) rs -> {
-            Row row = row(rs, byIban);
-            if (row.ownAccount() >= 0 || row.isTransfer() || row.with() != null) {
+            Row row = row(rs, byIban, listed);
+            if (row.ownAccount() >= 0 || row.listed() != NOT_LISTED || row.isTransfer() || row.with() != null) {
                 rows.add(row);
                 seen.add(row.id());
                 if (row.ownAccount() >= 0 && row.cents() != 0 && row.cents() != Long.MIN_VALUE) {
@@ -114,7 +130,7 @@ public class TransferService {
         jdbc.sql(BOOKED).query((RowCallbackHandler) rs -> {
             long cents = rs.getLong("amount_cents");
             if (cents != Long.MIN_VALUE && amounts.contains(Math.abs(cents)) && !seen.contains(rs.getLong("id"))) {
-                others.add(row(rs, byIban));
+                others.add(row(rs, byIban, listed));
             }
         });
         rows.addAll(others);
@@ -142,17 +158,18 @@ public class TransferService {
             where t.status = 'booked' and a.source <> 'bookkeeping' and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
             order by t.booking_date, t.id""";
 
-    private static Row row(ResultSet rs, Map<String, Long> byIban) throws SQLException {
+    private static Row row(ResultSet rs, Map<String, Long> byIban, Map<String, Integer> listed) throws SQLException {
         long account = rs.getLong("account_id");
         String iban = FixedCostService.compactIban(rs.getString("iban"));
         Long named = iban == null ? null : byIban.get(iban);
         // An IBAN that is the row's own account's says nothing about a move between two accounts.
         long own = named == null || named == account ? -1 : named;
         boolean foreign = iban != null && !iban.isEmpty() && named == null;
+        int onList = named == null && iban != null ? listed.getOrDefault(iban, NOT_LISTED) : NOT_LISTED;
         long pointer = rs.getLong("transfer_with");
         Long with = rs.wasNull() ? null : pointer;
         return new Row(rs.getLong("id"), account, LocalDate.parse(rs.getString("booking_date")).toEpochDay(), rs.getLong("amount_cents"), own, foreign,
-                rs.getInt("is_transfer") == 1, with);
+                onList, rs.getInt("is_transfer") == 1, with);
     }
 
     /** Pure: what each of these rows should be. Existing pairs that are still valid stay; new ones form in date order of the outgoing side. */
@@ -222,13 +239,13 @@ public class TransferService {
         return inGap < bestGap || (inGap == bestGap && in.id() < best.id());
     }
 
-    /** The IBAN names an own account and the move is not money the business pays to the private side. */
+    /** The IBAN names an own account or an entry of the list of own IBANs, and the move is not money the business pays to the private side. */
     private static boolean evidence(Row row, Map<Long, Own> accounts) {
-        if (row.ownAccount() < 0 || row.cents() == 0 || row.cents() == Long.MIN_VALUE) {
+        if ((row.ownAccount() < 0 && row.listed() == NOT_LISTED) || row.cents() == 0 || row.cents() == Long.MIN_VALUE) {
             return false;
         }
         Own mine = accounts.get(row.account());
-        Own named = accounts.get(row.ownAccount());
+        Own named = row.ownAccount() >= 0 ? accounts.get(row.ownAccount()) : new Own(-1, row.listed() == LISTED_BUSINESS);
         if (mine == null || named == null) {
             return false;
         }
@@ -405,7 +422,7 @@ public class TransferService {
         jdbc.sql("""
                         select t.id, t.amount_cents, t.is_transfer, t.transfer_with, c.choice, a.name as account_name, a.scope as account_scope,
                                o.name as other_account, o.scope as other_scope,
-                               n.name as named_account, n.scope as named_scope
+                               n.name as named_account, n.scope as named_scope, l.name as listed_name, l.scope as listed_scope
                         from transactions t
                         join account a on a.id = t.account_id
                         left join transactions p on p.id = t.transfer_with
@@ -413,6 +430,8 @@ public class TransferService {
                         left join transfer_choice c on c.transaction_id = t.id
                         left join account n on n.id <> t.account_id
                             and n.iban = upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', ''))
+                        left join own_iban l on l.iban = upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', ''))
+                            and not exists (select 1 from account x where x.iban = l.iban)
                         where t.id in (""" + marks + ")")
                 .params(new ArrayList<Object>(ids))
                 .query((RowCallbackHandler) rs -> {
@@ -427,6 +446,9 @@ public class TransferService {
                         String otherScope = rs.getString("other_scope");
                         found.put(id, new Transfer(id, "transfer".equals(choice) ? Transfer.Kind.HAND_PAIRED : Transfer.Kind.PAIRED, with,
                                 rs.getString("other_account"), named, otherScope != null && !otherScope.equals(rs.getString("account_scope"))));
+                    } else if (transfer && choice == null && named == null && rs.getString("listed_name") != null) {
+                        String listedScope = rs.getString("listed_scope");
+                        found.put(id, new Transfer(id, Transfer.Kind.OWN_IBAN, null, null, rs.getString("listed_name"), !listedScope.equals(rs.getString("account_scope"))));
                     } else if (transfer) {
                         String namedScope = rs.getString("named_scope");
                         found.put(id, new Transfer(id, choice != null ? Transfer.Kind.HAND : Transfer.Kind.OWN_ACCOUNT, null, null, named,

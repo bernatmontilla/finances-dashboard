@@ -4,8 +4,8 @@
   <title th:text="#{goals.edit.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('goals')}"></nav>
+  <nav th:replace="~{fragments :: nav('goals')}"></nav>
+  <main id="content" class="narrow">
     <h1 th:text="#{goals.edit.title}"></h1>
     <p><a th:href="@{/accounts/{id}(id=${goal.accountId})}" th:text="${accountName}"></a></p>
     <p th:replace="~{fragments :: error}"></p>

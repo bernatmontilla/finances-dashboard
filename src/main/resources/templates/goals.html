@@ -4,8 +4,8 @@
   <title th:text="#{goals.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('goals')}"></nav>
+  <nav th:replace="~{fragments :: nav('goals')}"></nav>
+  <main id="content">
     <h1 th:text="#{goals.title}"></h1>
     <p class="muted" th:text="#{goals.intro}"></p>
 

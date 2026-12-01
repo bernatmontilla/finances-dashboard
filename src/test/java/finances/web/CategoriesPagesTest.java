@@ -102,7 +102,7 @@ class CategoriesPagesTest {
     void theCategoriesPageListsTheStarterSetAndANewCategoryCanBeAddedRenamedArchivedAndDeleted() throws Exception {
         String page = get("/categories").body();
         assertThat(page).contains("Groceries").contains("Eating out").contains("Business costs").contains("Both scopes");
-        assertThat(get("/").body()).contains("href=\"/categories\"");
+        assertThat(get("/settings").body()).contains("href=\"/categories\"");
 
         assertThat(post("/categories", Map.of("name", "Page pets", "scope", "private")).statusCode()).isEqualTo(302);
         long id = categoryId("Page pets");

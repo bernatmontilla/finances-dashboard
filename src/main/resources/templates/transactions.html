@@ -4,8 +4,8 @@
   <title th:text="#{transactions.all.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <main id="content">
     <h1 th:text="#{transactions.all.title}"></h1>
     <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
     <form method="get" th:action="@{/transactions}" class="filter-form" role="search">

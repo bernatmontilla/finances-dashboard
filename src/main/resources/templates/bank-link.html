@@ -4,8 +4,8 @@
   <title th:text="#{bank.link.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content">
     <h1 th:text="#{bank.link.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <p class="notice" th:text="#{bank.link.terms}"></p>

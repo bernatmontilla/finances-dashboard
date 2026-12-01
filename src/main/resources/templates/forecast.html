@@ -4,8 +4,8 @@
   <title th:text="#{forecast.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('forecast')}"></nav>
+  <nav th:replace="~{fragments :: nav('forecast')}"></nav>
+  <main id="content">
     <h1 th:text="#{forecast.title}"></h1>
     <p class="muted" th:text="#{forecast.intro}"></p>
 

@@ -4,8 +4,8 @@
   <title th:text="${rule == null} ? #{rule.new.title} : #{rule.edit.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="narrow">
     <h1 th:text="${rule == null} ? #{rule.new.title} : #{rule.edit.title}"></h1>
     <p class="muted" th:text="#{rule.intro}"></p>
     <p th:replace="~{fragments :: error}"></p>

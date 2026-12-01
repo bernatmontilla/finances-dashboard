@@ -4,8 +4,8 @@
   <title th:text="#{review.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+  <nav th:replace="~{fragments :: nav('inbox')}"></nav>
+  <main id="content">
     <h1 th:text="#{review.title}"></h1>
     <p class="muted" th:text="#{review.intro}"></p>
     <p th:replace="~{fragments :: error}"></p>

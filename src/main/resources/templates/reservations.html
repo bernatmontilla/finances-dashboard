@@ -4,8 +4,8 @@
   <title th:text="#{reservations.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('reservations')}"></nav>
+  <nav th:replace="~{fragments :: nav('reservations')}"></nav>
+  <main id="content">
     <h1 th:text="#{reservations.title}"></h1>
     <p class="muted" th:text="#{reservations.intro}"></p>
     <p class="muted"><span th:text="#{reservations.hint}"></span> <a th:href="@{/fixed-costs}" th:text="#{reservations.toFixedCosts}"></a></p>

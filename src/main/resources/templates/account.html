@@ -4,8 +4,8 @@
   <title th:text="${account.name}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <main id="content">
     <h1 th:text="${account.name}"></h1>
     <p class="meta-line">
       <span th:text="#{${scopeKey}}"></span>

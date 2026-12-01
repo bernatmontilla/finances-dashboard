@@ -4,8 +4,8 @@
   <title th:text="#{review.several.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+  <nav th:replace="~{fragments :: nav('inbox')}"></nav>
+  <main id="content">
     <h1 th:text="#{review.several.title}"></h1>
     <h2 class="counterparty" th:text="#{review.several.heading(${view.counterparty}, ${#lists.size(view.rows)})}"></h2>
     <p class="muted" th:text="#{review.several.intro}"></p>

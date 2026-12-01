@@ -4,8 +4,8 @@
   <title th:text="#{accounts.title}"></title>
 </head>
 <body>
-  <main>
-    <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <main id="content">
     <h1 th:text="#{accounts.title}"></h1>
     <p><a class="button" th:href="@{/accounts/new}" th:text="#{accounts.add}"></a></p>
     <p class="muted own-ibans-link"><a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.link}"></a></p>

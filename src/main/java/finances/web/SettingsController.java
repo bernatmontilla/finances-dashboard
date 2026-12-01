@@ -113,6 +113,7 @@ class SettingsController {
         model.addAttribute("afterTax", AfterTaxViews.section(afterTax, clock, afterTaxNotice));
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
         model.addAttribute("themeChoice", themes.current().value());
+        model.addAttribute("themeOptions", Theme.values());
         model.addAttribute("hasPrevious", backups.hasPrevious());
         model.addAttribute("previousFrom", backups.previousFrom().map(this::moment).orElse(""));
         model.addAttribute("undoWord", BackupService.UNDO_WORD);

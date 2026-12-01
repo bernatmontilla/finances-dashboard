@@ -132,12 +132,12 @@ class GuardTest {
                 String html = Files.readString(template);
                 int start = html.indexOf("<html");
                 String tag = start < 0 ? "" : html.substring(start, html.indexOf('>', start) + 1);
-                if (!tag.contains("th:attr=\"data-theme=${@theme.value()}\"")) {
+                if (!tag.contains("themeValue=${@theme.value()}") || !tag.contains("th:data-theme=\"${themeValue}\"")) {
                     missing.add(template.getFileName().toString());
                 }
             }
         }
-        assertThat(missing).as("templates whose <html> tag does not carry data-theme=${@theme.value()}").isEmpty();
+        assertThat(missing).as("templates whose <html> tag does not write data-theme from ${@theme.value()}").isEmpty();
     }
 
     @Test

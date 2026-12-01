@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:attr="data-theme=${@theme.value()}">
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{settings.title}"></title>
 </head>
@@ -28,7 +28,7 @@
       <form method="post" th:action="@{/settings/theme}">
         <fieldset>
           <legend th:text="#{theme.legend}"></legend>
-          <p th:each="option : ${T(finances.settings.Theme).values()}">
+          <p th:each="option : ${themeOptions}">
             <label>
               <input type="radio" name="theme" th:value="${option.value()}" th:checked="${option.value() == themeChoice}">
               <span th:text="#{'theme.option.' + ${option.value()}}"></span>

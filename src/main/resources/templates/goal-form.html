@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:attr="data-theme=${@theme.value()}">
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{goals.edit.title}"></title>
 </head>

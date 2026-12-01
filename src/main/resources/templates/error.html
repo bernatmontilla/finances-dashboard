@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:attr="data-theme=${@theme.value()}" th:with="kind=${status == 404 ? 'notfound' : (status == 403 ? 'forbidden' : 'general')}">
+<html lang="en" th:data-theme="${themeValue}" th:with="themeValue=${@theme.value()}, kind=${status == 404 ? 'notfound' : (status == 403 ? 'forbidden' : 'general')}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{'error.' + ${kind} + '.title'}"></title>
 </head>

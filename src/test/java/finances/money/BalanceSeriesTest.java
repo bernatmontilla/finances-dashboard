@@ -64,4 +64,16 @@ class BalanceSeriesTest {
         assertThatThrownBy(() -> BalanceSeries.of(List.of(day("2026-01-01", 1), day("2026-01-01", 2)), TODAY, 14))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void valueOnGivesTheStepThatStartsLastAndNothingInAGap() {
+        List<Segment> segments = BalanceSeries.of(List.of(day("2026-01-01", 10_000), day("2026-01-10", 20_000), day("2026-02-20", 30_000)), TODAY, 14);
+
+        assertThat(BalanceSeries.valueOn(segments, LocalDate.parse("2025-12-31"))).as("before the first balance").isEmpty();
+        assertThat(BalanceSeries.valueOn(segments, LocalDate.parse("2026-01-05")).getAsLong()).isEqualTo(10_000);
+        assertThat(BalanceSeries.valueOn(segments, LocalDate.parse("2026-01-10")).getAsLong()).as("a new balance replaces the old on its own day").isEqualTo(20_000);
+        assertThat(BalanceSeries.valueOn(segments, LocalDate.parse("2026-01-24")).getAsLong()).as("the last day of the limit").isEqualTo(20_000);
+        assertThat(BalanceSeries.valueOn(segments, LocalDate.parse("2026-01-25"))).as("the gap").isEmpty();
+        assertThat(BalanceSeries.valueOn(segments, LocalDate.parse("2026-02-20")).getAsLong()).isEqualTo(30_000);
+    }
 }

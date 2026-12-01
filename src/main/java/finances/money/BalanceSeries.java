@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 
 /**
  * The balance of an account over time as a step line with honest gaps (issue #123). Pure rules on plain values: no clock, no
@@ -80,5 +81,18 @@ public final class BalanceSeries {
             }
         }
         return segments;
+    }
+
+    /** What the line shows on {@code day}: of the steps that cover it, the one that starts last (a new balance replaces the old on its day). */
+    public static OptionalLong valueOn(List<Segment> segments, LocalDate day) {
+        Step found = null;
+        for (Segment segment : segments) {
+            for (Step step : segment.steps()) {
+                if (!day.isBefore(step.from()) && !day.isAfter(step.to()) && (found == null || step.from().isAfter(found.from()))) {
+                    found = step;
+                }
+            }
+        }
+        return found == null ? OptionalLong.empty() : OptionalLong.of(found.cents());
     }
 }

@@ -1899,6 +1899,8 @@ class CategoryServiceTest {
 
         deliver(everyday, booked(-1500, "Example Gy", "Membership", "H1"), booked(-1500, "Example Gy", "Membership", "H3"));
 
+        assertThat(jdbc.sql("select count(*) from transactions where reference in ('H1', 'H3') and booking_date <> '2000-01-01'")
+                .query(Long.class).single()).as("the delivery did change the stored date").isEqualTo(2);
         assertThat(ruleColumns("H1", "H3")).isEqualTo(before);
     }
 
@@ -1949,16 +1951,18 @@ class CategoryServiceTest {
 
     @Test
     void aHandRowWhoseRuleNoLongerMatchesDropsOutOfTheRuleCounts() {
-        categories.addRule(byCounterparty("example gym", eatingOut));
+        long gymRule = categories.addRule(byCounterparty("example gym", eatingOut)).id();
         deliver(everyday, booked(-1500, "Example Gym", "Membership", "Y1"));
         categories.categoriseNew();
         categories.setHand(txId("Y1"), groceries);
         assertThat(categories.usage(eatingOut).byRule()).isEqualTo(1);
+        assertThat(categories.setBy(gymRule)).isEqualTo(1);
 
         deliver(everyday, booked(-1500, "Example Landlord", "Rent", "Y1"));
         categories.categoriseNew();
 
         assertThat(categories.usage(eatingOut).byRule()).isZero();
+        assertThat(categories.setBy(gymRule)).isZero();
         assertThat(ruleColumns("Y1")).isEqualTo("1|-|-");
         assertThat(shown("Y1")).isEqualTo("Groceries|HAND");
     }
@@ -2067,6 +2071,23 @@ class CategoryServiceTest {
         assertThat(categories.categoriseNew()).isEqualTo(1);
         assertThat(shown("G1")).isEqualTo("Energy|RULE");
         assertThat(categories.assignment(txId("G1")).ruleId()).isEqualTo(energyRule);
+    }
+
+    @Test
+    void aHandOrSplitRowChangedInTheGapIsNotWrittenAndStaysUnchecked() {
+        protectedRows();
+        categories.addRule(byCounterparty("example landlord", energy));
+        deliver(everyday, booked(-1500, "Example Landlord", "Other text", "H1"), booked(-1500, "Example Landlord", "Other text", "H3"));
+        assertThat(checked("H1")).isZero();
+        assertThat(checked("H3")).isZero();
+        String owner = ownerEntries();
+
+        int written = passWithDeliveryInBetween("update transactions set clean_counterparty = 'Example Energy' where reference in ('H1', 'H3')");
+
+        assertThat(written).isZero();
+        assertThat(checked("H1")).isZero();
+        assertThat(checked("H3")).isZero();
+        assertThat(ownerEntries()).isEqualTo(owner);
     }
 
     @Test

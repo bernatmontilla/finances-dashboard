@@ -170,10 +170,10 @@ class TransactionsPagesTest {
         assertThat(page).containsOnlyOnce(">pending<");
         assertThat(page).contains("Transactions delivered " + today).contains("(today)");
         assertThat(get("/accounts").body()).contains("Transactions delivered " + today);
-        // The age is one short phrase that names what it dates; the date opens on tap or hover (issue #110).
-        assertThat(page).contains("<summary>Transactions (today)</summary>")
+        // A label that names what is dated, then the age as a badge; the date opens on tap or hover (issues #110, #304).
+        assertThat(page).containsPattern("Transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
                 .contains("title=\"Transactions delivered " + today + "\"");
-        assertThat(get("/accounts").body()).contains("<summary>Transactions (today)</summary>");
+        assertThat(get("/accounts").body()).containsPattern("Transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>");
     }
 
     @Test

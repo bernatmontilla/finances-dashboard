@@ -321,7 +321,7 @@ class IncomePagesTest {
 
         pay(account, today(), 1000, "Example Client BV", CLIENT_IBAN, "REF-AGE");
         String withDelivery = get("/income").body();
-        assertThat(withDelivery).contains("<summary>Read from transactions (today)</summary>").contains("only as current as the latest delivery")
+        assertThat(withDelivery).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").contains("only as current as the latest delivery")
                 .contains("Stale");
     }
 

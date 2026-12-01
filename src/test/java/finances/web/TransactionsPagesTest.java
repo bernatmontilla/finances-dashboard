@@ -830,6 +830,32 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void theExportOfARowMarkedNoCategoryByHandHasNoCategoryEvenWhenARuleMatches() throws Exception {
+        long id = accounts.addManual("Export Nocat Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 3), -1234, "Nocat Export Shop", "Weekly", "NX1")));
+        categories.addRule(new CategoryService.RuleInput("nocat export shop", null, null, null, null, null, categoryByName("Groceries")));
+        categories.categoriseNew();
+        assertThat(postExport(Map.of("q", "Nocat Export")).body()).contains("Groceries");
+
+        categories.setNone(idOf(id, "NX1"));
+
+        assertThat(postExport(Map.of("q", "Nocat Export")).body()).contains("Nocat Export Shop").doesNotContain("Groceries");
+    }
+
+    @Test
+    void theCategoryOptionNoCategoryIsNotOfferedOnATransfer() throws Exception {
+        long id = accounts.addManual("Transfer Option Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 3), -1234, "Transfer Option Shop", "Move", "TO1")));
+        long tx = idOf(id, "TO1");
+        categories.categoriseNew();
+        assertThat(get("/transactions/" + tx).body()).contains("No category (rules leave it alone)");
+
+        assertThat(post("/transactions/" + tx + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions/" + tx).body()).doesNotContain("No category (rules leave it alone)");
+    }
+
+    @Test
     void anExportWithAFilterThatCannotBeReadWritesNoFileAndSendsYouBackToThePage() throws Exception {
         twoExportRows();
 

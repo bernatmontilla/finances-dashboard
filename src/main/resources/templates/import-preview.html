@@ -20,12 +20,18 @@
             <th th:each="i : ${#numbers.sequence(0, view.columns - 1)}" th:text="#{import.column(${i + 1})}"></th>
           </tr>
           <tr th:if="${view.header}">
-            <th th:each="h : ${view.headers}" th:text="${h}"></th>
+            <th:block th:each="h : ${view.headers}">
+              <th th:unless="${view.clipped(h)}" th:text="${h}"></th>
+              <th th:if="${view.clipped(h)}"><details class="clip"><summary><span class="clip-text" th:text="${h}"></span></summary></details></th>
+            </th:block>
           </tr>
         </thead>
         <tbody>
           <tr th:each="row : ${view.rows}">
-            <td th:each="cell : ${row}" th:text="${cell}"></td>
+            <th:block th:each="cell : ${row}">
+              <td th:unless="${view.clipped(cell)}" th:text="${cell}"></td>
+              <td th:if="${view.clipped(cell)}"><details class="clip"><summary><span class="clip-text" th:text="${cell}"></span></summary></details></td>
+            </th:block>
           </tr>
         </tbody>
       </table>

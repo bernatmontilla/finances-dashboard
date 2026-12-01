@@ -32,6 +32,11 @@ The return is simple and in integers: tenths of a percent = `gain * 1000 / put i
 labelled "not per year". It is not shown when the amount put in is zero or less, and anything that would overflow a `long` is left out
 (the gain in euros stays when it can be worked out). Same precedent as `BudgetProgress` and `MonthlyReview` (hard rule 8).
 
+A value with **no deposit or withdrawal dated on or before its day** (every investment account right after this change, or one whose
+only deposit is later than the value) shows no gain and no return, only "no gain or loss yet": the whole value would otherwise look like
+a gain. A real sum of zero or less is different: the gain in euros shows, the return does not. A sum or gain of `Long.MIN_VALUE`, which
+`Money` cannot hold, is refused when entered (`TOTAL_TOO_LARGE`) and left out when computed.
+
 ## Age (hard rule 9)
 
 The gain and the return carry the date of the value, and the `stale` fragment is shown whenever `FreshnessService.standing` marks the

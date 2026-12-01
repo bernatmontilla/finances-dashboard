@@ -15,9 +15,10 @@ import java.util.List;
  * @param putInSince what was put in after the day of the value, null when there is nothing since or nothing to compare
  * @param gain gain or loss in euros at the day of the value, null when it cannot be worked out
  * @param percent the simple return, null when it cannot be worked out
+ * @param needsPutIn a value but nothing put in on or before its day: no gain is shown, because the whole value would look like one
  */
 public record InvestmentViews(String value, String valueDate, boolean hasFlows, String putIn, String putInSince, String gain, String percent,
-        List<FlowRow> flows) {
+        boolean needsPutIn, List<FlowRow> flows) {
 
     /** @param deposit false for a withdrawal; {@code amount} has no sign either way */
     public record FlowRow(long id, boolean deposit, String amount, String date) {
@@ -40,6 +41,7 @@ public record InvestmentViews(String value, String valueDate, boolean hasFlows, 
                 since,
                 result.gain().isPresent() ? Money.eur(result.gain().getAsLong()).format() : null,
                 result.tenthsOfPercent().isPresent() ? InvestmentResult.percent(result.tenthsOfPercent().getAsLong()) : null,
+                newest != null && !result.putInBeforeValue(),
                 rows);
     }
 

@@ -89,9 +89,31 @@ class InvestmentResultTest {
         assertThat(negative.gain()).hasValue(55_000);
         assertThat(negative.tenthsOfPercent()).isEmpty();
 
-        InvestmentResult nothing = InvestmentResult.of(List.of(), new Value(MARCH_31, 5_000));
-        assertThat(nothing.gain()).hasValue(5_000);
-        assertThat(nothing.tenthsOfPercent()).isEmpty();
+    }
+
+    @Test
+    void aValueWithNothingPutInOnOrBeforeItsDayShowsNoGainAtAll() {
+        InvestmentResult none = InvestmentResult.of(List.of(), new Value(MARCH_31, 500_000));
+        assertThat(none.gain()).isEmpty();
+        assertThat(none.tenthsOfPercent()).isEmpty();
+        assertThat(none.putInBeforeValue()).isFalse();
+
+        InvestmentResult onlyLater = InvestmentResult.of(List.of(flow("2026-04-15", 50_000)), new Value(MARCH_31, 500_000));
+        assertThat(onlyLater.gain()).isEmpty();
+        assertThat(onlyLater.putInSince()).hasValue(50_000);
+        assertThat(onlyLater.putInBeforeValue()).isFalse();
+    }
+
+    @Test
+    void aSumOrGainOfLongMinValueIsEmptyBecauseMoneyCannotHoldIt() {
+        long half = 1L << 62;
+        InvestmentResult sum = InvestmentResult.of(List.of(flow("2026-01-10", -half), flow("2026-02-10", -half)), new Value(MARCH_31, 1));
+        assertThat(sum.putIn()).isEmpty();
+        assertThat(sum.gain()).isEmpty();
+
+        InvestmentResult gain = InvestmentResult.of(List.of(flow("2026-01-10", Long.MAX_VALUE)), new Value(MARCH_31, -1));
+        assertThat(gain.putInAtValue()).hasValue(Long.MAX_VALUE);
+        assertThat(gain.gain()).isEmpty();
     }
 
     @Test

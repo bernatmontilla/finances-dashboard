@@ -12,16 +12,19 @@ import java.util.OptionalLong;
  * <p>The gain is measured at the day of the value: the value minus what was put in up to and including that day. A deposit made after
  * the newest value is not counted yet (it would show as a loss that is not one); it is reported apart in {@code putInSince}. The
  * return is the gain divided by that amount put in, in tenths of a percent, truncated toward zero: a simple return, not per year, and
- * it is empty when the amount put in is zero or less. Anything that would overflow a {@code long} is empty, never wrapped.
+ * it is empty when the amount put in is zero or less. Anything that would overflow a {@code long} is empty, never wrapped (and so is a
+ * result of {@link Long#MIN_VALUE}, which {@link Money} cannot hold). With no deposit or withdrawal on or before the day of the value
+ * there is no gain to show: the whole value would look like one, so the gain and the return are empty then.
  *
  * @param putIn everything put in minus everything taken out, over all days; empty when the sum does not fit
  * @param putInAtValue the same up to and including the day of the value; empty without a value or when the sum does not fit
  * @param putInSince what was put in (minus taken out) after the day of the value; empty without a value or when it does not fit
  * @param gain the value minus {@code putInAtValue}; empty without a value or when the difference does not fit
  * @param tenthsOfPercent {@code gain} divided by {@code putInAtValue}, in tenths of a percent
+ * @param putInBeforeValue whether any deposit or withdrawal is dated on or before the day of the value (false without a value)
  */
 public record InvestmentResult(OptionalLong putIn, OptionalLong putInAtValue, OptionalLong putInSince, OptionalLong gain,
-        OptionalLong tenthsOfPercent) {
+        OptionalLong tenthsOfPercent, boolean putInBeforeValue) {
 
     /** One deposit (positive) or withdrawal (negative) on a day, in whole cents. */
     public record Flow(LocalDate day, long cents) {
@@ -35,14 +38,16 @@ public record InvestmentResult(OptionalLong putIn, OptionalLong putInAtValue, Op
     public static InvestmentResult of(List<Flow> flows, Value value) {
         OptionalLong total = sum(flows, null, false);
         if (value == null) {
-            return new InvestmentResult(total, OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty());
+            return new InvestmentResult(total, OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty(), false);
         }
         OptionalLong atValue = sum(flows, value.day(), false);
         OptionalLong since = sum(flows, value.day(), true);
+        boolean before = flows.stream().anyMatch(flow -> !flow.day().isAfter(value.day()));
         OptionalLong gain = OptionalLong.empty();
-        if (atValue.isPresent()) {
+        if (atValue.isPresent() && before) {
             try {
-                gain = OptionalLong.of(Math.subtractExact(value.cents(), atValue.getAsLong()));
+                long difference = Math.subtractExact(value.cents(), atValue.getAsLong());
+                gain = difference == Long.MIN_VALUE ? OptionalLong.empty() : OptionalLong.of(difference);
             } catch (ArithmeticException e) {
                 gain = OptionalLong.empty();
             }
@@ -55,7 +60,7 @@ public record InvestmentResult(OptionalLong putIn, OptionalLong putInAtValue, Op
                 tenths = OptionalLong.empty();
             }
         }
-        return new InvestmentResult(total, atValue, since, gain, tenths);
+        return new InvestmentResult(total, atValue, since, gain, tenths, before);
     }
 
     /** The return as text with one decimal: {@code 12.3%}, {@code -4.5%}, {@code 0.0%}. */
@@ -77,6 +82,6 @@ public record InvestmentResult(OptionalLong putIn, OptionalLong putInAtValue, Op
         } catch (ArithmeticException e) {
             return OptionalLong.empty();
         }
-        return OptionalLong.of(total);
+        return total == Long.MIN_VALUE ? OptionalLong.empty() : OptionalLong.of(total);
     }
 }

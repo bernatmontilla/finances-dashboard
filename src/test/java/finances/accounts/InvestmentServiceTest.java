@@ -129,6 +129,14 @@ class InvestmentServiceTest {
     }
 
     @Test
+    void aTotalOfLongMinValueIsRefusedToo() {
+        investments.addFlow(fund.id(), Direction.WITHDRAWAL, Money.eur(1L << 62), TODAY);
+
+        assertRefused(Reason.TOTAL_TOO_LARGE, () -> investments.addFlow(fund.id(), Direction.WITHDRAWAL, Money.eur(1L << 62), TODAY));
+        assertThat(investments.flows(fund.id())).hasSize(1);
+    }
+
+    @Test
     void flowBatchReadsEveryFlowInIdOrderAfterTheGivenId() {
         investments.addFlow(fund.id(), Direction.DEPOSIT, eur("1.00"), TODAY.minusDays(3));
         investments.addFlow(fund.id(), Direction.DEPOSIT, eur("2.00"), TODAY.minusDays(9)); // older date, later id

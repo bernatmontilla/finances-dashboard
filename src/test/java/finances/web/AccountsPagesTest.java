@@ -323,6 +323,20 @@ class AccountsPagesTest {
     }
 
     @Test
+    void aValueWithNoDepositsEnteredYetShowsNoGainNotTheWholeValue() throws Exception {
+        long fund = createAccount("Upgraded Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/balances", Map.of("amount", "5.000,00", "date", days(3)));
+
+        String page = get("/accounts/" + fund).body();
+
+        assertThat(page).contains("Nothing put in entered yet.").contains("No gain or loss yet")
+                .doesNotContain("Gain or loss at").doesNotContain("Simple return");
+
+        post("/accounts/" + fund + "/flows", Map.of("amount", "100,00", "direction", "deposit", "date", days(1)));
+        assertThat(get("/accounts/" + fund).body()).contains("No gain or loss yet").doesNotContain("Gain or loss at");
+    }
+
+    @Test
     void aLossShowsAsNegativeAndAnOldValueIsMarkedStale() throws Exception {
         long fund = createAccount("Loss Fund " + System.nanoTime(), "private", "investment", "");
         post("/accounts/" + fund + "/flows", Map.of("amount", "1000,00", "direction", "deposit", "date", days(300)));

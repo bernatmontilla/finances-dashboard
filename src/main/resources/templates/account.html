@@ -97,8 +97,10 @@
       <p th:if="${investment.putIn == null and !investment.hasFlows}" class="muted" th:text="#{investment.putIn.none}"></p>
       <p th:if="${investment.hasValue() and investment.gain != null}">
         <strong th:text="#{investment.gain(${investment.gain}, ${investment.valueDate})}"></strong>
+        <th:block th:replace="~{fragments :: stale(${stale})}"></th:block>
       </p>
-      <p th:if="${investment.hasValue() and investment.gain == null and investment.hasFlows}" class="muted" th:text="#{investment.gain.unavailable}"></p>
+      <p th:if="${investment.needsPutIn}" class="muted" th:text="#{investment.gain.needsPutIn}"></p>
+      <p th:if="${investment.hasValue() and investment.gain == null and !investment.needsPutIn}" class="muted" th:text="#{investment.gain.unavailable}"></p>
       <p th:if="${investment.percent != null}">
         <span th:text="#{investment.percent(${investment.percent})}"></span>
       </p>

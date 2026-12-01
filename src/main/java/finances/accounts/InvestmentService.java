@@ -182,7 +182,7 @@ public class InvestmentService {
                     total = Math.addExact(total, existing.amount().cents());
                 }
             }
-            Math.addExact(total, signed);
+            Money.eur(Math.addExact(total, signed)); // Money refuses Long.MIN_VALUE, which no page could show
         } catch (ArithmeticException | AmountFormatException e) {
             throw new InvestmentException(InvestmentException.Reason.TOTAL_TOO_LARGE);
         }

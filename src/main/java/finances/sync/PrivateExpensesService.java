@@ -4,9 +4,11 @@ import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.BookkeepingDeliveryReport;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.IncomeService;
 import finances.accounts.Removal;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.accounts.TransferService;
 import finances.categories.CategoryService;
 import finances.money.Freshness;
 import finances.money.Money;
@@ -76,6 +78,8 @@ public class PrivateExpensesService {
     private final AccountService accounts;
     private final TransactionService transactions;
     private final CategoryService categories;
+    private final IncomeService income;
+    private final TransferService transfers;
     private final Freshness.Limits limits;
     private final Clock clock;
     private final TransactionTemplate inTransaction;
@@ -89,12 +93,15 @@ public class PrivateExpensesService {
     });
 
     PrivateExpensesService(PrivateExpensesClient client, PrivateExpensesStore store, AccountService accounts, TransactionService transactions,
-            CategoryService categories, Freshness.Limits limits, Clock clock, PlatformTransactionManager transactionManager) {
+            CategoryService categories, IncomeService income, TransferService transfers, Freshness.Limits limits, Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.client = client;
         this.store = store;
         this.accounts = accounts;
         this.transactions = transactions;
         this.categories = categories;
+        this.income = income;
+        this.transfers = transfers;
         this.limits = limits;
         this.clock = clock;
         this.inTransaction = new TransactionTemplate(transactionManager);
@@ -220,6 +227,13 @@ public class PrivateExpensesService {
         Recorded recorded = record(trigger, started, from, answer, refusal);
         LOG.info("Private-expenses fetch ({}) finished: {}.", trigger.code(), recorded.code());
         if (recorded.stored()) {
+            // An expense paid to one of the owner's own IBANs is money moved between own accounts (issue #296): recognised before the
+            // categories, so a transfer is never offered a category. Its own try: a failure here never stops the categories.
+            try {
+                transfers.recogniseAfterChange();
+            } catch (RuntimeException e) {
+                LOG.warn("Recognising the private expenses' transfers failed ({}).", e.getClass().getSimpleName());
+            }
             try {
                 categories.categoriseNew();
             } catch (RuntimeException e) {
@@ -260,6 +274,10 @@ public class PrivateExpensesService {
                             .withCounts(0, 0, 0, 0, report.wouldRemove()));
                     return new Recorded(false, false, "guarded");
                 }
+                // The built-in income source "Paid by the business" exists as soon as an expense is stored (issue #296).
+                if (transactions.storedCount(account.id()) > 0) {
+                    income.ensureBusinessPaidSource();
+                }
                 store.setAppliedAsOf(answer.asOf());
                 store.insertFetch(row(trigger, started, from, "ok", null, null, answer.asOf())
                         .withCounts(report.delivery().added(), report.delivery().updated(), report.removed(), report.restored(), 0));
@@ -282,8 +300,8 @@ public class PrivateExpensesService {
 
     /** What the dashboard stores of an expense: spending is negative, so the amount is the negation, and the id is the reference. */
     private static DeliveredTransaction delivered(PrivateExpense expense) {
-        return new DeliveredTransaction(expense.bookingDate(), null, Math.negateExact(expense.amountCents()), Money.EUR, expense.counterparty(), null,
-                expense.description(), TransactionStatus.BOOKED, expense.id(), expense.raw());
+        return new DeliveredTransaction(expense.bookingDate(), null, Math.negateExact(expense.amountCents()), Money.EUR, expense.counterparty(),
+                expense.counterpartyIban(), expense.description(), TransactionStatus.BOOKED, expense.id(), expense.raw());
     }
 
     private PrivateExpensesFetchRow row(Trigger trigger, Instant started, LocalDate from, String outcome, PrivateExpensesReason reason, String field,

@@ -233,6 +233,23 @@ class ForecastServiceTest {
     }
 
     @Test
+    void theBuiltInSourceOfThePrivateExpensesIsForecastLikeAnyIrregularSourceMinusWhatWasReceived() {
+        income.ensureBusinessPaidSource();
+        IncomeSource paid = income.sources().stream().filter(IncomeSource::builtIn).findFirst().orElseThrow();
+        income.setExpected(paid.id(), YearMonth.of(2027, 3), eur("200.00"));
+        income.setExpected(paid.id(), YearMonth.of(2027, 5), eur("200.00"));
+        Account bookkeeping = h.accounts.ensureBookkeepingAccount();
+        h.transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(new DeliveredTransaction(day("2027-03-05"), null, -1_234, "EUR", "Corner Grocery",
+                null, "Fictional purchase", TransactionStatus.BOOKED, "exp-1", "raw")), day("2027-03-01"), finances.accounts.Removal.GUARDED);
+
+        List<Forecast.Event> events = events(estimate(), Forecast.Kind.INCOME);
+
+        assertThat(events).extracting(Forecast.Event::date, e -> e.amount().format())
+                .containsExactly(org.assertj.core.api.Assertions.tuple(day("2027-03-31"), "€187.66"),
+                        org.assertj.core.api.Assertions.tuple(day("2027-05-31"), "€200.00"));
+    }
+
+    @Test
     void incomeThatNoSourceClaimsCountsForNothing() {
         book(everyday, "2027-03-08", 123_400);
 

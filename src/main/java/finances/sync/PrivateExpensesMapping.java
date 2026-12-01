@@ -232,8 +232,8 @@ public final class PrivateExpensesMapping {
             throw new Refused(PrivateExpensesReason.MISSING_FIELD, "amount_cents");
         }
         long amount = amount(amountNode);
-        return new PrivateExpense(id, bookingDate, amount, text(node, "counterparty"), text(node, "description"), text(node, "category_hint"),
-                node.toString());
+        return new PrivateExpense(id, bookingDate, amount, text(node, "counterparty"), text(node, "counterparty_iban"),
+                text(node, "description"), text(node, "category_hint"), node.toString());
     }
 
     /** A field of an expense; absent and {@code null} are the same. */

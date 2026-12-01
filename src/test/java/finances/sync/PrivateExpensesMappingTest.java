@@ -84,6 +84,26 @@ class PrivateExpensesMappingTest {
         }
     }
 
+    // ----- the counterparty IBAN (issue #296)
+
+    @Test
+    void theCounterpartyIbanIsReadAsTheSourceSentItAndIsOptional() {
+        Result result = parseWithExpenses("[{\"id\": \"a\", \"booking_date\": \"2026-09-03\", \"amount_cents\": 5, \"counterparty_iban\": \"nl51 xmpl 0000 0000 01\"},"
+                + " {\"id\": \"b\", \"booking_date\": \"2026-09-03\", \"amount_cents\": 5},"
+                + " {\"id\": \"c\", \"booking_date\": \"2026-09-03\", \"amount_cents\": 5, \"counterparty_iban\": null}]");
+
+        assertThat(result.valid()).isTrue();
+        assertThat(result.answer().expenses()).extracting(PrivateExpense::counterpartyIban).containsExactly("nl51 xmpl 0000 0000 01", null, null);
+    }
+
+    @Test
+    void aCounterpartyIbanThatIsNotAStringRefusesTheAnswer() {
+        for (String wrong : new String[] {"7", "true", "[]", "{}"}) {
+            assertRefused(parseWithExpenses("[{\"id\": \"a\", \"booking_date\": \"2026-09-03\", \"amount_cents\": 5, \"counterparty_iban\": " + wrong + "}]"),
+                    PrivateExpensesReason.INVALID_FIELD, "counterparty_iban");
+        }
+    }
+
     // ----- amounts
 
     @ParameterizedTest

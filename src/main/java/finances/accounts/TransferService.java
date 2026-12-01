@@ -63,8 +63,11 @@ public class TransferService {
     /** A booked row without a hand choice, as plain values: what recognition looks at. {@code ownAccount} is the own account its IBAN names, or -1;
      * {@code foreign} is true when it has an IBAN that is not an own account's, so it is a payment to or from somebody else. {@code listed} is
      * the scope of the entry on the list of own IBANs that its IBAN names (issue #149): {@link #NOT_LISTED}, {@link #LISTED_PRIVATE} or
-     * {@link #LISTED_BUSINESS}. A listed row is {@code foreign} too: its other side is not a transaction here, so it is never paired. */
-    private record Row(long id, long account, long day, long cents, long ownAccount, boolean foreign, int listed, boolean isTransfer, Long with) {
+     * {@link #LISTED_BUSINESS}. A listed row is {@code foreign} too: its other side is not a transaction here, so it is never paired.
+     * {@code bookkeeping} is a private expense of the bookkeeping tool (issue #296): it is never paired and is a one-sided transfer when
+     * {@code ownIban} (its IBAN is that of any account or an entry of the list of own IBANs). */
+    private record Row(long id, long account, long day, long cents, long ownAccount, boolean foreign, int listed, boolean isTransfer, Long with,
+            boolean bookkeeping, boolean ownIban) {
     }
 
     private static final int NOT_LISTED = -1;
@@ -96,6 +99,10 @@ public class TransferService {
      * {@link #PAIR_DAYS} days apart, and the counterparty IBAN of at least one of them is the IBAN of the other's account. An amount that
      * merely matches is never enough. A move from a business account to a private one is never recognised: it is income of the private
      * account (docs/product/PRODUCT.md).
+     *
+     * <p>A private expense of the bookkeeping tool (issue #296) is never one side of a pair. It is a transfer without a pair when its
+     * counterparty IBAN is the IBAN of any account (archived ones too) or an entry of the list of own IBANs, whatever the sign and the
+     * scope: it is money moved between own accounts, which counts where it arrives. Every other expense stays spending.
      */
     public synchronized int recognise() {
         Map<Long, Own> accounts = new HashMap<>();
@@ -120,6 +127,10 @@ public class TransferService {
             }
         });
         ambiguous.forEach(byIban::remove);
+        // Every IBAN that is the owner's, for the expenses of the bookkeeping tool (issue #296): an account's (archived ones and shared ones
+        // included) or an entry of the list, in either scope.
+        Set<String> ownIbans = new HashSet<>(accountIbans);
+        ownIbans.addAll(listed.keySet());
 
         // First pass: the rows that have evidence (their IBAN names an own account) or that are transfers now. Second pass: the rows that
         // could be their other side. Both stream; neither keeps more than it needs.
@@ -127,8 +138,8 @@ public class TransferService {
         Set<Long> amounts = new HashSet<>();
         Set<Long> seen = new HashSet<>();
         jdbc.sql(BOOKED).query((RowCallbackHandler) rs -> {
-            Row row = row(rs, byIban, listed);
-            if (row.ownAccount() >= 0 || row.listed() != NOT_LISTED || row.isTransfer() || row.with() != null) {
+            Row row = row(rs, byIban, listed, ownIbans);
+            if (row.ownAccount() >= 0 || row.listed() != NOT_LISTED || row.isTransfer() || row.with() != null || row.ownIban()) {
                 rows.add(row);
                 seen.add(row.id());
                 if (row.ownAccount() >= 0 && row.cents() != 0 && row.cents() != Long.MIN_VALUE) {
@@ -142,8 +153,10 @@ public class TransferService {
         List<Row> others = new ArrayList<>();
         jdbc.sql(BOOKED).query((RowCallbackHandler) rs -> {
             long cents = rs.getLong("amount_cents");
-            if (cents != Long.MIN_VALUE && amounts.contains(Math.abs(cents)) && !seen.contains(rs.getLong("id"))) {
-                others.add(row(rs, byIban, listed));
+            // A bookkeeping row is never the other side of a pair (issue #296): a private incoming bank row stays income.
+            if (cents != Long.MIN_VALUE && amounts.contains(Math.abs(cents)) && !seen.contains(rs.getLong("id"))
+                    && !"bookkeeping".equals(rs.getString("source"))) {
+                others.add(row(rs, byIban, listed, ownIbans));
             }
         });
         rows.addAll(others);
@@ -165,15 +178,22 @@ public class TransferService {
     }
 
     private static final String BOOKED = """
-            select t.id, t.account_id, t.booking_date, t.amount_cents, t.is_transfer, t.transfer_with,
+            select t.id, t.account_id, t.booking_date, t.amount_cents, t.is_transfer, t.transfer_with, a.source,
                    coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban
             from transactions t join account a on a.id = t.account_id
-            where t.status = 'booked' and a.source <> 'bookkeeping' and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
+            where t.status = 'booked' and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
             order by t.booking_date, t.id""";
 
-    private static Row row(ResultSet rs, Map<String, Long> byIban, Map<String, Integer> listed) throws SQLException {
+    private static Row row(ResultSet rs, Map<String, Long> byIban, Map<String, Integer> listed, Set<String> ownIbans) throws SQLException {
         long account = rs.getLong("account_id");
         String iban = FixedCostService.compactIban(rs.getString("iban"));
+        if ("bookkeeping".equals(rs.getString("source"))) {
+            // A private expense of the bookkeeping tool (issue #296): never one side of a pair, a transfer when its IBAN is one of the owner's.
+            long bookkeepingPointer = rs.getLong("transfer_with");
+            Long bookkeepingWith = rs.wasNull() ? null : bookkeepingPointer;
+            return new Row(rs.getLong("id"), account, LocalDate.parse(rs.getString("booking_date")).toEpochDay(), rs.getLong("amount_cents"), -1, true,
+                    NOT_LISTED, rs.getInt("is_transfer") == 1, bookkeepingWith, true, iban != null && ownIbans.contains(iban));
+        }
         Long named = iban == null ? null : byIban.get(iban);
         // An IBAN that is the row's own account's says nothing about a move between two accounts.
         long own = named == null || named == account ? -1 : named;
@@ -182,7 +202,7 @@ public class TransferService {
         long pointer = rs.getLong("transfer_with");
         Long with = rs.wasNull() ? null : pointer;
         return new Row(rs.getLong("id"), account, LocalDate.parse(rs.getString("booking_date")).toEpochDay(), rs.getLong("amount_cents"), own, foreign,
-                onList, rs.getInt("is_transfer") == 1, with);
+                onList, rs.getInt("is_transfer") == 1, with, false, false);
     }
 
     /** Pure: what each of these rows should be. Existing pairs that are still valid stay; new ones form in date order of the outgoing side. */
@@ -254,6 +274,10 @@ public class TransferService {
 
     /** The IBAN names an own account or an entry of the list of own IBANs, and the move is not money the business pays to the private side. */
     private static boolean evidence(Row row, Map<Long, Own> accounts) {
+        if (row.bookkeeping()) {
+            // Whatever the sign and the scope: money paid to or received from an own IBAN is moved between own accounts (issue #296).
+            return row.ownIban() && row.cents() != 0 && row.cents() != Long.MIN_VALUE;
+        }
         if ((row.ownAccount() < 0 && row.listed() == NOT_LISTED) || row.cents() == 0 || row.cents() == Long.MIN_VALUE) {
             return false;
         }
@@ -268,6 +292,9 @@ public class TransferService {
     }
 
     private static boolean pairable(Row out, Row in, Map<Long, Own> accounts) {
+        if (out.bookkeeping() || in.bookkeeping()) {
+            return false;
+        }
         if (out.cents() >= 0 || out.cents() == Long.MIN_VALUE || in.cents() != -out.cents() || out.account() == in.account()
                 || Math.abs(in.day() - out.day()) > PAIR_DAYS) {
             return false;

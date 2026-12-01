@@ -450,7 +450,11 @@ final class TransactionViews {
             return transfer != null;
         }
 
-        /** A private expense of the bookkeeping tool (issue #117): never a transfer between own accounts, so the page offers no transfer action. */
+        /**
+         * A private expense of the bookkeeping tool (issue #117): the owner never pairs it or marks it by hand, so the page offers no transfer
+         * action. It can still show as a transfer on its own (issue #296): paid to one of the owner's own IBANs, recognised by
+         * {@code TransferService}.
+         */
         public boolean hasBookkeepingSource() {
             return "source.bookkeeping".equals(sourceKey);
         }

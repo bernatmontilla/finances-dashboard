@@ -63,6 +63,13 @@ public final class FakePrivateExpensesSource implements AutoCloseable {
                  "something_new": true}""".formatted(id, bookingDate, amountCents, counterparty, description, id);
     }
 
+    /** One expense that also names who was paid (or, for a refund, who paid back) by IBAN, as the contract's optional {@code counterparty_iban}. */
+    public static String expense(String id, String bookingDate, long amountCents, String counterparty, String counterpartyIban, String description) {
+        return """
+                {"id": "%s", "booking_date": "%s", "amount_cents": %d, "counterparty": "%s", "counterparty_iban": "%s", "description": "%s"}"""
+                .formatted(id, bookingDate, amountCents, counterparty, counterpartyIban, description);
+    }
+
     /** A valid answer as of the given moment, echoing {@code from}, with the given expenses (each from {@link #expense}). */
     public static String valid(Instant asOf, String from, String... expenses) {
         return """

@@ -25,7 +25,9 @@ public class IncomeException extends RuntimeException {
         MONTH_INVALID,
         MONTH_OUT_OF_RANGE,
         NOT_INCOME,
-        NO_CHOICE
+        NO_CHOICE,
+        BUILT_IN,
+        HAS_EXPENSES
     }
 
     private final Reason reason;

@@ -47,7 +47,8 @@ final class ReservationViews {
     }
 
     /** A payment the owner may close a reservation against; {@code likely} marks the ones close in amount and date. */
-    record CandidateRow(long id, String date, String account, String counterparty, String description, String amount, boolean likely) {
+    record CandidateRow(long id, String date, String account, String counterparty, String description, String amount, boolean likely,
+            boolean alreadyCloses) {
     }
 
     /**
@@ -93,7 +94,7 @@ final class ReservationViews {
     static CandidateRow candidateRow(PaymentCandidate candidate) {
         var t = candidate.transaction();
         return new CandidateRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
-                t.amount().negate().format(), candidate.likely());
+                t.amount().negate().format(), candidate.likely(), candidate.alreadyCloses());
     }
 
     /** One scope of the reservations page: every open reservation and the closed ones. */

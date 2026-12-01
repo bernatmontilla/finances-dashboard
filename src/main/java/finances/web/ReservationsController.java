@@ -129,13 +129,22 @@ class ReservationsController {
 
     /**
      * Closes a reservation. A blank {@code transaction} closes it without a payment, as before; otherwise it is closed against that
-     * booked payment, and a refusal shows the list of payments again.
+     * booked payment, and a refusal shows the list of payments again. For a yearly reservation the owner may ask that next year's round
+     * takes the paid amount (issue #60): the page has two boxes and the one that counts is decided here, by whether another reservation
+     * is already closed against the payment, so it is right with or without {@code :has} in the browser.
      */
     @PostMapping("/reservations/{id}/close")
-    String close(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model, HttpServletResponse response) {
+    String close(@PathVariable long id, @RequestParam(defaultValue = "") String transaction,
+            @RequestParam(defaultValue = "") String usePaid, @RequestParam(defaultValue = "") String usePaidShared, Model model,
+            HttpServletResponse response) {
         Reservation reservation = found(id);
         try {
-            reservations.close(id, transaction.isBlank() ? null : parseTransaction(transaction));
+            Long payment = transaction.isBlank() ? null : parseTransaction(transaction);
+            boolean usePaidAmount = false;
+            if (payment != null && reservation.isOpen() && reservation.yearly()) {
+                usePaidAmount = !(reservations.closesAnother(id, payment) ? usePaidShared : usePaid).isBlank();
+            }
+            reservations.close(id, payment, usePaidAmount);
             return "redirect:/reservations";
         } catch (ReservationException e) {
             return refused(response, model, e, reservation.isOpen() ? closePage(model, reservation) : listPage(model));
@@ -168,6 +177,7 @@ class ReservationsController {
 
     private String closePage(Model model, Reservation reservation) {
         model.addAttribute("reservation", reservation);
+        model.addAttribute("yesValue", "yes");
         model.addAttribute("standing", ReservationViews.row(reservations.standing(reservation)));
         model.addAttribute("candidates", reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
         return "reservation-close";

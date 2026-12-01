@@ -10,12 +10,13 @@
     <p th:replace="~{fragments :: error}"></p>
     <p class="reservation-due"><th:block th:replace="~{fragments :: reservationDue(${standing}, false)}"></th:block></p>
     <p class="muted" th:text="#{reservation.close.intro}"></p>
+    <p class="muted" th:if="${reservation.yearly}" th:text="#{reservation.close.introYearly}"></p>
     <p th:if="${candidates.empty}" th:text="#{reservation.close.none}"></p>
     <form th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/close(id=${reservation.id})}">
       <ul class="list payments">
         <li th:each="candidate : ${candidates}">
           <label class="check">
-            <input type="radio" name="transaction" th:value="${candidate.id}" required>
+            <input type="radio" name="transaction" th:value="${candidate.id}" th:attr="data-shared=${candidate.alreadyCloses} ? 'yes'" required>
             <span>
               <strong class="amount" th:text="${candidate.amount}"></strong>
               <span class="muted nowrap" th:text="${candidate.date}"></span>
@@ -23,10 +24,15 @@
               <span th:if="${candidate.counterparty != null}" th:text="${candidate.counterparty}"></span>
               <span class="muted" th:if="${!candidate.description.isEmpty()}" th:text="${candidate.description}"></span>
               <strong class="balance" th:if="${candidate.likely}" th:text="#{reservation.close.likely}"></strong>
+              <strong class="muted" th:if="${candidate.alreadyCloses}" th:text="#{reservation.close.alreadyCloses}"></strong>
             </span>
           </label>
         </li>
       </ul>
+      <p class="use-paid" th:if="${reservation.yearly}">
+        <label class="check use-paid-alone"><input type="checkbox" name="usePaid" th:value="${yesValue}" checked><span th:text="#{reservation.close.usePaid}"></span></label>
+        <label class="check use-paid-shared"><input type="checkbox" name="usePaidShared" th:value="${yesValue}"><span th:text="#{reservation.close.usePaid}"></span></label>
+      </p>
       <p class="actions">
         <button type="submit" th:text="#{reservation.close.submit}"></button>
         <a th:href="@{/reservations}" th:text="#{reservation.cancel}"></a>

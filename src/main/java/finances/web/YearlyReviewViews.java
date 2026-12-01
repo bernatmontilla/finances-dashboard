@@ -1,0 +1,178 @@
+package finances.web;
+
+import finances.money.Freshness;
+import finances.money.Money;
+import finances.money.YearlyReview;
+import finances.sync.YearlyReviewService;
+import java.time.LocalDate;
+import java.time.Month;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What the yearly review page shows (issue #121): the figures come from {@code YearlyReviewService} and {@code YearlyReview}; this class only
+ * formats them and picks message keys and links. It decides nothing about the review (which months are furthest from the average, whether
+ * the year is incomplete, what is compared with what) and adds no amounts. The only arithmetic is the width of a bar: a whole number from 0
+ * to 100 worked out in {@code long} (no floating point), drawn by the template. Nothing here logs.
+ */
+final class YearlyReviewViews {
+
+    private YearlyReviewViews() {
+    }
+
+    /**
+     * The year and its neighbours, for the links under the heading, as text: a year in a message must not get a thousands separator.
+     * {@code next} is null on the last year that can be reviewed.
+     */
+    record Nav(String year, String previous, String next, String last, boolean showsLast) {
+
+        public boolean hasNext() {
+            return next != null;
+        }
+    }
+
+    /** One month of the table. The bars are whole numbers from 0 to 100; a month before the history has none and no link. */
+    record MonthView(String month, boolean counted, String income, String spent, int incomeBar, int spentBar, String href) {
+
+        public boolean hasIncomeBar() {
+            return incomeBar > 0;
+        }
+
+        public boolean hasSpentBar() {
+            return spentBar > 0;
+        }
+    }
+
+    record FurthestView(String month, String amount, String href) {
+    }
+
+    /** One category: {@code previous}, {@code difference} are null without a comparison; {@code previousHref} is null then too. */
+    record LineView(String name, boolean archived, String spent, String previous, String difference, String differenceCode, String href,
+            String previousHref) {
+
+        public boolean hasPrevious() {
+            return previous != null;
+        }
+
+        public String differenceKey() {
+            return "yearlyReview.difference." + differenceCode;
+        }
+    }
+
+    record SourceView(String name, String expected, String received) {
+
+        public boolean hasExpected() {
+            return expected != null;
+        }
+    }
+
+    record ReviewView(Nav nav, String year, boolean incomplete, List<MonthlyReviewViews.GapView> gaps, boolean hasCounted, int countedMonths,
+            String firstCounted, String lastCounted, boolean yearOver, String startsIn, List<MonthView> months, String income, String spent,
+            MonthlyReviewViews.SavingsView savings, String average, FurthestView above, FurthestView below, String beforeKey,
+            String beforeFrom, boolean compared, List<LineView> lines, LineView noCategory, List<SourceView> sources, String sourcesIncome,
+            String other, IncomeViews.Basis basis) {
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+
+        public boolean hasStartsIn() {
+            return startsIn != null;
+        }
+
+        public boolean hasAbove() {
+            return above != null;
+        }
+
+        public boolean hasBelow() {
+            return below != null;
+        }
+
+        public boolean hasLines() {
+            return !lines.isEmpty();
+        }
+
+        public boolean hasSources() {
+            return !sources.isEmpty();
+        }
+    }
+
+    static Nav nav(int year, int last) {
+        return new Nav(String.valueOf(year), String.valueOf(year - 1), year < last ? String.valueOf(year + 1) : null, String.valueOf(last),
+                year != last);
+    }
+
+    static ReviewView review(YearlyReviewService.Review review, int last, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
+        YearlyReview.Result result = review.result();
+        long max = 0;
+        for (YearlyReview.MonthRow row : result.months()) {
+            max = Math.max(max, Math.max(row.incomeCents(), row.spentCents()));
+        }
+        long scale = max;
+        List<MonthView> months = result.months().stream().map(row -> month(row, scale)).toList();
+        String first = result.firstCounted().map(YearMonth::toString).orElse(null);
+        String lastCounted = result.lastCounted().map(YearMonth::toString).orElse(null);
+        String before = switch (result.before()) {
+            case COMPARED -> null;
+            case PARTLY -> "yearlyReview.before.partly";
+            case NONE -> "yearlyReview.before.none";
+        };
+        return new ReviewView(nav(review.year(), last), String.valueOf(review.year()), result.incomplete(),
+                result.gaps().stream().map(gap -> MonthlyReviewViews.gap(gap, zone)).toList(), result.hasCounted(), result.countedMonths(), first,
+                lastCounted, result.yearOver(), result.startsIn().map(YearMonth::toString).orElse(null), months,
+                Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
+                new MonthlyReviewViews.SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
+                        Money.eur(result.savingsCents()).format(),
+                        result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null),
+                result.averageSpentCents().isPresent() ? Money.eur(result.averageSpentCents().getAsLong()).format() : null,
+                furthest(result.above()), furthest(result.below()), before, result.beforeFrom().map(YearMonth::toString).orElse(null),
+                result.compared(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
+                result.sources().stream().map(source -> new SourceView(source.name(),
+                        source.expectedCents().isPresent() ? Money.eur(source.expectedCents().getAsLong()).format() : null,
+                        Money.eur(source.receivedCents()).format())).toList(),
+                Money.eur(result.incomeCents()).format(), Money.eur(result.otherIncomeCents()).format(),
+                IncomeViews.basis(review.basis(), zone, today, stale));
+    }
+
+    private static MonthView month(YearlyReview.MonthRow row, long max) {
+        return new MonthView(row.month().toString(), row.counted(), Money.eur(row.incomeCents()).format(), Money.eur(row.spentCents()).format(),
+                bar(row.incomeCents(), max), bar(row.spentCents(), max), row.counted() ? "/monthly-review?month=" + row.month() : null);
+    }
+
+    /**
+     * A bar's width from 0 to 100, whole numbers only: the amount's share of the largest amount of the year, cut off, and at least 1 for an
+     * amount above zero. An amount of zero or below draws no bar.
+     */
+    static int bar(long cents, long max) {
+        if (cents <= 0 || max <= 0) {
+            return 0;
+        }
+        return (int) Math.max(1L, Math.multiplyExact(cents, 100L) / max);
+    }
+
+    private static FurthestView furthest(java.util.Optional<YearlyReview.Furthest> furthest) {
+        return furthest.map(f -> new FurthestView(f.month().toString(), Money.eur(Math.abs(f.differenceCents())).format(),
+                "/monthly-review?month=" + f.month())).orElse(null);
+    }
+
+    private static LineView line(YearlyReview.Line line, YearlyReview.Result result) {
+        long difference = line.differenceCents().orElse(0);
+        String category = line.categoryId() == null ? "none" : String.valueOf(line.categoryId());
+        YearMonth from = result.firstCounted().orElse(YearMonth.of(result.year(), Month.JANUARY));
+        YearMonth to = result.lastCounted().orElse(from);
+        return new LineView(line.name(), line.archived(), Money.eur(line.spentCents()).format(),
+                line.previousCents().isPresent() ? Money.eur(line.previousCents().getAsLong()).format() : null,
+                line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null,
+                difference > 0 ? "above" : difference < 0 ? "below" : "even", href(from, to, category),
+                line.previousCents().isPresent() ? href(YearMonth.of(result.year() - 1, Month.JANUARY),
+                        YearMonth.of(result.year() - 1, to.getMonth()), category) : null);
+    }
+
+    /** The transactions page with the review's filters: the private scope, the first day of {@code from} to the last day of {@code to}, one category. */
+    static String href(YearMonth from, YearMonth to, String category) {
+        return TransactionViews.href("/transactions", new TransactionViews.FilterForm("", "", "private", from.atDay(1).toString(),
+                to.atEndOfMonth().toString(), "", "", "", category), 0);
+    }
+}

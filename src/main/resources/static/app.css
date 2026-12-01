@@ -338,3 +338,12 @@ ul.rows .received li { padding: 0.375rem 0; }
 label.check.use-paid-shared { display: none; }
 form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-alone { display: none; }
 form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-shared { display: flex; }
+
+/* The yearly review (issue #121): bars drawn on the server as inline SVG. The figures stay in the text beside them; the colours are tokens
+   that have a dark-mode value, and an amount that is zero or below draws no bar. */
+ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; margin-top: 0.25rem; }
+.bar-income { fill: var(--incoming); }
+.bar-spent { fill: var(--accent); }
+.legend-income { color: var(--incoming); }
+.legend-spent { color: var(--accent); }
+.year-months .row-amount > span, .year-months .row-amount > strong { display: inline-block; margin-left: 0.5rem; }

@@ -25,7 +25,7 @@ final class MonthlyReviewViews {
     }
 
     /** The month and its neighbours, for the links under the heading. {@code next} is null on the last full month. */
-    record Nav(String month, String previous, String next, String last, boolean showsLast) {
+    record Nav(String month, String previous, String next, String last, boolean showsLast, String year) {
 
         public boolean hasNext() {
             return next != null;
@@ -160,7 +160,7 @@ final class MonthlyReviewViews {
     static Nav nav(YearMonth month, YearMonth current) {
         YearMonth last = current.minusMonths(1);
         return new Nav(month.toString(), month.minusMonths(1).toString(), month.isBefore(last) ? month.plusMonths(1).toString() : null,
-                last.toString(), !month.equals(last));
+                last.toString(), !month.equals(last), String.valueOf(month.getYear()));
     }
 
     static ReviewView review(MonthlyReviewService.Review review, YearMonth current, ZoneId zone, LocalDate today,
@@ -225,7 +225,7 @@ final class MonthlyReviewViews {
                 result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null);
     }
 
-    private static GapView gap(MonthlyReview.Gap gap, ZoneId zone) {
+    static GapView gap(MonthlyReview.Gap gap, ZoneId zone) {
         return switch (gap.why()) {
             case STALE -> new GapView("monthlyReview.gap.stale", gap.accountName(), null, AccountViews.stale(gap.stale().orElse(null)));
             case DELIVERED_BEFORE_END -> gap.delivered().isPresent()

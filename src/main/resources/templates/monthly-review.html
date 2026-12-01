@@ -22,6 +22,7 @@
         <strong th:text="#{monthlyReview.month(${view.nav.month})}"></strong>
         <a th:if="${view.nav.hasNext()}" th:href="@{/monthly-review(month=${view.nav.next})}" rel="next" th:text="#{monthlyReview.next(${view.nav.next})}"></a>
         <a th:if="${view.nav.showsLast}" th:href="@{/monthly-review}" th:text="#{monthlyReview.last}"></a>
+        <a th:href="@{/yearly-review(year=${view.nav.year})}" th:text="#{monthlyReview.yearLink(${view.nav.year})}"></a>
       </p>
 
       <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>

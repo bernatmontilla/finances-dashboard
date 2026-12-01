@@ -41,7 +41,8 @@ new issues or the next planning round.
    If only the owner can decide something, the questions go on the issue with `needs-info`.
 3. **Build.** The worker checks the spec, branches `claude/N-topic`, builds test first, opens a
    **draft** PR (no CI on drafts: the local build is the gate).
-4. **Own review.** `reviewer`, `risk-checker` on risky files, `ui-checker` on visible changes.
+4. **Own review.** `reviewer`, and `ui-checker` on visible changes. Risky files get the Opus
+   `risk-checker` once, in the review in CI (step 5), not here as well.
    The worker fixes what they find and marks the PR **ready**. CI builds it.
 5. **Merge.**
    - **No `risk:*` label**: merged automatically once CI is green.

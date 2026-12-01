@@ -33,8 +33,8 @@ app is used).
   and `docs/product/PRODUCT.md`, or asks the owner on the issue, or rejects it.
 - **Worker** (Sonnet, `.claude/agents/worker.md`; a cloud session per issue started by a label, or
   the local `/drain`): checks the spec against the code, builds one issue on its own branch,
-  tests, opens the PR and reviews it with the `reviewer`, `risk-checker` and `ui-checker`
-  subagents. If the spec is wrong or misses something that changes the design, it stops and asks
+  tests, opens the PR and reviews it with the `reviewer` and `ui-checker` subagents (the
+  `risk-checker` runs once, in the review in CI). If the spec is wrong or misses something that changes the design, it stops and asks
   on the issue instead of redesigning.
 - **Reviewer in CI** (`.github/workflows/claude-review.yml`): reviews ready PRs that touch risky
   paths (a `risk:*` label from `.github/labeler.yml`). It only reads; the workflow posts.

@@ -95,6 +95,8 @@ class AfterTaxNotConfiguredPagesTest {
 
         HttpResponse<String> buildUp = get("/build-up/business");
         assertThat(buildUp.statusCode()).isEqualTo(200);
-        assertThat(buildUp.body()).contains("Not shown: no after-tax source is configured.").doesNotContain("buildup-total");
+        assertThat(buildUp.body()).contains("Not shown: no after-tax source is configured.").doesNotContain("buildup-total")
+                .doesNotContain("After-tax available over time").doesNotContain("A chart needs values from two different days.")
+                .doesNotContain("<svg");
     }
 }

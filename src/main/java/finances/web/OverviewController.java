@@ -10,7 +10,9 @@ import finances.accounts.Scope;
 import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
 import finances.categories.BudgetService;
+import finances.money.BalanceSeries;
 import finances.money.Freshness;
+import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
@@ -46,11 +48,12 @@ class OverviewController {
     private final BudgetService budgets;
     private final ForecastService forecast;
     private final TransferService transfers;
+    private final AfterTaxService afterTax;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
-            TransferService transfers) {
+            TransferService transfers, AfterTaxService afterTax) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -62,6 +65,7 @@ class OverviewController {
         this.budgets = budgets;
         this.forecast = forecast;
         this.transfers = transfers;
+        this.afterTax = afterTax;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -161,6 +165,13 @@ class OverviewController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         model.addAttribute("page", page);
+        if ("business".equals(page.headline().slug()) && page.hasAfterTax()) {
+            // Only what is stored is read: no GET asks the source (issue #42). A stretch longer than the freshness limit is a break.
+            var days = afterTax.dailyHistory(accounts.zone());
+            model.addAttribute("afterTaxChartNotEnough", days.size() < 2);
+            model.addAttribute("afterTaxChart", days.size() < 2 ? null
+                    : LineChart.of(BalanceSeries.of(days, accounts.today(), afterTax.limitDays()), false).orElse(null));
+        }
         return "build-up";
     }
 }

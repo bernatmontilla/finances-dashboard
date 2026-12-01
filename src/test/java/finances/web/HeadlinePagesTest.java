@@ -353,6 +353,96 @@ class HeadlinePagesTest {
         assertThat(buildUp.substring(0, notCounted)).as("the business account is not part of the number").doesNotContain("€9,876.54");
     }
 
+    private void receive(int daysAgo, long cents) throws Exception {
+        SOURCE.answer(FakeAfterTaxSource.available(now.minus(java.time.Duration.ofDays(daysAgo)).minusSeconds(60), cents));
+        fetchAfterTax();
+    }
+
+    @Test
+    void theBusinessBuildUpChartsTheAfterTaxHistoryWithItsCaptionAndGapNote() throws Exception {
+        theUsualAccounts();
+        receive(3, 1_000_000);
+        receive(2, 1_100_000);
+        receive(0, 1_200_000);
+
+        String buildUp = get("/build-up/business");
+
+        assertThat(buildUp).contains("After-tax available over time").contains("<svg").contains("class=\"line-chart\"")
+                .contains("lowest €10,000.00, highest €12,000.00").contains("A break in the line means no current balance")
+                .doesNotContain("A chart needs values from two different days.").doesNotContain("style=").doesNotContain("<script");
+        assertThat(buildUp.indexOf("<svg")).isGreaterThan(buildUp.indexOf("After-tax available over time"));
+    }
+
+    @Test
+    void theAfterTaxChartBreaksWhereNoCurrentValueWasKnownAndNeverDrawsAZero() throws Exception {
+        theUsualAccounts();
+        receive(10, 1_000_000);
+        receive(9, 1_000_000);
+        receive(0, 1_200_000);
+
+        String buildUp = get("/build-up/business");
+        String chart = buildUp.substring(buildUp.indexOf("<figure"), buildUp.indexOf("</figure>"));
+
+        assertThat(chart.split("<path ", -1).length - 1).as("two separate lines").isEqualTo(2);
+        assertThat(chart).doesNotContain("chart-zero").contains("lowest €10,000.00");
+    }
+
+    @Test
+    void aNegativeAfterTaxValueInTheHistoryDrawsTheZeroLine() throws Exception {
+        theUsualAccounts();
+        receive(2, -10_000);
+        receive(1, 50_000);
+
+        String buildUp = get("/build-up/business");
+
+        assertThat(buildUp).contains("chart-zero").contains("lowest -€100.00");
+    }
+
+    @Test
+    void aMismatchedAfterTaxValueIsChartedAtItsAvailableAmount() throws Exception {
+        theUsualAccounts();
+        receive(1, 100_000);
+        SOURCE.answer(FakeAfterTaxSource.valid(now.minusSeconds(600)).replace("1234500", "1234501"));
+        fetchAfterTax();
+
+        String buildUp = get("/build-up/business");
+
+        assertThat(buildUp).contains("The gross balance minus what is reserved is not the available amount.")
+                .contains("lowest €1,000.00, highest €12,345.01");
+    }
+
+    @Test
+    void withValuesFromOnlyOneDayTheBusinessBuildUpSaysAChartNeedsTwoAndDrawsNone() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+
+        String buildUp = get("/build-up/business");
+
+        assertThat(buildUp).contains("After-tax available over time").contains("A chart needs values from two different days.")
+                .doesNotContain("<svg");
+    }
+
+    @Test
+    void withoutAValueTheBusinessBuildUpShowsNoChartAndNoNotEnoughLine() throws Exception {
+        theUsualAccounts();
+
+        String buildUp = get("/build-up/business");
+
+        assertThat(buildUp).doesNotContain("After-tax available over time").doesNotContain("A chart needs values from two different days.")
+                .doesNotContain("<svg");
+    }
+
+    @Test
+    void thePrivateBuildUpNeverShowsTheAfterTaxChart() throws Exception {
+        theUsualAccounts();
+        receive(2, 1_000_000);
+        receive(0, 1_200_000);
+
+        String buildUp = get("/build-up/private");
+
+        assertThat(buildUp).doesNotContain("After-tax available over time").doesNotContain("<svg");
+    }
+
     @Test
     void aGrossThatDoesNotAddUpShowsTheWarningInTheBuildUp() throws Exception {
         SOURCE.answer(FakeAfterTaxSource.valid(now.minusSeconds(600)).replace("1234500", "1234501"));

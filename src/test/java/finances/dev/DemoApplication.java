@@ -49,7 +49,18 @@ public final class DemoApplication {
                 arguments(folder, args[1], source.url()).toArray(String[]::new));
         try {
             DemoData.fill(context);
-            context.getBean(AfterTaxService.class).test();
+            AfterTaxService afterTax = context.getBean(AfterTaxService.class);
+            // About 60 days of history, one answer per day, oldest first, with a stretch of five days without a value (a visible break).
+            java.time.Instant now = java.time.Instant.now();
+            for (int ago = 60; ago >= 1; ago--) {
+                if (ago <= 30 && ago > 25) {
+                    continue;
+                }
+                source.answer(FakeAfterTaxSource.available(now.minus(java.time.Duration.ofDays(ago)), 1_000_000L + (60 - ago) * 12_345L));
+                afterTax.test();
+            }
+            source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
+            afterTax.test();
         } catch (RuntimeException e) {
             // A demo that is only half filled is worse than none: stop it (the web server's threads would keep it alive).
             System.err.println("The demo data could not be filled: " + e);

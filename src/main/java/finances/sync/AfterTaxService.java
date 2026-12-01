@@ -1,11 +1,16 @@
 package finances.sync;
 
+import finances.money.BalanceSeries;
 import finances.money.Freshness;
 import finances.outbound.AfterTaxClient;
 import finances.outbound.AfterTaxException;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Comparator;
+import java.util.TreeMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -242,6 +247,33 @@ public class AfterTaxService {
     /** Every distinct value received, oldest first (later milestones chart it). */
     public List<AfterTaxValue> history() {
         return store.history();
+    }
+
+    /** One value per local day in {@code zone}, oldest first: what the history chart of the business build-up draws (issue #42). */
+    public List<BalanceSeries.DayValue> dailyHistory(ZoneId zone) {
+        return days(store.history(), zone);
+    }
+
+    /** How many days an after-tax value counts as current in the chart: its freshness limit rounded up to whole days, at least 1. */
+    public int limitDays() {
+        long hours = limits.afterTax().toHours();
+        return (int) Math.max(1, (hours + 23) / 24);
+    }
+
+    /**
+     * The rule of {@link #dailyHistory}: for each local day the value with the latest {@code as_of} instant, and when two share it
+     * the one received last (the higher id), the same pick as {@code AfterTaxStore.current()}. The order the values were received
+     * in does not matter, and the amount is the one the source sent, mismatch or not.
+     */
+    static List<BalanceSeries.DayValue> days(List<AfterTaxValue> values, ZoneId zone) {
+        Comparator<AfterTaxValue> newest = Comparator.comparing(AfterTaxValue::asOf).thenComparingLong(AfterTaxValue::id);
+        TreeMap<LocalDate, AfterTaxValue> perDay = new TreeMap<>();
+        for (AfterTaxValue value : values) {
+            perDay.merge(value.asOf().atZone(zone).toLocalDate(), value, (a, b) -> newest.compare(a, b) >= 0 ? a : b);
+        }
+        return perDay.entrySet().stream()
+                .map(e -> new BalanceSeries.DayValue(e.getKey(), e.getValue().availableCents()))
+                .toList();
     }
 
     /** The newest fetches, newest first. */

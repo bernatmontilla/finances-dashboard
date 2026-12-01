@@ -148,6 +148,9 @@ A single user per installation, on a private network.
 - **Private expense**: a private payment made from a business account, as the bookkeeping tool
   reports it.
 - **Transfer**: a pair of transactions between two own accounts.
+- **Own IBANs**: the IBANs of the accounts in the dashboard plus any the owner added to a list of own
+  IBANs. A private expense paid to one of them is *money between own accounts*: not a *Transfer*
+  (it has no pair on the business side), and counted as neither spending nor income.
 - **Rule**: a local match on counterparty, description or IBAN that sets a category.
 - **Review inbox**: the transactions without a category.
 - **Stale**: older than allowed, or from a source that last failed.

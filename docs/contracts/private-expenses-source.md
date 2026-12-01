@@ -5,9 +5,12 @@ dashboard does not show business accounts' transactions; the bookkeeping tool do
 knows which payments it booked as private. Any tool can tell the dashboard about them by offering
 one endpoint that answers as below. The dashboard knows nothing else about the tool.
 
-The dashboard counts these expenses as private spending: in categories, budgets, the monthly and
-yearly review. It does **not** subtract them from any headline number: the money left the business
-account, and *Business available* already reflects that through the after-tax source.
+The dashboard counts these expenses as private spending (in categories, budgets, the monthly and
+yearly review) and, because the business paid them for the owner, also as income from the business;
+money the tool booked to one of the owner's own accounts is counted as neither (*Money between own
+accounts, and income from the business* below). It does **not** subtract them from any headline
+number: the money left the business account, and *Business available* already reflects that through
+the after-tax source.
 
 This file is a public interface (`AGENTS.md`, hard rule 4): change it only backwards-compatibly,
 or add a version 2 next to it.
@@ -66,7 +69,7 @@ answer cannot see it, and the dashboard says so in the source status.
 | `booking_date` | yes | ISO `YYYY-MM-DD`, on or after `from`. |
 | `amount_cents` | yes | Integer euro cents spent, **positive** (an expense of 12.34 is `1234`). A refund of a private expense is negative. Within the safe integer range, from -(2^53 - 1) to 2^53 - 1. |
 | `counterparty` | no | Who was paid, as the tool knows it. |
-| `counterparty_iban` | no | The IBAN the business account paid to (or, for a refund, received from), as the bank delivered it. Added later to version 1; a source without it stays valid. The dashboard uses it to recognise money moved to or from the owner's own accounts (*Money between own accounts* below). |
+| `counterparty_iban` | no | The IBAN the business account paid to (or, for a refund, received from), as the bank delivered it. The dashboard compares it after removing spaces and upper-casing it; it is at most 34 characters. A malformed or longer value is not a reason to refuse the answer: that expense counts as a private purchase. Added later to version 1; a source without it stays valid. The dashboard uses it to recognise money moved to or from the owner's own accounts (*Money between own accounts* below). |
 | `description` | no | Free text. |
 | `category_hint` | no | The tool's own category, if it has one. The dashboard may use it in a rule; it never trusts it blindly. |
 
@@ -80,7 +83,7 @@ Unknown extra fields are ignored. Amounts are JSON integers, never strings or de
   what the owner entered on it in the dashboard (a category set by hand, a note, a split) is kept.
 - **Sign and account.** The dashboard stores spending as a negative amount: the stored amount is
   `-amount_cents`, so a refund (a negative `amount_cents`) is stored as a positive amount that lowers
-  spending, and is never income. The expenses are stored with scope *private* on a dedicated
+  spending (and lowers the matching income from the business, see below); it is never income of its own. The expenses are stored with scope *private* on a dedicated
   account for this source that holds no balance and is left out of every balance, every headline
   number and every transfer match. They therefore count in categories, budgets and the reviews, and
   change no headline number, *Private free to spend* included.
@@ -122,7 +125,7 @@ booking date on or after `from` that is no longer in the answer was removed or r
   the requested `from`) changes nothing: what is stored stays and is shown as **stale**, with the
   reason.
 - The reason names only the field and the rule that failed. No token, URL, counterparty,
-  description, amount or `id` appears in logs or error messages.
+  counterparty IBAN, description, amount or `id` appears in logs or error messages.
 - Transport limits, the same as the after-tax source: the answer is read up to 8 MiB (sized for
   two years of expenses; a larger body is refused), the exchange as a whole takes at most 10
   seconds, a redirect is not followed (the token must not reach another host) and counts as a
@@ -136,22 +139,29 @@ transfers to the owner's own accounts apart from private purchases: for the book
 (an owner's withdrawal). The dashboard tells them apart, because it knows the owner's IBANs:
 
 - An expense whose `counterparty_iban` is one of the owner's own IBANs (the IBAN of an account in the
-  dashboard, or one on its list of own IBANs) is **money moved between own accounts**. It is stored and
+  dashboard, or one on its list of own IBANs; compared as above) is **money moved between own
+  accounts**. This is a one-sided movement seen from the business account, not a *Transfer* in the
+  sense of the product words (a pair of bank transactions); the owner's own account holds the other
+  half as an ordinary bank transaction. It is stored and
   shown as such, but counts here as neither spending nor income: the owner's own account receives it,
   and that bank transaction is where it counts (as income, when the owner links it to an income
   source such as the transfers from the business).
 - Every other expense was paid by the business for the owner, so it counts **twice in the private
   picture, once each way**: as private spending (in its category, budget and the reviews) and as
   income paid by the business. Their net effect on the savings rate is therefore zero, and the
-  monthly review shows both. A refund lowers both.
+  monthly review shows both. A refund lowers both, spending and the income from the business; the owner's category, note and
+  split on an expense are kept when a later fetch changes its `counterparty_iban` and so how it counts.
 - Without `counterparty_iban` an expense counts as a private purchase.
 
-The dashboard reads no transactions of business accounts, so an expense the tool reports is counted
-once, from this source. What else moves between the owner's accounts around it:
+The dashboard reads no transactions of business accounts, so an expense the tool reports is stored
+once, from this source (counted as spending and income as above). What else moves between the owner's accounts around it:
 
 - The owner repays a company-card expense by transferring money from a private account to the
-  business account: a transfer between own accounts, neither income nor spending. The expense stays
-  counted once, from this source.
+  business account: a movement between own accounts, neither income nor spending. The expense
+  itself is unchanged, so it still counts as spending and as income from the business, and the
+  repayment does not cancel the income half. Until the owner decides otherwise (an open question),
+  the tool should not report an expense the owner repays in full: it is not a business payment for
+  the owner.
 - The business pays the owner money (a reimbursement or a salary): income on the private account, as
   an irregular income source, not a transfer and not a reduction of any expense.
 - The tool must not report the same expense twice under two ids, and must not report an expense the

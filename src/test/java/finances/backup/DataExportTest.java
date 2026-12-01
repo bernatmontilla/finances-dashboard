@@ -9,6 +9,7 @@ import ch.qos.logback.core.read.ListAppender;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.AsOfBasis;
+import finances.accounts.DebtService;
 import finances.accounts.InvestmentService;
 import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
@@ -101,7 +102,7 @@ class DataExportTest {
         transactionExport = new TransactionExport(transactions, categories, transfers, accounts);
         income = new IncomeService(jdbc, CLOCK, accounts, transactions);
         budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
-        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
                 transactionExport, CLOCK);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
@@ -152,7 +153,7 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheTwentyEightEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheThirtyEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
@@ -160,7 +161,7 @@ class DataExportTest {
                 "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
                 "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv", "income_sources.csv",
                 "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
-                "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv");
+                "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "debts.csv", "debt_terms.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -178,7 +179,7 @@ class DataExportTest {
                 "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv", "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv",
                 "fixed_cost_rejections.csv", "income_sources.csv", "income_expected.csv", "income_choices.csv", "budgets.csv",
                 "transfer_choices.csv", "transfer_rejections.csv", "splits.csv", "split_parts.csv",
-                "category_choices.csv", "review_skips.csv", "investment_flows.csv")) {
+                "category_choices.csv", "review_skips.csv", "investment_flows.csv", "debts.csv", "debt_terms.csv")) {
             String file = new String(entries.get(name), StandardCharsets.UTF_8);
             assertThat(file).as(name).isEqualTo("﻿" + String.join(",", DataExport.COLUMNS.get(name)) + "\r\n");
         }
@@ -234,7 +235,7 @@ class DataExportTest {
     }
 
     @Test
-    void depositsAndWithdrawalsAreTheLastFileWithSignedDecimalEurosAndCents() throws IOException {
+    void depositsAndWithdrawalsAreAFileWithSignedDecimalEurosAndCents() throws IOException {
         Account fund = accounts.addManual("Fund", Scope.PRIVATE, Kind.INVESTMENT, "");
         InvestmentService investments = new InvestmentService(jdbc, CLOCK, accounts);
         investments.addFlow(fund.id(), finances.accounts.InvestmentFlow.Direction.DEPOSIT, Money.parse("1.000,00"), DAY);
@@ -242,12 +243,33 @@ class DataExportTest {
 
         List<Map<String, String>> rows = rows("investment_flows.csv");
 
-        assertThat(DataExport.ENTRIES.getLast()).isEqualTo("investment_flows.csv");
+        assertThat(DataExport.ENTRIES).containsSubsequence("review_skips.csv", "investment_flows.csv", "debts.csv", "debt_terms.csv");
         assertThat(rows).hasSize(2);
         assertThat(rows.get(0)).containsEntry("account", "Fund").containsEntry("flow_date", "2026-10-10").containsEntry("direction", "deposit")
                 .containsEntry("amount", "1000.00").containsEntry("amount_cents", "100000").containsEntry("currency", "EUR");
         assertThat(rows.get(1)).containsEntry("direction", "withdrawal").containsEntry("amount", "-200.50").containsEntry("amount_cents", "-20050");
         assertThat(rows.get(1).get("entered_at")).isEqualTo("2026-11-15T10:00:00Z");
+    }
+
+    @Test
+    void debtKindsAndTermsAreTheLastTwoFilesWithTheRateInPercentAndThousandthsAndAPauseFlag() throws IOException {
+        Account loan = accounts.addManual("Student loan", Scope.PRIVATE, Kind.DEBT, "");
+        DebtService debts = new DebtService(jdbc, CLOCK, accounts);
+        debts.addTerms(loan.id(), finances.accounts.DebtKind.STUDENT, DAY, 2_565, Money.parse("100,00"));
+        debts.addTerms(loan.id(), null, DAY.plusMonths(3), 3_000, Money.eur(0));
+
+        assertThat(DataExport.ENTRIES.getLast()).isEqualTo("debt_terms.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 2)).isEqualTo("debts.csv");
+        assertThat(rows("debts.csv")).hasSize(1);
+        assertThat(rows("debts.csv").getFirst()).containsEntry("account", "Student loan").containsEntry("debt_kind", "student")
+                .containsEntry("entered_at", "2026-11-15T10:00:00Z");
+        List<Map<String, String>> rows = rows("debt_terms.csv");
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0)).containsEntry("account", "Student loan").containsEntry("applies_from", "2026-10-10")
+                .containsEntry("rate_percent", "2.565").containsEntry("rate_thousandths", "2565").containsEntry("monthly_amount", "100.00")
+                .containsEntry("monthly_amount_cents", "10000").containsEntry("currency", "EUR").containsEntry("pause", "no");
+        assertThat(rows.get(1)).containsEntry("applies_from", "2027-01-10").containsEntry("rate_percent", "3.000")
+                .containsEntry("monthly_amount", "0.00").containsEntry("pause", "yes");
     }
 
     @Test

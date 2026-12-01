@@ -434,6 +434,191 @@ class AccountsPagesTest {
         assertThat(get("/accounts/" + saving).body()).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("amount put in");
     }
 
+    // ----- the terms and payoff of a debt (issue #125)
+
+    private long debtWithBalance(String amount, int daysAgo) throws Exception {
+        long loan = createAccount("Debt Loan " + System.nanoTime(), "private", "debt", "");
+        post("/accounts/" + loan + "/balances", Map.of("amount", amount, "date", days(daysAgo)));
+        return loan;
+    }
+
+    private HttpResponse<String> terms(long account, String kind, String from, String rate, String payment) throws Exception {
+        return post("/accounts/" + account + "/terms", Map.of("kind", kind, "from", from, "rate", rate, "payment", payment));
+    }
+
+    @Test
+    void aNewDebtPageAsksForABalanceAndTermsAndOffersBothKindsAndNoOtherAccountDoes() throws Exception {
+        long loan = createAccount("Empty Debt " + System.nanoTime(), "private", "debt", "");
+        long saving = createAccount("No Debt " + System.nanoTime(), "private", "savings", "");
+
+        String page = get("/accounts/" + loan).body();
+
+        assertThat(page).contains("Debt terms and payoff").contains("No balance entered yet").contains("No terms entered yet")
+                .contains("No kind chosen yet").contains(">General loan</option>").contains(">Student loan</option>").doesNotContain("??");
+        assertThat(page).doesNotContain("Paid off in").doesNotContain("Interest in ");
+        assertThat(get("/accounts/" + saving).body()).doesNotContain("Debt terms and payoff");
+    }
+
+    @Test
+    void aGeneralLoanShowsItsKindTermsPayoffAndInterestEachWithTheDateOfTheBalance() throws Exception {
+        long loan = debtWithBalance("10.000,00", 10);
+        assertThat(terms(loan, "general", days(400), "6", "200,00").statusCode()).isEqualTo(302);
+
+        String page = get("/accounts/" + loan).body();
+
+        String on = days(10);
+        assertThat(page).contains("Kind of debt: General loan").contains("A general loan has a fixed monthly payment.");
+        assertThat(page).contains("From " + days(400) + ": 6.000% a year, €200.00 a month");
+        assertThat(page).contains("Owes €10,000.00 (the remaining balance), from the balance of " + on);
+        assertThat(page).contains("Interest in " + LocalDate.now().getYear());
+        assertThat(page).contains("Paid off in ").contains(" with the current terms, calculated from the balance of " + on);
+        assertThat(page).contains("Interest still to pay: €").contains(", with the current terms, calculated from the balance of " + on);
+        assertThat(page).contains("calculated from the balances and terms you entered").doesNotContain("??").doesNotContain("style=\"");
+        assertThat(page).as("a fresh balance is not marked").doesNotContain("class=\"stale\"");
+        assertThat(page).as("the kind is chosen with the first terms only").doesNotContain("id=\"termsKind\"").contains("id=\"debtKind\"");
+    }
+
+    @Test
+    void everyFigureOfAnOldBalanceCarriesTheStaleMark() throws Exception {
+        long loan = debtWithBalance("10.000,00", 150); // the limit of a debt is 100 days
+        terms(loan, "general", days(400), "6", "200,00");
+
+        String page = get("/accounts/" + loan).body();
+
+        assertThat(page).contains("Owes €10,000.00 (the remaining balance), from the balance of " + days(150));
+        int marks = page.split("class=\"stale\"", -1).length - 1;
+        // the figures of the debt section (owed, two years of interest at most, payoff, still to pay) plus the balance of the page itself
+        assertThat(marks).isGreaterThanOrEqualTo(4);
+    }
+
+    @Test
+    void aPaymentThatDoesNotCoverTheInterestAPauseWithNoEndAndAPayoffBeyondThirtyFiveYearsShowNoDate() throws Exception {
+        long short1 = debtWithBalance("10.000,00", 10);
+        terms(short1, "general", days(400), "6", "40,00");
+        String doesNotCover = get("/accounts/" + short1).body();
+        assertThat(doesNotCover).contains("The payment does not cover the interest").contains("no date").doesNotContain("Paid off in");
+
+        long paused = debtWithBalance("10.000,00", 10);
+        terms(paused, "student", days(400), "6", "100,00");
+        terms(paused, "student", days(30), "6", "0");
+        assertThat(get("/accounts/" + paused).body()).contains("Paused, no end entered").contains("From " + days(30) + ": 6.000% a year, paused: no payment")
+                .doesNotContain("Paid off in");
+
+        long slow = debtWithBalance("100.000,00", 10);
+        terms(slow, "general", days(400), "6", "500,01");
+        assertThat(get("/accounts/" + slow).body()).contains("Not paid off within 35 years").doesNotContain("Paid off in");
+    }
+
+    @Test
+    void aBalanceOfNothingOwedIsPaidOff() throws Exception {
+        long loan = debtWithBalance("0,00", 10);
+        terms(loan, "general", days(400), "6", "200,00");
+
+        assertThat(get("/accounts/" + loan).body()).contains("Nothing is owed: paid off").doesNotContain("Paid off in");
+    }
+
+    @Test
+    void aNewBalanceFromTheLenderShowsHowFarItIsFromTheCalculation() throws Exception {
+        long loan = debtWithBalance("10.000,00", 300);
+        post("/accounts/" + loan + "/balances", Map.of("amount", "9.000,00", "date", days(100)));
+        terms(loan, "general", days(400), "6", "200,00");
+
+        String page = get("/accounts/" + loan).body();
+
+        assertThat(page).contains("The balance of " + days(100) + " differs from what the calculation expected by ")
+                .contains("The balance from the lender counts");
+    }
+
+    @Test
+    void aRefusedTermsFormIsShownAgainWithItsReasonInTheDebtSection() throws Exception {
+        long loan = debtWithBalance("1.000,00", 10);
+        long saving = createAccount("No Terms Here " + System.nanoTime(), "private", "savings", "");
+
+        HttpResponse<String> badRate = terms(loan, "general", days(5), "6%", "100,00");
+        assertThat(badRate.statusCode()).isEqualTo(400);
+        assertThat(badRate.body()).contains("The rate is not a number").doesNotContain("??");
+        assertThat(badRate.body().indexOf("The rate is not a number")).as("the reason sits in the terms form")
+                .isGreaterThan(badRate.body().indexOf("Debt terms and payoff"));
+        assertThat(terms(loan, "general", days(5), "2.5655", "100,00").body()).contains("at most three decimals");
+        assertThat(terms(loan, "general", days(5), "-2", "100,00").body()).contains("without a sign");
+        assertThat(terms(loan, "general", days(5), "101", "100,00").body()).contains("cannot be above 100");
+        assertThat(terms(loan, "general", days(5), "", "100,00").body()).contains("Enter the yearly interest rate");
+        assertThat(terms(loan, "general", days(5), "6", "-1,00").body()).contains("cannot be negative");
+        assertThat(terms(loan, "general", days(5), "6", "abc").statusCode()).isEqualTo(400);
+        assertThat(terms(loan, "general", days(5), "6", "0").body()).contains("Only a student loan can pause");
+        assertThat(terms(loan, "general", "", "6", "100,00").body()).contains("Enter the day the terms apply from");
+        assertThat(terms(loan, "", days(5), "6", "100,00").body()).contains("Choose the kind of debt with the first terms");
+        assertThat(terms(loan, "mortgage", days(5), "6", "100,00").body()).contains("Choose a general loan or a student loan");
+        assertThat(terms(saving, "general", days(5), "6", "100,00").statusCode()).isEqualTo(400); // no form for it on its page
+        assertThat(get("/accounts/" + loan).body()).contains("No terms entered yet.");
+
+        assertThat(terms(loan, "general", days(5), "2,565", "100,00").statusCode()).isEqualTo(302);
+        assertThat(terms(loan, "general", days(5), "3", "100,00").body()).contains("already entered");
+        assertThat(get("/accounts/" + loan).body()).contains("2.565% a year");
+    }
+
+    @Test
+    void termsAreCorrectedAndRemovedOnTheirOwnPageAndAnotherAccountsTermsAreNotFound() throws Exception {
+        long loan = debtWithBalance("10.000,00", 10);
+        long other = debtWithBalance("500,00", 10);
+        terms(loan, "general", days(400), "6", "200,00");
+        String page = get("/accounts/" + loan).body();
+        Matcher row = Pattern.compile("/accounts/" + loan + "/terms/(\\d+)/edit").matcher(page);
+        assertThat(row.find()).isTrue();
+        String termsId = row.group(1);
+
+        assertThat(get("/accounts/" + loan + "/terms/" + termsId + "/edit").body()).contains("Correct the terms").contains("6.000").contains("200.00")
+                .doesNotContain("??");
+        assertThat(get("/accounts/" + other + "/terms/" + termsId + "/edit").statusCode()).isEqualTo(404);
+        assertThat(post("/accounts/" + other + "/terms/" + termsId + "/remove", Map.of()).statusCode()).isEqualTo(404);
+        assertThat(post("/accounts/" + other + "/terms/" + termsId, Map.of("from", days(1), "rate", "1", "payment", "1")).statusCode()).isEqualTo(404);
+
+        String before = get("/accounts/" + loan).body();
+        assertThat(post("/accounts/" + loan + "/terms/" + termsId, Map.of("from", days(400), "rate", "2,5", "payment", "300,00")).statusCode())
+                .isEqualTo(302);
+        String after = get("/accounts/" + loan).body();
+        assertThat(after).contains("From " + days(400) + ": 2.500% a year, €300.00 a month").doesNotContain("6.000% a year");
+        assertThat(after.substring(after.indexOf("Interest still to pay"), after.indexOf("Interest still to pay") + 40))
+                .isNotEqualTo(before.substring(before.indexOf("Interest still to pay"), before.indexOf("Interest still to pay") + 40));
+        assertThat(post("/accounts/" + loan + "/terms/" + termsId, Map.of("from", days(400), "rate", "abc", "payment", "300")).statusCode()).isEqualTo(400);
+
+        assertThat(post("/accounts/" + loan + "/terms/" + termsId + "/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/accounts/" + loan).body()).contains("No terms entered yet.").doesNotContain("Paid off in");
+    }
+
+    @Test
+    void theKindOfADebtChangesButNotToGeneralWhileAPauseIsEnteredAndNotAwayFromDebtWithTerms() throws Exception {
+        long loan = debtWithBalance("10.000,00", 10);
+        terms(loan, "student", days(400), "2", "100,00");
+        terms(loan, "student", days(30), "2", "0");
+
+        HttpResponse<String> refused = post("/accounts/" + loan + "/debt-kind", Map.of("kind", "general"));
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("A general loan has a fixed payment, but a pause");
+        assertThat(post("/accounts/" + loan + "/debt-kind", Map.of("kind", "mortgage")).statusCode()).isEqualTo(400);
+
+        long plain = createAccount("Kind Loan " + System.nanoTime(), "private", "debt", "");
+        terms(plain, "general", days(400), "2", "100,00");
+        assertThat(post("/accounts/" + plain + "/debt-kind", Map.of("kind", "student")).statusCode()).isEqualTo(302);
+        assertThat(get("/accounts/" + plain).body()).contains("Kind of debt: Student loan");
+
+        HttpResponse<String> away = post("/accounts/" + plain, Map.of("name", "Kind Loan", "scope", "private", "kind", "savings", "iban", ""));
+        assertThat(away.statusCode()).isEqualTo(400);
+        assertThat(away.body()).contains("debt terms entered");
+    }
+
+    @Test
+    void anArchivedDebtOffersNoTermsFormAndRefusesTerms() throws Exception {
+        long loan = debtWithBalance("10.000,00", 10);
+        terms(loan, "general", days(400), "6", "200,00");
+        post("/accounts/" + loan + "/archive", Map.of());
+
+        String page = get("/accounts/" + loan).body();
+
+        assertThat(page).contains("Restore the account to enter or change terms.").doesNotContain("Add terms").contains("From " + days(400));
+        assertThat(terms(loan, "general", days(10), "6", "200,00").statusCode()).isEqualTo(400);
+    }
+
     @Test
     void everyReasonTheDomainCanRefuseWithHasAMessage() throws IOException {
         Properties messages = new Properties();
@@ -448,6 +633,9 @@ class AccountsPagesTest {
         }
         for (finances.accounts.InvestmentException.Reason reason : finances.accounts.InvestmentException.Reason.values()) {
             assertThat(messages).containsKey(AccountsController.errorKey(new finances.accounts.InvestmentException(reason)));
+        }
+        for (finances.accounts.DebtException.Reason reason : finances.accounts.DebtException.Reason.values()) {
+            assertThat(messages).containsKey(AccountsController.errorKey(new finances.accounts.DebtException(reason)));
         }
     }
 

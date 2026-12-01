@@ -99,6 +99,8 @@ mention the test here.
 - The paid amount for next year's round (#60): the close page has two checkboxes (`usePaid`, `usePaidShared`) swapped by CSS `:has()`; the server picks the one that
   counts with `ReservationService.closesAnother`, never the browser (`docs/decisions/60-paid-amount-next-round.md`).
 
+- Debt terms (#125): `debt` and `debt_terms` are written only by `DebtService`; the calculation is `finances.money.DebtSchedule` only (one step per month-end, interest `(balance * rate_thousandths + 600000) / 1200000`, half up; the rate is thousandths of a percent), and a page or view never adds amounts. A balance from the lender restarts the calculation, and every debt figure names the balance it starts from and shows its stale mark. A new sum or list over the `account` kind must know the terms are in their own tables. The monthly payment is `monthly_amount_cents`: `GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope` refuses any Java string (SQL, model attribute, CSV column) that contains "payment" (`docs/decisions/125-debt-terms.md`).
+
 - Fixed costs (#21): when a charge falls is `finances.money.ChargeSchedule` only (counted from `first_due`, never chained); only
   `FixedCostService` writes `fixed_cost` and `fixed_cost_paid`, and a tick is per month so edits never lose it. A Thymeleaf `th:each`
   and `th:replace` on one element do not combine (the replace wins): wrap the fragment in a `th:block th:each`

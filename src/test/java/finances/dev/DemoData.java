@@ -3,6 +3,8 @@ package finances.dev;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.DebtKind;
+import finances.accounts.DebtService;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
@@ -61,6 +63,7 @@ public final class DemoData {
 
     private final AccountService accounts;
     private final InvestmentService investmentFlows;
+    private final DebtService debtTerms;
     private final TransactionService transactions;
     private final CategoryService categories;
     private final ReservationService reservations;
@@ -78,6 +81,7 @@ public final class DemoData {
     DemoData(ApplicationContext context) {
         this.accounts = context.getBean(AccountService.class);
         this.investmentFlows = context.getBean(InvestmentService.class);
+        this.debtTerms = context.getBean(DebtService.class);
         this.transactions = context.getBean(TransactionService.class);
         this.categories = context.getBean(CategoryService.class);
         this.reservations = context.getBean(ReservationService.class);
@@ -110,6 +114,7 @@ public final class DemoData {
         Account company = accounts.add("Business (Example Bank)", Scope.BUSINESS, Kind.CURRENT, BUSINESS_CURRENT_IBAN, Source.CSV);
         Account loan = accounts.add("Loan (Sample Savings Bank)", Scope.PRIVATE, Kind.DEBT, LOAN_IBAN, Source.MANUAL);
         Account investments = accounts.add("Investments (Sample Savings Bank)", Scope.PRIVATE, Kind.INVESTMENT, "", Source.MANUAL);
+        Account student = accounts.add("Student loan (Sample Savings Bank)", Scope.PRIVATE, Kind.DEBT, "", Source.MANUAL);
 
         categorise();
         build();
@@ -128,6 +133,9 @@ public final class DemoData {
         history(saving, today.minusDays(100), 30, 24, 1_250_000, 30_000, 0);
         investmentHistory(investments);
         history(loan, today.minusDays(10), 30, 24, 1_500_000, -50_000, 0);
+        accounts.addBalance(student.id(), Money.eur(820_000), today.minusDays(10));
+        history(student, today.minusDays(10), 30, 24, 820_000, -8_000, 0);
+        debtTerms(loan, student);
 
         fixedCosts.create("Rent", Scope.PRIVATE, Money.eur(95_000), Rhythm.MONTHLY, back(20, 2), "Example Landlord", LANDLORD_IBAN, null);
         fixedCosts.create("Energy", Scope.PRIVATE, Money.eur(8_500), Rhythm.MONTHLY, back(12, 2), "Example Energy", ENERGY_IBAN, null);
@@ -142,6 +150,20 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         budget();
+    }
+
+    /**
+     * The terms of the two debts (issue #125), invented and round: a general loan at 4.500% with a fixed payment, and a student loan
+     * with a yearly rate change and a pause of three months (no payment, the interest still counts). The balances of the two are
+     * invented too, so the page shows what the lender's figure differs from the calculation by.
+     */
+    private void debtTerms(Account loan, Account student) {
+        LocalDate first = today.withDayOfMonth(1);
+        debtTerms.addTerms(loan.id(), DebtKind.GENERAL, first.minusMonths(25), 4_500, Money.eur(50_000));
+        debtTerms.addTerms(student.id(), DebtKind.STUDENT, first.minusMonths(26), 2_400, Money.eur(10_000));
+        debtTerms.addTerms(student.id(), null, first.minusMonths(14), 3_000, Money.eur(10_000)); // the yearly change of the rate
+        debtTerms.addTerms(student.id(), null, first.minusMonths(8), 3_000, Money.zero()); // a pause of three months
+        debtTerms.addTerms(student.id(), null, first.minusMonths(5), 3_000, Money.eur(10_000));
     }
 
     /**

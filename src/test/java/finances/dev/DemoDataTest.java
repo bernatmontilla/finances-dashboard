@@ -132,6 +132,9 @@ class DemoDataTest {
         assertThat(page("/categories")).contains("Groceries");
         assertThat(page("/rules")).contains("Corner Grocery");
         assertThat(page("/review")).contains("Example Insurance");
+        long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
+        assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("paused: no payment").contains("Paid off in")
+                .contains("differs from what the calculation expected").contains("Interest in ");
         page("/settings");
     }
 
@@ -155,7 +158,7 @@ class DemoDataTest {
     void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
         fillOnce();
         List<Long> ids = jdbc.sql("select id from account where source <> 'bookkeeping'").query(Long.class).list();
-        assertThat(ids).hasSize(5);
+        assertThat(ids).hasSize(6);
         for (long id : ids) {
             long days = jdbc.sql("select max(julianday(balance_date)) - min(julianday(balance_date)) from balance where account_id = ?")
                     .param(id).query(Long.class).single();

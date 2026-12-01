@@ -29,7 +29,7 @@
         <fieldset>
           <legend th:text="#{theme.legend}"></legend>
           <p th:each="option : ${themeOptions}">
-            <label>
+            <label class="check">
               <input type="radio" name="theme" th:value="${option.value()}" th:checked="${option.value() == themeChoice}">
               <span th:text="#{'theme.option.' + ${option.value()}}"></span>
             </label>

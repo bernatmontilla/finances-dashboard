@@ -97,7 +97,7 @@ class ThemePagesTest {
 
         String page = get("/settings").body();
         assertThat(page).contains("<fieldset>").contains("<legend>Theme</legend>").contains("href=\"#theme\"")
-                .containsPattern("(?s)<label>\\s*<input type=\"radio\" name=\"theme\" value=\"system\" checked=\"checked\">\\s*<span>System</span>")
+                .containsPattern("(?s)<label class=\"check\">\\s*<input type=\"radio\" name=\"theme\" value=\"system\" checked=\"checked\">\\s*<span>System</span>")
                 .containsPattern("(?s)<input type=\"radio\" name=\"theme\" value=\"light\">\\s*<span>Light</span>")
                 .containsPattern("(?s)<input type=\"radio\" name=\"theme\" value=\"dark\">\\s*<span>Dark</span>");
     }

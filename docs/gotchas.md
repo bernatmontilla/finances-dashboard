@@ -141,6 +141,8 @@ mention the test here.
   `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`). A pair the owner made by hand
   (#148) is two `transfer_choice` rows of choice `transfer` that point at each other, and `transfer_rejection` is the owner's too: no delivery, sync, import or
   recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`).
+  The list of own IBANs without an account (#149) is `own_iban`, written only by `OwnIbanService`; recognition reads it, an account's IBAN wins over an
+  entry, and a row naming an entry is never paired (`docs/decisions/149-own-ibans.md`).
 - Review inbox (#92): what is in it is `TransactionService.REVIEW_INBOX_WHERE` only (page, overview count and every write of a remembered rule use it); "left
   uncategorised" is `transaction_review_skip`, written only by `CategoryService` and never a category; a remembered rule's catch writes only rows still in the
   inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic

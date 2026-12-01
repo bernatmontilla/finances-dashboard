@@ -8,6 +8,7 @@
     <nav th:replace="~{fragments :: nav('accounts')}"></nav>
     <h1 th:text="#{accounts.title}"></h1>
     <p><a class="button" th:href="@{/accounts/new}" th:text="#{accounts.add}"></a></p>
+    <p class="muted own-ibans-link"><a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.link}"></a></p>
     <p th:if="${groups.empty and archivedGroups.empty}" th:text="#{accounts.none}"></p>
     <section th:each="group : ${groups}">
       <h2 th:text="#{${group.labelKey}}"></h2>

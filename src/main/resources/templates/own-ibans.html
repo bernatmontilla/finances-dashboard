@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{transfers.ownIbans.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+    <h1 th:text="#{transfers.ownIbans.title}"></h1>
+    <p class="muted" th:text="#{transfers.ownIbans.intro}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+
+    <p th:if="${entries.empty}" th:text="#{transfers.ownIbans.none}"></p>
+    <ul th:unless="${entries.empty}" class="list rows" id="own-ibans">
+      <li th:each="entry : ${entries}">
+        <span class="row-name" th:text="${entry.name}"></span>
+        <span class="row-detail">
+          <span th:text="${entry.iban}"></span>
+          <span th:text="#{'scope.' + ${entry.scope}}"></span>
+        </span>
+        <span class="muted" th:if="${entry.isAccount}" th:text="#{transfers.ownIbans.isAccount}"></span>
+        <span class="actions">
+          <form method="post" th:action="@{/transfers/own-ibans/{id}/remove(id=${entry.id})}" class="inline">
+            <button type="submit" class="link" th:text="#{transfers.ownIbans.remove}"></button>
+          </form>
+        </span>
+      </li>
+    </ul>
+
+    <section id="add-own-iban">
+      <h2 th:text="#{transfers.ownIbans.add}"></h2>
+      <form method="post" th:action="@{/transfers/own-ibans}">
+        <p>
+          <label for="iban" th:text="#{transfers.ownIbans.iban}"></label>
+          <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" required th:value="${iban}">
+        </p>
+        <p>
+          <label for="name" th:text="#{transfers.ownIbans.name}"></label>
+          <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+        </p>
+        <p>
+          <label for="scope" th:text="#{transfers.ownIbans.scope}"></label>
+          <select id="scope" name="scope">
+            <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
+          </select>
+        </p>
+        <p class="actions">
+          <button type="submit" th:text="#{transfers.ownIbans.save}"></button>
+        </p>
+      </form>
+    </section>
+
+    <p><a th:href="@{/accounts}" th:text="#{transfers.ownIbans.back}"></a></p>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

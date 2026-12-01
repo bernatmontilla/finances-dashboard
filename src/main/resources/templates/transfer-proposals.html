@@ -52,6 +52,7 @@
     </section>
 
     <p><a th:href="@{/transactions(category='transfers')}" th:text="#{transfers.proposals.back}"></a></p>
+    <p class="muted own-ibans-link"><a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.link}"></a></p>
     <footer th:replace="~{fragments :: footer}"></footer>
   </main>
 </body>

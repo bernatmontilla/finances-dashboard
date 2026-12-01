@@ -1,13 +1,18 @@
 package finances.web;
 
+import finances.accounts.OwnIbanException;
+import finances.accounts.OwnIbanService;
+import finances.accounts.Scope;
 import finances.accounts.TransferException;
 import finances.accounts.TransferProposal;
 import finances.accounts.TransferService;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,10 +26,69 @@ class TransfersController {
 
     private static final String PATH = "/transfers/proposals";
 
-    private final TransferService transfers;
+    private static final String OWN_IBANS = "/transfers/own-ibans";
 
-    TransfersController(TransferService transfers) {
+    private final TransferService transfers;
+    private final OwnIbanService ownIbans;
+
+    TransfersController(TransferService transfers, OwnIbanService ownIbans) {
         this.transfers = transfers;
+        this.ownIbans = ownIbans;
+    }
+
+    /** An entry of the list of own IBANs as the page shows it (issue #149). */
+    record OwnIbanView(long id, String iban, String name, String scope, boolean isAccount) {
+    }
+
+    @GetMapping(OWN_IBANS)
+    String ownIbans(Model model) {
+        return showOwnIbans(model, null, "", "", "private");
+    }
+
+    @PostMapping(OWN_IBANS)
+    String addOwnIban(@RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String name,
+            @RequestParam(defaultValue = "private") String scope, Model model) {
+        try {
+            ownIbans.add(iban, name, Scope.valueOf(scope.strip().toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            return showOwnIbans(model, "error.ownIban.scope", iban, name, "private");
+        } catch (OwnIbanException e) {
+            return showOwnIbans(model, ownIbanError(e), iban, name, scope);
+        }
+        return "redirect:" + OWN_IBANS;
+    }
+
+    @PostMapping(OWN_IBANS + "/{id}/remove")
+    String removeOwnIban(@PathVariable long id) {
+        try {
+            ownIbans.remove(id);
+        } catch (OwnIbanException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + OWN_IBANS;
+    }
+
+    private static String ownIbanError(OwnIbanException e) {
+        return switch (e.reason()) {
+            case IBAN_INVALID -> "error.ownIban.invalid";
+            case IBAN_TAKEN -> "error.ownIban.taken";
+            case ACCOUNT_IBAN -> "error.ownIban.account";
+            case NAME_EMPTY -> "error.ownIban.name";
+            case NAME_TOO_LONG -> "error.ownIban.nameLong";
+            case SCOPE_INVALID -> "error.ownIban.scope";
+            case NOT_FOUND -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        };
+    }
+
+    private String showOwnIbans(Model model, String error, String iban, String name, String scope) {
+        List<OwnIbanView> entries = ownIbans.list().stream().map(e -> new OwnIbanView(e.id(), e.iban(), e.name(), e.scope().code(), e.isAccount())).toList();
+        model.addAttribute("entries", entries);
+        model.addAttribute("scopes", java.util.Arrays.stream(Scope.values()).map(Scope::code).toList());
+        model.addAttribute("iban", iban);
+        model.addAttribute("name", name);
+        model.addAttribute("scope", scope);
+        model.addAttribute("error", error);
+        return "own-ibans";
     }
 
     /** A proposed or rejected pair as the page shows it. */

@@ -306,7 +306,8 @@
           <span th:if="${row.hasTransfer()}" class="category transfer">
             <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
                th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>
-            <span th:unless="${row.transfer.hasOther()}" th:text="#{${row.transfer.key}}"></span>
+            <span th:if="${!row.transfer.hasOther() and row.transfer.hasAccount()}" th:text="#{${row.transfer.key}(${row.transfer.account})}"></span>
+            <span th:if="${!row.transfer.hasOther() and !row.transfer.hasAccount()}" th:text="#{${row.transfer.key}}"></span>
             <span th:if="${row.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
             <span th:if="${row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
           </span>

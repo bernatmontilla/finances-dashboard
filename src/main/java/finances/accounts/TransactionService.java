@@ -136,9 +136,11 @@ public class TransactionService {
             }
             List<PendingRow> pending = jdbc.sql("""
                             select t.id, t.no_longer_reported_at,
-                                   (n.transaction_id is not null or h.transaction_id is not null or sp.transaction_id is not null) as has_note
+                                   (n.transaction_id is not null or h.transaction_id is not null or sp.transaction_id is not null
+                                    or m.transaction_id is not null) as has_note
                             from transactions t left join transaction_note n on n.transaction_id = t.id
                                  left join transaction_category h on h.transaction_id = t.id
+                                 left join transaction_no_category m on m.transaction_id = t.id
                                  left join transaction_split sp on sp.transaction_id = t.id
                             where t.account_id = ? and t.status = 'pending' and t.source = 'bank' and t.booking_date >= ?
                             """)
@@ -475,7 +477,7 @@ public class TransactionService {
     }
 
     /**
-     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category chosen by the owner, none from a rule, no split (issue #99) and not left out
+     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category (and not "no category") chosen by the owner, none from a rule, no split (issue #99) and not left out
      * by the owner. A
      * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
      * remembered rule ({@code CategoryService}), on the alias {@code t}.
@@ -483,6 +485,7 @@ public class TransactionService {
     public static final String REVIEW_INBOX_WHERE = """
             t.status = 'booked' and t.no_longer_reported_at is null and t.rule_category_id is null
               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+              and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
 

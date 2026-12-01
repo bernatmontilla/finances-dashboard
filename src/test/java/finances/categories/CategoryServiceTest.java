@@ -593,6 +593,149 @@ class CategoryServiceTest {
         assertThat(transactions.search(new TransactionFilter(null, null, null, null, null, null, null, null, 99999L), 0).items()).isEmpty();
     }
 
+    // ----- "no category" chosen by hand (issue #144, docs/decisions/144-no-category-by-hand.md)
+
+    private long markCount() {
+        return jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single();
+    }
+
+    @Test
+    void noCategoryByHandEmptiesTheRuleColumnsAndShowsAsNoneByHand() {
+        fictionalSet();
+        categories.categoriseNew();
+        long r1 = txId("R1");
+        assertThat(shown("R1")).isEqualTo("Groceries|RULE");
+
+        categories.setNone(r1);
+
+        assertThat(shown("R1")).isEqualTo("-|NONE_BY_HAND");
+        assertThat(categories.assignment(r1).has()).isFalse();
+        assertThat(jdbc.sql("select rule_category_id is null and rule_id is null and rules_checked = 1 from transactions where id = ?").param(r1)
+                .query(Integer.class).single()).isEqualTo(1);
+        assertThat(markCount()).isEqualTo(1);
+        categories.setNone(r1);
+        assertThat(markCount()).as("choosing it twice stores one row").isEqualTo(1);
+    }
+
+    @Test
+    void noCategoryByHandReplacesACategoryChoiceAndASkipMarkAndIsRefusedForATransferAndAnUnknownRow() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "chosen", "N1"), bookedFrom(null, -200, "Corner Grocery", "left out", "N2"),
+                bookedFrom(null, -300, "Corner Grocery", "transfer", "N3"));
+        categories.categoriseNew();
+        categories.setHand(txId("N1"), groceries);
+        categories.skip(txId("N2"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("N3")).update();
+
+        categories.setNone(txId("N1"));
+        categories.setNone(txId("N2"));
+
+        assertThat(shown("N1")).isEqualTo("-|NONE_BY_HAND");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+        assertThat(categories.skipped(txId("N2"))).isFalse();
+        assertThatThrownBy(() -> categories.setNone(txId("N3"))).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.TRANSFER));
+        assertThatThrownBy(() -> categories.setNone(999_999)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_FOUND));
+        assertThat(markCount()).isEqualTo(2);
+    }
+
+    @Test
+    void aRowMarkedNoCategoryStaysWithoutOneThroughNewPassesAndAnApplyAndIsNotCounted() {
+        fictionalSet();
+        categories.categoriseNew();
+        long r1 = txId("R1");
+        categories.setNone(r1);
+        // The cleaning step can set a row back to "not looked at"; the mark still wins.
+        jdbc.sql("update transactions set rules_checked = 0 where id = ?").param(r1).update();
+
+        categories.categoriseNew();
+
+        assertThat(shown("R1")).isEqualTo("-|NONE_BY_HAND");
+        assertThat(jdbc.sql("select rules_checked from transactions where id = ?").param(r1).query(Integer.class).single()).isEqualTo(1);
+
+        categories.deleteRule(categories.rules().get(0).id());
+        categories.addRule(byCounterparty("corner grocery", eatingOut));
+        ApplyPreview preview = categories.preview();
+        assertThat(preview.keptByHand()).isEqualTo(1);
+        assertThat(preview.changed() + preview.added() + preview.removed() + preview.otherRule()).as("nothing for the marked row").isZero();
+        categories.apply(preview.fingerprint());
+        assertThat(shown("R1")).isEqualTo("-|NONE_BY_HAND");
+        assertThat(jdbc.sql("select rule_category_id is null and rule_id is null from transactions where id = ?").param(r1).query(Integer.class)
+                .single()).isEqualTo(1);
+    }
+
+    @Test
+    void aMarkedRowIsNotInTheInboxNorCaughtNorCountedByARememberedRuleAndStaysInTheNoCategoryFilter() {
+        deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "marked", "N1"), bookedFrom(null, -200, "Corner Grocery", "open", "N2"),
+                bookedFrom(null, -300, "Corner Grocery", "source", "N3"));
+        categories.categoriseNew();
+        categories.setNone(txId("N1"));
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactlyInAnyOrder("N2", "N3");
+        assertThat(transactions.reviewInboxCount()).isEqualTo(2);
+        categories.setHand(txId("N3"), groceries);
+        var input = byCounterparty("corner grocery", groceries);
+
+        assertThat(categories.countCaught(input, txId("N3")).count()).isEqualTo(1);
+        assertThat(categories.rememberRule(input, txId("N3"))).isEqualTo(1);
+
+        assertThat(shown("N1")).isEqualTo("-|NONE_BY_HAND");
+        assertThat(shown("N2")).isEqualTo("Groceries|RULE");
+        TransactionFilter none = new TransactionFilter(null, null, null, null, null, null, null, null, TransactionFilter.NO_CATEGORY);
+        assertThat(transactions.search(none, 0).items()).extracting(t -> t.reference()).containsExactly("N1");
+    }
+
+    @Test
+    void aCategoryChoiceReplacesTheMarkAndRemovingTheMarkRunsTheRules() {
+        fictionalSet();
+        categories.categoriseNew();
+        long r1 = txId("R1");
+        long r3 = txId("R3");
+        categories.setNone(r1);
+        categories.setNone(r3);
+
+        categories.setHand(r3, eatingOut);
+        categories.removeHand(r1);
+
+        assertThat(shown("R3")).isEqualTo("Eating out|HAND");
+        assertThat(shown("R1")).as("a matching rule gives its category again").isEqualTo("Groceries|RULE");
+        assertThat(markCount()).isZero();
+        categories.setNone(txId("R2"));
+        categories.deleteRule(categories.rules().get(1).id());
+        categories.removeHand(txId("R2"));
+        assertThat(shown("R2")).isEqualTo("-|NONE");
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).contains("R2");
+    }
+
+    @Test
+    void aMarkedRowCannotBeLeftOutOfTheInboxAndCountsAsKeptByHandBesideACategoryChoice() {
+        fictionalSet();
+        categories.categoriseNew();
+        categories.setNone(txId("R1"));
+        categories.setHand(txId("R3"), eatingOut);
+
+        assertThatThrownBy(() -> categories.skip(txId("R1"))).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_SKIPPABLE));
+        assertThat(categories.keptByHand()).isEqualTo(2);
+    }
+
+    @Test
+    void aPendingBankRowMarkedNoCategoryIsKeptWhenTheBankStopsReportingIt() {
+        DeliveredTransaction marked = new DeliveredTransaction(DAY, null, -500, "EUR", "Corner Grocery", null, "pending one", TransactionStatus.PENDING,
+                null, "raw");
+        DeliveredTransaction plain = new DeliveredTransaction(DAY, null, -600, "EUR", "Corner Grocery", null, "pending two", TransactionStatus.PENDING,
+                null, "raw");
+        transactions.deliverFromBank(everyday.id(), List.of(marked, plain), null);
+        long markedId = jdbc.sql("select id from transactions where description = 'pending one'").query(Long.class).single();
+        categories.setNone(markedId);
+
+        var report = transactions.deliverFromBank(everyday.id(), List.of(), null);
+
+        assertThat(report.pendingRemoved()).isEqualTo(1);
+        assertThat(report.pendingKept()).isEqualTo(1);
+        assertThat(transactions.get(markedId).noLongerReported()).isTrue();
+        assertThat(categories.assignment(markedId).how()).isEqualTo(Assignment.How.NONE_BY_HAND);
+    }
+
     // ----- hard rule 11
 
     @Test

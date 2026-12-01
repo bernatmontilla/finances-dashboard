@@ -477,13 +477,43 @@ public class CategoryService {
                     .update();
             // A transaction with a category is not "left uncategorised" any more (issue #92).
             jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
+            // A category chosen by hand replaces "no category" chosen by hand (issue #144).
+            jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(transactionId).update();
         });
     }
 
-    /** Takes the owner's choice away and runs the rules on that one transaction right away. */
+    /**
+     * Says by hand that one transaction has no category (issue #144): from then on no rule, pass or apply gives it one, and nothing but
+     * {@link #removeHand} or {@link #setHand} takes the choice away (hard rule 10). Unlike a category choice, the rule columns of the row are
+     * emptied, so every reader of the category of a row already sees none. Refused for an unknown transaction and for a transfer between own
+     * accounts, as {@link #setHand} is; a pending row and a split row are allowed.
+     */
+    public synchronized void setNone(long transactionId) {
+        Integer transfer = jdbc.sql("select is_transfer from transactions where id = ?").param(transactionId).query(Integer.class).optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        if (transfer == 1) {
+            throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("""
+                            insert into transaction_no_category (transaction_id, set_at) values (?, ?)
+                            on conflict (transaction_id) do update set set_at = excluded.set_at
+                            """)
+                    .params(transactionId, now)
+                    .update();
+            jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("update transactions set rule_category_id = null, rule_id = null, rules_checked = 1 where id = ?").param(transactionId).update();
+        });
+    }
+
+    /** Takes the owner's choice (a category, or "no category") away and runs the rules on that one transaction right away. */
     public synchronized void removeHand(long transactionId) {
-        inTransaction.executeWithoutResult(status ->
-                jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update());
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(transactionId).update();
+        });
         List<CategoryRule> rules = rules();
         List<Row> rows = jdbc.sql(ROW_SELECT + " where t.id = ? and t.clean_version is not null").param(transactionId).query(CategoryService::row).list();
         if (rows.isEmpty()) {
@@ -677,7 +707,8 @@ public class CategoryService {
         record State(String status, boolean hand, boolean rule) {
         }
         State state = jdbc.sql("""
-                        select t.status, exists (select 1 from transaction_category h where h.transaction_id = t.id) as hand,
+                        select t.status, exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                                   or exists (select 1 from transaction_no_category m where m.transaction_id = t.id) as hand,
                                t.rule_category_id is not null or exists (select 1 from transaction_split sp where sp.transaction_id = t.id) as rule
                         from transactions t where t.id = ?
                         """)
@@ -870,8 +901,10 @@ public class CategoryService {
         categories().forEach(c -> byId.put(c.id(), c));
         jdbc.sql("""
                         select t.id, h.category_id as hand_id, t.rule_category_id, t.rule_id,
-                               sp.transaction_id is not null as split, sp.amount_cents <> t.amount_cents as split_review
+                               sp.transaction_id is not null as split, sp.amount_cents <> t.amount_cents as split_review,
+                               m.transaction_id is not null as none_by_hand
                         from transactions t left join transaction_category h on h.transaction_id = t.id
+                             left join transaction_no_category m on m.transaction_id = t.id
                              left join transaction_split sp on sp.transaction_id = t.id
                         where t.id in (:ids)
                         """)
@@ -889,6 +922,8 @@ public class CategoryService {
                         assignment = Assignment.split(rs.getInt("split_review") == 1);
                     } else if (hasHand) {
                         assignment = of(byId.get(hand), Assignment.How.HAND, null);
+                    } else if (rs.getInt("none_by_hand") == 1) {
+                        assignment = Assignment.NONE_BY_HAND;
                     } else if (hasRule) {
                         assignment = of(byId.get(rule), Assignment.How.RULE, hasRuleId ? ruleId : null);
                     } else {
@@ -960,7 +995,16 @@ public class CategoryService {
                 int count = 0;
                 for (Row row : batch) {
                     Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
-                    count += jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ? and rules_checked = 0")
+                    // A row the owner marked "no category" (issue #144) is only marked as looked at, and keeps its rule columns empty.
+                    count += jdbc.sql("""
+                                    update transactions set
+                                        rule_category_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
+                                                                then null else ? end,
+                                        rule_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
+                                                       then null else ? end,
+                                        rules_checked = 1
+                                    where id = ? and rules_checked = 0
+                                    """)
                             .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id())
                             .update();
                 }
@@ -1015,6 +1059,7 @@ public class CategoryService {
             List<Row> batch = jdbc.sql(ROW_SELECT + """
                             where t.id > ? and t.clean_version is not null
                               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                              and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
                               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                             order by t.id limit ?
                             """)
@@ -1048,6 +1093,7 @@ public class CategoryService {
                                         update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1
                                         where id = ? and rule_category_id is ? and rule_id is ?
                                           and not exists (select 1 from transaction_category h where h.transaction_id = transactions.id)
+                                          and not exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
                                           and not exists (select 1 from transaction_split sp where sp.transaction_id = transactions.id)
                                         """)
                                 .params(change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(), change.row().ruleId())
@@ -1064,9 +1110,10 @@ public class CategoryService {
         }
     }
 
-    /** How many transactions have a category the owner chose. */
+    /** How many transactions the owner chose a category for, or chose "no category" for: the rules leave all of them alone. */
     public long keptByHand() {
-        return jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+        return jdbc.sql("select (select count(*) from transaction_category) + (select count(*) from transaction_no_category)")
+                .query(Long.class).single();
     }
 
     /** A fingerprint of the ordered rules (and the scopes of their categories), so that applying can tell the rules changed since a preview. */

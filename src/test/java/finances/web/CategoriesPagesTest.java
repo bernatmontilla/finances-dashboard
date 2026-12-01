@@ -268,7 +268,7 @@ class CategoriesPagesTest {
         long rule = categories.addRule(new CategoryService.RuleInput("pageapply shop", null, null, null, null, null, categoryId("Shopping"))).id();
 
         String preview = get("/rules/apply").body();
-        assertThat(preview).contains("What would change").contains("Get a category:").contains("Left alone, categorised by you:");
+        assertThat(preview).contains("What would change").contains("Get a category:").contains("Left alone, chosen by you:");
         assertThat(categories.assignment(tx).has()).isFalse();
         String fingerprint = categories.preview().fingerprint();
         assertThat(preview).contains(fingerprint);

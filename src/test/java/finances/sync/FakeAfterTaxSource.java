@@ -64,6 +64,13 @@ public final class FakeAfterTaxSource implements AutoCloseable {
                 """.formatted(asOf);
     }
 
+    /** An answer with the required fields only (no gross, no reserved lines, so it is never a mismatch): a history of simple values. */
+    public static String available(Instant asOf, long cents) {
+        return """
+                {"contract_version": 1, "as_of": "%s", "currency": "EUR", "available_cents": %d}
+                """.formatted(asOf, cents);
+    }
+
     public String url() {
         return "http://127.0.0.1:" + server.getAddress().getPort() + PATH;
     }

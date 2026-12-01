@@ -195,6 +195,9 @@ mention the test here.
   limit is `FreshnessService.limitDays`, so a gap is where the figure would be stale), the drawing is `finances.web.LineChart` and `fragments :: lineChart`; all
   of it in `long` and never a zero for a missing balance. `thinBankBalances` deletes bank rows only (`as_of_basis is not null`), at the end of `syncAll`.
   Anything that shows amounts on the account page above the list changes the first-occurrence order a test may check (`docs/decisions/123-balance-history-chart.md`).
+- After-tax history chart (#42): one value per local day is `AfterTaxService.days` (latest `as_of` instant of the day, then highest id; never the receipt order),
+  the gaps use `AfterTaxService.limitDays()` (the freshness limit in whole days, at least 1) and the drawing is the chart of #123; the page only reads the stored
+  history, never the source (`docs/decisions/42-after-tax-history-chart.md`).
 
 ## The target machine
 

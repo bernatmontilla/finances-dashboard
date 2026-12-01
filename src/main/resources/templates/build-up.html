@@ -34,6 +34,9 @@
             <span class="muted" th:text="${line.amount}"></span>
           </li>
         </ul>
+        <h3 th:text="#{buildup.afterTax.history}"></h3>
+        <th:block th:if="${afterTaxChart != null}"><th:block th:replace="~{fragments :: lineChart(${afterTaxChart})}"></th:block></th:block>
+        <p th:if="${afterTaxChartNotEnough == true}" class="muted" th:text="#{buildup.afterTax.chart.notEnough}"></p>
       </th:block>
 
       <h2 th:text="#{buildup.reservations}"></h2>

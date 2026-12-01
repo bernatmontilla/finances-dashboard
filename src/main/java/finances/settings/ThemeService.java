@@ -25,7 +25,7 @@ public class ThemeService {
 
     /** The chosen theme; {@link Theme#SYSTEM} when the row holds anything this version does not know. */
     public Theme current() {
-        return stored().theme();
+        return jdbc.sql("select theme from appearance where id = 1").query(String.class).optional().flatMap(Theme::of).orElse(Theme.SYSTEM);
     }
 
     public Stored stored() {

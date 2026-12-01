@@ -11,7 +11,7 @@ restore, and is in the data export. It works without script.
   lookup on one row.
 - **On the page.** Every template writes `data-theme="system|light|dark"` on `<html>` through the `@theme` bean (`ThemeChoice`), the same pattern as
   `@menu` (#303), so the error page gets it too. A failing read falls back to `system` and logs only the exception class; it never breaks a page.
-  `GuardTest.everyTemplateWritesTheThemeOnItsHtmlElement` fails when a template misses it. The `color-scheme` meta of the head fragment follows the
+  The tag is `<html th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">`, not a bean call inside `th:attr`/`th:data-theme`: Thymeleaf 3.1 evaluates default attributes in restricted mode and refuses a bean reference there (`th:with` is not restricted, as the menu already shows). `GuardTest.everyTemplateWritesTheThemeOnItsHtmlElement` fails when a template misses it. `current()` reads only the `theme` column, so a damaged `changed_at` cannot break a page. The `color-scheme` meta of the head fragment follows the
   choice (`light dark` for system).
 - **CSS.** Decision 302 left the mechanism to this issue. The light `:root` block is unchanged. The dark tokens are in two blocks with the same
   specificity: `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }` (System on a dark device) and

@@ -7,17 +7,28 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostRejection;
 import finances.accounts.FixedCostService;
 import finances.accounts.FixedCostTick;
+import finances.accounts.IncomeService;
+import finances.accounts.IncomeSource;
 import finances.accounts.KeptPrice;
 import finances.accounts.Reservation;
 import finances.accounts.ReservationService;
 import finances.accounts.StoredBalance;
 import finances.accounts.StoredFixedCostMatch;
+import finances.accounts.StoredIncomeChoice;
+import finances.accounts.StoredIncomeExpected;
 import finances.accounts.StoredProposal;
 import finances.accounts.StoredProposalCharge;
+import finances.accounts.StoredTransferChoice;
+import finances.accounts.StoredTransferRejection;
 import finances.accounts.TransactionFilter;
+import finances.accounts.TransferService;
+import finances.categories.BudgetService;
 import finances.categories.Category;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
+import finances.categories.StoredBudget;
+import finances.categories.StoredSplit;
+import finances.categories.StoredSplitPart;
 import finances.sync.AfterTaxService;
 import finances.sync.AfterTaxValue;
 import java.io.IOException;
@@ -64,12 +75,22 @@ public class DataExport {
     public static final String FIXED_COST_PROPOSALS_ENTRY = "fixed_cost_proposals.csv";
     public static final String FIXED_COST_PROPOSAL_CHARGES_ENTRY = "fixed_cost_proposal_charges.csv";
     public static final String FIXED_COST_REJECTIONS_ENTRY = "fixed_cost_rejections.csv";
+    public static final String INCOME_SOURCES_ENTRY = "income_sources.csv";
+    public static final String INCOME_EXPECTED_ENTRY = "income_expected.csv";
+    public static final String INCOME_CHOICES_ENTRY = "income_choices.csv";
+    public static final String BUDGETS_ENTRY = "budgets.csv";
+    public static final String TRANSFER_CHOICES_ENTRY = "transfer_choices.csv";
+    public static final String TRANSFER_REJECTIONS_ENTRY = "transfer_rejections.csv";
+    public static final String SPLITS_ENTRY = "splits.csv";
+    public static final String SPLIT_PARTS_ENTRY = "split_parts.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
             RESERVATIONS_ENTRY, FIXED_COSTS_ENTRY, AFTER_TAX_VALUES_ENTRY, AFTER_TAX_RESERVED_ENTRY, FIXED_COST_PAID_ENTRY,
             FIXED_COST_UNPAID_ENTRY, FIXED_COST_SKIPPED_ENTRY, FIXED_COST_MATCHES_ENTRY, FIXED_COST_PRICES_KEPT_ENTRY,
-            FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY);
+            FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
+            INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
+            SPLIT_PARTS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -99,6 +120,18 @@ public class DataExport {
     public static final List<String> FIXED_COST_PROPOSAL_CHARGE_COLUMNS = List.of("proposal_id", "transaction_id");
     public static final List<String> FIXED_COST_REJECTION_COLUMNS = List.of("id", "scope", "name", "counterparty_iban", "amount",
             "amount_cents", "currency", "rejected_at");
+    public static final List<String> INCOME_SOURCE_COLUMNS = List.of("id", "name", "kind", "amount", "amount_cents", "currency", "rhythm",
+            "first_due", "ended_on", "counterparty", "counterparty_iban", "created_at", "changed_at");
+    public static final List<String> INCOME_EXPECTED_COLUMNS = List.of("source_id", "source", "month", "amount", "amount_cents", "currency",
+            "set_at");
+    public static final List<String> INCOME_CHOICE_COLUMNS = List.of("transaction_id", "source_id", "source", "month", "chosen_at");
+    public static final List<String> BUDGET_COLUMNS = List.of("category_id", "category", "from_month", "limit", "limit_cents", "currency",
+            "set_at");
+    public static final List<String> TRANSFER_CHOICE_COLUMNS = List.of("transaction_id", "choice", "with_transaction_id", "set_at");
+    public static final List<String> TRANSFER_REJECTION_COLUMNS = List.of("out_transaction_id", "in_transaction_id", "set_at");
+    public static final List<String> SPLIT_COLUMNS = List.of("transaction_id", "amount", "amount_cents", "currency", "set_at");
+    public static final List<String> SPLIT_PART_COLUMNS = List.of("id", "transaction_id", "position", "category_id", "category", "amount",
+            "amount_cents", "currency", "note");
 
     /** The columns of each file, by entry name. */
     public static final Map<String, List<String>> COLUMNS = Map.ofEntries(
@@ -118,7 +151,15 @@ public class DataExport {
             Map.entry(FIXED_COST_PRICES_KEPT_ENTRY, FIXED_COST_PRICE_KEPT_COLUMNS),
             Map.entry(FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_COLUMNS),
             Map.entry(FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_PROPOSAL_CHARGE_COLUMNS),
-            Map.entry(FIXED_COST_REJECTIONS_ENTRY, FIXED_COST_REJECTION_COLUMNS));
+            Map.entry(FIXED_COST_REJECTIONS_ENTRY, FIXED_COST_REJECTION_COLUMNS),
+            Map.entry(INCOME_SOURCES_ENTRY, INCOME_SOURCE_COLUMNS),
+            Map.entry(INCOME_EXPECTED_ENTRY, INCOME_EXPECTED_COLUMNS),
+            Map.entry(INCOME_CHOICES_ENTRY, INCOME_CHOICE_COLUMNS),
+            Map.entry(BUDGETS_ENTRY, BUDGET_COLUMNS),
+            Map.entry(TRANSFER_CHOICES_ENTRY, TRANSFER_CHOICE_COLUMNS),
+            Map.entry(TRANSFER_REJECTIONS_ENTRY, TRANSFER_REJECTION_COLUMNS),
+            Map.entry(SPLITS_ENTRY, SPLIT_COLUMNS),
+            Map.entry(SPLIT_PARTS_ENTRY, SPLIT_PART_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -127,7 +168,8 @@ public class DataExport {
     private static final List<String> NUMERIC_NAMES = List.of("id", "position", "balance_date", "amount", "amount_cents", "entered_at",
             "as_of", "due_date", "closed_at", "created_at", "changed_at", "anchor_date", "anchor_amount", "anchor_cents", "first_due",
             "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
-            "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at");
+            "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at", "from_month", "limit", "limit_cents", "set_at",
+            "chosen_at");
 
     private final AccountService accounts;
     private final CategoryService categories;
@@ -135,17 +177,24 @@ public class DataExport {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final AfterTaxService afterTax;
+    private final IncomeService income;
+    private final BudgetService budgets;
+    private final TransferService transfers;
     private final TransactionExport transactions;
     private final Clock clock;
 
     public DataExport(AccountService accounts, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, AfterTaxService afterTax, TransactionExport transactions, Clock clock) {
+            FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
+            TransferService transfers, TransactionExport transactions, Clock clock) {
         this.accounts = accounts;
         this.categories = categories;
         this.reservations = reservations;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.afterTax = afterTax;
+        this.income = income;
+        this.budgets = budgets;
+        this.transfers = transfers;
         this.transactions = transactions;
         this.clock = clock;
     }
@@ -274,6 +323,60 @@ public class DataExport {
             for (FixedCostRejection r : proposals.rejections().stream().sorted(Comparator.comparingLong(FixedCostRejection::id)).toList()) {
                 csv.row(List.of(Long.toString(r.id()), r.scope().code(), r.name(), text(r.counterpartyIban()), r.amount().plain(),
                         Long.toString(r.amount().cents()), r.amount().currency(), moment(r.rejectedAt())));
+            }
+        });
+
+        List<IncomeSource> sources = income.sources().stream().sorted(Comparator.comparingLong(IncomeSource::id)).toList();
+        Map<Long, String> sourceNames = new HashMap<>();
+        sources.forEach(source -> sourceNames.put(source.id(), source.name()));
+        table(zip, INCOME_SOURCES_ENTRY, now, csv -> {
+            for (IncomeSource s : sources) {
+                boolean amount = s.amount() != null;
+                csv.row(List.of(Long.toString(s.id()), s.name(), s.kind().code(), amount ? s.amount().plain() : "",
+                        amount ? Long.toString(s.amount().cents()) : "", EUR, s.rhythm() == null ? "" : s.rhythm().code(), date(s.firstDue()),
+                        date(s.endedOn()), text(s.counterpartyName()), text(s.counterpartyIban()), moment(s.createdAt()), moment(s.changedAt())));
+            }
+        });
+        table(zip, INCOME_EXPECTED_ENTRY, now, csv -> {
+            for (StoredIncomeExpected e : income.storedExpected()) {
+                csv.row(List.of(Long.toString(e.sourceId()), name(sourceNames, e.sourceId()), e.month().toString(), e.amount().plain(),
+                        Long.toString(e.amount().cents()), e.amount().currency(), moment(e.setAt())));
+            }
+        });
+        table(zip, INCOME_CHOICES_ENTRY, now, csv -> {
+            for (StoredIncomeChoice c : income.storedChoices()) {
+                csv.row(List.of(Long.toString(c.transactionId()), id(c.sourceId()), c.sourceId() == null ? "" : name(sourceNames, c.sourceId()),
+                        c.month() == null ? "" : c.month().toString(), moment(c.chosenAt())));
+            }
+        });
+        table(zip, BUDGETS_ENTRY, now, csv -> {
+            for (StoredBudget b : budgets.storedBudgets()) {
+                csv.row(List.of(Long.toString(b.categoryId()), name(categoryNames, b.categoryId()), b.fromMonth().toString(),
+                        b.limit() == null ? "" : b.limit().plain(), b.limit() == null ? "" : Long.toString(b.limit().cents()), EUR,
+                        moment(b.setAt())));
+            }
+        });
+        table(zip, TRANSFER_CHOICES_ENTRY, now, csv -> {
+            for (StoredTransferChoice c : transfers.storedChoices()) {
+                csv.row(List.of(Long.toString(c.transactionId()), c.choice(), id(c.withTransactionId()), moment(c.setAt())));
+            }
+        });
+        table(zip, TRANSFER_REJECTIONS_ENTRY, now, csv -> {
+            for (StoredTransferRejection r : transfers.storedRejections()) {
+                csv.row(List.of(Long.toString(r.outTransactionId()), Long.toString(r.inTransactionId()), moment(r.setAt())));
+            }
+        });
+        table(zip, SPLITS_ENTRY, now, csv -> {
+            for (StoredSplit s : categories.storedSplits()) {
+                csv.row(List.of(Long.toString(s.transactionId()), s.amount().plain(), Long.toString(s.amount().cents()), s.amount().currency(),
+                        moment(s.setAt())));
+            }
+        });
+        table(zip, SPLIT_PARTS_ENTRY, now, csv -> {
+            for (StoredSplitPart p : categories.storedSplitParts()) {
+                csv.row(List.of(Long.toString(p.id()), Long.toString(p.transactionId()), Integer.toString(p.position()),
+                        Long.toString(p.categoryId()), name(categoryNames, p.categoryId()), p.amount().plain(),
+                        Long.toString(p.amount().cents()), p.amount().currency(), text(p.note())));
             }
         });
 

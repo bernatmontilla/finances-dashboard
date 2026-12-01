@@ -133,6 +133,11 @@ public class BudgetService {
 
     // ----- reading
 
+    /** Every stored budget row, removals included, by category then month (the CSV export, issue #213). */
+    public List<StoredBudget> storedBudgets() {
+        return BudgetRows.all(jdbc);
+    }
+
     /** The steps of a category's budget, oldest first: empty when it never had one. */
     public List<Step> steps(long categoryId) {
         return BudgetRows.steps(jdbc, categoryId);

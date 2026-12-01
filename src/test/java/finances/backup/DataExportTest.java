@@ -13,6 +13,8 @@ import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
+import finances.accounts.IncomeKind;
+import finances.accounts.IncomeService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
@@ -21,8 +23,10 @@ import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.accounts.TransferService;
+import finances.categories.BudgetService;
 import finances.categories.CategoryService;
 import finances.categories.CategoryService.RuleInput;
+import finances.categories.SplitParts;
 import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.AfterTaxService;
@@ -35,6 +39,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -66,6 +71,9 @@ class DataExportTest {
     private FixedCostService fixedCosts;
     private FixedCostProposalService proposals;
     private AfterTaxService afterTax;
+    private IncomeService income;
+    private BudgetService budgets;
+    private TransferService transfers;
     private DataExport export;
     private TransactionExport transactionExport;
     private JdbcClient jdbc;
@@ -82,7 +90,7 @@ class DataExportTest {
         DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
         accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
-        TransferService transfers = new TransferService(jdbc, CLOCK, manager);
+        transfers = new TransferService(jdbc, CLOCK, manager);
         categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), transfers);
         reservations = new ReservationService(jdbc, CLOCK, accounts, transactions);
         fixedCosts = new FixedCostService(jdbc, CLOCK, accounts, transactions);
@@ -90,7 +98,10 @@ class DataExportTest {
         afterTax = Mockito.mock(AfterTaxService.class);
         Mockito.when(afterTax.history()).thenReturn(List.of());
         transactionExport = new TransactionExport(transactions, categories, transfers, accounts);
-        export = new DataExport(accounts, categories, reservations, fixedCosts, proposals, afterTax, transactionExport, CLOCK);
+        income = new IncomeService(jdbc, CLOCK, accounts, transactions);
+        budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
+        export = new DataExport(accounts, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+                transactionExport, CLOCK);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -140,13 +151,15 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheSeventeenEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheTwentyFiveEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
                 "reservations.csv", "fixed_costs.csv", "after_tax_values.csv", "after_tax_reserved.csv", "fixed_cost_paid.csv",
                 "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
-                "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv");
+                "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv", "income_sources.csv",
+                "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
+                "split_parts.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -162,7 +175,8 @@ class DataExportTest {
         for (String name : List.of("transactions.csv", "balances.csv", "rules.csv", "reservations.csv", "fixed_costs.csv",
                 "after_tax_values.csv", "after_tax_reserved.csv", "fixed_cost_paid.csv", "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv",
                 "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv", "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv",
-                "fixed_cost_rejections.csv")) {
+                "fixed_cost_rejections.csv", "income_sources.csv", "income_expected.csv", "income_choices.csv", "budgets.csv",
+                "transfer_choices.csv", "transfer_rejections.csv", "splits.csv", "split_parts.csv")) {
             String file = new String(entries.get(name), StandardCharsets.UTF_8);
             assertThat(file).as(name).isEqualTo("﻿" + String.join(",", DataExport.COLUMNS.get(name)) + "\r\n");
         }
@@ -507,6 +521,159 @@ class DataExportTest {
         assertThat(export.fileName()).isEqualTo("finances-export-2026-11-15.zip");
     }
 
+    // ----- income, budgets, transfers and splits (issue #213)
+
+    private long transactionId(String reference) {
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    private static DeliveredTransaction incoming(long cents, String reference, LocalDate day) {
+        return new DeliveredTransaction(day, null, cents, "EUR", "Example Client BV", "NL10SHOP0000000101", "Invoice", TransactionStatus.BOOKED,
+                reference, "raw");
+    }
+
+    private static DeliveredTransaction noIban(long cents, String reference) {
+        return new DeliveredTransaction(DAY, null, cents, "EUR", null, null, "Own move", TransactionStatus.BOOKED, reference, "raw");
+    }
+
+    @Test
+    void incomeSourcesComeOutInIdOrderEvenWhenTheNamesSortDifferentlyAndAnIrregularOneHasNoAmountOrRhythm() throws IOException {
+        income.create("Zeta Irregular", IncomeKind.IRREGULAR, null, null, null, null, null, null);
+        income.create("Example Client BV", IncomeKind.REPEATING, Money.eur(10000), Rhythm.MONTHLY, LocalDate.of(2026, 10, 28), null,
+                "Example Client BV", "NL10SHOP0000000101");
+
+        List<Map<String, String>> rows = rows("income_sources.csv");
+
+        assertThat(rows).extracting(r -> r.get("name")).containsExactly("Zeta Irregular", "Example Client BV");
+        assertThat(rows.get(0)).containsEntry("kind", "irregular").containsEntry("amount", "").containsEntry("amount_cents", "")
+                .containsEntry("rhythm", "").containsEntry("first_due", "").containsEntry("ended_on", "").containsEntry("currency", "EUR")
+                .containsEntry("changed_at", "");
+        assertThat(rows.get(1)).containsEntry("kind", "repeating").containsEntry("amount", "100.00").containsEntry("amount_cents", "10000")
+                .containsEntry("rhythm", "monthly").containsEntry("first_due", "2026-10-28").containsEntry("counterparty", "Example Client BV")
+                .containsEntry("counterparty_iban", "NL10SHOP0000000101").containsEntry("created_at", "2026-11-15T10:00:00Z");
+    }
+
+    @Test
+    void anExpectedAmountShowsItsSourceTheMonthAndTheAmount() throws IOException {
+        long source = income.create("Irregular Client", IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        income.setExpected(source, YearMonth.of(2026, 10), Money.eur(1234));
+
+        assertThat(rows("income_expected.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("source_id", Long.toString(source))
+                .containsEntry("source", "Irregular Client").containsEntry("month", "2026-10").containsEntry("amount", "12.34")
+                .containsEntry("amount_cents", "1234").containsEntry("currency", "EUR").containsEntry("set_at", "2026-11-15T10:00:00Z"));
+    }
+
+    @Test
+    void anIncomeChoiceNamesTheSourceAndANotIncomeChoiceLeavesSourceAndMonthEmpty() throws IOException {
+        long source = income.create("Example Client BV", IncomeKind.REPEATING, Money.eur(10000), Rhythm.MONTHLY, LocalDate.of(2026, 10, 28),
+                null, null, null).id();
+        transactions.deliver(everyday.id(), Source.CSV, List.of(incoming(10000, "I1", LocalDate.of(2026, 9, 28)),
+                incoming(2500, "I2", LocalDate.of(2026, 9, 29))));
+        income.link(transactionId("I1"), source, YearMonth.of(2026, 9));
+        income.unlink(transactionId("I2"));
+
+        List<Map<String, String>> rows = rows("income_choices.csv");
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0)).containsEntry("transaction_id", Long.toString(transactionId("I1"))).containsEntry("source_id", Long.toString(source))
+                .containsEntry("source", "Example Client BV").containsEntry("month", "2026-09").containsEntry("chosen_at", "2026-11-15T10:00:00Z");
+        assertThat(rows.get(1)).containsEntry("transaction_id", Long.toString(transactionId("I2"))).containsEntry("source_id", "")
+                .containsEntry("source", "").containsEntry("month", "");
+    }
+
+    @Test
+    void aBudgetSetAndThenRemovedInTheSameMonthIsOneRowWithAnEmptyLimitAndRowsComeOutByCategoryThenMonth() throws IOException {
+        long groceries = categories.add("Groceries Budget", Scope.PRIVATE).id();
+        long fun = categories.add("Fun Budget", null).id();
+        budgets.set(fun, 5000, "EUR");
+        budgets.set(groceries, 20000, "EUR");
+        budgets.remove(groceries);
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2026-01', 15000, 'EUR', '2026-01-02T08:00:00Z')")
+                .param(fun).update();
+
+        List<Map<String, String>> rows = rows("budgets.csv");
+
+        List<String> expected = new ArrayList<>(List.of(groceries + "/2026-11", fun + "/2026-01", fun + "/2026-11"));
+        expected.sort(java.util.Comparator.comparingLong((String key) -> Long.parseLong(key.split("/")[0])).thenComparing(key -> key.split("/")[1]));
+        assertThat(rows).extracting(r -> r.get("category_id") + "/" + r.get("from_month")).containsExactlyElementsOf(expected);
+        Map<String, String> removed = rows.stream().filter(r -> r.get("category_id").equals(Long.toString(groceries))).findFirst().orElseThrow();
+        assertThat(removed).containsEntry("category", "Groceries Budget").containsEntry("limit", "").containsEntry("limit_cents", "")
+                .containsEntry("currency", "EUR").containsEntry("set_at", "2026-11-15T10:00:00Z");
+        Map<String, String> kept = rows.stream().filter(r -> r.get("from_month").equals("2026-01")).findFirst().orElseThrow();
+        assertThat(kept).containsEntry("limit", "150.00").containsEntry("limit_cents", "15000");
+    }
+
+    @Test
+    void transferChoicesAndRejectionsAreExportedWithTheOtherSideOfABrokenPair() throws IOException {
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-30000, "T1"), noIban(-1111, "T4")));
+        transactions.deliver(savings.id(), Source.CSV, List.of(booked(30000, "T2"), noIban(1111, "T5"), booked(777, "T3")));
+        long out = transactionId("T1");
+        long in = transactionId("T2");
+        transfers.pairByHand(out, in);
+        transfers.markNotTransfer(out);
+        transfers.markTransfer(transactionId("T3"));
+        transfers.rejectProposal(transactionId("T4"), transactionId("T5"));
+
+        List<Map<String, String>> choices = rows("transfer_choices.csv");
+
+        assertThat(choices).hasSize(3);
+        assertThat(choices).filteredOn(r -> r.get("transaction_id").equals(Long.toString(out))).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("choice", "not_transfer").containsEntry("with_transaction_id", Long.toString(in)));
+        assertThat(choices).filteredOn(r -> r.get("transaction_id").equals(Long.toString(in))).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("choice", "not_transfer").containsEntry("with_transaction_id", Long.toString(out)));
+        assertThat(choices).filteredOn(r -> r.get("transaction_id").equals(Long.toString(transactionId("T3")))).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("choice", "transfer").containsEntry("with_transaction_id", "")
+                        .containsEntry("set_at", "2026-11-15T10:00:00Z"));
+        assertThat(rows("transfer_rejections.csv")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("out_transaction_id", Long.toString(transactionId("T4")))
+                .containsEntry("in_transaction_id", Long.toString(transactionId("T5"))).containsEntry("set_at", "2026-11-15T10:00:00Z"));
+    }
+
+    private long splitOf(String reference, long cents, String groceriesNote) {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(cents, reference)));
+        long id = transactionId(reference);
+        long groceries = categories.add("Groceries Split", Scope.PRIVATE).id();
+        long household = categories.add("Household Split", Scope.PRIVATE).id();
+        categories.setSplit(id, List.of(new SplitParts.Row(Long.toString(groceries), "60.00", groceriesNote),
+                new SplitParts.Row(Long.toString(household), "40.00", "")));
+        return id;
+    }
+
+    @Test
+    void aSplitIsOneRowWithItsPartsInPositionOrderSignedWithTheCategoryIdAndAGuardedNote() throws IOException {
+        long id = splitOf("S1", -10000, "=weekly");
+
+        assertThat(rows("splits.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("transaction_id", Long.toString(id))
+                .containsEntry("amount", "-100.00").containsEntry("amount_cents", "-10000").containsEntry("currency", "EUR")
+                .containsEntry("set_at", "2026-11-15T10:00:00Z"));
+        List<Map<String, String>> parts = rows("split_parts.csv");
+        assertThat(parts).hasSize(2);
+        assertThat(parts.get(0)).containsEntry("transaction_id", Long.toString(id)).containsEntry("position", "1")
+                .containsEntry("category", "Groceries Split").containsEntry("amount", "-60.00").containsEntry("amount_cents", "-6000")
+                .containsEntry("currency", "EUR").containsEntry("note", "'=weekly");
+        assertThat(parts.get(0).get("category_id")).isNotEmpty();
+        assertThat(parts.get(1)).containsEntry("position", "2").containsEntry("category", "Household Split").containsEntry("amount", "-40.00")
+                .containsEntry("note", "");
+    }
+
+    @Test
+    void aSplitStaysAsStoredWhenTheTransactionAmountChangedLater() throws IOException {
+        long id = splitOf("S2", -10000, "");
+        jdbc.sql("update transactions set amount_cents = -9000 where id = ?").param(id).update();
+
+        assertThat(rows("splits.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("amount_cents", "-10000"));
+    }
+
+    @Test
+    void aSplitNoteWithALineBreakStaysInOneQuotedFieldWithoutABareLineFeed() throws IOException {
+        splitOf("S3", -10000, "first\nsecond");
+        jdbc.sql("update transaction_split_part set note = 'first' || char(10) || 'second' where position = 1").update();
+
+        assertThat(rows("split_parts.csv").getFirst()).containsEntry("note", "first\nsecond");
+        assertThat(new String(entries().get("split_parts.csv"), StandardCharsets.UTF_8).replace("\r\n", "")).contains("\"first\nsecond\"");
+    }
+
     // ----- what must not happen
 
     @Test
@@ -519,6 +686,14 @@ class DataExportTest {
         insertMonthRow("fixed_cost_paid", "ticked_at", secretCost, "2026-10", "2026-10-12T08:00:00Z");
         long secretProposal = insertProposal("SecretProposal", "NL80SHOP0000000102", "private");
         proposals.reject(secretProposal);
+        income.create("SecretIncomeSource", IncomeKind.REPEATING, Money.eur(88802), Rhythm.MONTHLY,
+                LocalDate.of(2026, 10, 1), null, "SecretPayer", "NL53SHOP0000000103");
+        income.setExpected(income.create("SecretIrregular", IncomeKind.IRREGULAR, null, null, null, null, null, null).id(),
+                YearMonth.of(2026, 10), Money.eur(99903));
+        categories.setSplit(transactionId("R1"), List.of(new SplitParts.Row(Long.toString(categories.add("SecretSplitCategory", Scope.PRIVATE).id()),
+                "900.00", "SecretSplitNote"),
+                new SplitParts.Row(Long.toString(categories.add("SecretSplitOther", Scope.PRIVATE).id()), "", "")));
+        budgets.set(categories.add("SecretBudgetCategory", Scope.PRIVATE).id(), 44404, "EUR");
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         Level before = root.getLevel();
         ListAppender<ILoggingEvent> log = new ListAppender<>();
@@ -535,6 +710,8 @@ class DataExportTest {
         String logged = log.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
         assertThat(logged).doesNotContain("Everyday").doesNotContain("NL51XMPL").doesNotContain("SecretReservation")
                 .doesNotContain("Corner Grocery").doesNotContain("SecretFixedCost").doesNotContain("SecretProposal")
-                .doesNotContain("NL80SHOP").doesNotContain("777.01").doesNotContain("77701").doesNotContain("987.65").doesNotContain("98765").doesNotContain("1234.56");
+                .doesNotContain("NL80SHOP").doesNotContain("SecretIncomeSource").doesNotContain("SecretIrregular").doesNotContain("SecretPayer")
+                .doesNotContain("SecretSplit").doesNotContain("SecretBudgetCategory").doesNotContain("888.02").doesNotContain("999.03")
+                .doesNotContain("444.04").doesNotContain("777.01").doesNotContain("77701").doesNotContain("987.65").doesNotContain("98765").doesNotContain("1234.56");
     }
 }

@@ -21,7 +21,7 @@
         <span class="muted" th:if="${entry.isAccount}" th:text="#{transfers.ownIbans.isAccount}"></span>
         <span class="actions">
           <form method="post" th:action="@{/transfers/own-ibans/{id}/remove(id=${entry.id})}" class="inline">
-            <button type="submit" class="link" th:text="#{transfers.ownIbans.remove}"></button>
+            <button type="submit" class="link" th:text="#{transfers.ownIbans.remove}" th:attr="aria-label=#{transfers.ownIbans.removeNamed(${entry.name})}"></button>
           </form>
         </span>
       </li>

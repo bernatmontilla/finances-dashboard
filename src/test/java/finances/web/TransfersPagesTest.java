@@ -234,8 +234,10 @@ class TransfersPagesTest {
         assertThat(page).contains("Old savings").contains("NL67XMPL0000000004").contains("Private").doesNotContain("No own IBANs yet.");
         assertThat(get("/transactions/" + out).body()).contains("Transfer to Old savings");
         assertThat(get("/transactions/" + in).body()).contains("Transfer from Old savings");
+        assertThat(get("/transactions?account=" + current).body()).contains("2 transfers, not in the sums");
         long id = jdbc.sql("select id from own_iban").query(Long.class).single();
-        assertThat(page).contains("action=\"/transfers/own-ibans/" + id + "/remove\"");
+        assertThat(page).contains("action=\"/transfers/own-ibans/" + id + "/remove\"")
+                .contains("aria-label=\"Remove Old savings\"");
 
         assertThat(post("/transfers/own-ibans/" + id + "/remove", Map.of()).statusCode()).isEqualTo(302);
 

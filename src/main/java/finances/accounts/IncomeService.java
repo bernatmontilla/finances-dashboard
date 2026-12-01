@@ -168,7 +168,8 @@ public class IncomeService {
 
     /**
      * What the business paid for the owner in a month (issue #296): the counted private expenses of the bookkeeping account booked in
-     * {@code month}, each as income of the amount spent (the stored amount negated: a purchase is positive, a refund negative). A
+     * {@code month}, each as income of the amount spent (the stored amount negated: a purchase is positive, a refund negative), minus what
+     * the owner paid back to the business in that month (an outgoing row of a private account to an own business IBAN, below). A
      * transfer to an own account, a removed expense and a pending row are not in it. Only the booking month counts: the expenses carry no
      * "meant for" month. {@code SpendingService} still counts the same expenses as spending, and no income query above reads them.
      */
@@ -188,6 +189,30 @@ public class IncomeService {
                             derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
                             rs.getString("account_name"), Money.of(Math.negateExact(rs.getLong("amount_cents")), rs.getString("currency")), month, false));
                 });
+        // What the owner paid back to the business (issue #296, owner decision of 1 Dec 2026): an outgoing booked row of a private account
+        // whose counterparty IBAN is an own IBAN of scope business (an account's, or an entry of the list that no account has). It is no
+        // spending (it is a transfer) and lowers the income from the business by its amount. Only the booking month counts.
+        jdbc.sql("""
+                select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,
+                       t.clean_counterparty, t.clean_description
+                from transactions t join account a on a.id = t.account_id
+                where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0
+                  and t.no_longer_reported_at is null and t.booking_date >= ? and t.booking_date <= ?
+                  and upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', '')) in (
+                        select upper(replace(b.iban, ' ', '')) from account b where b.scope = 'business' and b.iban is not null
+                        union
+                        select upper(replace(o.iban, ' ', '')) from own_iban o where o.scope = 'business'
+                           and upper(replace(o.iban, ' ', '')) not in (select upper(replace(x.iban, ' ', '')) from account x where x.iban is not null
+                                                                       and x.scope = 'private'))
+                order by t.booking_date, t.id""")
+                .params(month.atDay(1).toString(), month.atEndOfMonth().toString())
+                .query(rs -> {
+                    boolean derived = rs.getString("clean_description") != null;
+                    paid.add(new IncomeMonth.Received(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")),
+                            derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
+                            rs.getString("account_name"), Money.of(rs.getLong("amount_cents"), rs.getString("currency")), month, false));
+                });
+        paid.sort(java.util.Comparator.comparing(IncomeMonth.Received::booked).thenComparingLong(IncomeMonth.Received::transactionId));
         return paid;
     }
 

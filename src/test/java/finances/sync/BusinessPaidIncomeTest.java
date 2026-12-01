@@ -176,4 +176,38 @@ class BusinessPaidIncomeTest {
         IncomeSource source = h.income.sources().stream().filter(IncomeSource::builtIn).findFirst().orElseThrow();
         assertThat(source.name()).isEqualTo(finances.accounts.IncomeService.BUSINESS_PAID_NAME);
     }
+
+    @Test
+    void moneyPaidBackToTheBusinessLowersTheIncomeFromTheBusinessAndIsNoSpending() {
+        h.ownIbans.add("NL94XMPL0000000003", "Business current", Scope.BUSINESS);
+        Account everyday = h.accounts.list(false).stream().map(s -> s.account()).filter(a -> a.name().equals("Everyday")).findFirst().orElseThrow();
+        var before = monthly.review(NOVEMBER, Map.of()).result();
+
+        expenses(expense("exp-1", "2026-11-15", 10_000, null));
+        var purchase = monthly.review(NOVEMBER, Map.of()).result();
+        assertThat(paid(NOVEMBER).received().cents()).isEqualTo(10_000);
+        assertThat(purchase.totalSpentCents()).isEqualTo(before.totalSpentCents() + 10_000);
+
+        bank(everyday, "2026-11-20", -10_000, "Example Client BV", "NL94XMPL0000000003");
+        h.transfers.recognise();
+        var repaid = monthly.review(NOVEMBER, Map.of()).result();
+
+        assertThat(paid(NOVEMBER).received().cents()).as("a repaid company-card purchase nets to zero income").isZero();
+        assertThat(repaid.totalSpentCents()).as("and keeps its spending").isEqualTo(before.totalSpentCents() + 10_000);
+        assertThat(repaid.incomeCents()).isEqualTo(before.incomeCents());
+    }
+
+    @Test
+    void moneyPaidToAPrivateAccountOrOutsideTheBusinessIsNotPaidBack() {
+        h.ownIbans.add("NL24XMPL0000000002", "Rainy day", Scope.PRIVATE);
+        Account everyday = h.accounts.list(false).stream().map(s -> s.account()).filter(a -> a.name().equals("Everyday")).findFirst().orElseThrow();
+        expenses(expense("exp-1", "2026-11-15", 10_000, null));
+
+        bank(everyday, "2026-11-20", -3_000, "Rainy day", "NL24XMPL0000000002");
+        bank(everyday, "2026-11-21", -2_000, "Corner Grocery", "NL10SHOP0000000101");
+        bank(everyday, "2026-12-02", 0 - 1_000, "Corner Grocery", "NL94XMPL0000000003");
+        h.transfers.recognise();
+
+        assertThat(paid(NOVEMBER).received().cents()).isEqualTo(10_000);
+    }
 }

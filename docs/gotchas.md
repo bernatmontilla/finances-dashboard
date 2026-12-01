@@ -184,7 +184,7 @@ mention the test here.
   new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
   The one built-in source "Paid by the business" (#296) is an `income_source` row with `builtin = 'business_paid'` (V30, unique), made only by
   `IncomeService.ensureBusinessPaidSource()` and the migration. What it received is a second, separate query of `IncomeService.month` (`paidByTheBusiness`): the bookkeeping
-  rows booked in the month with `is_transfer = 0` and `no_longer_reported_at is null`, amount negated. It is never a bank row, so `INCOMING_ROWS`, `countedForASource`,
+  rows booked in the month with `is_transfer = 0` and `no_longer_reported_at is null`, amount negated, minus what the owner paid back (an outgoing row of a private account to an own business IBAN, same method). It is never a bank row, so `INCOMING_ROWS`, `countedForASource`,
   `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update` and `link` refuse it (`BUILT_IN`), and `remove` does
   while expenses are stored (`HAS_EXPENSES`); the view reads `IncomeSource.builtIn()`, never the name. The income page uses `BudgetViews.staleOf`, so the private-expenses
   source's age marks it.

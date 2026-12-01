@@ -31,3 +31,7 @@ The forecast reads "Paid by the business" through `IncomeService.month` like any
 ## Edit page
 
 `GET /income/{id}/edit` of the built-in source redirects to `/income` (there is nothing to edit and no remove button to offer).
+
+## Paid back to the business (owner decision, 1 Dec 2026)
+
+"Paid by the business" is the counted private expenses minus what the owner paid back, per booking month. A paying-back is an outgoing booked row (amount below zero, not marked removed) of a private, non-bookkeeping account whose counterparty IBAN (clean one first) is an own IBAN of scope *business*: an account's IBAN, or an entry of the own-IBAN list that no private account also has (an account's IBAN wins, as in `TransferService`). It is added in `IncomeService.paidByTheBusiness` as a negative `Received` row of the owner's private account, so the one calculation still serves the income page, both reviews and the forecast. It is a transfer already (no spending changes), so a repaid company-card purchase of 100.00 gives 0.00 income and keeps 100.00 spending. It counts for its booking month only, like the expenses. The own-IBAN entry or account is read live, so adding or removing it changes the income at once. A row the owner marked "not a transfer" still counts, because the rule follows the IBAN, as the decision says. Tests: `BusinessPaidIncomeTest` (the repaid purchase; a transfer to a private own IBAN, to a stranger, or booked in another month is not paid back).

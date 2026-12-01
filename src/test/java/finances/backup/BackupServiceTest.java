@@ -888,7 +888,7 @@ class BackupServiceTest {
      * rows and gets an empty {@code savings_goal} table; a goal entered afterwards is accepted.
      */
     @Test
-    void aBackupAtDatabaseVersion27RestoresAndGetsAnEmptySavingsGoalTable() throws Exception {
+    void aBackupAtDatabaseVersion27RestoresAndGetsEmptySavingsGoalAndDebtTables() throws Exception {
         Path folder = folder("data");
         BackupFixtures old = BackupFixtures.openOlder(folder, "27");
         old.fill();
@@ -904,6 +904,8 @@ class BackupServiceTest {
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
                 .isEqualTo(NewestMigration.version());
         assertThat(restored.count("savings_goal")).as("an old backup holds no goals").isZero();
+        assertThat(restored.count("debt")).as("an old backup holds no debt kinds").isZero();
+        assertThat(restored.count("debt_terms")).as("an old backup holds no debt terms").isZero();
         assertThat(restored.count("account")).isEqualTo(4);
         restored.jdbc.sql("insert into savings_goal (account_id, name, target_cents, created_at) values (2, 'New bike', 100000, '2026-06-01T10:00:00Z')").update();
         assertThat(restored.count("savings_goal")).isEqualTo(1);
@@ -929,6 +931,57 @@ class BackupServiceTest {
                 + "|| status || ':' || created_at || ':' || ifnull(changed_at, '-') from savings_goal order by id").query(String.class).list())
                 .containsExactly("2:New bike:100000:2027-06-30:50000:active:2026-06-01T10:00:00Z:-",
                         "2:Holiday:120000:-:-:reached:2026-06-02T10:00:00Z:2026-06-03T10:00:00Z");
+    }
+
+    /**
+     * A backup made before the debt terms (database version 28, issue #125) still restores, is migrated to the newest version, keeps its
+     * rows and gets empty {@code debt} and {@code debt_terms} tables; terms entered afterwards are accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion28RestoresAndGetsEmptyDebtTables() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "28");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v28.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("28");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("debt")).as("an old backup holds no debt kinds").isZero();
+        assertThat(restored.count("debt_terms")).as("an old backup holds no debt terms").isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+        restored.jdbc.sql("insert into debt (account_id, debt_kind, entered_at) values (4, 'general', '2026-06-01T10:00:00Z')").update();
+        restored.jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, entered_at) "
+                + "values (4, '2026-06-01', 6000, 20000, '2026-06-01T10:00:00Z')").update();
+        assertThat(restored.count("debt_terms")).isEqualTo(1);
+    }
+
+    @Test
+    void debtKindsAndTermsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into debt (account_id, debt_kind, entered_at) values (4, 'student', '2026-06-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, entered_at) "
+                + "values (4, '2026-01-01', 2565, 10000, '2026-06-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, entered_at) "
+                + "values (4, '2026-04-01', 2565, 0, '2026-06-02T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("debt.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select debt_kind from debt").query(String.class).list()).containsExactly("student");
+        assertThat(restored.jdbc.sql("select applies_from || ':' || rate_thousandths || ':' || monthly_amount_cents from debt_terms order by id")
+                .query(String.class).list()).containsExactly("2026-01-01:2565:10000", "2026-04-01:2565:0");
     }
 
     @Test

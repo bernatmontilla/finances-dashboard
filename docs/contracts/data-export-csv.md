@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -485,3 +485,35 @@ account's newest balance and today, so they are not in this file. A reached goal
 | `status` | `active`, `paused` or `reached` |
 | `created_at` | when it was entered (UTC) |
 | `changed_at` | when it was last changed (UTC); empty when never |
+
+## debts.csv
+
+The kind of each debt account that has one (issue #125): `general` or `student`. Only an account of
+kind `debt` that the owner chose a kind for has a row. Ordered by `account_id`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `debt_kind` | `general` (a general loan, fixed payment) or `student` (a student loan, which can pause) |
+| `entered_at` | when the kind was first chosen (UTC) |
+
+## debt_terms.csv
+
+The interest rate and monthly payment of a debt from a day on, as entered (issue #125), one row per
+entry, so a change of rate or payment is a new row with its own `applies_from`. The terms in force
+on a day are the row with the newest `applies_from` on or before it. Ordered by `id`.
+
+| Column | Content |
+|---|---|
+| `id` | the entry's number |
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `applies_from` | the day the terms apply from |
+| `rate_percent` | the yearly interest rate in percent, with three decimals (`2.565`) |
+| `rate_thousandths` | the same in thousandths of a percent (`2565`) |
+| `monthly_amount` | the monthly payment, decimal euros |
+| `monthly_amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `pause` | `yes` when the payment is 0 (a pause of a student loan) |
+| `entered_at` | when it was typed in (UTC) |

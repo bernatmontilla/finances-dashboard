@@ -4,6 +4,10 @@ import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
 import finances.accounts.BalanceEntry;
+import finances.accounts.DebtException;
+import finances.accounts.DebtKind;
+import finances.accounts.DebtService;
+import finances.accounts.DebtTerms;
 import finances.accounts.InvestmentException;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
@@ -50,6 +54,7 @@ class AccountsController {
     private static final List<String> SCOPE_CODES = List.of("private", "business");
     private static final List<String> SOURCE_CODES = List.of("manual", "csv");
     private static final List<String> DIRECTION_CODES = List.of("deposit", "withdrawal");
+    private static final List<String> DEBT_KIND_CODES = List.of("general", "student");
     private static final List<String> KIND_CODES = List.of("current", "savings", "investment", "debt");
 
     private final AccountService accounts;
@@ -60,11 +65,13 @@ class AccountsController {
     private final TransferService transfers;
     private final InvestmentService investments;
     private final SavingsGoalService savingsGoals;
+    private final DebtService debts;
 
-    AccountsController(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, TransactionService transactions, BankStatus bank, FreshnessService freshness,
+    AccountsController(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
             CategoryService categories, TransferService transfers) {
         this.investments = investments;
         this.savingsGoals = savingsGoals;
+        this.debts = debts;
         this.categories = categories;
         this.transfers = transfers;
         this.accounts = accounts;
@@ -260,6 +267,77 @@ class AccountsController {
         }
     }
 
+    // ----- the terms of a debt account (issue #125)
+
+    @PostMapping("/accounts/{id}/terms")
+    String addTerms(@PathVariable long id, @RequestParam(defaultValue = "") String kind, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String rate, @RequestParam(defaultValue = "") String payment, Model model,
+            HttpServletResponse response) {
+        Account account = found(id);
+        try {
+            debts.addTerms(id, kind.isBlank() ? null : DebtKind.parse(kind), DebtService.parseDate(from), DebtService.parseRate(rate),
+                    Money.parse(payment));
+            return "redirect:/accounts/" + id;
+        } catch (DebtException | AmountFormatException e) {
+            String view = detailPage(model, account, "", "");
+            model.addAttribute("termsKind", kind.isEmpty() ? "general" : kind);
+            model.addAttribute("termsFrom", from.isEmpty() ? accounts.today().toString() : from);
+            model.addAttribute("termsRate", rate);
+            model.addAttribute("termsMonthly", payment);
+            // The reason is shown by the terms form it belongs to, not above the balance form further up the page.
+            model.addAttribute("termsError", errorKey(e));
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return view;
+        }
+    }
+
+    @PostMapping("/accounts/{id}/debt-kind")
+    String setDebtKind(@PathVariable long id, @RequestParam(defaultValue = "") String kind, Model model, HttpServletResponse response) {
+        Account account = found(id);
+        try {
+            debts.setKind(id, DebtKind.parse(kind));
+            return "redirect:/accounts/" + id;
+        } catch (DebtException e) {
+            String view = detailPage(model, account, "", "");
+            model.addAttribute("termsError", errorKey(e));
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return view;
+        }
+    }
+
+    @GetMapping("/accounts/{id}/terms/{termsId}/edit")
+    String editTermsForm(@PathVariable long id, @PathVariable long termsId, Model model) {
+        DebtTerms terms = terms(id, termsId);
+        return termsForm(model, found(id), terms, terms.appliesFrom().toString(), terms.rateText(), plainAmount(terms.payment()));
+    }
+
+    @PostMapping("/accounts/{id}/terms/{termsId}")
+    String correctTerms(@PathVariable long id, @PathVariable long termsId, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String rate, @RequestParam(defaultValue = "") String payment, Model model,
+            HttpServletResponse response) {
+        Account account = found(id);
+        DebtTerms terms = terms(id, termsId);
+        try {
+            debts.correctTerms(id, termsId, DebtService.parseDate(from), DebtService.parseRate(rate), Money.parse(payment));
+            return "redirect:/accounts/" + id;
+        } catch (DebtException | AmountFormatException e) {
+            return refused(response, model, e, termsForm(model, account, terms, from, rate, payment));
+        }
+    }
+
+    @PostMapping("/accounts/{id}/terms/{termsId}/remove")
+    String removeTerms(@PathVariable long id, @PathVariable long termsId, Model model, HttpServletResponse response) {
+        Account account = found(id);
+        DebtTerms terms = terms(id, termsId);
+        try {
+            debts.removeTerms(id, termsId);
+            return "redirect:/accounts/" + id;
+        } catch (DebtException e) {
+            return refused(response, model, e, termsForm(model, account, terms, terms.appliesFrom().toString(), terms.rateText(),
+                    plainAmount(terms.payment())));
+        }
+    }
+
     // ----- pages
 
     private String accountForm(Model model, Account account, String name, String scope, String kind, String iban, String source) {
@@ -318,6 +396,12 @@ class AccountsController {
             model.addAttribute("investment", InvestmentViews.of(flows, entries.isEmpty() ? null : entries.getFirst()));
             model.addAttribute("flowAllowed", !account.archived());
         }
+        if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
+            var days = accounts.dailyHistory(account.id());
+            model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today));
+            model.addAttribute("termsAllowed", !account.archived());
+            model.addAttribute("hasDebtKind", debts.kind(account.id()).isPresent());
+        }
         // The newest balance is the current figure; the older ones are history and are never marked.
         var staleView = account.archived() ? null
                 : AccountViews.stale(freshness.standing(account, entries.isEmpty() ? null : entries.getFirst()).orElse(null));
@@ -333,6 +417,11 @@ class AccountsController {
         model.addAttribute("amount", amount);
         model.addAttribute("date", date.isEmpty() ? today.toString() : date);
         model.addAttribute("directions", DIRECTION_CODES);
+        model.addAttribute("debtKinds", DEBT_KIND_CODES);
+        model.addAttribute("termsKind", "general");
+        model.addAttribute("termsFrom", today.toString());
+        model.addAttribute("termsRate", "");
+        model.addAttribute("termsMonthly", "");
         model.addAttribute("flowAmount", "");
         model.addAttribute("flowDirection", "deposit");
         model.addAttribute("flowDate", today.toString());
@@ -361,6 +450,15 @@ class AccountsController {
         return "investment-flow-form";
     }
 
+    private String termsForm(Model model, Account account, DebtTerms terms, String from, String rate, String payment) {
+        model.addAttribute("account", account);
+        model.addAttribute("terms", terms);
+        model.addAttribute("from", from);
+        model.addAttribute("rate", rate);
+        model.addAttribute("monthly", payment);
+        return "debt-terms-form";
+    }
+
     // ----- helpers
 
     /** Marks the response as refused (400) and names the reason as a message key; returns the view given. */
@@ -380,7 +478,18 @@ class AccountsController {
         if (e instanceof InvestmentException investment) {
             return "error.investment." + investment.reason().name().toLowerCase(Locale.ROOT);
         }
+        if (e instanceof DebtException debt) {
+            return "error.debt." + debt.reason().name().toLowerCase(Locale.ROOT);
+        }
         throw e;
+    }
+
+    private DebtTerms terms(long id, long termsId) {
+        try {
+            return debts.getTerms(id, termsId);
+        } catch (DebtException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
     private InvestmentFlow flow(long id, long flowId) {

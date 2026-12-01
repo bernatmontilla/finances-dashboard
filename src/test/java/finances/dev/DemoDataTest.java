@@ -139,7 +139,7 @@ class DemoDataTest {
                 .contains("differs from what the calculation expected").contains("Interest in ");
         assertThat(page("/runway")).contains("Savings (Sample Savings Bank)").contains("estimate");
         assertThat(overview).contains("id=\"runway-line\"");
-        assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"").contains("id=\"wealth-investments\"")
+        assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"").contains("id=\"wealth-investments\"").contains("id=\"wealth-debts\"")
                 .contains("New bike").contains("Holiday fund").contains("Pension top-up").doesNotContain("Winter tyres");
         page("/settings");
     }

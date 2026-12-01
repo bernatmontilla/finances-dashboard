@@ -3,6 +3,8 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
+import finances.accounts.DebtKind;
+import finances.accounts.DebtService;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
@@ -18,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
@@ -75,13 +78,16 @@ class WealthPagesTest {
     SavingsGoalService goals;
 
     @Autowired
+    DebtService debts;
+
+    @Autowired
     Clock clock;
 
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"savings_goal", "fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept",
                 "fixed_cost", "reservation", "budget", "income_choice", "income_expected", "income_source", "transaction_split_part",
-                "transaction_split", "transaction_category", "transactions", "investment_flow", "balance", "account"}) {
+                "transaction_split", "transaction_category", "transactions", "investment_flow", "balance", "debt_terms", "debt", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
     }
@@ -162,6 +168,60 @@ class WealthPagesTest {
         String page = get("/wealth").body();
 
         assertThat(page).contains("€600.00").contains("may be out of date").contains("Rainy day").contains("300 days ago");
+    }
+
+    @Test
+    void withoutADebtAccountThereIsNoDebtSection() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 0);
+
+        assertThat(get("/wealth").body()).doesNotContain("id=\"wealth-debts\"");
+    }
+
+    @Test
+    void aDebtWithoutInterestPaysOffTenMonthsAfterItsBalanceAndThePageSaysSo() throws Exception {
+        LocalDate balanceDay = YearMonth.from(today()).minusMonths(1).atEndOfMonth();
+        long loan = account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        accounts.addBalance(loan, Money.eur(100_000), balanceDay);
+        debts.addTerms(loan, DebtKind.GENERAL, balanceDay.minusMonths(2), 0, Money.eur(10_000));
+
+        String page = get("/wealth").body();
+
+        String payoff = YearMonth.from(balanceDay).plusMonths(10).toString();
+        assertThat(page).contains("id=\"wealth-debts\"").contains("Debt-free in:").contains(">" + payoff + "</strong>").contains("paid off in " + payoff)
+                .contains("Example loan").contains("not read from payments").doesNotContain("<script");
+    }
+
+    @Test
+    void aDebtWithoutTermsIsNamedWithWhatIsMissingAndGivesNoDebtFreeMonth() throws Exception {
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 100_000, 5);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("id=\"wealth-debts\"").contains("no date: not every debt has a payoff month").contains("Example loan")
+                .contains("no terms entered yet").contains("No figure: no debt has a month of this year with a balance and terms.");
+    }
+
+    @Test
+    void aStaleDebtBalanceShowsTheStaleMarkInTheSectionAndNamesTheAccount() throws Exception {
+        long loan = account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 100_000, 300);
+        debts.addTerms(loan, DebtKind.GENERAL, today().minusYears(2), 6_000, Money.eur(10_000));
+
+        String page = get("/wealth").body();
+
+        String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        assertThat(section).contains("These figures rest on a debt balance that may be out of date:").contains("Example loan").contains("300 days ago");
+    }
+
+    @Test
+    void theAgeOfTheDebtFiguresIsTheOldestDebtBalance() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 1);
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 100_000, 20);
+        account("Student loan", Scope.PRIVATE, Kind.DEBT, null, 50_000, 10);
+
+        String page = get("/wealth").body();
+
+        String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        assertThat(section).contains("Oldest balance:").contains(today().minusDays(20).toString()).doesNotContain(today().minusDays(10).toString());
     }
 
     @Test

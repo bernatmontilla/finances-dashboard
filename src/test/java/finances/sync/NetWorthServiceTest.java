@@ -3,17 +3,22 @@ package finances.sync;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.Account;
+import finances.accounts.DebtKind;
+import finances.accounts.DebtService;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.BalanceSeries;
+import finances.money.DebtSchedule;
+import finances.money.DebtTotal;
 import finances.money.Freshness;
 import finances.money.InvestmentTotal;
 import finances.money.Money;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +36,7 @@ class NetWorthServiceTest {
     BankHarness h;
     NetWorthService netWorth;
     InvestmentService investments;
+    DebtService debts;
 
     @BeforeEach
     void open() throws Exception {
@@ -38,7 +44,8 @@ class NetWorthServiceTest {
         h.clock.set(Instant.parse("2027-03-10T12:00:00Z"));
         FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
         investments = new InvestmentService(h.jdbc, h.clock, h.accounts);
-        netWorth = new NetWorthService(h.accounts, freshness, investments);
+        debts = new DebtService(h.jdbc, h.clock, h.accounts);
+        netWorth = new NetWorthService(h.accounts, freshness, investments, debts);
     }
 
     @AfterEach
@@ -131,6 +138,58 @@ class NetWorthServiceTest {
         assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-02"))).as("the loan has no value yet").isEmpty();
         assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-04")).getAsLong()).isEqualTo(6_000);
         assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-05")).getAsLong()).isEqualTo(11_000);
+    }
+
+    @Test
+    void aDebtGetsTheSameInterestAndPayoffAsTheScheduleGivesForTheSameInputs() {
+        Account loan = account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        balance(loan, "1000.00", "2026-10-31");
+        balance(loan, "700.00", "2027-01-31");
+        debts.addTerms(loan.id(), DebtKind.GENERAL, LocalDate.parse("2026-01-01"), 6_000, Money.parse("200.00"));
+        List<DebtSchedule.Balance> balances = List.of(new DebtSchedule.Balance(LocalDate.parse("2026-10-31"), 100_000),
+                new DebtSchedule.Balance(LocalDate.parse("2027-01-31"), 70_000));
+        List<DebtSchedule.Terms> terms = List.of(new DebtSchedule.Terms(LocalDate.parse("2026-01-01"), 6_000, 20_000));
+        LocalDate today = LocalDate.parse("2027-03-10");
+
+        DebtTotal.Outcome outcome = netWorth.wealth().debts();
+
+        assertThat(outcome.debts()).hasSize(1);
+        DebtTotal.Debt debt = outcome.debts().getFirst();
+        DebtSchedule.YearInterest thisYear = DebtSchedule.interestInYear(balances, terms, 2027, today).orElseThrow();
+        DebtSchedule.YearInterest lastYear = DebtSchedule.interestInYear(balances, terms, 2026, today).orElseThrow();
+        assertThat(debt.thisYear().cents()).isEqualTo(thisYear.cents()).isPositive();
+        assertThat(debt.thisYear().from()).isEqualTo(thisYear.from());
+        assertThat(debt.lastYear().cents()).isEqualTo(lastYear.cents()).isPositive();
+        assertThat(debt.payoff().month()).isEqualTo(java.time.YearMonth.from(DebtSchedule.project(balances.getLast(), terms, today).payoff()));
+        assertThat(outcome.thisYear().cents()).isEqualTo(thisYear.cents());
+        assertThat(outcome.debtFree().status()).isEqualTo(DebtTotal.FreeStatus.MONTH);
+    }
+
+    @Test
+    void aDebtWithoutTermsOrWithoutABalanceIsNamedWithWhatIsMissing() {
+        Account noTerms = account("No terms", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        balance(noTerms, "100.00", "2027-03-10");
+        account("No balance", Scope.PRIVATE, Kind.DEBT, null);
+
+        DebtTotal.Outcome outcome = netWorth.wealth().debts();
+
+        assertThat(outcome.debts()).extracting(DebtTotal.Debt::name, d -> d.thisYear().reason())
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("No terms", DebtTotal.Reason.NO_TERMS),
+                        org.assertj.core.groups.Tuple.tuple("No balance", DebtTotal.Reason.NO_BALANCE));
+        assertThat(outcome.thisYear().status()).isEqualTo(DebtTotal.Status.NONE);
+    }
+
+    @Test
+    void anArchivedDebtAndTheBookkeepingAccountAddNothingToTheDebtFigures() {
+        Account old = account("Old loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        balance(old, "1000.00", "2027-01-31");
+        debts.addTerms(old.id(), DebtKind.GENERAL, LocalDate.parse("2027-01-01"), 6_000, Money.parse("200.00"));
+        h.accounts.archive(old.id());
+        h.accounts.bookkeepingAccount();
+
+        DebtTotal.Outcome outcome = netWorth.wealth().debts();
+
+        assertThat(outcome.debts()).isEmpty();
     }
 
     private void deposit(Account account, String amount, String day) {

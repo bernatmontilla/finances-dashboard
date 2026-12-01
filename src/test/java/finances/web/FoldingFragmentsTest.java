@@ -2,9 +2,16 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.accounts.AsOfBasis;
+import finances.accounts.BalanceEntry;
+import finances.accounts.BankBalanceInfo;
+import finances.money.Money;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.stream.Stream;
@@ -72,5 +79,46 @@ class FoldingFragmentsTest {
 
         assertThat(page).containsPattern("<details class=\"help\">\\s*<summary><span aria-hidden=\"true\">\\?</span>"
                 + "<span class=\"visually-hidden\">About Details</span></summary>\\s*<p>\\(today\\)</p>\\s*</details>");
+    }
+
+    // ----- the balance with its age badge (issue #304, decision 78)
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 11, 26);
+    private static final Instant FETCHED = Instant.parse("2026-11-26T12:00:00Z");
+
+    private String balance(BankBalanceInfo bank) {
+        BalanceEntry entry = new BalanceEntry(1, 1, Money.eur(123456), TODAY, FETCHED);
+        Context context = new Context(Locale.ENGLISH);
+        context.setVariable("view", AccountViews.balance(entry, TODAY, bank, ZoneOffset.UTC));
+        return engine.process("balance-check", context);
+    }
+
+    @Test
+    void aBalanceShowsItsAgeAsABadgeWithTheDateInTheTitleAndInsideIt() {
+        String page = balance(null);
+
+        assertThat(page).containsPattern("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of 2026-11-26\">\\s*<summary>today</summary>"
+                + "\\s*<span>\\(today\\)</span>\\s*<span>as of 2026-11-26</span>");
+    }
+
+    @Test
+    void theNoteThatChangesWhatTheAmountMeansStaysOutsideTheBadgeNextToTheAmount() {
+        String page = balance(new BankBalanceInfo(Money.eur(123456), TODAY, "ITAV", FETCHED, AsOfBasis.FETCHED));
+
+        int amount = page.indexOf("€1,234.56");
+        int note = page.indexOf("type ITAV");
+        int badge = page.indexOf("<details");
+        assertThat(amount).isPositive();
+        assertThat(note).as("the type note is on the page").isGreaterThan(amount);
+        assertThat(note).as("and before the badge, outside its details").isLessThan(badge);
+    }
+
+    @Test
+    void aFetchedTimeIsMarkedOnTheBadgeWithItsNoteInTheTitleAndInsideIt() {
+        String page = balance(new BankBalanceInfo(Money.eur(123456), TODAY, "CLBD", FETCHED, AsOfBasis.FETCHED));
+
+        assertThat(page).containsPattern("class=\"age muted fetched\"").containsPattern("title=\"as of 2026-11-26, [^\"]+\"").containsPattern("<summary>today</summary>");
+        int open = page.indexOf("</summary>");
+        assertThat(page.substring(open, page.indexOf("</details>", open))).as("the note opens with the badge").contains("fetched");
     }
 }

@@ -186,7 +186,9 @@ class StalePagesTest {
         assertThat(expired).contains("Stale").contains("consent expired");
         String old = row(page, "Old Manual Account");
         assertThat(old).contains("Stale").contains("not updated for 20 days").contains("(20 days ago)");
-        assertThat(row(page, "Recent Manual Account")).doesNotContain("Stale").contains("(today)");
+        // A stale figure keeps its age, as a badge, beside the red word (hard rule 9, issue #304).
+        assertThat(old).contains("<summary>2 w</summary>").contains("<summary>\u26A0 Stale</summary>");
+        assertThat(row(page, "Recent Manual Account")).doesNotContain("Stale").contains("(today)").contains("<summary>today</summary>");
         assertThat(row(page, "Empty Manual Account")).contains("No balance yet").doesNotContain("Stale");
     }
 

@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<!-- Test scope only: renders the shared balance fragment (issue #304) for a view the test puts in the model. -->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:replace="~{fragments :: balance(${view}, false)}"></div>
+</body>
+</html>

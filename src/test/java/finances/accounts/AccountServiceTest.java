@@ -47,6 +47,44 @@ class AccountServiceTest {
     }
 
     @Test
+    void dailyHistoryGivesTheLastRowOfEachDayOldestFirstAndKeepsAnArchivedAccountsDays() {
+        Account saving = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
+        accounts.addBalance(saving.id(), Money.eur(30_000), TODAY.minusDays(1));
+        accounts.addBalance(saving.id(), Money.eur(10_000), TODAY.minusDays(20));
+        accounts.addBalance(saving.id(), Money.eur(11_000), TODAY.minusDays(20)); // typed later on the same day: it counts
+        accounts.addBankBalance(saving.id(), Money.eur(12_000), TODAY.minusDays(20), "CLBD", Instant.parse("2026-05-26T08:00:00Z"),
+                AsOfBasis.BANK_TIME); // a bank row on the same day, stored last: it wins
+
+        assertThat(accounts.dailyHistory(saving.id())).extracting(BalanceEntry::date, e -> e.amount().cents())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(TODAY.minusDays(20), 12_000L),
+                        org.assertj.core.groups.Tuple.tuple(TODAY.minusDays(1), 30_000L));
+
+        accounts.archive(saving.id());
+        assertThat(accounts.dailyHistory(saving.id())).hasSize(2);
+        assertThat(accounts.dailyHistory(accounts.addManual("Empty", Scope.PRIVATE, Kind.CURRENT, "").id())).isEmpty();
+    }
+
+    @Test
+    void thinningKeepsTheLastBankRowOfEachOlderDayAndNothingTheOwnerEnteredAndIsRepeatable() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        Instant at = Instant.parse("2026-06-07T08:00:00Z");
+        LocalDate old = TODAY.minusDays(8);
+        for (long cents : new long[] {100, 200, 300}) {
+            accounts.addBankBalance(current.id(), Money.eur(cents), old, "CLBD", at.plusSeconds(cents), AsOfBasis.BANK_TIME);
+        }
+        accounts.addBalance(current.id(), Money.eur(999), old); // typed, same old day: never touched
+        accounts.addBankBalance(current.id(), Money.eur(400), TODAY, "CLBD", at, AsOfBasis.FETCHED);
+        accounts.addBankBalance(current.id(), Money.eur(500), TODAY, "CLBD", at, AsOfBasis.FETCHED);
+        BankBalanceInfo newestBefore = accounts.latestBankBalance(current.id()).orElseThrow();
+
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isEqualTo(2);
+
+        assertThat(accounts.history(current.id())).extracting(e -> e.amount().cents()).containsExactly(500L, 400L, 999L, 300L);
+        assertThat(accounts.latestBankBalance(current.id())).contains(newestBefore);
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+    }
+
+    @Test
     void balanceBatchReadsEveryRowInIdOrderAfterTheGivenIdWithTheBankFieldsOnlyWhereTheyExist() {
         Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         Instant at = Instant.parse("2026-06-15T08:00:00Z");

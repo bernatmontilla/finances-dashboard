@@ -191,6 +191,11 @@ mention the test here.
   `MonthlyReview` (pure) only; `MonthlyReviewService` gathers the facts, the view only shows them. Every figure must add up from `/transactions` with the same filters
   (`MonthlyReviewServiceTest` checks three months of a fictional year), and a month an account may not fully cover says so instead of showing a confident total.
 
+- Balance history chart (#123): one value per day is `AccountService.dailyHistory`, the carry-forward and the gaps are `finances.money.BalanceSeries` (the
+  limit is `FreshnessService.limitDays`, so a gap is where the figure would be stale), the drawing is `finances.web.LineChart` and `fragments :: lineChart`; all
+  of it in `long` and never a zero for a missing balance. `thinBankBalances` deletes bank rows only (`as_of_basis is not null`), at the end of `syncAll`.
+  Anything that shows amounts on the account page above the list changes the first-occurrence order a test may check (`docs/decisions/123-balance-history-chart.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

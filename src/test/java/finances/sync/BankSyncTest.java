@@ -580,6 +580,54 @@ class BankSyncTest {
     }
 
     @Test
+    void aFinishedRunKeepsOneBankBalancePerOlderDayAndLeavesTheLastWeekAndManualRowsAlone() {
+        linkBothAsNewAccounts();
+        long account = everyday();
+        LocalDate today = LocalDate.of(2026, 11, 26);
+        Instant at = Instant.parse("2026-11-18T08:00:00Z");
+        // What an import or the owner stored before the bank was linked: no bank basis, so it is never thinned.
+        h.jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, 1111, 'EUR', ?, ?)")
+                .params(account, today.minusDays(8).toString(), at.toString()).update();
+        for (long cents : new long[] {100, 200, 300}) {
+            h.accounts.addBankBalance(account, Money.eur(cents), today.minusDays(8), "CLBD", at.plusSeconds(cents), AsOfBasis.BANK_TIME);
+        }
+        h.accounts.addBankBalance(account, Money.eur(400), today.minusDays(6), "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+        h.accounts.addBankBalance(account, Money.eur(500), today.minusDays(6), "CLBD", at.plusSeconds(2), AsOfBasis.BANK_TIME);
+
+        assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of()).state()).isEqualTo(SyncSummary.State.DONE);
+
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '" + today.minusDays(8) + "'", account))
+                .isEqualTo(2); // the typed one and the last bank one
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '" + today.minusDays(6) + "'", account))
+                .isEqualTo(2);
+        assertThat(h.accounts.history(account)).extracting(e -> e.amount().cents()).contains(1_111L, 300L);
+    }
+
+    @Test
+    void aBusyRunThinsNothing() throws Exception {
+        linkBothAsNewAccounts();
+        long account = everyday();
+        Instant at = Instant.parse("2026-11-18T08:00:00Z");
+        LocalDate old = LocalDate.of(2026, 11, 18);
+        h.accounts.addBankBalance(account, Money.eur(100), old, "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+        h.accounts.addBankBalance(account, Money.eur(200), old, "CLBD", at.plusSeconds(2), AsOfBasis.BANK_TIME);
+        CountDownLatch seen = new CountDownLatch(1);
+        h.bank.balancesDelay(700, seen);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<SyncSummary> first = pool.submit(() -> h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of()));
+            assertThat(seen.await(10, TimeUnit.SECONDS)).isTrue();
+
+            assertThat(h.sync.syncAll(SyncTrigger.USER, USER).state()).isEqualTo(SyncSummary.State.BUSY);
+            assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '2026-11-18'", account)).isEqualTo(2);
+            first.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '2026-11-18'", account)).isEqualTo(1);
+    }
+
+    @Test
     void twoRunsNeverOverlap() throws Exception {
         linkBothAsNewAccounts();
         CountDownLatch seen = new CountDownLatch(1);

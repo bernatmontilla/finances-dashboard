@@ -80,7 +80,7 @@ public class FreshnessService {
         if (latest == null) {
             return Optional.empty(); // "no balance yet" is said by the page; it is not a stale figure
         }
-        return Freshness.byHand(latest.date(), LocalDate.now(clock), daysFor(account));
+        return Freshness.byHand(latest.date(), LocalDate.now(clock), limitDays(account));
     }
 
     private Optional<Freshness.Stale> bankStanding(Account account, BankAccountLink link, Consent consent, BalanceEntry latest,
@@ -100,7 +100,7 @@ public class FreshnessService {
         // A sync that went well says nothing about a balance it did not bring (the bank gave none, or never gave one for this
         // account, or the account was typed by hand before it was linked): a balance older than the limit of its kind is
         // stale all the same, so an old figure is never shown as fresh.
-        return Freshness.byHand(latest.date(), LocalDate.now(clock), daysFor(account));
+        return Freshness.byHand(latest.date(), LocalDate.now(clock), limitDays(account));
     }
 
     /** Ended, past its date, or without its session file (a restore on another machine): found without a call to the bank. */
@@ -108,7 +108,8 @@ public class FreshnessService {
         return consent.ended() || !consent.validUntil().isAfter(now) || !sessions.exists(consent.id());
     }
 
-    private int daysFor(Account account) {
+    /** How many days a balance of this kind of account counts as current (the limit of {@link Freshness#byHand}); issue #123 charts with it. */
+    public int limitDays(Account account) {
         return switch (account.kind()) {
             case CURRENT -> limits.currentDays();
             case SAVINGS -> limits.savingsDays();

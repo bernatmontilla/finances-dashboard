@@ -242,6 +242,43 @@ public class AccountService {
     }
 
     /**
+     * One balance per day, oldest day first, for the chart of the account (issue #123): of the rows of a day the one {@link #history}
+     * lists first (the highest id, a typed, imported or bank row alike), the same rule as the latest balance. An archived account keeps
+     * its days.
+     */
+    public List<BalanceEntry> dailyHistory(long accountId) {
+        get(accountId);
+        return jdbc.sql("""
+                        select b.id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at
+                        from balance b
+                        where b.account_id = ? and b.id = (
+                            select max(id) from balance where account_id = b.account_id and balance_date = b.balance_date)
+                        order by b.balance_date
+                        """)
+                .param(accountId)
+                .query((rs, row) -> balance(rs, "id"))
+                .list();
+    }
+
+    /**
+     * Keeps one bank balance per account per day for the days before {@code before}: of several rows a bank brought for the same day it
+     * deletes all but the last. Only rows a bank reported are ever deleted; what was typed in or imported ({@code as_of_basis} empty) is
+     * not touched (hard rule 10). Returns how many rows were deleted. Logs nothing.
+     */
+    @Transactional
+    public int thinBankBalances(LocalDate before) {
+        return jdbc.sql("""
+                        delete from balance
+                        where as_of_basis is not null and balance_date < ?
+                          and exists (select 1 from balance later
+                                      where later.account_id = balance.account_id and later.balance_date = balance.balance_date
+                                        and later.as_of_basis is not null and later.id > balance.id)
+                        """)
+                .param(before.toString())
+                .update();
+    }
+
+    /**
      * Every balance row in {@code id} order, {@code limit} at a time, the ones after {@code afterId} (null: from the start); for the export
      * (issue #163), which writes one batch before it reads the next.
      */

@@ -15,6 +15,8 @@ its own day. The amount is `available_cents` as the source sent it, mismatch or 
 
 `AfterTaxService.limitDays()` is the after-tax freshness limit in hours rounded up to whole days, at least 1 (2 with the default 48 h).
 A stretch longer than that is a break in the line, never a zero. The hour-level difference stays in the stale mark beside the headline.
+When the headline marks the newest value stale (older than the limit in hours, or the newest fetch failed), the line is not carried on to
+today: it ends on that value's own day, so the chart never shows as current what the headline marks as stale (found in review).
 
 ## Where
 

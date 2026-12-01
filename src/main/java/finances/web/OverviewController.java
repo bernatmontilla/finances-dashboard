@@ -169,8 +169,10 @@ class OverviewController {
             // Only what is stored is read: no GET asks the source (issue #42). A stretch longer than the freshness limit is a break.
             var days = afterTax.dailyHistory(accounts.zone());
             model.addAttribute("afterTaxChartNotEnough", days.size() < 2);
+            // A value the headline marks as stale (too old, or the newest fetch failed) is not carried on to today: the line ends on its own day.
+            var end = days.isEmpty() || afterTax.standing().isEmpty() ? accounts.today() : days.getLast().day();
             model.addAttribute("afterTaxChart", days.size() < 2 ? null
-                    : LineChart.of(BalanceSeries.of(days, accounts.today(), afterTax.limitDays()), false).orElse(null));
+                    : LineChart.of(BalanceSeries.of(days, end, afterTax.limitDays()), false).orElse(null));
         }
         return "build-up";
     }

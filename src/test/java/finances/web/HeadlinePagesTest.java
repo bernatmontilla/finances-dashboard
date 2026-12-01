@@ -388,6 +388,22 @@ class HeadlinePagesTest {
     }
 
     @Test
+    void aStaleAfterTaxValueIsNotCarriedOnToTodayInTheChart() throws Exception {
+        theUsualAccounts();
+        receive(2, 1_000_000);
+        receive(1, 1_100_000);
+        String fresh = get("/build-up/business");
+        SOURCE.answer(500, "");
+        fetchAfterTax();
+
+        String failed = get("/build-up/business");
+
+        String today = LocalDate.now(clock).toString();
+        assertThat(fresh).contains("to " + today + ":");
+        assertThat(failed).contains("Stale").doesNotContain("to " + today + ":").contains("A break in the line");
+    }
+
+    @Test
     void aNegativeAfterTaxValueInTheHistoryDrawsTheZeroLine() throws Exception {
         theUsualAccounts();
         receive(2, -10_000);

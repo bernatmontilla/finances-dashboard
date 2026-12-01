@@ -12,9 +12,11 @@ import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.categories.RuleOffer;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -46,7 +48,7 @@ class ReviewController {
 
     @GetMapping(PATH)
     String inbox(@RequestParam(defaultValue = "0") String page, @RequestParam(required = false) String offer,
-            @RequestParam(required = false) String caught, Model model) {
+            @RequestParam(required = false) String caught, @RequestParam(required = false) String set, Model model) {
         int number = TransactionViews.pageNumber(page);
         CategoryViews.OfferView view = null;
         Long source = offer == null ? null : number(offer);
@@ -57,7 +59,8 @@ class ReviewController {
             }
         }
         Long caughtCount = caught == null ? null : number(caught);
-        return show(model, number, null, view, caughtCount);
+        Long setCount = set == null ? null : number(set);
+        return show(model, number, null, view, caughtCount, setCount);
     }
 
     /** Set the category of a row from the inbox: the same hand choice as on the transaction's page, then the rule is offered. */
@@ -68,12 +71,12 @@ class ReviewController {
         try {
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
-            return show(model, number, "error.rule.unknown_category", null, null);
+            return show(model, number, "error.rule.unknown_category", null, null, null);
         } catch (CategoryException e) {
             if (e.reason() == CategoryException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
-            return show(model, number, CategoryViews.errorKey(e), null, null);
+            return show(model, number, CategoryViews.errorKey(e), null, null, null);
         }
         return "redirect:" + PATH + "?page=" + number + "&offer=" + id + "#offer";
     }
@@ -97,22 +100,70 @@ class ReviewController {
         Transaction from = transaction(source);
         CategoryViews.RuleForm form = new CategoryViews.RuleForm(counterparty, iban, "", "", "", direction, category);
         if (action.equals("check")) {
-            return show(model, number, null, CategoryViews.offer(categories, from, form, number), null);
+            return show(model, number, null, CategoryViews.offer(categories, from, form, number), null, null);
         }
         CategoryViews.ParsedRule parsed = CategoryViews.parseRule(form);
         if (!parsed.valid()) {
-            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error()), null);
+            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error()), null, null);
         }
         long caught;
         try {
             caught = categories.rememberRule(parsed.input(), source);
         } catch (CategoryException e) {
-            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e)), null);
+            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e)), null, null);
         }
         return "redirect:" + PATH + "?page=" + number + "&caught=" + caught + "#caught";
     }
 
-    private String show(Model model, int number, String error, CategoryViews.OfferView offer, Long caught) {
+    /** The inbox rows of one counterparty on one page, all ticked: the owner unticks the exceptions and sets one category on the rest (issue #147). */
+    @GetMapping(PATH + "/counterparty/{id}")
+    String counterparty(@PathVariable long id, @RequestParam(defaultValue = "0") String page, Model model) {
+        return showGroup(model, id, TransactionViews.pageNumber(page), null, null, null);
+    }
+
+    /** Set one category by hand on the ticked rows of a counterparty: no rule is made and none is offered. */
+    @PostMapping(PATH + "/counterparty/{id}/category")
+    String setCounterpartyCategory(@PathVariable long id, @RequestParam(name = "ids", required = false) List<String> ids,
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "0") String page, Model model) {
+        int number = TransactionViews.pageNumber(page);
+        Set<Long> ticked = new LinkedHashSet<>();
+        if (ids != null) {
+            for (String text : ids) {
+                Long value = number(text);
+                if (value != null) {
+                    ticked.add(value);
+                }
+            }
+        }
+        Long chosen = number(category);
+        if (chosen == null) {
+            return showGroup(model, id, number, "error.rule.unknown_category", ticked, null);
+        }
+        int set;
+        try {
+            set = categories.setHandForCounterparty(id, ticked, chosen);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return showGroup(model, id, number, CategoryViews.errorKey(e), ticked, chosen);
+        }
+        return "redirect:" + PATH + "?page=" + number + "&set=" + set + "#set";
+    }
+
+    private String showGroup(Model model, long id, int number, String error, Set<Long> ticked, Long selected) {
+        CategoryService.CounterpartyGroup group = categories.inboxOfCounterparty(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        List<Transaction> rows = group.ids().stream().map(this::transaction).toList();
+        model.addAttribute("view", CategoryViews.group(group, id, rows, ticked, categories.categories(), selected, number));
+        model.addAttribute("backHref", PATH + "?page=" + number);
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        return "review-counterparty";
+    }
+
+    private String show(Model model, int number, String error, CategoryViews.OfferView offer, Long caught, Long set) {
         TransactionPage found = transactions.reviewInbox(number);
         List<Category> every = categories.categories();
         Map<Long, Scope> scopes = new HashMap<>();
@@ -126,6 +177,7 @@ class ReviewController {
         model.addAttribute("olderHref", PATH + "?page=" + (found.page() + 1));
         model.addAttribute("offer", offer);
         model.addAttribute("caught", caught);
+        model.addAttribute("handSet", set);
         if (error != null) {
             model.addAttribute("error", error);
         }

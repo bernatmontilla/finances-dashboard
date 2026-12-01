@@ -769,6 +769,160 @@ class CategoryServiceTest {
                 "Example Energy", "12.34", "1234", "BAD IBAN");
     }
 
+    // ----- several rows of one counterparty (issue #147)
+
+    private static DeliveredTransaction bookedOn(LocalDate date, String counterparty, String reference) {
+        return new DeliveredTransaction(date, null, -1000, "EUR", counterparty, "NL10SHOP0000000101", "payment", TransactionStatus.BOOKED, reference, "raw");
+    }
+
+    private List<Long> groupOf(String reference) {
+        return categories.inboxOfCounterparty(txId(reference)).orElseThrow().ids();
+    }
+
+    private long handChoices() {
+        return jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+    }
+
+    @Test
+    void theGroupOfACounterpartyIsTheInboxRowsWithTheSameFoldedNameAndScopeOnly() {
+        deliver(everyday,
+                booked(-1000, "Corner Grocery", "one", "G1"),
+                booked(-1100, "corner  grocery", "two", "G2"),
+                booked(-1200, "Example Energy", "three", "G3"),
+                booked(-1300, "Corner Grocery", "hand", "G4"),
+                booked(-1400, "Corner Grocery", "rule", "G5"),
+                booked(-1500, "Corner Grocery", "left out", "G6"),
+                booked(-1600, "Corner Grocery", "split", "G7"),
+                new DeliveredTransaction(DAY, null, -1700, "EUR", "Corner Grocery", null, "pending", TransactionStatus.PENDING, "G8", "raw"),
+                booked(-1800, "Corner Grocery", "transfer", "G9"));
+        deliver(company, booked(-1900, "Corner Grocery", "business", "G10"));
+        categories.setHand(txId("G4"), groceries);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("G5")).update();
+        categories.skip(txId("G6"));
+        categories.setSplit(txId("G7"), List.of(part(groceries, "5.00"), part(eatingOut, "")));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("G9")).update();
+
+        CategoryService.CounterpartyGroup group = categories.inboxOfCounterparty(txId("G1")).orElseThrow();
+
+        assertThat(group.ids()).containsExactlyInAnyOrder(txId("G1"), txId("G2"));
+        assertThat(group.more()).isFalse();
+        assertThat(group.scope()).isEqualTo(Scope.PRIVATE);
+        assertThat(group.counterparty()).isEqualTo("Corner Grocery");
+        assertThat(groupOf("G2")).containsExactlyInAnyOrder(txId("G1"), txId("G2"));
+        assertThat(groupOf("G10")).containsExactly(txId("G10"));
+    }
+
+    @Test
+    void aRowWithoutACounterpartyOrOutsideTheInboxHasNoGroup() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                new DeliveredTransaction(DAY, null, -1200, "EUR", null, null, "no name", TransactionStatus.BOOKED, "G3", "raw"));
+        categories.setHand(txId("G2"), groceries);
+
+        assertThat(categories.inboxOfCounterparty(txId("G3"))).isEmpty();
+        assertThat(categories.inboxOfCounterparty(txId("G2"))).isEmpty();
+        assertThat(categories.inboxOfCounterparty(99999)).isEmpty();
+    }
+
+    @Test
+    void aGroupIsTheNewestFiftyRowsNewestFirstAndSaysThereAreMore() {
+        List<DeliveredTransaction> batch = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            batch.add(bookedOn(DAY.minusDays(i / 2), "Corner Grocery", "B" + i));
+        }
+        deliver(everyday, batch.toArray(new DeliveredTransaction[0]));
+
+        CategoryService.CounterpartyGroup group = categories.inboxOfCounterparty(txId("B0")).orElseThrow();
+
+        assertThat(group.ids()).hasSize(50).doesNotContain(txId("B50"));
+        assertThat(group.more()).isTrue();
+        List<String> order = group.ids().stream()
+                .map(id -> jdbc.sql("select booking_date || ' ' || printf('%06d', id) from transactions where id = ?").param(id).query(String.class).single())
+                .toList();
+        assertThat(order).isSortedAccordingTo(java.util.Comparator.reverseOrder());
+    }
+
+    @Test
+    void severalRowsGetOneHandChoiceEachWithoutARuleAndTheRuleColumnsStayAsTheyWere() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Corner Grocery", "three", "G3"), booked(-1300, "Corner Grocery", "four", "G4"));
+        long before = categories.rules().size();
+
+        int set = categories.setHandForCounterparty(txId("G1"), List.of(txId("G1"), txId("G2"), txId("G3")), eatingOut);
+
+        assertThat(set).isEqualTo(3);
+        assertThat(shown("G1")).isEqualTo("Eating out|HAND");
+        assertThat(shown("G3")).isEqualTo("Eating out|HAND");
+        assertThat(shown("G4")).isEqualTo("-|NONE");
+        assertThat(handChoices()).isEqualTo(3);
+        assertThat(categories.rules()).hasSize((int) before);
+        assertThat(jdbc.sql("select count(*) from transactions where rule_category_id is not null or rule_id is not null").query(Long.class).single())
+                .isZero();
+        assertThat(groupOf("G4")).containsExactly(txId("G4"));
+    }
+
+    @Test
+    void aRowThatLeftTheInboxBetweenReadingAndWritingKeepsItsOwnChoiceAndIsNotCounted() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Corner Grocery", "three", "G3"));
+        List<Long> shownIds = groupOf("G1");
+        categories.setHand(txId("G2"), groceries);
+
+        int set = categories.setHandForCounterparty(txId("G1"), shownIds, eatingOut);
+
+        assertThat(set).isEqualTo(2);
+        assertThat(shown("G2")).isEqualTo("Groceries|HAND");
+        assertThat(shown("G1")).isEqualTo("Eating out|HAND");
+    }
+
+    @Test
+    void severalRowsAreRefusedWithNothingStoredForAnotherCounterpartyATransferTheWrongCategoryAndTheWrongNumberOfRows() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Example Energy", "three", "G3"), booked(-1300, "Corner Grocery", "transfer", "G4"));
+        deliver(company, booked(-1400, "Corner Grocery", "business", "G5"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("G4")).update();
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+        long source = txId("G1");
+
+        assertRefused(source, List.of(txId("G1"), txId("G3")), eatingOut, Reason.NOT_SAME_COUNTERPARTY);
+        assertRefused(source, List.of(txId("G1"), txId("G5")), eatingOut, Reason.NOT_SAME_COUNTERPARTY);
+        assertRefused(source, List.of(txId("G1"), txId("G4")), eatingOut, Reason.TRANSFER);
+        assertRefused(source, List.of(txId("G1"), 99999L), eatingOut, Reason.NOT_FOUND);
+        assertRefused(source, List.of(txId("G1")), archived, Reason.ARCHIVED);
+        assertRefused(source, List.of(txId("G1")), businessCosts, Reason.SCOPE_CONFLICT);
+        assertRefused(source, List.of(txId("G1")), 99999, Reason.UNKNOWN_CATEGORY);
+        assertRefused(source, List.of(), eatingOut, Reason.NOTHING_CHOSEN);
+        assertRefused(99999, List.of(txId("G1")), eatingOut, Reason.NOT_FOUND);
+        List<Long> tooMany = new ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        assertRefused(source, tooMany, eatingOut, Reason.TOO_MANY_CHOSEN);
+        assertThat(handChoices()).isZero();
+    }
+
+    private void assertRefused(long source, List<Long> ids, long category, Reason reason) {
+        assertThatThrownBy(() -> categories.setHandForCounterparty(source, ids, category)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
+    @Test
+    void settingSeveralRowsLogsOnlyACount() {
+        Logger logger = (Logger) LoggerFactory.getLogger(CategoryService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            deliver(everyday, booked(-1234, "Corner Grocery", "one", "G1"));
+            categories.setHandForCounterparty(txId("G1"), List.of(txId("G1")), eatingOut);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .contains("Set a category by hand on 1 transactions of one counterparty")
+                .noneMatch(m -> m.contains("Corner") || m.contains("12.34") || m.contains("NL10"));
+    }
+
     // ----- transfers have no category (issue #96)
 
     @Test

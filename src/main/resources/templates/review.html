@@ -10,6 +10,7 @@
     <p class="muted" th:text="#{review.intro}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${caught != null}" id="caught" class="notice" role="status" th:text="#{review.caught(${caught})}"></p>
+    <p th:if="${handSet != null}" id="set" class="notice" role="status" th:text="#{review.set.done(${handSet})}"></p>
     <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer})}"></div></th:block>
 
     <p th:if="${rows.empty and !hasPrevious}" th:text="#{review.empty}"></p>
@@ -41,6 +42,7 @@
           <input type="hidden" name="page" th:value="${page}">
           <button type="submit" class="secondary" th:text="#{review.skip}"></button>
         </form>
+        <a th:if="${row.hasCounterparty()}" class="several" th:href="@{/review/counterparty/{id}(id=${row.id},page=${page})}" th:text="#{review.several.link}"></a>
       </li>
     </ul>
     <p th:if="${hasPrevious or hasNext}" class="pager">

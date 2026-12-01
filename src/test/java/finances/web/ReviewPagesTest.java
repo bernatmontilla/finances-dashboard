@@ -104,6 +104,13 @@ class ReviewPagesTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 
+    /** A form post with the body as written, for a field that is posted more than once (several {@code ids}). */
+    private HttpResponse<String> postRaw(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -259,6 +266,89 @@ class ReviewPagesTest {
         assertThat(page).doesNotContain("action=\"/review/" + first + "/category\"");
         assertThat(get("/review?offer=999999").statusCode()).isEqualTo(200);
         assertThat(get("/review?offer=abc").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void theInboxLinksEachRowWithACounterpartyToItsGroupPageAndAGroupPageOfAnUnknownOrUnnamedOrSetRowIsNotFound() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, null, "nameless", "GP2", DAY));
+        long named = idOf("GP1");
+
+        String inbox = get("/review").body();
+
+        assertThat(inbox).contains("href=\"/review/counterparty/" + named + "?page=0\"").contains("Choose several of this counterparty");
+        assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(1);
+        assertThat(get("/review/counterparty/999999").statusCode()).isEqualTo(404);
+        assertThat(get("/review/counterparty/" + idOf("GP2")).statusCode()).isEqualTo(404);
+        categories.setHand(named, categoryByName("Groceries"));
+        assertThat(get("/review/counterparty/" + named).statusCode()).isEqualTo(404);
+        assertThat(post("/review/counterparty/" + named + "/category", Map.of("ids", String.valueOf(named), "category", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theGroupPageListsEveryRowOfTheCounterpartyTickedInsideALabelWithTheCategoriesOfItsScope() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "group  shop", "two", "GP2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Other Shop", "three", "GP3", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1300, "Group Shop", "business", "GP4", DAY));
+        long first = idOf("GP1");
+
+        String page = get("/review/counterparty/" + first).body();
+
+        assertThat(page).contains("Group Shop: 2 transactions without a category").contains("No rule is made");
+        assertThat(page).contains("<input type=\"checkbox\" name=\"ids\" value=\"" + first + "\" checked=\"checked\">")
+                .contains("<input type=\"checkbox\" name=\"ids\" value=\"" + idOf("GP2") + "\" checked=\"checked\">")
+                .doesNotContain("value=\"" + idOf("GP3") + "\"").doesNotContain("value=\"" + idOf("GP4") + "\"");
+        assertThat(page.split("<label class=\"tick\">", -1).length - 1).isEqualTo(2);
+        assertThat(page).contains("action=\"/review/counterparty/" + first + "/category\"").contains(">Groceries</option>")
+                .doesNotContain(">Business costs</option>").doesNotContain("<script");
+        assertThat(get("/review/counterparty/" + idOf("GP4")).body()).contains(">Business costs</option>").doesNotContain(">Groceries</option>");
+    }
+
+    @Test
+    void settingTwoOfThreeTickedRowsRedirectsGivesThemTheCategoryLeavesTheThirdAndTheNoticeSaysHowMany() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Group Shop", "two", "GP2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Group Shop", "three", "GP3", DAY.minusDays(2)));
+        long rules = categories.rules().size();
+
+        HttpResponse<String> set = postRaw("/review/counterparty/" + idOf("GP1") + "/category",
+                "ids=" + idOf("GP1") + "&ids=" + idOf("GP3") + "&category=" + categoryByName("Groceries") + "&page=0");
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&set=2#set");
+        assertThat(categories.assignment(idOf("GP1")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("GP3")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("GP2")).has()).isFalse();
+        String inbox = get("/review?page=0&set=2").body();
+        assertThat(listed(inbox)).isEqualTo(1);
+        assertThat(inbox).contains("id=\"set\"").contains("2 transactions were given their category.").doesNotContain("Remember this as a rule?");
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(get("/review?set=abc").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aRefusedGroupPostShowsTheErrorKeepsTheTicksAsPostedAndStoresNothing() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Group Shop", "two", "GP2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Other Shop", "three", "GP3", DAY));
+        long first = idOf("GP1");
+        String path = "/review/counterparty/" + first + "/category";
+
+        HttpResponse<String> noCategory = post(path, Map.of("ids", String.valueOf(first), "category", ""));
+        HttpResponse<String> noRows = post(path, Map.of("category", String.valueOf(categoryByName("Groceries"))));
+        HttpResponse<String> foreign = postRaw(path, "ids=" + first + "&ids=" + idOf("GP3") + "&category=" + categoryByName("Groceries"));
+
+        assertThat(noCategory.statusCode()).isEqualTo(200);
+        assertThat(noCategory.body()).contains("choose a category").contains("value=\"" + first + "\" checked=\"checked\"")
+                .doesNotContain("value=\"" + idOf("GP2") + "\" checked=\"checked\"");
+        assertThat(noRows.body()).contains("No transaction is ticked");
+        assertThat(foreign.body()).contains("does not belong to this counterparty").contains("<option value=\"" + categoryByName("Groceries") + "\" selected=\"selected\">");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
     }
 
     @Test

@@ -45,7 +45,11 @@ public class CategoryException extends RuntimeException {
         /** Archiving a category a budget limit applies to this month (issue #119): the owner removes the budget first. */
         BUDGET_CURRENT,
         /** Deleting a category that has budget rows, a removed budget and past months included (issue #119). */
-        BUDGET_HISTORY
+        BUDGET_HISTORY,
+        /** Setting one category on several inbox rows of a counterparty (issue #147): none chosen, more than a page, or a row of another counterparty. */
+        NOTHING_CHOSEN,
+        TOO_MANY_CHOSEN,
+        NOT_SAME_COUNTERPARTY
     }
 
     private final Reason reason;

@@ -677,4 +677,26 @@ class FixedCostProposalServiceTest {
         assertThat(proposals.detect()).isEqualTo(1);
         assertThat(summary()).containsExactly("Sam Voorbeeld savings:monthly:€100.00");
     }
+
+    @Test
+    void everyStoredProposalAndChargeIsReadEvenWhenAFixedCostHidesIt() {
+        long charge = pay(everyday, "2026-11-05", -3000, TransactionStatus.BOOKED, "Example Gym", GYM_IBAN);
+        jdbc.sql("""
+                insert into fixed_cost_proposal (group_key, scope, name, counterparty_name, counterparty_iban, name_key, amount_cents, currency,
+                    rhythm, first_due, latest_booked, detected_at) values ('k', 'private', 'Example Gym', null, ?, 'example gym', 3000, 'EUR',
+                    'monthly', '2026-11-05', '2026-11-05', '2026-12-01T08:00:00Z')""").param(GYM_IBAN).update();
+        long id = jdbc.sql("select id from fixed_cost_proposal").query(Long.class).single();
+        jdbc.sql("insert into fixed_cost_proposal_charge (proposal_id, transaction_id) values (?, ?)").params(id, charge).update();
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(3000), Rhythm.MONTHLY, LocalDate.of(2026, 11, 5), "Example Gym", GYM_IBAN, null);
+
+        assertThat(proposals.proposals()).isEmpty();
+        assertThat(proposals.storedProposals()).singleElement().satisfies(p -> {
+            assertThat(p.id()).isEqualTo(id);
+            assertThat(p.counterpartyName()).isNull();
+            assertThat(p.counterpartyIban()).isEqualTo(GYM_IBAN);
+            assertThat(p.amount()).isEqualTo(Money.eur(3000));
+            assertThat(p.detectedAt()).isEqualTo(java.time.Instant.parse("2026-12-01T08:00:00Z"));
+        });
+        assertThat(proposals.storedCharges()).containsExactly(new StoredProposalCharge(id, charge));
+    }
 }

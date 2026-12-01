@@ -11,6 +11,7 @@ import finances.accounts.AccountService;
 import finances.accounts.AsOfBasis;
 import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
@@ -63,6 +64,7 @@ class DataExportTest {
     private CategoryService categories;
     private ReservationService reservations;
     private FixedCostService fixedCosts;
+    private FixedCostProposalService proposals;
     private AfterTaxService afterTax;
     private DataExport export;
     private TransactionExport transactionExport;
@@ -84,10 +86,11 @@ class DataExportTest {
         categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), transfers);
         reservations = new ReservationService(jdbc, CLOCK, accounts, transactions);
         fixedCosts = new FixedCostService(jdbc, CLOCK, accounts, transactions);
+        proposals = new FixedCostProposalService(jdbc, CLOCK, accounts, manager);
         afterTax = Mockito.mock(AfterTaxService.class);
         Mockito.when(afterTax.history()).thenReturn(List.of());
         transactionExport = new TransactionExport(transactions, categories, transfers, accounts);
-        export = new DataExport(accounts, categories, reservations, fixedCosts, afterTax, transactionExport, CLOCK);
+        export = new DataExport(accounts, categories, reservations, fixedCosts, proposals, afterTax, transactionExport, CLOCK);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -137,11 +140,13 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheNineEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheSeventeenEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
-                "reservations.csv", "fixed_costs.csv", "after_tax_values.csv", "after_tax_reserved.csv");
+                "reservations.csv", "fixed_costs.csv", "after_tax_values.csv", "after_tax_reserved.csv", "fixed_cost_paid.csv",
+                "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
+                "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -155,7 +160,9 @@ class DataExportTest {
     void withoutOwnerDataOnlyTheAccountAndTheStarterCategoriesAreThereAndTheOtherFilesAreTheHeaderOnly() throws IOException {
         Map<String, byte[]> entries = entries();
         for (String name : List.of("transactions.csv", "balances.csv", "rules.csv", "reservations.csv", "fixed_costs.csv",
-                "after_tax_values.csv", "after_tax_reserved.csv")) {
+                "after_tax_values.csv", "after_tax_reserved.csv", "fixed_cost_paid.csv", "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv",
+                "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv", "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv",
+                "fixed_cost_rejections.csv")) {
             String file = new String(entries.get(name), StandardCharsets.UTF_8);
             assertThat(file).as(name).isEqualTo("﻿" + String.join(",", DataExport.COLUMNS.get(name)) + "\r\n");
         }
@@ -310,6 +317,144 @@ class DataExportTest {
                 .containsEntry("account_id", "").containsEntry("account", "").containsEntry("counterparty", "");
     }
 
+    private void insertMonthRow(String table, String momentColumn, long fixedCostId, String month, String moment) {
+        jdbc.sql("insert into " + table + " (fixed_cost_id, month, " + momentColumn + ") values (?, ?, ?)")
+                .params(fixedCostId, month, moment).update();
+    }
+
+    @Test
+    void ticksUnticksAndSkipsOfAFixedCostEachHaveTheirOwnFileWithTheMonthAndTheMoment() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 9, 1), null, null, null).id();
+        insertMonthRow("fixed_cost_paid", "ticked_at", gym, "2026-10", "2026-10-12T08:00:00Z");
+        insertMonthRow("fixed_cost_unpaid", "unticked_at", gym, "2026-10", "2026-10-13T08:00:00Z");
+        insertMonthRow("fixed_cost_skipped", "skipped_at", gym, "2026-10", "2026-10-14T08:00:00Z");
+
+        assertThat(rows("fixed_cost_paid.csv")).containsExactly(Map.of("fixed_cost_id", Long.toString(gym), "fixed_cost", "Example Gym",
+                "month", "2026-10", "ticked_at", "2026-10-12T08:00:00Z"));
+        assertThat(rows("fixed_cost_unpaid.csv")).containsExactly(Map.of("fixed_cost_id", Long.toString(gym), "fixed_cost", "Example Gym",
+                "month", "2026-10", "unticked_at", "2026-10-13T08:00:00Z"));
+        assertThat(rows("fixed_cost_skipped.csv")).containsExactly(Map.of("fixed_cost_id", Long.toString(gym), "fixed_cost", "Example Gym",
+                "month", "2026-10", "skipped_at", "2026-10-14T08:00:00Z"));
+    }
+
+    @Test
+    void aTickMadeThroughTheServiceIsInThePaidFileWithTheClockMoment() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 11, 1), null, null, null).id();
+        fixedCosts.tick(gym);
+
+        assertThat(rows("fixed_cost_paid.csv")).singleElement().satisfies(row -> assertThat(row).containsEntry("month", "2026-11")
+                .containsEntry("ticked_at", "2026-11-15T10:00:00Z"));
+    }
+
+    @Test
+    void monthRowsComeOutByFixedCostThenMonthNotByWhenTheyWereStored() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 1, 1), null, null, null).id();
+        long energy = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.eur(9000), Rhythm.MONTHLY, LocalDate.of(2026, 1, 1), null, null, null).id();
+        insertMonthRow("fixed_cost_paid", "ticked_at", energy, "2026-09", "2026-11-01T08:00:00Z");
+        insertMonthRow("fixed_cost_paid", "ticked_at", gym, "2027-01", "2026-11-02T08:00:00Z");
+        insertMonthRow("fixed_cost_paid", "ticked_at", gym, "2026-09", "2026-11-03T08:00:00Z");
+        insertMonthRow("fixed_cost_paid", "ticked_at", gym, "2026-10", "2026-11-04T08:00:00Z");
+
+        assertThat(rows("fixed_cost_paid.csv")).extracting(r -> r.get("fixed_cost_id") + " " + r.get("month")).containsExactly(
+                gym + " 2026-09", gym + " 2026-10", gym + " 2027-01", energy + " 2026-09");
+    }
+
+    @Test
+    void aMatchedTransactionIsInTheMatchesFileWithItsTransactionId() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 10, 1), null, null, null).id();
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-2500, "R1")));
+        long transactionId = jdbc.sql("select id from transactions").query(Long.class).single();
+        jdbc.sql("insert into fixed_cost_match (fixed_cost_id, month, transaction_id, matched_at) values (?, ?, ?, ?)")
+                .params(gym, "2026-10", transactionId, "2026-10-11T08:00:00Z").update();
+
+        assertThat(rows("fixed_cost_matches.csv")).singleElement().satisfies(row -> assertThat(row)
+                .containsEntry("fixed_cost_id", Long.toString(gym)).containsEntry("fixed_cost", "Example Gym").containsEntry("month", "2026-10")
+                .containsEntry("transaction_id", Long.toString(transactionId)).containsEntry("matched_at", "2026-10-11T08:00:00Z"));
+        assertThat(rows("transactions.csv")).extracting(r -> r.get("id")).contains(Long.toString(transactionId));
+    }
+
+    @Test
+    void aKeptPriceShowsItsAmountAndOneWithoutAnAmountLeavesBothFieldsEmpty() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(1000), Rhythm.MONTHLY, LocalDate.of(2026, 10, 1), null, null, null).id();
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "R1"), booked(-1300, "R2")));
+        List<Long> ids = jdbc.sql("select id from transactions order by id").query(Long.class).list();
+        jdbc.sql("insert into fixed_cost_price_kept (fixed_cost_id, transaction_id, kept_at, amount_cents) values (?, ?, ?, ?)")
+                .params(gym, ids.get(0), "2026-10-12T08:00:00Z", 1234).update();
+        jdbc.sql("insert into fixed_cost_price_kept (fixed_cost_id, transaction_id, kept_at, amount_cents) values (?, ?, ?, null)")
+                .params(gym, ids.get(1), "2026-10-13T08:00:00Z").update();
+
+        List<Map<String, String>> rows = rows("fixed_cost_prices_kept.csv");
+
+        assertThat(rows.get(0)).containsEntry("amount", "12.34").containsEntry("amount_cents", "1234").containsEntry("currency", "EUR")
+                .containsEntry("kept_at", "2026-10-12T08:00:00Z").containsEntry("fixed_cost", "Example Gym")
+                .containsEntry("transaction_id", Long.toString(ids.get(0)));
+        assertThat(rows.get(1)).containsEntry("amount", "").containsEntry("amount_cents", "").containsEntry("currency", "EUR");
+    }
+
+    private long insertProposal(String name, String iban, String scope) {
+        jdbc.sql("""
+                insert into fixed_cost_proposal (group_key, scope, name, counterparty_name, counterparty_iban, name_key, amount_cents, currency,
+                    rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, 2500, 'EUR', 'monthly', '2026-10-05', '2026-10-05',
+                    '2026-11-01T08:00:00Z')""").params("key " + name, scope, name, name, iban, name.toLowerCase()).update();
+        return jdbc.sql("select id from fixed_cost_proposal where group_key = ?").param("key " + name).query(Long.class).single();
+    }
+
+    @Test
+    void aProposalThatAFixedCostNowHidesIsStillExportedWithItsCharges() throws IOException {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-2500, "R1")));
+        long transactionId = jdbc.sql("select id from transactions").query(Long.class).single();
+        long hidden = insertProposal("Example Gym", "NL80SHOP0000000102", "private");
+        jdbc.sql("insert into fixed_cost_proposal_charge (proposal_id, transaction_id) values (?, ?)").params(hidden, transactionId).update();
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 10, 5), "Example Gym",
+                "NL80SHOP0000000102", null);
+        assertThat(proposals.proposals()).as("hidden on the page").isEmpty();
+
+        assertThat(rows("fixed_cost_proposals.csv")).singleElement().satisfies(row -> assertThat(row).containsEntry("id", Long.toString(hidden))
+                .containsEntry("name", "Example Gym").containsEntry("scope", "private").containsEntry("counterparty", "Example Gym")
+                .containsEntry("counterparty_iban", "NL80SHOP0000000102").containsEntry("amount", "25.00").containsEntry("amount_cents", "2500")
+                .containsEntry("currency", "EUR").containsEntry("rhythm", "monthly").containsEntry("first_due", "2026-10-05")
+                .containsEntry("latest_booked", "2026-10-05").containsEntry("detected_at", "2026-11-01T08:00:00Z"));
+        assertThat(rows("fixed_cost_proposal_charges.csv")).containsExactly(
+                Map.of("proposal_id", Long.toString(hidden), "transaction_id", Long.toString(transactionId)));
+    }
+
+    @Test
+    void rejectionsComeOutByIdWithAnEmptyIbanWhenThereIsNone() throws IOException {
+        long zebra = insertProposal("Zebra Club", null, "private");
+        long alpha = insertProposal("Alpha Club", "NL53SHOP0000000103", "business");
+        proposals.reject(zebra);
+        proposals.reject(alpha);
+
+        List<Map<String, String>> rows = rows("fixed_cost_rejections.csv");
+
+        assertThat(rows).extracting(r -> r.get("name")).containsExactly("Zebra Club", "Alpha Club");
+        assertThat(rows.get(0)).containsEntry("counterparty_iban", "").containsEntry("scope", "private").containsEntry("amount", "25.00")
+                .containsEntry("amount_cents", "2500").containsEntry("currency", "EUR").containsEntry("rejected_at", "2026-11-15T10:00:00Z");
+        assertThat(rows.get(1)).containsEntry("counterparty_iban", "NL53SHOP0000000103").containsEntry("scope", "business");
+    }
+
+    @Test
+    void namesOfFixedCostTablesAreGuardedButMonthsAndMomentsAreNot() throws IOException {
+        long odd = fixedCosts.create("=Odd", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 10, 1), null, null, null).id();
+        insertMonthRow("fixed_cost_paid", "ticked_at", odd, "2026-10", "2026-10-12T08:00:00Z");
+        insertProposal("=Other", null, "private");
+
+        assertThat(rows("fixed_cost_paid.csv").getFirst()).containsEntry("fixed_cost", "'=Odd").containsEntry("month", "2026-10")
+                .containsEntry("ticked_at", "2026-10-12T08:00:00Z");
+        assertThat(rows("fixed_cost_proposals.csv").getFirst()).containsEntry("name", "'=Other").containsEntry("amount", "25.00");
+    }
+
+    @Test
+    void removingAFixedCostTakesItsTicksAndLinksOutOfTheNextExport() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 11, 1), null, null, null).id();
+        fixedCosts.tick(gym);
+        assertThat(rows("fixed_cost_paid.csv")).hasSize(1);
+
+        fixedCosts.remove(gym);
+
+        assertThat(rows("fixed_cost_paid.csv")).isEmpty();
+    }
+
     @Test
     void afterTaxValuesAndTheirReservedLinesKeepTheSourcesOrder() throws IOException {
         Instant received = Instant.parse("2026-11-14T08:00:00Z");
@@ -369,6 +514,11 @@ class DataExportTest {
         accounts.addBalance(everyday.id(), Money.eur(123456), DAY);
         transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-98765, "R1")));
         reservations.create("SecretReservation", Scope.PRIVATE, Money.eur(60000), LocalDate.of(2027, 3, 1), false, Money.eur(0));
+        long secretCost = fixedCosts.create("SecretFixedCost", Scope.PRIVATE, Money.eur(77701), Rhythm.MONTHLY, LocalDate.of(2026, 10, 1),
+                null, null, null).id();
+        insertMonthRow("fixed_cost_paid", "ticked_at", secretCost, "2026-10", "2026-10-12T08:00:00Z");
+        long secretProposal = insertProposal("SecretProposal", "NL80SHOP0000000102", "private");
+        proposals.reject(secretProposal);
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         Level before = root.getLevel();
         ListAppender<ILoggingEvent> log = new ListAppender<>();
@@ -384,6 +534,7 @@ class DataExportTest {
 
         String logged = log.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
         assertThat(logged).doesNotContain("Everyday").doesNotContain("NL51XMPL").doesNotContain("SecretReservation")
-                .doesNotContain("Corner Grocery").doesNotContain("987.65").doesNotContain("98765").doesNotContain("1234.56");
+                .doesNotContain("Corner Grocery").doesNotContain("SecretFixedCost").doesNotContain("SecretProposal")
+                .doesNotContain("NL80SHOP").doesNotContain("777.01").doesNotContain("77701").doesNotContain("987.65").doesNotContain("98765").doesNotContain("1234.56");
     }
 }

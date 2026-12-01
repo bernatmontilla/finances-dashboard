@@ -278,4 +278,30 @@ class MonthlyReviewTest {
 
         assertThat(result.gaps()).extracting(MonthlyReview.Gap::why).containsExactly(Why.STALE, Why.DELIVERED_BEFORE_END, Why.STARTS_LATE);
     }
+
+    // ----- the range form used by the yearly review (#121)
+
+    @Test
+    void theRangeFormChecksTheEndOfTheLastMonthAndTheStartOfTheFirst() {
+        YearMonth from = YearMonth.of(2026, 3);
+        YearMonth to = YearMonth.of(2026, 11);
+        AccountFacts delivered = new AccountFacts(1, "Everyday", Optional.empty(), Optional.of(Instant.parse("2026-11-20T08:00:00Z")),
+                Optional.of(LocalDate.of(2026, 3, 1)));
+        AccountFacts late = new AccountFacts(2, "Savings", Optional.empty(), Optional.of(AFTER_MONTH), Optional.of(LocalDate.of(2026, 5, 4)));
+        AccountFacts ok = new AccountFacts(3, "Business", Optional.empty(), Optional.of(AFTER_MONTH), Optional.of(LocalDate.of(2026, 3, 1)));
+
+        List<MonthlyReview.Gap> gaps = MonthlyReview.gaps(from, to, List.of(delivered, late, ok), ZONE);
+
+        assertThat(gaps).extracting(MonthlyReview.Gap::accountName, MonthlyReview.Gap::why)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Everyday", Why.DELIVERED_BEFORE_END),
+                        org.assertj.core.groups.Tuple.tuple("Savings", Why.STARTS_LATE));
+    }
+
+    @Test
+    void theRangeFormOfOneMonthIsTheMonthsOwnCheck() {
+        AccountFacts late = new AccountFacts(2, "Savings", Optional.empty(), Optional.empty(), Optional.of(LocalDate.of(2026, 11, 4)));
+
+        assertThat(MonthlyReview.gaps(MONTH, MONTH, List.of(late), ZONE))
+                .isEqualTo(MonthlyReview.review(new Facts(MONTH, Optional.empty(), List.of(), none(), 0, List.of(late), ZONE)).gaps());
+    }
 }

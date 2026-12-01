@@ -130,7 +130,7 @@ public final class MonthlyReview {
         OptionalLong percent = facts.incomeCents() > 0 ? OptionalLong.of(Math.multiplyExact(savings, 100L) / facts.incomeCents())
                 : OptionalLong.empty();
         return new Result(month, n, List.copyOf(lines), noCategory, total, changes, facts.incomeCents(), savings, percent,
-                gaps(month, facts.accounts(), facts.zone()));
+                gaps(month, month, facts.accounts(), facts.zone()));
     }
 
     /**
@@ -176,18 +176,23 @@ public final class MonthlyReview {
                 OptionalLong.of(Math.subtractExact(spent, average)));
     }
 
-    private static List<Gap> gaps(YearMonth month, List<AccountFacts> accounts, ZoneId zone) {
-        Instant endOfMonth = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant();
+    /**
+     * Why the data of the months {@code from} to {@code to} (both included) may be incomplete, account by account: a stale account, a latest
+     * delivery before the end of {@code to}, and an earliest booked row after the first day of {@code from}. The monthly review asks it for
+     * one month ({@code from == to}), the yearly review (#121) for the months it counts, so both give the same reasons in the same words.
+     */
+    public static List<Gap> gaps(YearMonth from, YearMonth to, List<AccountFacts> accounts, ZoneId zone) {
+        Instant end = to.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant();
         List<Gap> gaps = new ArrayList<>();
         for (AccountFacts account : accounts) {
             if (account.stale().isPresent()) {
                 gaps.add(new Gap(account.id(), account.name(), Why.STALE, account.stale(), Optional.empty(), Optional.empty()));
             }
-            if (account.delivered().isEmpty() || account.delivered().get().isBefore(endOfMonth)) {
+            if (account.delivered().isEmpty() || account.delivered().get().isBefore(end)) {
                 gaps.add(new Gap(account.id(), account.name(), Why.DELIVERED_BEFORE_END, Optional.empty(), account.delivered(),
                         Optional.empty()));
             }
-            if (account.firstBooked().isPresent() && account.firstBooked().get().isAfter(month.atDay(1))) {
+            if (account.firstBooked().isPresent() && account.firstBooked().get().isAfter(from.atDay(1))) {
                 gaps.add(new Gap(account.id(), account.name(), Why.STARTS_LATE, Optional.empty(), Optional.empty(), account.firstBooked()));
             }
         }

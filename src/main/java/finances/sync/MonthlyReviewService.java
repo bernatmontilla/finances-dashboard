@@ -103,7 +103,7 @@ public class MonthlyReviewService {
                 transactions.reviewInboxCount(Scope.PRIVATE, month.atDay(1), month.atEndOfMonth()), basis);
     }
 
-    private static MonthlyReview.CategoryFacts facts(Long id, String name, boolean archived, SpendingService.Spending spent) {
+    static MonthlyReview.CategoryFacts facts(Long id, String name, boolean archived, SpendingService.Spending spent) {
         Map<YearMonth, Long> byMonth = new HashMap<>();
         spent.spent().forEach((month, perCategory) -> {
             Long cents = perCategory.get(id);
@@ -115,14 +115,14 @@ public class MonthlyReviewService {
     }
 
     /** The month of the earliest booked row of any private account, the account of the private-expenses source included. */
-    private Optional<YearMonth> historyStart() {
+    Optional<YearMonth> historyStart() {
         Map<Long, LocalDate> first = transactions.firstBooked();
         return accounts.everyAccount().stream().filter(account -> account.scope() == Scope.PRIVATE).map(account -> first.get(account.id()))
                 .filter(Objects::nonNull).min(Comparator.naturalOrder()).map(YearMonth::from);
     }
 
     /** The accounts the figures rest on that have at least one transaction: an account without any would mark every month incomplete. */
-    private List<MonthlyReview.AccountFacts> accountFacts(Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
+    List<MonthlyReview.AccountFacts> accountFacts(Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
         if (basis.isEmpty()) {
             return List.of();
         }

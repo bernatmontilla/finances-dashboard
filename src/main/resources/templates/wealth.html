@@ -133,6 +133,30 @@
         </ul>
       </section>
 
+      <section id="wealth-goals">
+        <h2 th:text="#{wealth.goals}"></h2>
+        <p class="muted" th:text="#{wealth.goals.intro}"></p>
+        <p th:if="${goalBlocks.empty}" id="wealth-goals-none">
+          <span th:text="#{wealth.goals.none}"></span>
+          <a th:href="@{/goals}" th:text="#{wealth.goals.add}"></a>
+        </p>
+        <th:block th:each="block : ${goalBlocks}">
+          <h3><a th:href="@{/accounts/{id}(id=${block.accountId})}" th:text="${block.name}"></a></h3>
+          <div th:if="${block.hasBalance()}" class="muted">
+            <span th:text="#{goals.progressAsOf(${block.balanceDate})}"></span>
+            <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
+          </div>
+          <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
+          <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+          <ul class="list">
+            <li th:each="row : ${block.open}">
+              <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+            </li>
+          </ul>
+        </th:block>
+        <p th:unless="${goalBlocks.empty}"><a th:href="@{/goals}" th:text="#{wealth.goals.manage}"></a></p>
+      </section>
+
       <section id="wealth-accounts">
         <h2 th:text="#{wealth.accounts}"></h2>
         <th:block th:each="group : ${page.groups}">

@@ -6,6 +6,7 @@ import finances.accounts.AccountService;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
+import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.money.Money;
 import java.io.IOException;
@@ -69,6 +70,9 @@ class WealthPagesTest {
 
     @Autowired
     InvestmentService investments;
+
+    @Autowired
+    SavingsGoalService goals;
 
     @Autowired
     Clock clock;
@@ -281,5 +285,122 @@ class WealthPagesTest {
         assertThat(section).contains("investment value that may be out of date").contains("200 days ago");
         assertThat(section.indexOf("<strong>Investments A</strong>")).isPositive();
         assertThat(section).doesNotContain("<strong>Investments stale empty</strong>");
+    }
+
+    // ----- savings goals on the page (issue #285)
+
+    private long savings(String name, long... centsFromDaysAgo) {
+        return account(name, Scope.PRIVATE, Kind.SAVINGS, null, centsFromDaysAgo);
+    }
+
+    private static String section(String page) {
+        int from = page.indexOf("id=\"wealth-goals\"");
+        assertThat(from).as("the goals section").isPositive();
+        return page.substring(from, page.indexOf("id=\"wealth-accounts\""));
+    }
+
+    @Test
+    void twoGoalsWithSharesOnOneAccountAreBothListedWithTheirOwnProgress() throws Exception {
+        long id = savings("Rainy day", 110_000, 0);
+        goals.add(id, "New bike", Money.eur(100_000), today().plusMonths(7), Money.eur(50_000));
+        goals.add(id, "Holiday fund", Money.eur(120_000), null, Money.eur(60_000));
+
+        String goalsSection = section(get("/wealth").body());
+
+        assertThat(goalsSection).contains("href=\"/accounts/" + id + "\"").contains("href=\"/goals\"").contains("New bike")
+                .contains("Progress: €500.00 of €1,000.00").contains("50% of the target").contains("Put aside €71.43 a month")
+                .contains("Holiday fund").contains("Progress: €600.00 of €1,200.00").contains("No target date").doesNotContain("€0.00");
+    }
+
+    @Test
+    void aPausedGoalIsMarkedAndHasNoMonthlyAmountAndAReachedGoalIsNotListed() throws Exception {
+        long id = savings("Rainy day", 100_000, 0);
+        var paused = goals.add(id, "New bike", Money.eur(100_000), today().plusMonths(7), Money.eur(30_000));
+        goals.pause(paused.id());
+        var done = goals.add(id, "Winter tyres", Money.eur(40_000), null, Money.eur(10_000));
+        goals.markReached(done.id());
+
+        String page = get("/wealth").body();
+
+        assertThat(section(page)).contains("New bike").contains("Paused").doesNotContain("a month").doesNotContain("Winter tyres");
+        assertThat(get("/goals").body()).contains("Winter tyres");
+    }
+
+    @Test
+    void theGoalsOfAnArchivedAccountAreNotListed() throws Exception {
+        savings("Rainy day", 100_000, 0);
+        long old = savings("Old savings", 100_000, 0);
+        goals.add(old, "Old plan", Money.eur(50_000), null, null);
+        accounts.archive(old);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).doesNotContain("Old plan").contains("id=\"wealth-goals-none\"");
+    }
+
+    @Test
+    void aGoalOnAnAccountWithoutABalanceShowsNoProgress() throws Exception {
+        long id = savings("Rainy day");
+        goals.add(id, "New bike", Money.eur(100_000), null, null);
+
+        String goalsSection = section(get("/wealth").body());
+
+        assertThat(goalsSection).contains("New bike").contains("No balance entered yet").doesNotContain("Progress:").doesNotContain("€0.00");
+    }
+
+    @Test
+    void aGoalOnAStaleAccountShowsTheBalanceDateAndTheStaleMark() throws Exception {
+        long id = savings("Rainy day", 50_000, 300);
+        goals.add(id, "New bike", Money.eur(100_000), null, null);
+
+        String goalsSection = section(get("/wealth").body());
+
+        assertThat(goalsSection).contains("Progress is as of " + today().minusDays(300)).contains("Stale").contains("not updated for 300 days");
+    }
+
+    @Test
+    void underWaterAndPastDateGoalsCarryTheirMarks() throws Exception {
+        long id = savings("Rainy day", 120_000, 0);
+        goals.add(id, "New bike", Money.eur(100_000), today().plusMonths(7), Money.eur(50_000));
+        goals.add(id, "Holiday fund", Money.eur(120_000), null, Money.eur(60_000));
+        var late = goals.add(id, "Late", Money.eur(10_000), today().plusDays(30), Money.eur(1_000));
+        jdbc.sql("update savings_goal set target_date = ? where id = ?").params(today().minusDays(20).toString(), late.id()).update();
+        accounts.addBalance(id, Money.eur(10_000), today());
+
+        String goalsSection = section(get("/wealth").body());
+
+        assertThat(goalsSection).contains("Under water").contains("Past its target date (" + today().minusDays(20) + ")");
+    }
+
+    @Test
+    void withAccountsButNoGoalTheSectionSaysSoAndLinksToTheGoalsPage() throws Exception {
+        savings("Rainy day", 100_000, 0);
+
+        String goalsSection = section(get("/wealth").body());
+
+        assertThat(goalsSection).contains("id=\"wealth-goals-none\"").contains("href=\"/goals\"");
+    }
+
+    @Test
+    void withoutAccountsThereIsNoGoalsSection() throws Exception {
+        assertThat(get("/wealth").body()).doesNotContain("wealth-goals");
+    }
+
+    @Test
+    void goalsNeverChangeAFigureOnThePageAndAGetStoresNothing() throws Exception {
+        long id = savings("Rainy day", 100_000, 0);
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 123_456, 20, 123_456, 0);
+        goals.add(id, "New bike", Money.eur(100_000), today().plusMonths(7), Money.eur(50_000));
+        List<Long> before = rowCounts();
+        String withGoals = get("/wealth").body();
+        assertThat(rowCounts()).isEqualTo(before);
+
+        jdbc.sql("delete from savings_goal").update();
+        String without = get("/wealth").body();
+
+        String untilGoals = "id=\"wealth-goals\"";
+        assertThat(withGoals.substring(0, withGoals.indexOf(untilGoals))).isEqualTo(without.substring(0, without.indexOf(untilGoals)));
+        assertThat(withGoals.substring(withGoals.indexOf("id=\"wealth-accounts\"")))
+                .isEqualTo(without.substring(without.indexOf("id=\"wealth-accounts\"")));
     }
 }

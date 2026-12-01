@@ -9,7 +9,6 @@ import finances.accounts.SavingsGoalException;
 import finances.accounts.SavingsGoalService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
-import finances.sync.FreshnessService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,12 +32,12 @@ class GoalsController {
 
     private final SavingsGoalService goals;
     private final AccountService accounts;
-    private final FreshnessService freshness;
+    private final GoalBlocks blocks;
 
-    GoalsController(SavingsGoalService goals, AccountService accounts, FreshnessService freshness) {
+    GoalsController(SavingsGoalService goals, AccountService accounts, GoalBlocks blocks) {
         this.goals = goals;
         this.accounts = accounts;
-        this.freshness = freshness;
+        this.blocks = blocks;
     }
 
     // ----- the list and the form to add a goal
@@ -113,11 +112,11 @@ class GoalsController {
     // ----- pages
 
     private String listPage(Model model, String account, String name, String target, String date, String share) {
-        List<GoalViews.Block> blocks = new ArrayList<>();
+        List<GoalViews.Block> shown = new ArrayList<>();
         for (AccountGoals each : goals.everyAccountWithGoals()) {
-            blocks.add(block(each));
+            shown.add(blocks.block(each));
         }
-        model.addAttribute("blocks", blocks);
+        model.addAttribute("blocks", shown);
         model.addAttribute("accountsToChoose", goals.eligibleAccounts());
         model.addAttribute("account", account);
         model.addAttribute("name", name);
@@ -131,7 +130,7 @@ class GoalsController {
         Account account = accounts.get(goal.accountId());
         AccountGoals standings = goals.ofAccount(account);
         model.addAttribute("goal", goal);
-        GoalViews.Block block = block(standings);
+        GoalViews.Block block = blocks.block(standings);
         model.addAttribute("block", block);
         model.addAttribute("row", java.util.stream.Stream.concat(block.open().stream(), block.reached().stream())
                 .filter(r -> r.id() == goal.id()).findFirst().orElseThrow());
@@ -143,14 +142,6 @@ class GoalsController {
         model.addAttribute("open", goal.isOpen());
         model.addAttribute("paused", goal.status() == SavingsGoal.Status.PAUSED);
         return "goal-form";
-    }
-
-    /** The goals of an account with its balance age: the same stale call as the account page (hard rule 9). */
-    GoalViews.Block block(AccountGoals each) {
-        Account account = each.account();
-        var newest = accounts.history(account.id()).stream().findFirst().orElse(null);
-        return GoalViews.block(each, account.archived() ? null
-                : AccountViews.stale(freshness.standing(account, newest).orElse(null)), accounts.zone());
     }
 
     // ----- helpers

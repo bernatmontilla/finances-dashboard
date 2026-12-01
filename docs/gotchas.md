@@ -230,6 +230,10 @@ mention the test here.
   `gh api repos/{owner}/{repo}/check-runs/<job id>/annotations`.
 - A test that depends on today's date breaks on the first of the month: build the data relative to
   now, not a fixed date.
+- A test that checks the log (hard rule 11) captures with `finances.LogCapture` (#324): the code's own log, which is the
+  opening thread's lines plus every `finances.*` logger, never a `ListAppender` on the root logger. The test JVM also runs
+  threads left over from earlier classes (cached Spring contexts, fake servers, fetch threads) that log at DEBUG at the same
+  time. `LogCaptureTest` refuses a test that uses the root logger.
 
 ## Pull requests and labels
 

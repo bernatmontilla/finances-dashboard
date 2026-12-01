@@ -2,11 +2,9 @@ package finances.sync;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.Account;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -27,7 +25,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 
 /**
  * The private-expenses source (issue #117) against a fake source on this machine that serves valid, invalid, slow and failing answers:
@@ -571,13 +568,8 @@ class PrivateExpensesServiceTest {
     void noUrlTokenIdCounterpartyOrAmountReachesTheLogDuringValidInvalidSlowAndFailingFetches() throws Exception {
         writeToken(TOKEN);
         PrivateExpensesService quick = serviceFor(source.url(), Duration.ofMillis(600));
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        root.setLevel(Level.DEBUG);
-        root.addAppender(appender);
-        try {
+        LogCapture appender = LogCapture.open();
+        try (appender) {
             source.answerExpenses(AS_OF, expense("leaky-id-1", "2026-09-03", 987654, "Leaky Counterparty"));
             quick.test();
             source.answer(500, "{\"error\": \"leaky-secret\"}");
@@ -596,9 +588,6 @@ class PrivateExpensesServiceTest {
             h.jdbc.sql("drop table private_expenses_fetch").update();
             source.answerExpenses(Instant.parse("2026-11-26T09:00:00Z"), expense("leaky-id-1", "2026-09-03", 987654, "Leaky Counterparty"));
             quick.test();
-        } finally {
-            root.detachAppender(appender);
-            root.setLevel(before);
         }
 
         List<String> logged = new ArrayList<>();

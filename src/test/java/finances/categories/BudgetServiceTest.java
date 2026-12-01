@@ -3,10 +3,8 @@ package finances.categories;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.BookkeepingDeliveryReport;
@@ -38,7 +36,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.sqlite.SQLiteConfig;
@@ -718,22 +715,14 @@ class BudgetServiceTest {
 
     @Test
     void noCategoryNameOrAmountIsWrittenToTheLog() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             long secret = categories.add("SecretBudgetCategory", Scope.PRIVATE).id();
             budgets.set(secret, 123456, "EUR");
             book(everyday, "2026-11-03", -98765, secret);
             budgets.month(month("2026-11"));
             budgets.remove(secret);
             assertThatThrownBy(() -> budgets.set(secret, 0, "EUR")).isInstanceOf(BudgetException.class);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());

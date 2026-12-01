@@ -2,10 +2,8 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
@@ -31,7 +29,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -323,19 +320,11 @@ class MonthlyReviewPagesTest {
         long before = jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category)"
                 + " + (select count(*) from income_choice) + (select count(*) from budget) + (select sum(amount_cents) from transactions)")
                 .query(Long.class).single();
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level level = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             assertThat(get("/monthly-review").body()).contains("1,234.56").contains("SecretSource");
             assertThat(get("/monthly-review?month=" + last.minusMonths(1)).statusCode()).isEqualTo(200);
             assertThat(get("/monthly-review?month=abc").statusCode()).isEqualTo(400);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(level);
         }
 
         assertThat(jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category)"

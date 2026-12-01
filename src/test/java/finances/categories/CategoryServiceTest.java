@@ -3,10 +3,10 @@ package finances.categories;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.CleaningService;
@@ -740,13 +740,8 @@ class CategoryServiceTest {
 
     @Test
     void noRuleTextIbanCategoryNameOrAmountIsWrittenToTheLog() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             fictionalSet();
             categories.addRule(new CategoryService.RuleInput("secretcounterparty", "NL10SHOP0000000101", "secretwords", null, null, null, eatingOut));
             categories.categoriseNew();
@@ -759,9 +754,6 @@ class CategoryServiceTest {
             categories.merge(own, eatingOut);
             assertThatThrownBy(() -> categories.addRule(new CategoryService.RuleInput("x", "BAD IBAN", null, null, null, null, groceries)))
                     .isInstanceOf(CategoryException.class);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
@@ -1291,13 +1283,8 @@ class CategoryServiceTest {
 
     @Test
     void noCounterpartyIbanRuleTextCategoryNameOrAmountOfTheInboxFlowIsWrittenToTheLog() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             long secret = categories.add("SecretInboxCategory", null).id();
             deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretInboxShop", "secretinboxwords", "L1"),
                     bookedFrom("NL80SHOP0000000102", -98766, "SecretInboxShop", "secretinboxwords", "L2"),
@@ -1311,9 +1298,6 @@ class CategoryServiceTest {
             categories.rememberRule(offer.toInput(), txId("L1"));
             assertThatThrownBy(() -> categories.rememberRule(new CategoryService.RuleInput("SecretPin", null, null, null, null, null, secret), txId("L1")))
                     .isInstanceOf(CategoryException.class);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
@@ -1668,13 +1652,8 @@ class CategoryServiceTest {
 
     @Test
     void noAmountNoteOrCategoryNameIsWrittenToTheLogWhileSplittingEditingOrRemoving() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             long secret = categories.add("SecretSplitCategory", null).id();
             deliver(everyday, booked(-98765, "SecretSplitShop", "secretsplitwords", "L1"));
             long id = txId("L1");
@@ -1683,9 +1662,6 @@ class CategoryServiceTest {
             assertThatThrownBy(() -> categories.setSplit(id, List.of(part(secret, "1.00"), part(groceries, "2.00"))))
                     .isInstanceOf(CategoryException.class);
             categories.removeSplit(id);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
@@ -1975,13 +1951,8 @@ class CategoryServiceTest {
 
     @Test
     void onlyACountIsLoggedWhenRowsAreSetBackAndNothingWhenNoneAre() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             categories.addRule(byCounterparty("secretshop", groceries));
             deliver(everyday, bookedFrom("NL80SHOP0000000102", -98765, "SecretShop", "secretwords", "G1"));
             categories.categoriseNew();
@@ -1992,9 +1963,6 @@ class CategoryServiceTest {
             jdbc.sql("update transactions set clean_version = 0, clean_counterparty = 'x', clean_description = 'x'").update();
             new CleaningService(jdbc, manager).rederive();
             assertThat(quiet).isZero();
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         List<String> lines = log.list.stream().map(ILoggingEvent::getFormattedMessage).filter(m -> m.contains("back for the category rules")).toList();

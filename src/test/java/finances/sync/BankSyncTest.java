@@ -3,11 +3,11 @@ package finances.sync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AsOfBasis;
@@ -927,13 +927,8 @@ class BankSyncTest {
 
     @Test
     void noTokenIbanCounterpartyOrAmountReachesTheLogDuringALinkAndAFullSync() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        root.setLevel(Level.DEBUG);
-        root.addAppender(appender);
-        try {
+        LogCapture appender = LogCapture.open();
+        try (appender) {
             long consent = linkBothAsNewAccounts();
             h.bank.fail(FakeEnableBanking.SAVINGS_UID, "error-rate-limit");
             nextDay();
@@ -943,9 +938,6 @@ class BankSyncTest {
             nextDay();
             h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
             h.link.unlink(consent);
-        } finally {
-            root.detachAppender(appender);
-            root.setLevel(before);
         }
 
         List<String> logged = new ArrayList<>();

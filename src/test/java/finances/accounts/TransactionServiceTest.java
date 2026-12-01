@@ -3,10 +3,8 @@ package finances.accounts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.TransactionException.Reason;
 import finances.money.Money;
 import java.nio.file.Path;
@@ -24,7 +22,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.sqlite.SQLiteConfig;
@@ -431,13 +428,8 @@ class TransactionServiceTest {
 
     @Test
     void noAmountIbanOrCounterpartyIsWrittenToTheLogDuringABatch() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             DeliveredTransaction pendingOne = pending(DAY, -123456, "Example Landlord", "Rent for June");
             transactions.deliver(everyday.id(), Source.BANK, List.of(
                     pendingOne,
@@ -456,9 +448,6 @@ class TransactionServiceTest {
             cleaning.rederive();
             accounts.archive(everyday.id());
             assertThatThrownBy(() -> deliver(booked(DAY, -555, "Example Gym", "Gym", null))).isInstanceOf(TransactionException.class);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         // The messages, and what is attached to them (a refusal is logged by the transaction manager as it

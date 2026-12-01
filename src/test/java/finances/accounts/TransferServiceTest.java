@@ -3,10 +3,8 @@ package finances.accounts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -16,7 +14,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.sqlite.SQLiteConfig;
@@ -395,13 +392,8 @@ class TransferServiceTest {
 
     @Test
     void noAmountIbanOrAccountNameIsWrittenToTheLog() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             tx(1, 1, "2026-03-02", -123456, S);
             tx(2, 2, "2026-03-03", 123456, null);
             tx(3, 1, "2026-03-04", -777, SHOP);
@@ -411,9 +403,6 @@ class TransferServiceTest {
             transfers.markTransfer(3);
             transfers.undoChoice(3);
             transfers.transfers(List.of(1L, 2L, 3L));
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
@@ -667,13 +656,8 @@ class TransferServiceTest {
 
     @Test
     void theHandActionsLogNoAmountIbanOrName() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             tx(1, 1, "2026-03-10", -123456, null);
             tx(2, 2, "2026-03-12", 123456, null);
             tx(3, 1, "2026-03-10", -777, SHOP);
@@ -687,9 +671,6 @@ class TransferServiceTest {
             } catch (TransferException expected) {
                 // refused, and the refusal logs nothing either
             }
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());

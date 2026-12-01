@@ -23,7 +23,7 @@ The values come from the `Row` each method already holds: no new read.
 - `setNone()` writes `rules_checked = 1` bound to the id, but it reads nothing first (one transaction), and a "no category" row is never reset
   (`RULES_MAY_RESET_WHERE`).
 - `deleteRule()` never sets `rules_checked`.
-- The account's scope and `account_id` are not bound, as in 273.
+- The account's scope and `account_id` are not bound, as in 273 (the scope is bound in #269; `account_id` never changes).
 
 ## Choices
 

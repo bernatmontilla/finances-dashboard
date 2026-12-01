@@ -131,6 +131,7 @@ class AccountsController {
         try {
             accounts.update(id, name, Scope.parse(scope), Kind.parse(kind), iban);
             transfers.recogniseAfterChange();
+            categories.categoriseAfterChange();
             return "redirect:/accounts/" + id;
         } catch (AccountException e) {
             return refused(response, model, e, accountForm(model, account, name, scope, kind, iban, account.source().code()));

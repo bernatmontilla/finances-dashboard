@@ -106,6 +106,28 @@ class AccountServiceTest {
     }
 
     @Test
+    void thinningNeverTakesABankRowStoredBeforeTheMigrationBecauseACorrectionOfThenKeptTheBankColumns() {
+        Account detached = accounts.addManual("Was linked", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        Instant at = Instant.parse("2026-06-07T08:00:00Z");
+        LocalDate old = TODAY.minusDays(9);
+        // Two rows of one old day, stored (and one of them corrected by the owner) before the thinning existed: the correction kept the bank columns.
+        accounts.addBankBalance(detached.id(), Money.eur(100), old, "CLBD", at, AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(detached.id(), Money.eur(200), old, "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+        jdbc.sql("update balance set amount_cents = 150 where account_id = ? and amount_cents = 100").param(detached.id()).update();
+        jdbc.sql("update balance_thinning_floor set balance_id = (select max(id) from balance)").update(); // the migration has run
+        jdbc.sql("update account set source = 'bank' where id = ?").param(detached.id()).update(); // attached again
+
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+        assertThat(accounts.history(detached.id())).extracting(e -> e.amount().cents()).containsExactlyInAnyOrder(150L, 200L);
+
+        // Rows a bank brings after the migration are thinned as before.
+        accounts.addBankBalance(detached.id(), Money.eur(300), old, "CLBD", at.plusSeconds(2), AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(detached.id(), Money.eur(400), old, "CLBD", at.plusSeconds(3), AsOfBasis.BANK_TIME);
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isEqualTo(1);
+        assertThat(accounts.history(detached.id())).extracting(e -> e.amount().cents()).containsExactlyInAnyOrder(150L, 200L, 400L);
+    }
+
+    @Test
     void balanceBatchReadsEveryRowInIdOrderAfterTheGivenIdWithTheBankFieldsOnlyWhereTheyExist() {
         Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         Instant at = Instant.parse("2026-06-15T08:00:00Z");

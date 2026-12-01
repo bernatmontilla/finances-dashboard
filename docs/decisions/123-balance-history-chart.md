@@ -31,7 +31,9 @@ One balance per account per day is kept for good (about 365 small rows per accou
 (each fetch stores a row); `AccountService.thinBankBalances` deletes, for days before the last seven (`BankSyncService.FULL_DETAIL_DAYS`),
 all but the last bank row of a day, at the end of `syncAll` while the lock is held (not when the run is busy or the client is not
 configured). Only rows a bank reported (`as_of_basis is not null`) of an account a bank feeds now can go; what the owner typed, corrected (a correction clears the bank basis) or a CSV import stored never does (hard
-rule 10). A failure in the thinning is logged as a fixed line and never fails the sync. No migration: one row per day does not need one.
+rule 10). A failure in the thinning is logged as a fixed line and never fails the sync. Migration 26 (`balance_thinning_floor`, one row) records the highest balance id at the time; a row with an id up to it is never thinned: before this change a
+correction by the owner kept the bank columns, so a corrected row of an older release cannot be told from a bank row. Old rows are therefore kept as they are (the
+owner may thin them by hand); a correction from now on clears the bank columns, so every row after the floor is safe to judge by them. The table changes no balance.
 
 ## Tests changed
 

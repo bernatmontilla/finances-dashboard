@@ -263,13 +263,16 @@ public class AccountService {
     /**
      * Keeps one bank balance per account per day for the days before {@code before}: of several rows a bank brought for the same day it
      * deletes all but the last. Only rows a bank reported, of an account a bank feeds now, are ever deleted; what was typed in, corrected or imported
-     * ({@code as_of_basis} empty) is not touched (hard rule 10). Returns how many rows were deleted. Logs nothing.
+     * ({@code as_of_basis} empty) is not touched (hard rule 10). A row stored before migration 26 (id up to {@code balance_thinning_floor}) is
+     * never deleted either: until then a correction kept the bank columns, so a corrected row could not be told from a bank row.
+     * Returns how many rows were deleted. Logs nothing.
      */
     @Transactional
     public int thinBankBalances(LocalDate before) {
         return jdbc.sql("""
                         delete from balance
                         where as_of_basis is not null and balance_date < ?
+                          and id > (select balance_id from balance_thinning_floor)
                           and account_id in (select id from account where source = 'bank')
                           and exists (select 1 from balance later
                                       where later.account_id = balance.account_id and later.balance_date = balance.balance_date

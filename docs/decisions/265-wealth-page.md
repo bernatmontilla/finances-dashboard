@@ -45,3 +45,12 @@ A stale account makes the chart end before today while the figure for today is s
 ## Tests changed
 
 None changed or deleted. The demo test gained one assertion on `/wealth`; the demo data already gives every account two years of balances.
+
+## Found in review
+
+- When the line stops before today (a stale account ends the chart early), the page now says on which day it stops and why, so the reader does
+  not wonder why the line does not reach the figure above it.
+- The chart caption can break a line between a minus sign and its amount at 360 px. `LineChart` and its fragment are shared and the spec says to use
+  them unchanged, so this is not fixed here; it belongs to a change of `LineChart`.
+- A running total that overflows only in between (not at the end) shows as "too large": honest, no wrong number, and needs amounts no
+  installation has. Not changed.

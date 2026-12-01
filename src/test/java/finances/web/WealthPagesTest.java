@@ -164,4 +164,36 @@ class WealthPagesTest {
 
         assertThat(rowCounts()).isEqualTo(before);
     }
+
+    @Test
+    void aDebtLargerThanTheAssetsShowsANegativeNetWorthWithItsSign() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 20, 10_000, 0);
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 25_000, 20, 25_000, 0);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("-€150.00").contains("Below zero: you owe more than you have.").contains("Owes €250.00");
+    }
+
+    @Test
+    void oneCompleteDayIsNotEnoughForAChart() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 0);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("€100.00").contains("Not enough history yet").doesNotContain("class=\"line-chart\"");
+    }
+
+    @Test
+    void whenTheLineStopsBeforeTodayThePageSaysSoAndNamesTheDay() throws Exception {
+        long everyday = account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        for (int back : new int[] {60, 50, 40, 30, 20, 10, 0}) {
+            accounts.addBalance(everyday, Money.eur(10_000), today().minusDays(back));
+        }
+        account("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002", 50_000, 120, 50_000, 60);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("class=\"line-chart\"").contains("The line stops on " + today().minusDays(60 - 45) + ":");
+    }
 }

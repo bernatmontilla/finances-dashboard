@@ -48,7 +48,12 @@ final class WealthViews {
      * with its reason; {@code unknown} names the accounts without a balance; {@code chart} is null when there is nothing to draw.
      */
     record Page(boolean hasAccounts, Figure total, List<Part> kinds, List<Part> scopes, List<Group> groups, List<String> unknown,
-            AccountViews.BalanceView oldest, List<Row> staleRows, LineChart chart, boolean hasBusinessCurrent) {
+            AccountViews.BalanceView oldest, List<Row> staleRows, LineChart chart, boolean hasBusinessCurrent, String chartEnd) {
+
+        /** Whether the line stops before today (an account counted had no current balance after that day). */
+        public boolean hasChartEnd() {
+            return chartEnd != null;
+        }
 
         public boolean hasOldest() {
             return oldest != null;
@@ -93,7 +98,16 @@ final class WealthViews {
                 .map(part -> new Part("kind." + part.key(), figure(part.figure(), part.key().equals(Kind.DEBT.code())))).toList(),
                 wealth.figures().scopes().stream().map(part -> new Part("scope." + part.key(), figure(part.figure(), false))).toList(), groups,
                 wealth.figures().unknown(), oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null),
-                rows.stream().filter(row -> row.stale() != null).toList(), chart, rows.stream().anyMatch(Row::businessCurrent));
+                rows.stream().filter(row -> row.stale() != null).toList(), chart, rows.stream().anyMatch(Row::businessCurrent), chartEnd(wealth, chart));
+    }
+
+    /** The last day the line is drawn, when that is before today: the reader is told why the line does not reach the figure above it. */
+    private static String chartEnd(NetWorthService.Wealth wealth, LineChart chart) {
+        if (chart == null) {
+            return null;
+        }
+        LocalDate last = wealth.history().segments().getLast().to();
+        return last.isBefore(wealth.today()) ? last.toString() : null;
     }
 
     private static Figure figure(NetWorth.Figure figure, boolean owed) {

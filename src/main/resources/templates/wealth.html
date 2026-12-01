@@ -50,6 +50,7 @@
       <section id="wealth-history">
         <h2 th:text="#{wealth.history}"></h2>
         <th:block th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></th:block>
+        <p th:if="${page.hasChartEnd()}" class="muted wealth-chart-end" th:text="#{wealth.history.endsBefore(${page.chartEnd})}"></p>
         <p th:unless="${page.hasChart()}" class="muted" th:text="#{wealth.history.notEnough}"></p>
         <p class="muted" th:text="#{wealth.history.intro}"></p>
       </section>

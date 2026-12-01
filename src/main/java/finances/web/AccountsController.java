@@ -215,7 +215,10 @@ class AccountsController {
             model.addAttribute("flowAmount", amount);
             model.addAttribute("flowDirection", direction);
             model.addAttribute("flowDate", date.isEmpty() ? accounts.today().toString() : date);
-            return refused(response, model, e, view);
+            // The reason is shown by the deposit form it belongs to, not above the balance form further up the page.
+            model.addAttribute("flowError", errorKey(e));
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return view;
         }
     }
 

@@ -95,6 +95,7 @@
       <p th:if="${investment.putIn != null}"><span th:text="#{investment.putIn(${investment.putIn})}"></span></p>
       <p th:if="${investment.putIn == null and investment.hasFlows}" class="muted" th:text="#{investment.putIn.unavailable}"></p>
       <p th:if="${investment.putIn == null and !investment.hasFlows}" class="muted" th:text="#{investment.putIn.none}"></p>
+      <p th:if="${investment.putInAtValue != null and investment.gain != null}" class="muted" th:text="#{investment.putInAtValue(${investment.putInAtValue}, ${investment.valueDate})}"></p>
       <p th:if="${investment.hasValue() and investment.gain != null}">
         <strong th:text="#{investment.gain(${investment.gain}, ${investment.valueDate})}"></strong>
         <th:block th:replace="~{fragments :: stale(${stale})}"></th:block>
@@ -108,12 +109,13 @@
       <p th:if="${investment.putInSince != null}" class="muted" th:text="#{investment.since(${investment.putInSince}, ${investment.valueDate})}"></p>
 
       <h3 th:text="#{investment.flows}"></h3>
+      <p th:if="${flowError != null}" class="error" role="alert" th:text="#{${flowError}}"></p>
       <th:block th:if="${flowAllowed}">
         <form method="post" th:action="@{/accounts/{id}/flows(id=${account.id})}">
           <p>
             <label for="flowDirection" th:text="#{investment.flow.field.direction}"></label>
             <select id="flowDirection" name="direction">
-              <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == flowDirection}" th:text="#{'investment.flow.' + code}"></option>
+              <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == flowDirection}" th:text="#{${'investment.flow.' + code}}"></option>
             </select>
           </p>
           <p>
@@ -132,7 +134,7 @@
       <ul class="list" th:unless="${investment.flows.empty}">
         <li th:each="row : ${investment.flows}">
           <strong th:text="${row.deposit} ? #{investment.flow.deposit} : #{investment.flow.withdrawal}"></strong>
-          <span class="amount" th:text="${row.amount}"></span>
+          <span class="amount nowrap" th:text="${row.amount}"></span>
           <span class="muted nowrap" th:text="${row.date}"></span>
           <a th:if="${flowAllowed}" th:href="@{/accounts/{id}/flows/{flow}/edit(id=${account.id}, flow=${row.id})}" th:text="#{investment.flow.edit}"></a>
         </li>

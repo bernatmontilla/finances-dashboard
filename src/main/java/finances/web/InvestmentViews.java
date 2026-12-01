@@ -12,12 +12,13 @@ import java.util.List;
  *
  * @param valueDate the day of the newest value, null when there is none
  * @param putIn everything put in, null when there are no entries or the sum does not fit
+ * @param putInAtValue what was put in up to and including the day of the value, null when there is no value
  * @param putInSince what was put in after the day of the value, null when there is nothing since or nothing to compare
  * @param gain gain or loss in euros at the day of the value, null when it cannot be worked out
  * @param percent the simple return, null when it cannot be worked out
  * @param needsPutIn a value but nothing put in on or before its day: no gain is shown, because the whole value would look like one
  */
-public record InvestmentViews(String value, String valueDate, boolean hasFlows, String putIn, String putInSince, String gain, String percent,
+public record InvestmentViews(String value, String valueDate, boolean hasFlows, String putIn, String putInAtValue, String putInSince, String gain, String percent,
         boolean needsPutIn, List<FlowRow> flows) {
 
     /** @param deposit false for a withdrawal; {@code amount} has no sign either way */
@@ -38,6 +39,7 @@ public record InvestmentViews(String value, String valueDate, boolean hasFlows, 
                 newest == null ? null : newest.date().toString(),
                 !flows.isEmpty(),
                 flows.isEmpty() || result.putIn().isEmpty() ? null : Money.eur(result.putIn().getAsLong()).format(),
+                result.putInAtValue().isPresent() ? Money.eur(result.putInAtValue().getAsLong()).format() : null,
                 since,
                 result.gain().isPresent() ? Money.eur(result.gain().getAsLong()).format() : null,
                 result.tenthsOfPercent().isPresent() ? InvestmentResult.percent(result.tenthsOfPercent().getAsLong()) : null,

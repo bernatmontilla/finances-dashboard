@@ -314,7 +314,8 @@ class AccountsPagesTest {
 
         String page = get("/accounts/" + fund).body();
 
-        assertThat(page).contains("Put in: €850.00");
+        assertThat(page).contains("Put in: €850.00").contains("Put in up to " + days(5) + ": €800.00");
+        assertThat(page).doesNotContain("??").contains(">Deposit</option>").contains(">Withdrawal</option>");
         assertThat(page).contains("Gain or loss at " + days(5) + ": €100.00");
         assertThat(page).contains("Simple return: 12.5%").contains("not per year");
         assertThat(page).contains("Since " + days(5) + ": €50.00 put in");
@@ -366,7 +367,8 @@ class AccountsPagesTest {
 
         HttpResponse<String> zero = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1)));
         assertThat(zero.statusCode()).isEqualTo(400);
-        assertThat(zero.body()).contains("The amount cannot be zero.");
+        assertThat(zero.body()).contains("The amount cannot be zero.").doesNotContain("??");
+        assertThat(zero.body().indexOf("The amount cannot be zero.")).as("the reason sits in the deposit form").isGreaterThan(zero.body().indexOf("Deposits and withdrawals"));
         HttpResponse<String> signed = post("/accounts/" + fund + "/flows", Map.of("amount", "-5", "direction", "deposit", "date", days(1)));
         assertThat(signed.statusCode()).isEqualTo(400);
         assertThat(signed.body()).contains("without a sign");
@@ -395,7 +397,8 @@ class AccountsPagesTest {
         assertThat(flow.find()).isTrue();
         String flowId = flow.group(1);
 
-        assertThat(get("/accounts/" + fund + "/flows/" + flowId + "/edit").body()).contains("Correct a deposit or withdrawal").contains("100.00");
+        assertThat(get("/accounts/" + fund + "/flows/" + flowId + "/edit").body()).contains("Correct a deposit or withdrawal").contains("100.00")
+                .doesNotContain("??").contains(">Withdrawal</option>");
         assertThat(get("/accounts/" + other + "/flows/" + flowId + "/edit").statusCode()).isEqualTo(404);
         assertThat(post("/accounts/" + other + "/flows/" + flowId + "/remove", Map.of()).statusCode()).isEqualTo(404);
         assertThat(post("/accounts/" + other + "/flows/" + flowId, Map.of("amount", "1", "direction", "deposit", "date", days(1))).statusCode())

@@ -761,4 +761,114 @@ class IncomeServiceTest {
             return now;
         }
     }
+
+    // ----- "Paid by the business": the built-in source of the private expenses (issue #296)
+
+    private IncomeSource paidByTheBusiness() {
+        income.ensureBusinessPaidSource();
+        return income.sources().stream().filter(IncomeSource::builtIn).findFirst().orElseThrow();
+    }
+
+    @Test
+    void theBuiltInSourceIsOneIrregularRowWhateverHowOftenItIsEnsured() {
+        income.ensureBusinessPaidSource();
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources()).singleElement().satisfies(source -> {
+            assertThat(source.builtIn()).isTrue();
+            assertThat(source.name()).isEqualTo(IncomeService.BUSINESS_PAID_NAME).isEqualTo("Paid by the business");
+            assertThat(source.kind()).isEqualTo(IncomeKind.IRREGULAR);
+            assertThat(source.hasPayer()).isFalse();
+        });
+        assertThat(subsidy().builtIn()).as("an ordinary source is not built in").isFalse();
+    }
+
+    @Test
+    void whatItReceivedIsWhatTheExpensesOfTheMonthAddUpToAPurchaseAddingAndARefundLowering() {
+        IncomeSource paid = paidByTheBusiness();
+        bookkeepingRow("p1", "2026-10-31", -9900, "Corner Grocery", null);
+        bookkeepingRow("p2", "2026-11-05", -1234, "Corner Grocery", null);
+        bookkeepingRow("p3", "2026-11-20", 200, "Corner Grocery", null);
+        bookkeepingRow("p4", "2026-12-01", -500, "Corner Grocery", null);
+
+        IncomeMonth november = income.month(month("2026-11"));
+
+        assertThat(row(november, paid).received()).isEqualTo(eur("10.34"));
+        assertThat(row(november, paid).rows()).extracting(IncomeMonth.Received::byHand).containsOnly(false);
+        assertThat(november.receivedFromSources()).isEqualTo(eur("10.34"));
+        assertThat(november.allIncome()).isEqualTo(eur("10.34"));
+        assertThat(row(income.month(month("2026-10")), paid).received()).isEqualTo(eur("99.00"));
+        assertThat(row(income.month(month("2026-12")), paid).received()).isEqualTo(eur("5.00"));
+    }
+
+    @Test
+    void aTransferARemovedExpenseAndAPendingRowAreNotWhatTheBusinessPaid() {
+        IncomeSource paid = paidByTheBusiness();
+        long transfer = bookkeepingRow("t1", "2026-11-05", -5000, "Sam Voorbeeld", "NL51XMPL0000000001");
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        long removed = bookkeepingRow("t2", "2026-11-06", -700, "Corner Grocery", null);
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-11-30T10:00:00Z' where id = ?").param(removed).update();
+        bookkeepingRow("t3", "2026-11-07", -100, "Corner Grocery", null);
+        jdbc.sql("update transactions set status = 'pending' where reference = 't3'").update();
+
+        assertThat(row(income.month(month("2026-11")), paid).received()).isEqualTo(Money.zero());
+    }
+
+    @Test
+    void withoutTheBuiltInSourceTheExpensesAddNothingAndNoBankRowIsAffected() {
+        IncomeSource subsidy = subsidy();
+        bookkeepingRow("p1", "2026-11-05", -1234, "Corner Grocery", null);
+        pay(everyday, "2026-11-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+
+        IncomeMonth november = income.month(month("2026-11"));
+
+        assertThat(november.allIncome()).isEqualTo(eur("1000.00"));
+        assertThat(row(november, subsidy).received()).isEqualTo(eur("1000.00"));
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).as("a bookkeeping row is never a bank income row").hasSize(1);
+    }
+
+    @Test
+    void theBuiltInSourceTakesExpectedAmountsLikeAnyIrregularSourceAndRefusesEditsAndLinks() {
+        IncomeSource paid = paidByTheBusiness();
+        long bank = pay(everyday, "2026-11-15", "25.00", "Corner Grocery", null);
+
+        income.setExpected(paid.id(), month("2026-11"), eur("200.00"));
+
+        assertThat(income.expectedOf(paid.id(), month("2026-11"))).contains(eur("200.00"));
+        refuse(Reason.BUILT_IN, () -> income.update(paid.id(), "Another name", IncomeKind.IRREGULAR, null, null, null, null, null, null));
+        refuse(Reason.BUILT_IN, () -> income.link(bank, paid.id(), month("2026-11")));
+        assertThat(income.get(paid.id()).name()).isEqualTo(IncomeService.BUSINESS_PAID_NAME);
+        assertThat(income.get(paid.id()).hasPayer()).isFalse();
+        assertThat(count("income_choice")).isZero();
+    }
+
+    @Test
+    void theBuiltInSourceCannotBeRemovedWhileExpensesAreStoredAndCanBeWhenNoneAre() {
+        IncomeSource paid = paidByTheBusiness();
+        income.setExpected(paid.id(), month("2026-11"), eur("200.00"));
+        bookkeepingRow("p1", "2026-11-05", -1234, "Corner Grocery", null);
+
+        refuse(Reason.HAS_EXPENSES, () -> income.remove(paid.id()));
+
+        assertThat(income.find(paid.id())).isPresent();
+        assertThat(income.expectedOf(paid.id(), month("2026-11"))).contains(eur("200.00"));
+
+        jdbc.sql("delete from transactions where account_id = ?").param(accounts.bookkeepingAccount().orElseThrow().id()).update();
+        income.remove(paid.id());
+        assertThat(income.find(paid.id())).isEmpty();
+        income.ensureBusinessPaidSource();
+        assertThat(income.sources()).hasSize(1);
+    }
+
+    @Test
+    void theReceivedFigureRestsOnThePrivateExpensesSourceOnlyWhileTheBuiltInSourceExists() {
+        long bookkeepingId = accounts.ensureBookkeepingAccount().id();
+        bookkeepingRow("p1", "2026-11-05", -1234, "Corner Grocery", null);
+        pay(everyday, "2026-11-15", "25.00", "Corner Grocery", null);
+        assertThat(income.month(month("2026-11")).basis().orElseThrow().accountIds()).doesNotContain(bookkeepingId);
+
+        paidByTheBusiness();
+
+        assertThat(income.month(month("2026-11")).basis().orElseThrow().accountIds()).contains(everyday.id(), bookkeepingId);
+    }
 }

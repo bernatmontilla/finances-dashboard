@@ -68,7 +68,7 @@ class PrivateExpensesServiceTest {
 
     private PrivateExpensesService serviceFor(String url, Duration timeout) {
         PrivateExpensesClient client = new PrivateExpensesClient(new PrivateExpensesToken(h.dataFolder), url, timeout);
-        return new PrivateExpensesService(client, store, h.accounts, h.transactions, h.categories, Freshness.Limits.defaults(), h.clock, h.manager);
+        return new PrivateExpensesService(client, store, h.accounts, h.transactions, h.categories, h.income, h.transfers, Freshness.Limits.defaults(), h.clock, h.manager);
     }
 
     private void writeToken(String content) throws IOException {
@@ -380,7 +380,7 @@ class PrivateExpensesServiceTest {
         source.answerExpenses(NOW.minus(Duration.ofHours(10)), expense("exp-1", "2026-09-03", 1000, "Corner Grocery"));
         PrivateExpensesClient client = new PrivateExpensesClient(new PrivateExpensesToken(h.dataFolder), source.url(), Duration.ofSeconds(5));
         PrivateExpensesService strict = new PrivateExpensesService(client, store, h.accounts, h.transactions, h.categories,
-                new Freshness.Limits(36, 14, 45, 100, 100, 48, 9), h.clock, h.manager);
+                h.income, h.transfers, new Freshness.Limits(36, 14, 45, 100, 100, 48, 9), h.clock, h.manager);
 
         strict.test();
 
@@ -627,5 +627,198 @@ class PrivateExpensesServiceTest {
 
         assertThat(h.transactions.forAccount(everyday.id(), 0).items()).isEmpty();
         assertThat(h.accounts.list(false)).extracting(s -> s.account().id()).containsExactly(everyday.id());
+    }
+    // ----- money between own accounts, and income from the business (issue #296)
+
+    private static final String EVERYDAY_IBAN = "NL51XMPL0000000001";
+    private static final String SAVINGS_IBAN = "NL24XMPL0000000002";
+    private static final String BUSINESS_IBAN = "NL94XMPL0000000003";
+    private static final String SHOP_IBAN = "NL10SHOP0000000101";
+    private static final java.time.YearMonth NOVEMBER = java.time.YearMonth.of(2026, 11);
+
+    private static String expenseTo(String id, String day, long cents, String iban) {
+        return FakePrivateExpensesSource.expense(id, day, cents, "Corner Grocery", iban, "Things");
+    }
+
+    private boolean isTransfer(String reference) {
+        return h.jdbc.sql("select is_transfer from transactions where reference = ?").param(reference).query(Integer.class).single() == 1;
+    }
+
+    private Long transferWith(String reference) {
+        return h.jdbc.sql("select transfer_with from transactions where reference = ?").param(reference).query((rs, n) -> {
+            long value = rs.getLong(1);
+            return rs.wasNull() ? null : value;
+        }).list().getFirst();
+    }
+
+    private long spentIn(java.time.YearMonth month) {
+        return new finances.categories.SpendingService(h.jdbc, h.income).spent(month).values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    private long paidByTheBusinessIn(java.time.YearMonth month) {
+        return h.income.month(month).sources().stream().filter(s -> s.source().builtIn()).mapToLong(s -> s.received().cents()).sum();
+    }
+
+    private long categoryId(String name) {
+        return h.categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    @Test
+    void aCompanyCardPurchaseARefundAndTwoMovesToOwnIbansAreSortedOutAsTheContractSays() {
+        h.accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, EVERYDAY_IBAN);
+        h.ownIbans.add(SAVINGS_IBAN, "Rainy day", Scope.PRIVATE);
+        answer(expenseTo("purchase", "2026-11-10", 1234, SHOP_IBAN), expenseTo("refund", "2026-11-12", -200, SHOP_IBAN),
+                expenseTo("to-everyday", "2026-11-14", 10000, EVERYDAY_IBAN), expenseTo("to-listed", "2026-11-15", 5000, SAVINGS_IBAN));
+
+        assertThat(service.test()).isEqualTo(PrivateExpensesService.Result.OK);
+
+        assertThat(isTransfer("to-everyday")).isTrue();
+        assertThat(isTransfer("to-listed")).isTrue();
+        assertThat(transferWith("to-everyday")).isNull();
+        assertThat(transferWith("to-listed")).isNull();
+        assertThat(isTransfer("purchase")).isFalse();
+        assertThat(isTransfer("refund")).isFalse();
+        assertThat(spentIn(NOVEMBER)).isEqualTo(1034);
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isEqualTo(1034);
+    }
+
+    @Test
+    void theRefundAloneLowersBothSpendingAndWhatTheBusinessPaid() {
+        answer(expenseTo("refund", "2026-11-12", -200, SHOP_IBAN));
+
+        service.test();
+
+        assertThat(spentIn(NOVEMBER)).isEqualTo(-200);
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isEqualTo(-200);
+    }
+
+    @Test
+    void theBuiltInSourceIsCreatedWithTheFirstExpenseOnceAndNotWithoutOne() {
+        answer();
+        service.test();
+        assertThat(h.income.sources()).as("an answer with no expense stores nothing").isEmpty();
+
+        answer(expenseTo("purchase", "2026-11-10", 1234, SHOP_IBAN));
+        service.test();
+        service.test();
+
+        assertThat(h.income.sources()).singleElement().satisfies(source -> {
+            assertThat(source.builtIn()).isTrue();
+            assertThat(source.name()).isEqualTo(finances.accounts.IncomeService.BUSINESS_PAID_NAME);
+            assertThat(source.isRepeating()).isFalse();
+        });
+    }
+
+    @Test
+    void theCounterpartyIbanIsStoredCompactAndAnAnswerWithoutOneStoresNone() {
+        answer(FakePrivateExpensesSource.expense("spaced", "2026-11-10", 1000, "Corner Grocery", "nl10 shop 0000 0001 01", "Things"),
+                expense("plain", "2026-11-11", 500, "Corner Grocery"));
+
+        service.test();
+
+        assertThat(stored("spaced").counterpartyIban()).isEqualTo(SHOP_IBAN);
+        assertThat(stored("plain").counterpartyIban()).isNull();
+    }
+
+    @Test
+    void anExpenseThatComesAgainWithAChangedIbanIsUpdatedInPlaceAndKeepsWhatTheOwnerEntered() {
+        long groceries = categoryId("Groceries");
+        answer(expense("exp-1", "2026-11-10", 1000, "Corner Grocery"));
+        service.test();
+        long id = stored("exp-1").id();
+        h.categories.setHand(id, groceries);
+        h.transactions.setNote(id, "for the party");
+
+        answer(expenseTo("exp-1", "2026-11-10", 1000, SHOP_IBAN));
+        service.test();
+
+        assertThat(rows()).isEqualTo(1);
+        assertThat(stored("exp-1").id()).isEqualTo(id);
+        assertThat(stored("exp-1").counterpartyIban()).isEqualTo(SHOP_IBAN);
+        assertThat(stored("exp-1").note()).isEqualTo("for the party");
+        assertThat(h.jdbc.sql("select category_id from transaction_category where transaction_id = ?").param(id).query(Long.class).single())
+                .isEqualTo(groceries);
+    }
+
+    @Test
+    void anIncomingBankRowOfTheSameAmountIsNeverPairedWithAnExpenseToAnOwnAccount() {
+        Account everyday = h.accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, EVERYDAY_IBAN);
+        h.transactions.deliver(everyday.id(), Source.CSV, List.of(new finances.accounts.DeliveredTransaction(java.time.LocalDate.parse("2026-11-14"), null,
+                10000, "EUR", "Example Client BV", null, "Fictional payment", finances.accounts.TransactionStatus.BOOKED, "bank-1", "raw")));
+        long bankRow = h.jdbc.sql("select id from transactions where reference = 'bank-1'").query(Long.class).single();
+        answer(expenseTo("to-everyday", "2026-11-14", 10000, EVERYDAY_IBAN));
+
+        service.test();
+
+        assertThat(isTransfer("to-everyday")).isTrue();
+        assertThat(h.jdbc.sql("select is_transfer from transactions where id = ?").param(bankRow).query(Integer.class).single()).isZero();
+        assertThat(h.income.month(NOVEMBER).other()).extracting(finances.accounts.IncomeMonth.Received::transactionId).containsExactly(bankRow);
+        assertThat(h.transfers.candidates(bankRow)).isEmpty();
+        assertThat(h.transfers.candidates(stored("to-everyday").id())).isEmpty();
+        assertThat(h.transfers.proposals()).isEmpty();
+    }
+
+    @Test
+    void takingAnOwnIbanOffTheListTurnsTheExpenseIntoSpendingAndIncomeAndAddingItBackReversesThatKeepingTheCategory() {
+        long groceries = categoryId("Groceries");
+        h.ownIbans.add(SAVINGS_IBAN, "Rainy day", Scope.PRIVATE);
+        answer(expenseTo("to-listed", "2026-11-15", 5000, SAVINGS_IBAN));
+        service.test();
+        assertThat(isTransfer("to-listed")).isTrue();
+        assertThat(spentIn(NOVEMBER)).isZero();
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isZero();
+        long id = stored("to-listed").id();
+        long entry = h.ownIbans.list().getFirst().id();
+        // A category set by hand before it was a transfer: written directly, as setHand refuses a transfer.
+        h.jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-11-16T10:00:00Z')").params(id, groceries)
+                .update();
+
+        h.ownIbans.remove(entry);
+
+        assertThat(isTransfer("to-listed")).isFalse();
+        assertThat(spentIn(NOVEMBER)).isEqualTo(5000);
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isEqualTo(5000);
+        assertThat(new finances.categories.SpendingService(h.jdbc, h.income).spent(NOVEMBER)).containsEntry(groceries, 5000L);
+
+        h.ownIbans.add(SAVINGS_IBAN, "Rainy day", Scope.PRIVATE);
+
+        assertThat(isTransfer("to-listed")).isTrue();
+        assertThat(spentIn(NOVEMBER)).isZero();
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isZero();
+        assertThat(h.jdbc.sql("select category_id from transaction_category where transaction_id = ?").param(id).query(Long.class).single())
+                .isEqualTo(groceries);
+    }
+
+    @Test
+    void anAccountWithTheIbanTurnsTheExpenseIntoATransferAndKeepsTheCategoryWhenItIsGone() {
+        long groceries = categoryId("Groceries");
+        answer(expenseTo("to-savings", "2026-11-15", 5000, SAVINGS_IBAN));
+        service.test();
+        long id = stored("to-savings").id();
+        h.categories.setHand(id, groceries);
+        assertThat(spentIn(NOVEMBER)).isEqualTo(5000);
+
+        h.accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
+        h.transfers.recogniseAfterChange();
+
+        assertThat(isTransfer("to-savings")).isTrue();
+        assertThat(spentIn(NOVEMBER)).isZero();
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isZero();
+        assertThat(h.jdbc.sql("select count(*) from transaction_category where transaction_id = ?").param(id).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void anExpenseToOrARefundFromAnOwnBusinessIbanIsATransferToo() {
+        h.accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, BUSINESS_IBAN);
+        answer(expenseTo("to-business", "2026-11-15", 5000, BUSINESS_IBAN), expenseTo("from-business", "2026-11-16", -700, BUSINESS_IBAN),
+                expense("no-iban", "2026-11-17", 300, "Corner Grocery"));
+
+        service.test();
+
+        assertThat(isTransfer("to-business")).isTrue();
+        assertThat(isTransfer("from-business")).isTrue();
+        assertThat(isTransfer("no-iban")).isFalse();
+        assertThat(spentIn(NOVEMBER)).isEqualTo(300);
+        assertThat(paidByTheBusinessIn(NOVEMBER)).isEqualTo(300);
     }
 }

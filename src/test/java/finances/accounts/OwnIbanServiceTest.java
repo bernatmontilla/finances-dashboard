@@ -186,7 +186,7 @@ class OwnIbanServiceTest {
     }
 
     @Test
-    void aPendingRowAndARowOfTheBookkeepingAccountAreNeverTransfers() {
+    void aPendingRowIsNeverATransferAndARowOfTheBookkeepingAccountIsOneSided() {
         account(7, "Private expenses", "private", "current", null);
         jdbc.sql("update account set source = 'bookkeeping' where id = 7").update();
         tx(1, 1, "2026-03-02", -10000, L, "pending");
@@ -195,7 +195,8 @@ class OwnIbanServiceTest {
         ownIbans.add(L, "Old savings", Scope.PRIVATE);
 
         assertThat(isTransfer(1)).isFalse();
-        assertThat(isTransfer(2)).isFalse();
+        // Changed by issue #296: an expense of the bookkeeping tool paid to an own IBAN is money moved between own accounts (never paired).
+        assertThat(isTransfer(2)).isTrue();
     }
 
     @Test

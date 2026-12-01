@@ -67,7 +67,8 @@ class IncomeController {
             model.addAttribute("invalidMonth", true);
             return refused(response, model, new IncomeException(Reason.MONTH_INVALID), "income");
         }
-        Map<Long, Freshness.Stale> stale = FixedCostViews.staleOfAll(accounts, freshness);
+        // The private-expenses source's own standing is in it (the built-in source "Paid by the business" rests on it, issue #296).
+        Map<Long, Freshness.Stale> stale = BudgetViews.staleOf(accounts, freshness);
         IncomeMonth result = income.month(month);
         model.addAttribute("view", IncomeViews.month(result, income.thisMonth(), accounts.zone(), accounts.today(), stale));
         if (error != null) {
@@ -126,7 +127,11 @@ class IncomeController {
     @PostMapping("/income/{id}/remove")
     String remove(@PathVariable long id, Model model, HttpServletResponse response) {
         found(id);
-        income.remove(id);
+        try {
+            income.remove(id);
+        } catch (IncomeException e) {
+            return monthPage(null, model, response, e); // the built-in source while expenses are stored (issue #296)
+        }
         return "redirect:/income";
     }
 

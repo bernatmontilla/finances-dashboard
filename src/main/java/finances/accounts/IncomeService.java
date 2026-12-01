@@ -37,8 +37,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class IncomeService {
 
+    /** The name of the built-in source of the private expenses the business paid (issue #296); the migration V30 inserts the same text. */
+    public static final String BUSINESS_PAID_NAME = "Paid by the business";
+    private static final String BUSINESS_PAID = "business_paid";
+
     private static final String COLUMNS = """
-            id, name, kind, amount_cents, currency, rhythm, first_due, ended_on, counterparty_name, counterparty_iban, created_at, changed_at""";
+            id, name, kind, amount_cents, currency, rhythm, first_due, ended_on, counterparty_name, counterparty_iban, created_at, changed_at, builtin""";
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -135,6 +139,13 @@ public class IncomeService {
                         bySource.computeIfAbsent(result.sourceId(), id -> new ArrayList<>()).add(received);
                     }
                 });
+        sources.stream().filter(IncomeSource::builtIn).findFirst().ifPresent(source -> {
+            List<IncomeMonth.Received> paid = paidByTheBusiness(month);
+            if (!paid.isEmpty()) {
+                bySource.put(source.id(), paid);
+                paid.forEach(received -> shownAccounts.add(received.accountId()));
+            }
+        });
         List<IncomeMonth.SourceMonth> rows = new ArrayList<>();
         List<Money> expectedAll = new ArrayList<>();
         List<Money> receivedAll = new ArrayList<>();
@@ -153,6 +164,31 @@ public class IncomeService {
         Money otherTotal = Money.sum(other.stream().map(IncomeMonth.Received::amount).toList());
         return new IncomeMonth(month, rows, other, Money.sum(expectedAll), receivedFromSources, otherTotal,
                 receivedFromSources.plus(otherTotal), basis(shownAccounts));
+    }
+
+    /**
+     * What the business paid for the owner in a month (issue #296): the counted private expenses of the bookkeeping account booked in
+     * {@code month}, each as income of the amount spent (the stored amount negated: a purchase is positive, a refund negative). A
+     * transfer to an own account, a removed expense and a pending row are not in it. Only the booking month counts: the expenses carry no
+     * "meant for" month. {@code SpendingService} still counts the same expenses as spending, and no income query above reads them.
+     */
+    private List<IncomeMonth.Received> paidByTheBusiness(YearMonth month) {
+        List<IncomeMonth.Received> paid = new ArrayList<>();
+        jdbc.sql("""
+                select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,
+                       t.clean_counterparty, t.clean_description
+                from transactions t join account a on a.id = t.account_id
+                where a.source = 'bookkeeping' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+                  and t.booking_date >= ? and t.booking_date <= ?
+                order by t.booking_date, t.id""")
+                .params(month.atDay(1).toString(), month.atEndOfMonth().toString())
+                .query(rs -> {
+                    boolean derived = rs.getString("clean_description") != null;
+                    paid.add(new IncomeMonth.Received(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")),
+                            derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
+                            rs.getString("account_name"), Money.of(Math.negateExact(rs.getLong("amount_cents")), rs.getString("currency")), month, false));
+                });
+        return paid;
     }
 
     /**
@@ -236,6 +272,10 @@ public class IncomeService {
     private Optional<FixedCostBasis> basis(Set<Long> shownAccounts) {
         TreeSet<Long> involved = new TreeSet<>(shownAccounts);
         accounts.list(false).stream().filter(s -> s.account().scope() == Scope.PRIVATE).forEach(s -> involved.add(s.account().id()));
+        // The received figure of the built-in source rests on the private-expenses source too (hard rule 9).
+        if (sources().stream().anyMatch(IncomeSource::builtIn)) {
+            accounts.bookkeepingAccount().ifPresent(account -> involved.add(account.id()));
+        }
         if (involved.isEmpty()) {
             return Optional.empty();
         }
@@ -274,11 +314,26 @@ public class IncomeService {
         return get(key.getKey().longValue());
     }
 
+    /**
+     * Makes sure the built-in source "Paid by the business" exists (issue #296); does nothing when it does. The private-expenses service
+     * calls it when an expense is stored, and the migration V30 adds it for an installation that already holds some.
+     */
+    @Transactional
+    public void ensureBusinessPaidSource() {
+        jdbc.sql("""
+                insert into income_source (name, kind, builtin, created_at)
+                select ?, 'irregular', ?, ? where not exists (select 1 from income_source where builtin = ?)""")
+                .params(BUSINESS_PAID_NAME, BUSINESS_PAID, now(), BUSINESS_PAID).update();
+    }
+
     /** Changes a source. Its kind never changes: remove it and add another. Expected amounts and the owner's choices stay. */
     @Transactional
     public IncomeSource update(long id, String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn,
             String payerName, String payerIban) {
         IncomeSource current = get(id);
+        if (current.builtIn()) {
+            throw new IncomeException(Reason.BUILT_IN);
+        }
         if (kind != current.kind()) {
             throw new IncomeException(Reason.KIND_FIXED);
         }
@@ -291,10 +346,16 @@ public class IncomeService {
         return get(id);
     }
 
-    /** Removes a source with its expected amounts and the choices that named it; its rows are other income, or another source's. */
+    /**
+     * Removes a source with its expected amounts and the choices that named it; its rows are other income, or another source's. The
+     * built-in source is refused while the private-expenses account holds any transaction (issue #296): it would still have to exist.
+     */
     @Transactional
     public void remove(long id) {
-        get(id);
+        IncomeSource source = get(id);
+        if (source.builtIn() && accounts.bookkeepingAccount().map(account -> transactions.storedCount(account.id()) > 0).orElse(false)) {
+            throw new IncomeException(Reason.HAS_EXPENSES);
+        }
         jdbc.sql("delete from income_source where id = ?").param(id).update();
     }
 
@@ -329,6 +390,9 @@ public class IncomeService {
     @Transactional
     public void link(long transactionId, long sourceId, YearMonth month) {
         IncomeSource source = get(sourceId);
+        if (source.builtIn()) {
+            throw new IncomeException(Reason.BUILT_IN);
+        }
         Candidate row = candidate(transactionId);
         if (month == null) {
             throw new IncomeException(Reason.MONTH_INVALID);
@@ -512,6 +576,6 @@ public class IncomeService {
                 noAmount ? null : Money.of(cents, rs.getString("currency")), rhythm == null ? null : Rhythm.parse(rhythm),
                 firstDue == null ? null : LocalDate.parse(firstDue), endedOn == null ? null : LocalDate.parse(endedOn),
                 rs.getString("counterparty_name"), rs.getString("counterparty_iban"), Instant.parse(rs.getString("created_at")),
-                changed == null ? null : Instant.parse(changed));
+                changed == null ? null : Instant.parse(changed), rs.getString("builtin") != null);
     }
 }

@@ -44,6 +44,7 @@
             <span class="muted" th:if="${row.repeating}" th:text="#{income.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
             <span class="muted" th:unless="${row.repeating}" th:text="#{income.irregular}"></span>
             <span class="muted" th:if="${row.hasPayer()}" th:text="#{income.payer(${row.payer})}"></span>
+            <span class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></span>
             <span class="balance">
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
               <span class="muted" th:unless="${row.hasExpected()}" th:text="#{income.expectedNone}"></span>
@@ -69,7 +70,7 @@
                   <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
                 </a>
                 <span class="amount incoming" th:text="${received.amount}"></span>
-                <span class="actions">
+                <span class="actions" th:unless="${row.builtIn}">
                   <form method="post" th:action="@{/income/transactions/{id}/unlink(id=${received.id})}" class="inline">
                     <input type="hidden" name="view" th:value="${view.month}">
                     <button type="submit" class="link" th:text="#{income.unlink}"></button>
@@ -81,7 +82,7 @@
                 </span>
               </li>
             </ul>
-            <span class="actions">
+            <span class="actions" th:unless="${row.builtIn}">
               <a th:href="@{/income/{id}/edit(id=${row.id})}" th:text="#{income.edit}"></a>
             </span>
           </li>
@@ -104,7 +105,7 @@
               <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
             </a>
             <span class="amount incoming" th:text="${received.amount}"></span>
-            <form method="post" th:if="${view.hasSources}" th:action="@{/income/transactions/{id}/link(id=${received.id})}" class="link-form">
+            <form method="post" th:if="${view.hasOptions()}" th:action="@{/income/transactions/{id}/link(id=${received.id})}" class="link-form">
               <input type="hidden" name="view" th:value="${view.month}">
               <label th:for="${'link-source-' + received.id}" th:text="#{income.link.source}"></label>
               <select th:id="${'link-source-' + received.id}" name="source">

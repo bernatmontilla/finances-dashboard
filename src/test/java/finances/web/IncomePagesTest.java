@@ -6,6 +6,7 @@ import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.IncomeService;
 import finances.accounts.Kind;
+import finances.accounts.Removal;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
@@ -93,7 +94,7 @@ class IncomePagesTest {
 
     @BeforeEach
     void emptyDatabase() {
-        for (String table : new String[] {"income_choice", "income_expected", "income_source", "fixed_cost_paid", "fixed_cost", "reservation",
+        for (String table : new String[] {"private_expenses_state", "income_choice", "income_expected", "income_source", "fixed_cost_paid", "fixed_cost", "reservation",
                 "after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account", "bank_consent", "fixed_cost_proposal",
                 "fixed_cost_rejection", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
@@ -322,5 +323,70 @@ class IncomePagesTest {
         String withDelivery = get("/income").body();
         assertThat(withDelivery).contains("<summary>Read from transactions (today)</summary>").contains("only as current as the latest delivery")
                 .contains("Stale");
+    }
+
+    // ----- "Paid by the business", the built-in source of the private expenses (issue #296)
+
+    /** One private expense of the business, stored as the bookkeeping account holds it (spending is negative), booked on the first of this month. */
+    private void businessExpense(long cents, String reference) {
+        long account = accounts.ensureBookkeepingAccount().id();
+        transactions.deliverFromBookkeeping(account, List.of(new DeliveredTransaction(thisMonth().atDay(1), null, -cents, "EUR", "Corner Grocery", null,
+                "Fictional purchase", TransactionStatus.BOOKED, reference, "raw " + reference)), thisMonth().atDay(1), Removal.GUARDED);
+        income.ensureBusinessPaidSource();
+    }
+
+    private void appliedAsOf(java.time.Instant moment) {
+        jdbc.sql("insert into private_expenses_state (id, applied_as_of) values (1, ?) on conflict (id) do update set applied_as_of = excluded.applied_as_of")
+                .param(moment.toString()).update();
+    }
+
+    @Test
+    void theBuiltInSourceShowsWhatTheBusinessPaidWithItsNoteNoEditLinkAndIsNotOfferedAsALinkTarget() throws Exception {
+        long account = account();
+        assertThat(post("/income", source("Monthly subsidy", "repeating", "1.000,00", "monthly", thisMonth().atDay(1).toString())).statusCode()).isEqualTo(302);
+        pay(account, thisMonth().atDay(1), 2500, "Example Client BV", CLIENT_IBAN, "REF-1");
+        businessExpense(1234, "exp-1");
+        long paid = idOf("Paid by the business");
+        long subsidy = idOf("Monthly subsidy");
+
+        String page = get("/income").body();
+
+        assertThat(page).contains("id=\"income-source-" + paid + "\"").contains("Paid by the business").contains("received €12.34")
+                .contains("Private expenses the business paid for you");
+        assertThat(page).doesNotContain("/income/" + paid + "/edit").contains("/income/" + subsidy + "/edit");
+        assertThat(page).doesNotContain("<option value=\"" + paid + "\"").contains("<option value=\"" + subsidy + "\"");
+        assertThat(page).as("an expense has no unlink or decide action").doesNotContain("/unlink").contains("action=\"/income/transactions/");
+        assertThat(get("/income/" + paid + "/edit").statusCode()).isEqualTo(200);
+        HttpResponse<String> edited = post("/income/" + paid, source("Another name", "irregular", "", "", ""));
+        assertThat(edited.statusCode()).isEqualTo(400);
+        assertThat(edited.body()).contains("kept by the dashboard");
+        assertThat(idOf("Paid by the business")).isEqualTo(paid);
+    }
+
+    @Test
+    void removingTheBuiltInSourceWhileExpensesAreStoredShowsThePageAgainWithStatus400AndKeepsIt() throws Exception {
+        account();
+        businessExpense(1234, "exp-1");
+        long paid = idOf("Paid by the business");
+        income.setExpected(paid, thisMonth(), Money.parse("200.00"));
+
+        HttpResponse<String> refused = post("/income/" + paid + "/remove", Map.of());
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("cannot be removed while private expenses are stored").contains("Paid by the business").contains("received €12.34");
+        assertThat(idOf("Paid by the business")).isEqualTo(paid);
+        assertThat(income.expectedOf(paid, thisMonth())).isPresent();
+    }
+
+    @Test
+    void whenThePrivateExpensesSourceIsStaleTheIncomePageMarksTheFiguresStale() throws Exception {
+        account();
+        businessExpense(1234, "exp-1");
+        appliedAsOf(java.time.Instant.now(clock));
+        assertThat(get("/income").body()).as("fresh").doesNotContain("Stale");
+
+        appliedAsOf(java.time.Instant.now(clock).minus(java.time.Duration.ofDays(400)));
+
+        assertThat(get("/income").body()).as("old").contains("Stale");
     }
 }

@@ -962,6 +962,36 @@ class BackupServiceTest {
         assertThat(restored.count("debt_terms")).isEqualTo(1);
     }
 
+    /**
+     * A backup made before the built-in income source (database version 29, issue #296) still restores and is migrated to the newest
+     * version; the source is added only when the backup holds private expenses.
+     */
+    @Test
+    void aBackupAtDatabaseVersion29RestoresAndGetsTheBuiltInIncomeSourceOnlyWithExpenses() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "29");
+        old.fill();
+        old.jdbc.sql("insert into account (name, scope, kind, source, created_at) values ('Private expenses (bookkeeping)', 'private', 'current', "
+                + "'bookkeeping', '2026-06-01T10:00:00Z')").update();
+        old.jdbc.sql("insert into transactions (account_id, booking_date, amount_cents, status, source, reference, fingerprint, occurrence, raw, "
+                + "first_seen_at, last_seen_at) values ((select id from account where source = 'bookkeeping'), '2026-06-02', -1234, 'booked', "
+                + "'bookkeeping', 'exp-1', 'f-exp-1', 1, 'raw', '2026-06-02T10:00:00Z', '2026-06-02T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("v29.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("29");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.jdbc.sql("select name from income_source where builtin = 'business_paid'").query(String.class).list())
+                .containsExactly("Paid by the business");
+        assertThat(restored.count("account")).isEqualTo(5);
+    }
+
     @Test
     void debtKindsAndTermsSurviveABackupAndRestoreOfTheSameData() throws Exception {
         Path folder = folder("data");

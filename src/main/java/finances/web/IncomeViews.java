@@ -35,7 +35,7 @@ final class IncomeViews {
      * {@code above}, {@code below} or {@code even}.
      */
     record SourceRow(long id, String name, boolean repeating, String amount, String rhythmKey, String payer, String expected,
-            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows) {
+            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows, boolean builtIn) {
 
         public boolean hasExpected() {
             return expected != null;
@@ -78,6 +78,11 @@ final class IncomeViews {
             return !other.isEmpty();
         }
 
+        /** Whether any source can be picked in the link form: the built-in source (issue #296) takes no link. */
+        public boolean hasOptions() {
+            return !options.isEmpty();
+        }
+
         public boolean hasBasis() {
             return basis != null;
         }
@@ -89,7 +94,8 @@ final class IncomeViews {
 
     static MonthView month(IncomeMonth income, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         List<SourceRow> sources = income.sources().stream().map(IncomeViews::sourceRow).toList();
-        List<SourceOption> options = income.sources().stream().map(s -> new SourceOption(s.source().id(), s.source().name())).toList();
+        List<SourceOption> options = income.sources().stream().filter(s -> !s.source().builtIn())
+                .map(s -> new SourceOption(s.source().id(), s.source().name())).toList();
         return new MonthView(income.month().toString(), income.month().minusMonths(1).toString(), income.month().plusMonths(1).toString(),
                 current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(), options,
                 new Totals(income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),
@@ -105,7 +111,7 @@ final class IncomeViews {
                 source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
                 month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
                 month.received().format(), month.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
-                month.rows().stream().map(IncomeViews::received).toList());
+                month.rows().stream().map(IncomeViews::received).toList(), source.builtIn());
     }
 
     private static ReceivedRow received(IncomeMonth.Received received) {

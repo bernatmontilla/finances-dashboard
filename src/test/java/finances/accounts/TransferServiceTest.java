@@ -696,4 +696,112 @@ class TransferServiceTest {
         assertThat(everything).doesNotContain(S, P, SHOP, "1234", "777", "Savings", "Everyday");
         assertThat(log.list).as("the log was captured").isNotEmpty();
     }
+
+    // ----- the private expenses of the bookkeeping tool (issue #296)
+
+    private static final String LISTED_BUSINESS = "NL00XMPL0000000008";
+
+    private void bookkeepingAccount() {
+        account(5, "Cash book", "private", "current", null);
+        jdbc.sql("update account set source = 'bookkeeping' where id = 5").update();
+    }
+
+    private void listed(String iban, String scope) {
+        jdbc.sql("insert into own_iban (iban, name, scope, created_at) values (?, 'Listed account', ?, '2026-06-01T10:00:00Z')").params(iban, scope).update();
+    }
+
+    @Test
+    void anExpenseOfTheBookkeepingToolToAnOwnIbanIsAOneSidedTransferWhateverTheSignAndTheScope() {
+        bookkeepingAccount();
+        listed(LISTED_BUSINESS, "business");
+        jdbc.sql("update account set archived = 1 where id = 4").update();
+        tx(1, 5, "2026-03-10", -10000, P);              // to a private account
+        tx(2, 5, "2026-03-10", -5000, S);               // to another private account
+        tx(3, 5, "2026-03-10", -2500, B);               // to a business account
+        tx(4, 5, "2026-03-10", 700, B);                 // a refund from a business account
+        tx(5, 5, "2026-03-10", -4000, LISTED_BUSINESS); // to an entry of the list of own IBANs
+        tx(6, 5, "2026-03-10", -100, L);                // to an archived account
+        tx(7, 5, "2026-03-10", -1234, SHOP);            // a purchase
+        tx(8, 5, "2026-03-10", -1234, null);            // no IBAN: a purchase
+        tx(9, 5, "2026-03-10", 0, P);                   // nothing moved
+
+        transfers.recognise();
+
+        for (int id : new int[] {1, 2, 3, 4, 5, 6}) {
+            assertThat(isTransfer(id)).as("row %d", id).isTrue();
+            assertThat(with(id)).as("row %d has no pair", id).isNull();
+        }
+        for (int id : new int[] {7, 8, 9}) {
+            assertThat(isTransfer(id)).as("row %d", id).isFalse();
+        }
+        assertThat(transfers.transfer(1).kind()).isEqualTo(Transfer.Kind.OWN_ACCOUNT);
+        assertThat(transfers.transfer(5).kind()).isEqualTo(Transfer.Kind.OWN_IBAN);
+        assertThat(transfers.transfer(7)).isNull();
+    }
+
+    @Test
+    void anExpenseIsNeverPairedWithAnIncomingBankRowAndNeverOfferedAsACandidateOrAProposal() {
+        bookkeepingAccount();
+        tx(1, 5, "2026-03-10", -10000, P);
+        tx(2, 1, "2026-03-10", 10000, null);   // a private incoming row of the same amount, without any IBAN: income
+        tx(3, 5, "2026-03-10", -7000, null);   // an expense with no IBAN ...
+        tx(4, 2, "2026-03-10", 7000, null);    // ... and an incoming row on another account
+        tx(5, 2, "2026-03-10", -8000, null);
+        tx(6, 5, "2026-03-10", 8000, P);       // a refund that names an own account
+
+        transfers.recognise();
+
+        assertThat(isTransfer(1)).isTrue();
+        assertThat(with(1)).isNull();
+        assertThat(isTransfer(2)).isFalse();
+        assertThat(isTransfer(3)).isFalse();
+        assertThat(isTransfer(4)).isFalse();
+        assertThat(isTransfer(5)).isFalse();
+        assertThat(isTransfer(6)).isTrue();
+        assertThat(with(6)).isNull();
+        for (int id : new int[] {1, 2, 3, 4, 5, 6}) {
+            assertThat(transfers.candidates(id).stream().map(TransferCandidate::id)).as("candidates of %d", id).doesNotContain(1L, 3L, 6L);
+        }
+        assertThat(transfers.candidates(1)).isEmpty();
+        assertThat(transfers.proposals()).as("neither side of a bookkeeping row is proposed").isEmpty();
+    }
+
+    @Test
+    void theHandActionsStayRefusedOnAnExpenseOfTheBookkeepingTool() {
+        bookkeepingAccount();
+        tx(1, 5, "2026-03-10", -10000, P);
+        tx(2, 1, "2026-03-10", 10000, null);
+        transfers.recognise();
+
+        assertNothingStoredBy(() -> transfers.markTransfer(1), TransferException.Reason.BOOKKEEPING);
+        assertNothingStoredBy(() -> transfers.markNotTransfer(1), TransferException.Reason.BOOKKEEPING);
+        assertNothingStoredBy(() -> transfers.undoChoice(1), TransferException.Reason.BOOKKEEPING);
+        assertNothingStoredBy(() -> transfers.pairByHand(2, 1), TransferException.Reason.BOOKKEEPING);
+        assertThat(isTransfer(1)).isTrue();
+    }
+
+    @Test
+    void recognitionFollowsTheOwnIbansAndTheAccountsAndBackAgain() {
+        bookkeepingAccount();
+        tx(1, 5, "2026-03-10", -10000, "NL00XMPL0000000009");
+        transfers.recognise();
+        assertThat(isTransfer(1)).isFalse();
+
+        listed("NL00XMPL0000000009", "private");
+        assertThat(transfers.recognise()).isEqualTo(1);
+        assertThat(isTransfer(1)).isTrue();
+
+        jdbc.sql("delete from own_iban").update();
+        assertThat(transfers.recognise()).isEqualTo(1);
+        assertThat(isTransfer(1)).isFalse();
+
+        account(6, "New account", "private", "current", "NL00XMPL0000000009");
+        transfers.recogniseAfterChange();
+        assertThat(isTransfer(1)).isTrue();
+
+        jdbc.sql("update account set iban = 'NL00XMPL0000000010' where id = 6").update();
+        transfers.recogniseAfterChange();
+        assertThat(isTransfer(1)).isFalse();
+        assertThat(transfers.recognise()).as("nothing more to change").isZero();
+    }
 }

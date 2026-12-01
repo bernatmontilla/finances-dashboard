@@ -262,6 +262,35 @@ class RunwayServiceTest {
     }
 
     @Test
+    void anAccountThatStartsLateMakesTheAverageIncompleteAndSaysSo() {
+        balance(savings, "10000.00", "2027-03-09");
+        deliver(savings, "2026-03-02", 100, "Sam Voorbeeld", null); // history reaches back to March 2026
+        Account second = h.accounts.addManual("Sample Savings Bank second", Scope.PRIVATE, Kind.CURRENT, null);
+        for (int back = 1; back <= 3; back++) { // spending is only delivered for the last three months
+            deliver(second, YearMonth.of(2027, 3).minusMonths(back).atDay(15).toString(), -100_000, "Example Landlord", null);
+        }
+        RunwayService.Estimate estimate = runway.estimate();
+        assertThat(estimate.savings().months()).isEqualTo(12);
+        assertThat(estimate.gaps()).extracting(gap -> gap.why().name() + " " + gap.accountName()).contains("STARTS_LATE Sample Savings Bank second");
+    }
+
+    @Test
+    void withoutAGapTheAverageIsNotMarkedIncomplete() {
+        balance(savings, "10000.00", "2027-03-09");
+        spendEveryMonth(100_000, 12);
+        deliver(everyday, "2027-03-09", -100, "Example Landlord", null);
+        assertThat(runway.estimate().gaps()).isEmpty();
+    }
+
+    @Test
+    void theOverviewVariantLeavesOutTheHistory() {
+        balance(savings, "10000.00", "2027-03-09");
+        spendEveryMonth(100_000, 12);
+        assertThat(runway.estimate(false).history()).isEmpty();
+        assertThat(runway.estimate(false).savings().monthsText()).isEqualTo(runway.estimate().savings().monthsText());
+    }
+
+    @Test
     void withoutASavingsAccountThereIsNoRunway() {
         h.accounts.archive(savings.id());
         investment("Sample Savings Bank investments", "5000.00");

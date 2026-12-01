@@ -57,7 +57,8 @@
             <span class="row-detail"><th:block th:replace="~{fragments :: stale(${row.stale})}"></th:block></span>
           </li>
         </ul>
-        <p class="muted" th:text="#{runway.goals(${page.assigned})}"></p>
+        <p class="muted" th:if="${page.hasAssigned()}" th:text="#{runway.goals(${page.assigned})}"></p>
+        <p class="muted" th:unless="${page.hasAssigned()}" th:text="#{runway.goals.tooLarge}"></p>
         <p class="muted" th:if="${page.hasAssignedInvestments()}" th:text="#{runway.goals.investments(${page.assignedInvestments})}"></p>
       </section>
 
@@ -73,7 +74,7 @@
             </span>
             <span class="row-detail">
               <strong th:if="${row.figure.shown()}" th:text="#{runway.months(${row.figure.months})}"></strong>
-              <span th:unless="${row.figure.shown()}" th:text="#{${row.figure.shortKey}}"></span>
+              <span th:unless="${row.figure.shown() or !row.hasSavings()}" th:text="#{${row.figure.shortKey}}"></span>
               <span class="muted" th:if="${row.hasAverage()}" th:text="#{runway.input.average(${row.average}, ${row.averageMonths})}"></span>
             </span>
           </li>

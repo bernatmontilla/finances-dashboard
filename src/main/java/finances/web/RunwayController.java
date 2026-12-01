@@ -27,7 +27,8 @@ class RunwayController {
     @GetMapping("/runway")
     String runway(Model model) {
         RunwayService.Estimate estimate = runway.estimate();
-        model.addAttribute("page", RunwayViews.page(estimate, RunwayViews.basis(estimate, accounts, freshness), accounts.today()));
+        model.addAttribute("page", RunwayViews.page(estimate, RunwayViews.basis(estimate, accounts, freshness), accounts.today(),
+                accounts.zone()));
         return "runway";
     }
 }

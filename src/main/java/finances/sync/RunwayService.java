@@ -77,12 +77,14 @@ public class RunwayService {
      * Everything the runway page and the overview line show. {@code savings} and {@code withInvestments} are the two figures;
      * {@code savingsCents} and {@code investmentsCents} are the inputs (empty when a counted account has no balance, and the names of those
      * accounts are in {@code unknownSavings} and {@code unknownInvestments}). {@code assignedToGoals} is what open goals hold on the savings
-     * accounts: it is shown, never subtracted. {@code basis} is what the spending rests on, as on the budgets page.
+     * accounts (null when the sum does not fit): it is shown, never subtracted. {@code basis} is what the spending rests on, as on the budgets
+     * page. {@code gaps} are the reasons the months of the average may be incomplete (an account whose first transaction is after the start of
+     * the averaged months, or whose latest delivery is before the end of the last one): the average may then be too low and runway too high.
      */
     public record Estimate(YearMonth thisMonth, LocalDate today, boolean hasSavings, boolean hasInvestments, Runway.Result savings,
             Runway.Result withInvestments, OptionalLong savingsCents, OptionalLong investmentsCents, List<String> unknownSavings,
             List<String> unknownInvestments, Money assignedToGoals, Money assignedToInvestmentGoals, List<Line> lines, List<HistoryRow> history,
-            Optional<FixedCostBasis> basis) {
+            Optional<FixedCostBasis> basis, List<MonthlyReview.Gap> gaps) {
 
         /** The accounts of the savings figure. */
         public List<Line> savingsLines() {
@@ -111,6 +113,11 @@ public class RunwayService {
     }
 
     public Estimate estimate() {
+        return estimate(true);
+    }
+
+    /** The same; {@code withHistory} false leaves out the twelve month-ends, which the overview line does not show. */
+    public Estimate estimate(boolean withHistory) {
         LocalDate today = accounts.today();
         YearMonth thisMonth = reviews.thisMonth();
         List<AccountSummary> active = accounts.list(false);
@@ -131,7 +138,7 @@ public class RunwayService {
         Optional<FixedCostBasis> basis = budgets.basis();
         if (!hasSavings) {
             return new Estimate(thisMonth, today, false, !investmentLines.isEmpty(), Runway.tooLarge(0), Runway.tooLarge(0), OptionalLong.empty(),
-                    OptionalLong.empty(), List.of(), List.of(), Money.eur(0), Money.eur(0), lines, List.of(), basis);
+                    OptionalLong.empty(), List.of(), List.of(), Money.eur(0), Money.eur(0), lines, List.of(), basis, List.of());
         }
         Optional<YearMonth> historyStart = reviews.historyStart();
         int n = MonthlyReview.averageMonths(thisMonth, historyStart);
@@ -160,9 +167,22 @@ public class RunwayService {
         if (savingsOverflow || investmentsOverflow || (savingsCents.isPresent() && investmentsCents.isPresent() && both.isEmpty())) {
             bothResult = Runway.tooLarge(n);
         }
+        List<MonthlyReview.Gap> gaps = n == 0 ? List.of() : gaps(thisMonth, n, basis);
         return new Estimate(thisMonth, today, true, !investmentLines.isEmpty(), savingsResult, bothResult, savingsCents, investmentsCents,
                 unknownSavings, unknownInvestments, assigned(savingsLines), assigned(investmentLines), lines,
-                overflow ? List.of() : history(savingsLines, totals, thisMonth, historyStart), basis);
+                overflow || !withHistory ? List.of() : history(savingsLines, totals, thisMonth, historyStart), basis, gaps);
+    }
+
+    /**
+     * Why the months of the average may be incomplete. The stale accounts are shown with their own reasons, so only the other two reasons
+     * of {@link MonthlyReview#gaps} are asked for; and the first month of the history is allowed to be partial (history starts on the day of
+     * the first row), so an account counts as starting late only when whole months of the average come before its first transaction.
+     */
+    private List<MonthlyReview.Gap> gaps(YearMonth thisMonth, int n, Optional<FixedCostBasis> basis) {
+        YearMonth first = thisMonth.minusMonths(n);
+        LocalDate wholeMonthsFrom = first.plusMonths(1).atDay(1);
+        return MonthlyReview.gaps(first, thisMonth.minusMonths(1), reviews.accountFacts(basis, Map.of()), accounts.zone()).stream()
+                .filter(gap -> gap.why() != MonthlyReview.Why.STARTS_LATE || !gap.firstBooked().orElseThrow().isBefore(wholeMonthsFrom)).toList();
     }
 
     private static List<String> unknown(List<Line> lines) {
@@ -193,16 +213,19 @@ public class RunwayService {
         }
     }
 
-    /** What the open goals of these accounts hold (a figure shown beside runway, never taken from it). */
+    /** What the open goals of these accounts hold (a figure shown beside runway, never taken from it); null when the sum does not fit. */
     private Money assigned(List<Line> lines) {
         long total = 0;
         try {
             for (Line line : lines) {
                 AccountGoals goalsOfAccount = goals.ofAccount(line.account());
+                if (goalsOfAccount.assigned().cents() == Long.MAX_VALUE) { // the goal service's mark for a sum that did not fit
+                    return null;
+                }
                 total = Math.addExact(total, goalsOfAccount.assigned().cents());
             }
         } catch (ArithmeticException e) {
-            total = Long.MAX_VALUE;
+            return null;
         }
         return Money.eur(total);
     }

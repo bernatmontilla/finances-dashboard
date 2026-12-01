@@ -294,6 +294,15 @@
       </div>
     </details>
     <th:block th:if="${page.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${page.basis})}"></div></th:block>
+    <div th:if="${page.hasGaps()}" class="runway-gaps">
+      <p th:text="#{runway.gap.intro}"></p>
+      <ul>
+        <li th:each="gap : ${page.gaps}">
+          <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+          <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+        </li>
+      </ul>
+    </div>
   </div>
 
   <!-- An open reservation (issue #20): its name, due date and what is reserved so far; the overdue flag is a word, not a colour. -->

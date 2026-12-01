@@ -44,18 +44,27 @@ A figure is stale when a counted account is stale (`FreshnessService.standing`),
 the age shown is the oldest counted balance, and the spending basis's oldest delivery comes with the `budgetBasis` fragment. The overview line
 carries the same stale mark and the same age fragment (`fragments :: runwayAge`).
 
+## When the average may be too low (found in review)
+
+History starts at the first booked row of any private account, and a month without rows counts as no spending. If another account of the
+spending basis only began later, whole months it was not connected for would count as zero and runway would read too high with no mark. The page
+and the overview line therefore list, with the account, the reasons of `MonthlyReview.gaps` that apply to the averaged months: an account whose
+first transaction is after the first averaged month (the first month itself may be partial, because history starts on the day of the first row),
+and one whose latest delivery is before the end of the last averaged month. Stale accounts are listed with their own reasons already. Nothing is
+hidden: the figure stays, with the warning that it may be too high.
+
 ## How it moved
 
 A list of the last twelve month-ends (a table would scroll sideways at 360 px; the chart is #294). Savings at the end of a month: each
 savings account in use now, carried as `BalanceSeries` carries it on the chart (a balance counts for as long as it would count as fresh). A day
 without a value for any account makes the row "not known", never zero. The average of a row is over the full months up to and including that
 month, at most twelve. Only accounts that are active now count; re-deciding the set of accounts of a past month would need data the app does
-not keep. The history does not show the investments variant.
+not keep. The history does not show the investments variant. The overview line does not need it, so `estimate(false)` leaves it out and the overview does not run those queries.
 
 ## The overview
 
 One line outside `#headlines` (`id="runway-line"`), only when an active private savings account exists. It links to `/runway` and carries the
-same age and stale mark. There is no navigation entry: the page is reached from the overview and, later, from the wealth page (#293).
+same age and stale mark. There is no navigation entry (so the nav fragment only gains the `runwayAge` block next to it in `fragments.html`): the page is reached from the overview and, later, from the wealth page (#293).
 
 ## Left out
 

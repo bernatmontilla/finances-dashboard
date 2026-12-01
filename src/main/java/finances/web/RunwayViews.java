@@ -3,10 +3,12 @@ package finances.web;
 import finances.accounts.AccountService;
 import finances.accounts.BalanceEntry;
 import finances.money.Money;
+import finances.money.MonthlyReview;
 import finances.money.Runway;
 import finances.sync.FreshnessService;
 import finances.sync.RunwayService;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -64,7 +66,15 @@ final class RunwayViews {
     record Page(boolean hasSavings, boolean hasInvestments, Figure savings, Figure withInvestments, String savingsAmount,
             String investmentsAmount, String average, int averageMonths, String assigned, String assignedInvestments,
             List<AccountRow> accounts, AccountViews.BalanceView oldest, List<AccountRow> staleRows, IncomeViews.Basis basis,
-            List<HistoryRow> history) {
+            List<HistoryRow> history, List<MonthlyReviewViews.GapView> gaps) {
+
+        public boolean hasAssigned() {
+            return assigned != null;
+        }
+
+        public boolean hasGaps() {
+            return !gaps.isEmpty();
+        }
 
         public boolean hasAverage() {
             return average != null;
@@ -99,7 +109,7 @@ final class RunwayViews {
         }
     }
 
-    static Page page(RunwayService.Estimate estimate, IncomeViews.Basis basis, LocalDate today) {
+    static Page page(RunwayService.Estimate estimate, IncomeViews.Basis basis, LocalDate today, ZoneId zone) {
         boolean basisStale = basis != null && basis.stale() != null;
         List<String> unknownBoth = new ArrayList<>(estimate.unknownSavings());
         unknownBoth.addAll(estimate.unknownInvestments());
@@ -108,13 +118,14 @@ final class RunwayViews {
         List<AccountRow> rows = estimate.lines().stream().map(line -> row(line, today)).toList();
         Optional<LocalDate> oldest = RunwayService.Estimate.oldest(estimate.lines());
         List<AccountRow> staleRows = rows.stream().filter(row -> row.stale() != null).toList();
-        boolean goalsOnInvestments = estimate.hasInvestments() && !estimate.assignedToInvestmentGoals().isZero();
+        boolean goalsOnInvestments = estimate.hasInvestments() && (estimate.assignedToInvestmentGoals() == null || !estimate.assignedToInvestmentGoals().isZero());
         return new Page(estimate.hasSavings(), estimate.hasInvestments(), savings, both, amount(estimate.savingsCents()),
                 amount(estimate.investmentsCents()), averageText(estimate),
-                estimate.savings().months(), estimate.assignedToGoals().format(),
-                goalsOnInvestments ? estimate.assignedToInvestmentGoals().format() : null, rows,
+                estimate.savings().months(), assignedText(estimate.assignedToGoals()),
+                goalsOnInvestments ? assignedText(estimate.assignedToInvestmentGoals()) : null, rows,
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows, basis,
-                estimate.history().stream().map(RunwayViews::historyRow).toList());
+                estimate.history().stream().map(RunwayViews::historyRow).toList(),
+                estimate.gaps().stream().map(gap -> gap(gap, zone)).toList());
     }
 
     /** The average spending, shown whenever there is one to show (also while a balance is unknown), also when it is zero or below. */
@@ -122,6 +133,23 @@ final class RunwayViews {
         Runway.Result result = estimate.savings();
         boolean known = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE;
         return known ? Money.eur(result.averageCents()).format() : null;
+    }
+
+    /** Why the months of the average may be incomplete, in the words of the average (several months), not of one month. */
+    private static MonthlyReviewViews.GapView gap(MonthlyReview.Gap gap, ZoneId zone) {
+        return switch (gap.why()) {
+            case STALE -> new MonthlyReviewViews.GapView("runway.gap.stale", gap.accountName(), null, null);
+            case DELIVERED_BEFORE_END -> gap.delivered().isPresent()
+                    ? new MonthlyReviewViews.GapView("runway.gap.deliveredBefore", gap.accountName(),
+                            LocalDate.ofInstant(gap.delivered().get(), zone).toString(), null)
+                    : new MonthlyReviewViews.GapView("runway.gap.neverDelivered", gap.accountName(), null, null);
+            case STARTS_LATE -> new MonthlyReviewViews.GapView("runway.gap.startsLate", gap.accountName(), gap.firstBooked().orElseThrow().toString(),
+                    null);
+        };
+    }
+
+    private static String assignedText(Money assigned) {
+        return assigned == null ? null : assigned.format();
     }
 
     private static String amount(OptionalLong cents) {

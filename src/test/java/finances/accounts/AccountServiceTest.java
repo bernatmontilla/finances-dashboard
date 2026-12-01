@@ -76,12 +76,33 @@ class AccountServiceTest {
         accounts.addBankBalance(current.id(), Money.eur(400), TODAY, "CLBD", at, AsOfBasis.FETCHED);
         accounts.addBankBalance(current.id(), Money.eur(500), TODAY, "CLBD", at, AsOfBasis.FETCHED);
         BankBalanceInfo newestBefore = accounts.latestBankBalance(current.id()).orElseThrow();
+        jdbc.sql("update account set source = 'bank' where id = ?").param(current.id()).update(); // a bank feeds it now
 
         assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isEqualTo(2);
 
         assertThat(accounts.history(current.id())).extracting(e -> e.amount().cents()).containsExactly(500L, 400L, 999L, 300L);
         assertThat(accounts.latestBankBalance(current.id())).contains(newestBefore);
         assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+    }
+
+    @Test
+    void thinningNeverTakesABalanceTheOwnerCorrectedOrOneOfAnAccountNoBankFeeds() {
+        Account detached = accounts.addManual("Was linked", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        Instant at = Instant.parse("2026-06-07T08:00:00Z");
+        LocalDate old = TODAY.minusDays(9);
+        accounts.addBankBalance(detached.id(), Money.eur(100), old, "CLBD", at, AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(detached.id(), Money.eur(200), old, "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+
+        // No bank feeds it (it is manual): nothing of it is thinned.
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+
+        // The owner corrects the older of the two; the account is later fed by a bank again: the correction is theirs and stays.
+        long lower = accounts.history(detached.id()).getLast().id();
+        accounts.correctBalance(detached.id(), lower, Money.eur(150), old);
+        jdbc.sql("update account set source = 'bank' where id = ?").param(detached.id()).update();
+
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+        assertThat(accounts.history(detached.id())).extracting(e -> e.amount().cents()).containsExactlyInAnyOrder(150L, 200L);
     }
 
     @Test

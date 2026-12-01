@@ -30,7 +30,7 @@ other host (decision 121). A debt chart draws the amount owed, stored positive (
 One balance per account per day is kept for good (about 365 small rows per account per year). A bank may be fetched several times a day
 (each fetch stores a row); `AccountService.thinBankBalances` deletes, for days before the last seven (`BankSyncService.FULL_DETAIL_DAYS`),
 all but the last bank row of a day, at the end of `syncAll` while the lock is held (not when the run is busy or the client is not
-configured). Only rows a bank reported (`as_of_basis is not null`) can go; what the owner typed or a CSV import stored never does (hard
+configured). Only rows a bank reported (`as_of_basis is not null`) of an account a bank feeds now can go; what the owner typed, corrected (a correction clears the bank basis) or a CSV import stored never does (hard
 rule 10). A failure in the thinning is logged as a fixed line and never fails the sync. No migration: one row per day does not need one.
 
 ## Tests changed

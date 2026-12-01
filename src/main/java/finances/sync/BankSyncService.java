@@ -59,9 +59,9 @@ import tools.jackson.databind.JsonNode;
 public class BankSyncService {
 
     private static final Logger LOG = LoggerFactory.getLogger(BankSyncService.class);
-    /** A run of the link flow waits this long for a run that is going on: the full history is only there for about an hour. */
     /** Bank balances of the last days are all kept; older ones are thinned to one per day. */
     static final int FULL_DETAIL_DAYS = 7;
+    /** A run of the link flow waits this long for a run that is going on: the full history is only there for about an hour. */
     static final Duration LINK_WAIT = Duration.ofMinutes(2);
     private static final int MAX_PAGES = 200;
     /** Headers that mark a fetch as the user's own whenever they are available, besides those the bank lists. */

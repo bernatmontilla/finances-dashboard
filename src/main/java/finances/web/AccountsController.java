@@ -236,6 +236,7 @@ class AccountsController {
             var days = accounts.dailyHistory(account.id()).stream()
                     .map(e -> new BalanceSeries.DayValue(e.date(), e.amount().cents()))
                     .toList();
+            model.addAttribute("chartNotEnough", days.size() < 2);
             model.addAttribute("chart", days.size() < 2 ? null
                     : LineChart.of(BalanceSeries.of(days, today, freshness.limitDays(account)), account.kind() == Kind.DEBT).orElse(null));
         }

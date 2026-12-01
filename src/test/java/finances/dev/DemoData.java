@@ -120,8 +120,8 @@ public final class DemoData {
         accounts.addBalance(company.id(), Money.eur(1_234_567), today.minusDays(2));
         accounts.addBalance(loan.id(), Money.eur(1_500_000), today.minusDays(10));
         accounts.addBalance(investments.id(), Money.eur(4_321_000), today.minusDays(5));
-        history(current, today.minusDays(1), 10, 73, 245_067, 12_500, 150_000);
-        history(company, today.minusDays(2), 10, 73, 1_234_567, 40_000, 300_000);
+        history(current, today.minusDays(1), 10, 73, 245_067, 2_500, 150_000);
+        history(company, today.minusDays(2), 10, 73, 1_234_567, 10_000, 300_000);
         history(saving, today.minusDays(100), 30, 24, 1_250_000, 30_000, 0);
         history(investments, today.minusDays(5), 30, 24, 4_321_000, 60_000, 90_000);
         history(loan, today.minusDays(10), 30, 24, 1_500_000, -50_000, 0);

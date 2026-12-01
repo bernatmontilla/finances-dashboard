@@ -601,6 +601,15 @@ class BankSyncTest {
         assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '" + today.minusDays(6) + "'", account))
                 .isEqualTo(2);
         assertThat(h.accounts.history(account)).extracting(e -> e.amount().cents()).contains(1_111L, 300L);
+
+        // The newest bank balance is untouched, and a second run has nothing more to thin.
+        BankBalanceInfo newest = h.accounts.latestBankBalance(account).orElseThrow();
+        int rows = h.count("select count(*) from balance where account_id = ?", account);
+        nextDay();
+        assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of()).state()).isEqualTo(SyncSummary.State.DONE);
+        assertThat(h.accounts.latestBankBalance(account).orElseThrow().amount()).isEqualTo(newest.amount());
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date < '2026-11-20'", account)).isEqualTo(2);
+        assertThat(h.count("select count(*) from balance where account_id = ?", account)).isGreaterThanOrEqualTo(rows);
     }
 
     @Test

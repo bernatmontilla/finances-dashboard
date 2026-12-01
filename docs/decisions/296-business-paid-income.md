@@ -22,4 +22,4 @@ The private-expenses source gained the optional `counterparty_iban` (contract ve
 
 ## Tests
 
-The classes the issue names, plus two new ones: `BusinessPaidIncomeTest` (monthly and yearly review, removed expense, headline and balances unchanged; one fixture of its own, because `MonthlyReviewServiceTest` and `YearlyReviewServiceTest` build one shared year that tests only read) and `MigrationV30Test`. No existing assertion was changed; `NewestMigration` moves the pinned version by itself.
+The classes the issue names, plus two new ones: `BusinessPaidIncomeTest` (monthly and yearly review, removed expense, headline and balances unchanged; one fixture of its own, because `MonthlyReviewServiceTest` and `YearlyReviewServiceTest` build one shared year that tests only read) and `MigrationV30Test`. One existing assertion was changed because the spec changes that behaviour: `OwnIbanServiceTest.aPendingRowAndARowOfTheBookkeepingAccountAreNeverTransfers` (renamed) now expects a bookkeeping row that names an own-IBAN entry to be a one-sided transfer. `NewestMigration` moves the pinned version by itself.

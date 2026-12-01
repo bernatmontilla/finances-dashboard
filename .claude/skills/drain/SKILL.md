@@ -25,9 +25,9 @@ labeled `local`; `/drain 12 15` takes those issues whatever their labels.
      `needs-info` or remove it, drop the worktree, next issue).
    - Start the `worker` subagent, named `worker-N`, with: the issue number, the worktree's
      absolute path, and "you are a subagent". It builds, tests and opens the draft PR.
-   - Then, in one message so they run side by side: `reviewer` on the branch; `risk-checker` on
-     the changed files that match a `risk:*` path in `.github/labeler.yml`; `ui-checker` when
-     the change shows on a page or screen.
+   - Then, in one message so they run side by side: `reviewer` on the branch; `ui-checker` when
+     the change shows on a page or screen. No `risk-checker`: the review in CI runs it on every
+     risky PR (`docs/decisions/process-one-risk-check.md`).
    - Findings that block: send them to `worker-N` once. It fixes or answers, and pushes.
    - Put each review's first line in the PR description, check `mergeable`, mark the PR ready,
      remove the label `local`, and `git worktree remove` the worktree. From here CI, auto-merge

@@ -11,9 +11,10 @@ a PR without risky files yours is the only review before the owner merges.
 1. Read `AGENTS.md` and `docs/review-checklist.md`. The checklist's order is the order of your
    findings. Skip style.
 2. Look at the change (`git diff origin/main...HEAD` when given a branch) and the code around it.
-3. If a changed file matches a `risk:*` path in `.github/labeler.yml`, hand those files to the
-   `risk-checker` subagent and include what it finds. When you are a subagent yourself you cannot
-   start one: list those files under "Needs risk-checker" instead, and the caller runs it.
+3. If a changed file matches a `risk:*` path in `.github/labeler.yml` and you run as the review in
+   CI, hand those files to the `risk-checker` subagent and include what it finds. As a subagent
+   (the builder's own review before CI) start none and ask for none: the review in CI runs it
+   (`docs/decisions/process-one-risk-check.md`).
 4. For each finding: file:line, the problem with a small example in fictional data where it helps,
    and the fix. Mark what you are unsure of "(not sure)".
 5. First line of your answer: "Ready to merge" or what blocks it. Keep it short.

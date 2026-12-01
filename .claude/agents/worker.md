@@ -23,9 +23,10 @@ You build exactly one issue of this repository, following `AGENTS.md` and `docs/
    label from the spec (REST calls: `docs/gotchas.md`). Write the decisions file
    `docs/decisions/N-topic.md`; never the shared lines of `docs/NEXT.md`.
 6. When the local build is green, review your own work with subagents and fix what they find:
-   `reviewer` on your branch; `risk-checker` on the changed files that match a `risk:*` path in
-   `.github/labeler.yml`; `ui-checker` when the change shows on a page or screen. Put each one's
-   first line in the PR description (*Own review*). Check that the PR merges cleanly
+   `reviewer` on your branch; `ui-checker` when the change shows on a page or screen. Do not run
+   `risk-checker` yourself: the review in CI runs it on every PR with a `risk:*` label, and once is
+   enough (`docs/decisions/process-one-risk-check.md`). Put each one's first line in the PR
+   description (*Own review*). Check that the PR merges cleanly
    (`gh api repos/{owner}/{repo}/pulls/N --jq .mergeable`; rebase onto `origin/main` first if it is
    `false`), then mark it ready. That starts CI. A conflicting PR gets no CI and no review at all.
    After that it is out of your hands: a PR without a `risk:*` label merges by itself when CI is

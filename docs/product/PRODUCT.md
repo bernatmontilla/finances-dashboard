@@ -54,6 +54,8 @@ A single user per installation, on a private network.
   arrives). They do not change any headline number, *Private free to spend* included; *Business
   available* already reflects them.
   They are stored on an account of their own that holds no balance.
+- Money moved from a private account back to the business account (for example repaying a
+  company-card purchase) lowers the income from the business; it is not spending.
 - Like every figure from a source they show their age and go stale (see the contract).
 - The source is optional and read-only; without it nothing about it is shown.
 

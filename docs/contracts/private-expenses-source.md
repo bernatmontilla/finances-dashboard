@@ -156,12 +156,13 @@ transfers to the owner's own accounts apart from private purchases: for the book
 The dashboard reads no transactions of business accounts, so an expense the tool reports is stored
 once, from this source (counted as spending and income as above). What else moves between the owner's accounts around it:
 
-- The owner repays a company-card expense by transferring money from a private account to the
-  business account: a movement between own accounts, neither income nor spending. The expense
-  itself is unchanged, so it still counts as spending and as income from the business, and the
-  repayment does not cancel the income half. Until the owner decides otherwise (an open question),
-  the tool should not report an expense the owner repays in full: it is not a business payment for
-  the owner.
+- Money the owner moves from a private account back to the business account (for example repaying
+  a company-card expense) **lowers the income from the business** by that amount, automatically: the
+  dashboard recognises it by the counterparty IBAN being one of the owner's own IBANs with scope
+  *business*. It is not spending. So "income from the business" is what the business paid out for
+  or to the owner, minus what the owner paid back; a repaid company-card purchase nets to zero
+  income and leaves its spending. Decided by the owner on 1 Dec 2026. The tool reports the expense
+  as usual; it does not need to know about the repayment.
 - The business pays the owner money (a reimbursement or a salary): income on the private account, as
   an irregular income source, not a transfer and not a reduction of any expense.
 - The tool must not report the same expense twice under two ids, and must not report an expense the

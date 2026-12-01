@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{transfers.proposals.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+    <h1 th:text="#{transfers.proposals.title}"></h1>
+    <p class="muted" th:text="#{transfers.proposals.intro}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+
+    <p th:if="${proposals.empty}" th:text="#{transfers.proposals.empty}"></p>
+    <ul th:unless="${proposals.empty}" class="list proposals" id="proposals">
+      <li th:each="p : ${proposals}">
+        <strong class="amount" th:text="${p.amount}"></strong>
+        <a th:href="@{/transactions/{id}(id=${p.outId})}" th:text="#{transfers.proposals.out(${p.outAccount}, ${p.outDate})}"></a>
+        <a th:href="@{/transactions/{id}(id=${p.inId})}" th:text="#{transfers.proposals.in(${p.inAccount}, ${p.inDate})}"></a>
+        <span class="proposal-actions">
+          <form method="post" th:action="@{/transfers/proposals/pair}">
+            <input type="hidden" name="out" th:value="${p.outId}">
+            <input type="hidden" name="in" th:value="${p.inId}">
+            <button type="submit" th:text="#{transfers.proposals.pair}"></button>
+          </form>
+          <form method="post" th:action="@{/transfers/proposals/reject}">
+            <input type="hidden" name="out" th:value="${p.outId}">
+            <input type="hidden" name="in" th:value="${p.inId}">
+            <button type="submit" class="secondary" th:text="#{transfers.proposals.reject}"></button>
+          </form>
+        </span>
+      </li>
+    </ul>
+
+    <section id="rejected">
+      <h2 th:text="#{transfers.proposals.rejected}"></h2>
+      <p class="muted" th:text="#{transfers.proposals.rejected.intro}"></p>
+      <p th:if="${rejections.empty}" class="muted" th:text="#{transfers.proposals.none}"></p>
+      <ul th:unless="${rejections.empty}" class="list proposals">
+        <li th:each="p : ${rejections}">
+          <strong class="amount" th:text="${p.amount}"></strong>
+          <a th:href="@{/transactions/{id}(id=${p.outId})}" th:text="#{transfers.proposals.out(${p.outAccount}, ${p.outDate})}"></a>
+          <a th:href="@{/transactions/{id}(id=${p.inId})}" th:text="#{transfers.proposals.in(${p.inAccount}, ${p.inDate})}"></a>
+          <span class="proposal-actions">
+            <form method="post" th:action="@{/transfers/rejections/undo}">
+              <input type="hidden" name="out" th:value="${p.outId}">
+              <input type="hidden" name="in" th:value="${p.inId}">
+              <button type="submit" class="secondary" th:text="#{transfers.proposals.undo}"></button>
+            </form>
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <p><a th:href="@{/transactions(category='transfers')}" th:text="#{transfers.proposals.back}"></a></p>
+    <p class="muted own-ibans-link"><a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.link}"></a></p>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

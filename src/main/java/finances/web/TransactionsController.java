@@ -2,7 +2,6 @@ package finances.web;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
-import finances.accounts.AccountSummary;
 import finances.accounts.FixedCostService;
 import finances.accounts.ReservationService;
 import finances.accounts.Transaction;
@@ -17,10 +16,11 @@ import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import finances.sync.PrivateExpensesService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
@@ -41,6 +41,8 @@ import org.springframework.web.server.ResponseStatusException;
 class TransactionsController {
 
     private static final String PATH = "/transactions";
+    /** The value of the category select that means "no category" chosen by hand (issue #144). */
+    private static final String NO_CATEGORY = "none";
 
     private final AccountService accounts;
     private final TransactionService transactions;
@@ -49,11 +51,15 @@ class TransactionsController {
     private final CategoryService categories;
     private final TransferService transfers;
     private final TransactionExport export;
+    private final PrivateExpensesService privateExpenses;
+    private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
             FixedCostService fixedCosts, CategoryService categories, TransferService transfers,
-            TransactionExport export) {
+            TransactionExport export, PrivateExpensesService privateExpenses, Clock clock) {
         this.export = export;
+        this.privateExpenses = privateExpenses;
+        this.clock = clock;
         this.categories = categories;
         this.transfers = transfers;
         this.accounts = accounts;
@@ -71,8 +77,7 @@ class TransactionsController {
         LocalDate today = accounts.today();
         TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
         TransactionViews.Parsed parsed = TransactionViews.parse(form);
-        List<Account> everyAccount = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
-        everyAccount.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
+        List<Account> everyAccount = accounts.everyAccount();
         model.addAttribute("form", form);
         model.addAttribute("errors", parsed.errors());
         model.addAttribute("accountOptions", TransactionViews.accountOptions(everyAccount, form.account()));
@@ -93,6 +98,7 @@ class TransactionsController {
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
             model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
         }
+        model.addAttribute("privateExpenses", PrivateExpensesViews.line(privateExpenses, clock));
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
     }
@@ -148,6 +154,11 @@ class TransactionsController {
     @PostMapping(PATH + "/{id}/category")
     String setCategory(@PathVariable long id, @RequestParam(defaultValue = "") String category, Model model) {
         try {
+            if (NO_CATEGORY.equals(category.strip())) {
+                // "No category" chosen by hand (issue #144): there is no category to offer a rule for.
+                categories.setNone(id);
+                return "redirect:" + PATH + "/" + id + "#category";
+            }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
             showOne(id, model, null, null, "error.rule.unknown_category");
@@ -183,7 +194,17 @@ class TransactionsController {
         return transferAction(id, model, transfers::undoChoice);
     }
 
+    /** Pairs this transaction by hand with the one the owner picked from the candidates (issue #148). */
+    @PostMapping(PATH + "/{id}/transfer/pair")
+    String pairTransfer(@PathVariable long id, @RequestParam long with, Model model) {
+        return transferAction(id, model, mine -> transfers.pairByHand(mine, with), "#transfer");
+    }
+
     private String transferAction(long id, Model model, java.util.function.LongConsumer action) {
+        return transferAction(id, model, action, "");
+    }
+
+    private String transferAction(long id, Model model, java.util.function.LongConsumer action, String anchor) {
         try {
             action.accept(id);
         } catch (TransferException e) {
@@ -191,11 +212,17 @@ class TransactionsController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             showOne(id, model, null, null, null);
-            model.addAttribute("transferError", e.reason() == TransferException.Reason.NOT_BOOKED ? "error.transfer.not_booked"
-                    : "error.transfer.already");
+            model.addAttribute("transferError", switch (e.reason()) {
+                case NOT_BOOKED -> "error.transfer.not_booked";
+                case BOOKKEEPING -> "error.transfer.bookkeeping";
+                case SAME_ACCOUNT -> "error.transfer.same_account";
+                case NOT_A_CANDIDATE -> "error.transfer.not_a_candidate";
+                case IN_PAIR -> "error.transfer.in_pair";
+                default -> "error.transfer.already";
+            });
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id;
+        return "redirect:" + PATH + "/" + id + anchor;
     }
 
     /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
@@ -274,7 +301,11 @@ class TransactionsController {
                 fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
+        model.addAttribute("pairDays", TransferService.PAIR_DAYS);
+        model.addAttribute("transferCandidates", TransactionViews.candidates(transfers.candidates(id)));
         model.addAttribute("category", label);
+        model.addAttribute("noCategoryValue", NO_CATEGORY);
+        model.addAttribute("noCategoryChosen", assignment.how() == Assignment.How.NONE_BY_HAND);
         model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
         model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
@@ -291,9 +322,7 @@ class TransactionsController {
     /** The words of the rule that set a transaction's category; empty if the rule is gone. */
     private List<CategoryViews.Part> ruleParts(long ruleId) {
         try {
-            List<Account> every = new ArrayList<>(accounts.list(false).stream().map(AccountSummary::account).toList());
-            every.addAll(accounts.list(true).stream().map(AccountSummary::account).toList());
-            return CategoryViews.parts(categories.rule(ruleId), CategoryViews.accountNames(every));
+            return CategoryViews.parts(categories.rule(ruleId), CategoryViews.accountNames(accounts.everyAccount()));
         } catch (CategoryException e) {
             return List.of();
         }

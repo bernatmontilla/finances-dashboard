@@ -32,6 +32,15 @@ mention the test here.
 - Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`
   (`DataFolder.SCRATCH_FOLDER`), never in the system temporary folder.
 
+- Private expenses (#117): the `bookkeeping` source is one read-only account (`AccountService.bookkeepingAccount()`) that `AccountService.list` leaves out, so
+  it is in no headline, group, freshness list or fixed cost; a page that names or filters transactions uses `AccountService.everyAccount()`, and a new sum of
+  spending must add `t.no_longer_reported_at is null` (a removed expense is kept, not counted) and must not read a bookkeeping row as income (a refund is stored
+  positive). Expenses are stored only by `TransactionService.deliverFromBookkeeping` (one transaction, the removal guard inside it); never delete one. The
+  `source` CHECK was widened without copying a row (`V20__BookkeepingSource`, Java: `writable_schema`, rolled back unless it changed exactly two tables): a
+  further change of such a CHECK needs the same care, and a Java migration is not seen by `BackupService.newestKnownMigration` (it reads `*.sql`), so the newest
+  migration stays an SQL one. The answer is read as a token stream: Jackson 3's `readTree(parser)` fails on trailing tokens unless
+  `FAIL_ON_TRAILING_TOKENS` is off, and leaves no current token (`docs/decisions/117-private-expenses.md`).
+
 ## Enable Banking (documented, not yet tried against a real account: `docs/decisions/6-enable-banking.md`)
 
 - Restricted mode (own accounts, free) returns only the accounts linked in the Control Panel; any
@@ -87,13 +96,19 @@ mention the test here.
 - A reservation closed against a payment (#51) links only a **booked** transaction (a bank sync deletes pending rows); a closed one is never
   removed, reopen it first (`docs/decisions/51-close-against-transaction.md`).
 
+- The paid amount for next year's round (#60): the close page has two checkboxes (`usePaid`, `usePaidShared`) swapped by CSS `:has()`; the server picks the one that
+  counts with `ReservationService.closesAnother`, never the browser (`docs/decisions/60-paid-amount-next-round.md`).
+
+- Debt terms (#125): `debt` and `debt_terms` are written only by `DebtService`; the calculation is `finances.money.DebtSchedule` only (one step per month-end, interest `(balance * rate_thousandths + 600000) / 1200000`, half up; the rate is thousandths of a percent), and a page or view never adds amounts. A balance from the lender restarts the calculation, and every debt figure names the balance it starts from and shows its stale mark. A new sum or list over the `account` kind must know the terms are in their own tables. The monthly payment is `monthly_amount_cents`: `GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope` refuses any Java string (SQL, model attribute, CSV column) that contains "payment" (`docs/decisions/125-debt-terms.md`).
+
 - Fixed costs (#21): when a charge falls is `finances.money.ChargeSchedule` only (counted from `first_due`, never chained); only
   `FixedCostService` writes `fixed_cost` and `fixed_cost_paid`, and a tick is per month so edits never lose it. A Thymeleaf `th:each`
   and `th:replace` on one element do not combine (the replace wins): wrap the fragment in a `th:block th:each`
   (`docs/decisions/21-fixed-costs.md`).
 - Fixed costs matched to payments (#63): a link (`fixed_cost_match`) is written only by `FixedCostService.matchPayments`, never from a GET, keyed
   by the month of the *expected* date, and never moved; a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
-  again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`).
+  again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`). Matching covers every occurrence from
+  `first_due` up to next month (#69), with one transactions read per fixed cost (`chargesBetween`); keep it one read, it runs after every sync.
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
@@ -113,6 +128,9 @@ mention the test here.
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).
 
+- Cut-off counterparty names (#113): `CleaningService.repairTruncated()` (run at the end of `rederive()`) sets `clean_counterparty` to the one longer name seen for the same
+  clean IBAN, decided by the pure `TruncatedNames`; it starts from `CleanText.derive` again, never from the stored name, so a repair never feeds itself and is undone when its
+  evidence goes. Its only side effect outside `clean_counterparty` is `rules_checked = 0` on a row without a hand choice, "no category" mark or split (#143; `docs/decisions/113-truncated-counterparty-names.md`).
 - Transaction search (#84): the filter is `TransactionFilter` and its `where` is `TransactionService.where` only, shared by the page and the
   totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
   booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
@@ -120,12 +138,21 @@ mention the test here.
 - Categories (#88): categories, rules and a category the owner chose (`transaction_category`) are written only by `CategoryService`, never by a delivery, an
   import, a sync or a migration; what rules gave a row is `rule_category_id`, `rule_id` and `rules_checked` on `transactions`, also written only there. The category
   of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply
-  rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), also when its delivered
-  fields or the clean text change later (#143). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
-  (`docs/decisions/88-categories-and-rules.md`).
+  rules* does, after a preview, in batches, and never a row with a hand choice. A row is looked at by the rules once (`rules_checked`), until a field the rules read changes (clean counterparty, description, IBAN, direction): then `storeOne`,
+  `CleaningService.derive()` and `repairTruncated()` set `rules_checked = 0` on a row without a hand choice, "no category" mark or split (`TransactionService.RULES_MAY_RESET_WHERE`, #143; only that column is written). A new place that deletes a transaction must keep one that has a hand choice, as it keeps one with a note
+  (`docs/decisions/88-categories-and-rules.md`). "No category" chosen by hand (#144) is `transaction_no_category`, written only by `CategoryService`; unlike a
+  category choice it keeps the rule columns empty, so a new writer of `rule_category_id` must skip a marked row and a new place that deletes a transaction must keep it
+  (`docs/decisions/144-no-category-by-hand.md`).
+- Several rows of one counterparty (#147): the group is the inbox rows with an equal `RuleMatcher.fold` of the shown counterparty on one scope, read in Java in batches (SQL cannot fold), and
+  `CategoryService.setHandForCounterparty` writes each row only while `REVIEW_INBOX_WHERE` still holds, so a row the owner dealt with in between is neither changed nor counted
+  (`docs/decisions/147-categorise-several.md`). A form that posts the same field twice (`ids`) is tested with a raw body, not the `Map` helper.
 - Transfers between own accounts (#96): `is_transfer` and `transfer_with` on `transactions` are derived data written only by `TransferService.recognise()` and the three
   hand actions (`transfer_choice` is the owner's and is never written by a delivery, sync, import or recognition); a new sum of spending or income must add
-  `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`).
+  `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`). A pair the owner made by hand
+  (#148) is two `transfer_choice` rows of choice `transfer` that point at each other, and `transfer_rejection` is the owner's too: no delivery, sync, import or
+  recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`).
+  The list of own IBANs without an account (#149) is `own_iban`, written only by `OwnIbanService`; recognition reads it, an account's IBAN wins over an
+  entry, and a row naming an entry is never paired (`docs/decisions/149-own-ibans.md`).
 - Review inbox (#92): what is in it is `TransactionService.REVIEW_INBOX_WHERE` only (page, overview count and every write of a remembered rule use it); "left
   uncategorised" is `transaction_review_skip`, written only by `CategoryService` and never a category; a remembered rule's catch writes only rows still in the
   inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic
@@ -141,10 +168,42 @@ mention the test here.
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
   through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
 
+- Data export zip (#163): a public interface (`docs/contracts/data-export-csv.md`, one `COLUMNS` list per file in `DataExport`, checked against the contract by
+  `ExportContractTest`): columns only added at the end, entries never removed. Each entry's `OutputStreamWriter` is flushed, never closed (closing it closes the zip).
+  Balances are read in keyset batches (`AccountService.balanceBatch`); a new table is read through its service, not raw SQL in `finances.backup`. Stored columns only,
+  no worked-out figure without its age (`docs/decisions/163-data-export-zip.md`). A new file goes at the end of the zip and of `ENTRIES`, with its
+  section in the contract; a table without an `id` is ordered by its key (#212).
+
 - Income sources (#118): `income_source`, `income_expected` and `income_choice` are written only by `IncomeService`; what was received is never stored but worked out on read
   from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer
   by IBAN or name, the amount plays no part, a repeating source's date within `FixedCostService.MATCH_DAYS`). A new sum of income must go through `IncomeService.month`, and a
   new account whose positive rows are not income (#117) must be excluded there (`docs/decisions/118-income-sources.md`).
+- Budgets (#119): `budget` is written only by `BudgetService` (its SQL is `BudgetRows`; `CategoryService.merge` calls `BudgetRows.merge` inside its own transaction), and
+  a row means "from this month on", written for the current month only, so an earlier month never changes. What was spent is never stored but worked out on read by
+  `BudgetService.spent` (booked, private, `is_transfer = 0`, `no_longer_reported_at is null`, a split row by its parts); a new sum of spending per category must not use
+  `TransactionService.totals` (its outgoing ignores refunds); since #120 a new sum of spending per category goes through `SpendingService` (the one calculation, which also
+  applies rule 1 below). Near, over and pace are `BudgetProgress` only, never decided in a view or
+  a template. A category with a limit this month cannot be archived and one with any budget row cannot be deleted (`docs/decisions/119-budgets.md`).
+- Rule 1 (#120, lead): an incoming private transaction counts exactly once. Counted for an income source (`IncomeAttribution`: hand link or payer) it is income and is left out of
+  category spending whatever its category or split; otherwise with a split or a category it is a refund that lowers that category and is not income; with neither it is other
+  income. `IncomeService.month` and `SpendingService` both follow it (`IncomeService.countedForASource` / `countedAsIncome` use the same `where` and the same `IncomeAttribution`
+  call as `month`, never a second rule), so a category used for unlinked income may show negative spending. A bookkeeping row is never income (#170): a positive one is a refund in
+  its category or in "no category". A new sum of income or spending must not add its own rule (`docs/decisions/120-monthly-review.md`).
+- Monthly review (#120): `/monthly-review` (`/review` is the review inbox, #92). Averages, differences, biggest changes, the savings rate and "is this month complete" are
+  `MonthlyReview` (pure) only; `MonthlyReviewService` gathers the facts, the view only shows them. Every figure must add up from `/transactions` with the same filters
+  (`MonthlyReviewServiceTest` checks three months of a fictional year), and a month an account may not fully cover says so instead of showing a confident total.
+
+- Balance history chart (#123): one value per day is `AccountService.dailyHistory`, the carry-forward and the gaps are `finances.money.BalanceSeries` (the
+  limit is `FreshnessService.limitDays`, so a gap is where the figure would be stale), the drawing is `finances.web.LineChart` and `fragments :: lineChart`; all
+  of it in `long` and never a zero for a missing balance. `thinBankBalances` deletes bank rows only (`as_of_basis is not null`), at the end of `syncAll`.
+  Anything that shows amounts on the account page above the list changes the first-occurrence order a test may check (`docs/decisions/123-balance-history-chart.md`).
+- After-tax history chart (#42): one value per local day is `AfterTaxService.days` (latest `as_of` instant of the day, then highest id; never the receipt order),
+  the gaps use `AfterTaxService.limitDays()` (the freshness limit in whole days, at least 1) and the drawing is the chart of #123; the page only reads the stored
+  history, never the source (`docs/decisions/42-after-tax-history-chart.md`).
+- Savings goals (#126): `savings_goal` is written only by `SavingsGoalService`; progress, still needed, the monthly amount, "past its date" and "under water" are worked out on read
+  by `finances.money.Saving` (months as `Reserving.monthsLeft`), never stored, never in a template, and a goal never feeds a headline number. A share is checked only when it is saved,
+  against the newest balance; a later drop flags the goals as under water and never changes a share. A goal without a share is the one open goal of its account. A new place that
+  shows a goal's progress must show the date of the balance and the `stale` fragment (`docs/decisions/126-savings-goals.md`).
 
 ## The target machine
 

@@ -7,7 +7,15 @@ public class TransferException extends RuntimeException {
         NOT_FOUND,
         /** A pending row is never a transfer: a sync may remove it. */
         NOT_BOOKED,
-        ALREADY_TRANSFER
+        ALREADY_TRANSFER,
+        /** A private expense of the bookkeeping tool (issue #117) is never a transfer between own accounts. */
+        BOOKKEEPING,
+        /** A pair by hand needs two different own accounts (issue #148). */
+        SAME_ACCOUNT,
+        /** The other row is no candidate: not the opposite amount, too far apart in time, the same row, or not a current proposal (issue #148). */
+        NOT_A_CANDIDATE,
+        /** One of the rows is already one side of a pair; it is freed first with "Not a transfer" (issue #148). */
+        IN_PAIR
     }
 
     private final Reason reason;

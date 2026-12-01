@@ -162,4 +162,18 @@ class TransactionViewsTest {
         assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "transfers")).filter().categoryId())
                 .isEqualTo(finances.accounts.TransactionFilter.TRANSFERS);
     }
+
+    @Test
+    void aPairMadeByHandIsLabelledByDirectionAndShowsThatItIsByHand() {
+        var out = TransactionViews.transferView(new finances.accounts.Transfer(1, finances.accounts.Transfer.Kind.HAND_PAIRED, 2L, "Savings", null, true), false, true);
+        var in = TransactionViews.transferView(new finances.accounts.Transfer(2, finances.accounts.Transfer.Kind.HAND_PAIRED, 1L, "Everyday", null, false), true, true);
+
+        assertThat(out.key()).isEqualTo("transfer.to");
+        assertThat(in.key()).isEqualTo("transfer.from");
+        assertThat(out.byHand()).isTrue();
+        assertThat(out.crossesScope()).isTrue();
+        assertThat(out.otherId()).isEqualTo(2L);
+        assertThat(out.account()).isEqualTo("Savings");
+        assertThat(out.notTransfer()).isFalse();
+    }
 }

@@ -100,6 +100,79 @@
       </th:block>
     </section>
 
+    <section id="private-expenses">
+      <h2 th:text="#{privateexpenses.title}"></h2>
+      <p th:text="#{privateexpenses.intro}"></p>
+      <p th:if="${privateExpenses.hasNotice()}" class="notice" role="status" th:text="#{${privateExpenses.noticeKey}}"></p>
+      <p th:unless="${privateExpenses.configured}" class="muted" th:text="#{privateexpenses.notConfigured}"></p>
+      <th:block th:if="${privateExpenses.configured}">
+        <p th:text="${privateExpenses.https} ? #{privateexpenses.configured.https} : #{privateexpenses.configured.http}"></p>
+        <p th:text="${privateExpenses.tokenPresent} ? #{privateexpenses.token.present} : #{privateexpenses.token.absent}"></p>
+        <p th:if="${privateExpenses.tokenOverPlainHttp}" class="notice" th:text="#{privateexpenses.token.plainHttp}"></p>
+
+        <h3 th:text="#{privateexpenses.list}"></h3>
+        <p th:unless="${privateExpenses.hasAge()}" class="muted" th:text="#{privateexpenses.noList}"></p>
+        <p th:if="${privateExpenses.hasAge()}">
+          <span th:replace="~{fragments :: sourceAge(${privateExpenses.age})}"></span>
+          <th:block th:replace="~{fragments :: stale(${privateExpenses.stale})}"></th:block>
+        </p>
+        <p th:if="${privateExpenses.hasSplitMismatches()}" class="notice warning" role="status"
+           th:text="#{privateexpenses.splits(${privateExpenses.splitMismatches})}"></p>
+        <p class="muted" th:text="#{privateexpenses.window}"></p>
+
+        <h3 th:text="#{privateexpenses.last}"></h3>
+        <p th:unless="${privateExpenses.hasLast()}" class="muted" th:text="#{privateexpenses.noFetches}"></p>
+        <p th:if="${privateExpenses.hasLast() and privateExpenses.last.ok()}">
+          <span class="muted" th:text="${privateExpenses.last.when}"></span>
+          <strong th:text="#{privateexpenses.fetch.ok}"></strong>
+          <span class="muted" th:text="#{privateexpenses.fetch.counts(${privateExpenses.last.added}, ${privateExpenses.last.updated}, ${privateExpenses.last.removed}, ${privateExpenses.last.restored})}"></span>
+          <span th:if="${privateExpenses.last.olderNote}" class="muted" th:text="#{${privateExpenses.last.reasonKey}}"></span>
+        </p>
+        <p th:if="${privateExpenses.hasLast() and privateExpenses.last.guarded()}">
+          <span class="muted" th:text="${privateExpenses.last.when}"></span>
+          <strong class="error source-status" th:text="#{privateexpenses.fetch.guarded(${privateExpenses.last.wouldRemove})}"></strong>
+        </p>
+        <p th:if="${privateExpenses.hasLast() and privateExpenses.last.failed()}">
+          <span class="muted" th:text="${privateExpenses.last.when}"></span>
+          <strong class="error source-status" th:text="#{privateexpenses.fetch.failed(#{${privateExpenses.last.reasonKey}})}"></strong>
+          <span th:if="${privateExpenses.last.hasField()}" class="muted" th:text="#{privateexpenses.fetch.field(${privateExpenses.last.field})}"></span>
+        </p>
+        <p th:if="${privateExpenses.hasHeldBack()}" class="notice warning" role="status"
+           th:text="#{privateexpenses.heldBack(${privateExpenses.wouldRemove})}"></p>
+
+        <h3 th:text="#{privateexpenses.fetches}"></h3>
+        <p th:unless="${privateExpenses.hasFetches()}" class="muted" th:text="#{privateexpenses.noFetches}"></p>
+        <ul class="list runs" th:if="${privateExpenses.hasFetches()}">
+          <li th:each="fetch : ${privateExpenses.fetches}" class="bank-row">
+            <span class="muted" th:text="${fetch.when}"></span>
+            <span class="muted" th:text="#{${fetch.triggerKey}}"></span>
+            <strong th:if="${fetch.ok()}" th:text="#{privateexpenses.fetch.ok}"></strong>
+            <span th:if="${fetch.ok() and fetch.olderNote}" class="muted" th:text="#{${fetch.reasonKey}}"></span>
+            <strong th:if="${fetch.guarded()}" class="error source-status" th:text="#{privateexpenses.fetch.guarded(${fetch.wouldRemove})}"></strong>
+            <strong th:if="${fetch.failed()}" class="error source-status" th:text="#{privateexpenses.fetch.failed(#{${fetch.reasonKey}})}"></strong>
+            <span th:if="${fetch.failed() and fetch.hasField()}" class="muted" th:text="#{privateexpenses.fetch.field(${fetch.field})}"></span>
+          </li>
+        </ul>
+
+        <form method="post" th:action="@{/settings/private-expenses/test}">
+          <p class="actions">
+            <button type="submit" class="secondary" th:text="#{privateexpenses.test}"></button>
+          </p>
+        </form>
+        <form method="post" th:action="@{/settings/private-expenses/full}">
+          <p class="actions">
+            <button type="submit" class="secondary" th:text="#{privateexpenses.full}"></button>
+          </p>
+        </form>
+        <form method="post" th:if="${privateExpenses.hasHeldBack()}" th:action="@{/settings/private-expenses/confirm}">
+          <p class="muted" th:text="#{privateexpenses.confirm.hint}"></p>
+          <p class="actions">
+            <button type="submit" class="danger" th:text="#{privateexpenses.confirm(${privateExpenses.wouldRemove})}"></button>
+          </p>
+        </form>
+      </th:block>
+    </section>
+
     <section>
       <h2 th:text="#{backup.title}"></h2>
       <p th:text="#{backup.intro}"></p>
@@ -109,6 +182,14 @@
       <form method="post" th:action="@{/settings/backup/download}">
         <p class="actions">
           <button type="submit" th:text="#{backup.download}"></button>
+        </p>
+      </form>
+
+      <h3 th:text="#{export.title}"></h3>
+      <p th:text="#{export.intro}"></p>
+      <form method="post" th:action="@{/settings/export}">
+        <p class="actions">
+          <button type="submit" class="secondary" th:text="#{export.download}"></button>
         </p>
       </form>
 

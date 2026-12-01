@@ -30,15 +30,17 @@ class SyncScheduler {
 
     private final BankSyncService sync;
     private final AfterTaxService afterTax;
+    private final PrivateExpensesService privateExpenses;
     private final Clock clock;
     private final boolean enabled;
     private final LocalTime time;
     private ScheduledExecutorService executor;
 
-    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, Clock clock, @Value("${finances.sync.enabled:true}") boolean enabled,
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock, @Value("${finances.sync.enabled:true}") boolean enabled,
             @Value("${finances.sync.time:04:30}") String time) {
         this.sync = sync;
         this.afterTax = afterTax;
+        this.privateExpenses = privateExpenses;
         this.clock = clock;
         this.enabled = enabled;
         try {
@@ -77,6 +79,11 @@ class SyncScheduler {
             afterTax.start(AfterTaxService.Trigger.SCHEDULED); // on its own thread: a slow source never delays the bank sync
         } catch (RuntimeException e) {
             LOG.warn("The daily after-tax fetch could not be started ({}).", e.getClass().getSimpleName());
+        }
+        try {
+            privateExpenses.start(PrivateExpensesService.Trigger.SCHEDULED); // the same: its own thread, a slow source delays nothing
+        } catch (RuntimeException e) {
+            LOG.warn("The daily private-expenses fetch could not be started ({}).", e.getClass().getSimpleName());
         }
         try {
             sync.syncAll(SyncTrigger.SCHEDULED, Map.of());

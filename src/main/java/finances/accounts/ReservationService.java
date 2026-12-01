@@ -11,8 +11,10 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -67,6 +69,11 @@ public class ReservationService {
         return find(id).orElseThrow(() -> new ReservationException(Reason.NOT_FOUND));
     }
 
+    /** Every reservation, open and closed, in {@code id} order (the CSV export, issue #163). */
+    public List<Reservation> all() {
+        return jdbc.sql("select " + COLUMNS + " from reservation order by id").query(ReservationService::map).list();
+    }
+
     /** The open reservations of a scope, the earliest due date first. */
     public List<Reservation> open(Scope scope) {
         return jdbc.sql("select " + COLUMNS + " from reservation where scope = ? and closed_at is null order by due_date, id")
@@ -83,6 +90,12 @@ public class ReservationService {
     public List<Reservation> closedAgainst(long transactionId) {
         return jdbc.sql("select " + COLUMNS + " from reservation where transaction_id = ? order by closed_at desc, id desc")
                 .param(transactionId).query(ReservationService::map).list();
+    }
+
+    /** Is another closed reservation (not {@code reservationId}) closed against this payment? A reopened one has no link left. */
+    public boolean closesAnother(long reservationId, long transactionId) {
+        return jdbc.sql("select count(*) from reservation where transaction_id = ? and id <> ? and closed_at is not null")
+                .params(transactionId, reservationId).query(Long.class).single() > 0;
     }
 
     /** The closed reservations of a scope with the payment each was closed against, in the order of {@link #closed}. */
@@ -116,11 +129,13 @@ public class ReservationService {
         LocalDate earliest = reservation.dueDate().isBefore(today) ? reservation.dueDate() : today;
         List<Transaction> recent = transactions.bookedSpending(reservation.scope(), earliest.minusDays(CANDIDATE_DAYS_BEFORE), today,
                 MAX_CANDIDATES);
+        Set<Long> taken = new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "
+                + "and closed_at is not null and id <> ?").param(id).query(Long.class).list());
         List<PaymentCandidate> likely = new ArrayList<>();
         List<PaymentCandidate> others = new ArrayList<>();
         for (Transaction transaction : recent) {
             boolean close = isLikely(reservation, transaction);
-            (close ? likely : others).add(new PaymentCandidate(transaction, close));
+            (close ? likely : others).add(new PaymentCandidate(transaction, close, taken.contains(transaction.id())));
         }
         likely.sort(Comparator
                 .comparingLong((PaymentCandidate c) -> amountGap(reservation, c.transaction()))
@@ -271,19 +286,37 @@ public class ReservationService {
     /**
      * Closes a reservation against the payment that settled it (issue #51), or without one when {@code transactionId} is null. The
      * payment must exist, be booked (a bank sync may remove a pending row, which would break the link), be spending, and belong to
-     * an account of the reservation's scope; archived accounts count. Nothing is adjusted: the difference is only shown. Several
+     * an account of the reservation's scope; archived accounts count.  The difference is only shown unless asked for next year's round. Several
      * reservations may be closed against one payment.
      */
     @Transactional
     public Reservation close(long id, Long transactionId) {
+        return close(id, transactionId, false);
+    }
+
+    /**
+     * As {@link #close(long, Long)}. With {@code usePaidForNextRound}, a yearly reservation closed against a payment starts next
+     * year's round at the amount paid instead of the closed round's amount (issue #60). The round is made like any other: it is not
+     * a change by the owner, so reopening the closed reservation still removes it. Without a payment or without a next round the
+     * flag does nothing. A paid amount over the largest reservable amount is refused and nothing changes.
+     */
+    @Transactional
+    public Reservation close(long id, Long transactionId, boolean usePaidForNextRound) {
         Reservation current = get(id);
         requireOpen(current, Reason.ALREADY_CLOSED);
+        Money nextAmount = current.amount();
         if (transactionId != null) {
             checkPayment(current, transactionId);
+            if (usePaidForNextRound && current.yearly()) {
+                nextAmount = transactions.get(transactionId).amount().negate();
+                if (nextAmount.cents() > Reserving.MAX_AMOUNT_CENTS) {
+                    throw new ReservationException(Reason.PAID_TOO_LARGE);
+                }
+            }
         }
         jdbc.sql("update reservation set closed_at = ?, transaction_id = ? where id = ?").params(now(), transactionId, id).update();
         if (current.yearly()) {
-            insert(current.name(), current.scope(), current.amount(), current.dueDate().plusYears(1), true, accounts.today(),
+            insert(current.name(), current.scope(), nextAmount, current.dueDate().plusYears(1), true, accounts.today(),
                     Money.zero(), id);
         }
         return get(id);
@@ -338,7 +371,9 @@ public class ReservationService {
         if (payment.amount().cents() >= 0) {
             throw new ReservationException(Reason.TRANSACTION_NOT_SPENDING);
         }
-        if (accounts.get(payment.accountId()).scope() != reservation.scope()) {
+        Account paidFrom = accounts.get(payment.accountId());
+        // A private expense of the bookkeeping tool (issue #117) left no private balance: nothing is reserved for it.
+        if (paidFrom.source() == Source.BOOKKEEPING || paidFrom.scope() != reservation.scope()) {
             throw new ReservationException(Reason.TRANSACTION_OUT_OF_SCOPE);
         }
     }

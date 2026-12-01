@@ -47,6 +47,115 @@ class AccountServiceTest {
     }
 
     @Test
+    void dailyHistoryGivesTheLastRowOfEachDayOldestFirstAndKeepsAnArchivedAccountsDays() {
+        Account saving = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
+        accounts.addBalance(saving.id(), Money.eur(30_000), TODAY.minusDays(1));
+        accounts.addBalance(saving.id(), Money.eur(10_000), TODAY.minusDays(20));
+        accounts.addBalance(saving.id(), Money.eur(11_000), TODAY.minusDays(20)); // typed later on the same day: it counts
+        accounts.addBankBalance(saving.id(), Money.eur(12_000), TODAY.minusDays(20), "CLBD", Instant.parse("2026-05-26T08:00:00Z"),
+                AsOfBasis.BANK_TIME); // a bank row on the same day, stored last: it wins
+
+        assertThat(accounts.dailyHistory(saving.id())).extracting(BalanceEntry::date, e -> e.amount().cents())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(TODAY.minusDays(20), 12_000L),
+                        org.assertj.core.groups.Tuple.tuple(TODAY.minusDays(1), 30_000L));
+
+        accounts.archive(saving.id());
+        assertThat(accounts.dailyHistory(saving.id())).hasSize(2);
+        assertThat(accounts.dailyHistory(accounts.addManual("Empty", Scope.PRIVATE, Kind.CURRENT, "").id())).isEmpty();
+    }
+
+    @Test
+    void thinningKeepsTheLastBankRowOfEachOlderDayAndNothingTheOwnerEnteredAndIsRepeatable() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        Instant at = Instant.parse("2026-06-07T08:00:00Z");
+        LocalDate old = TODAY.minusDays(8);
+        for (long cents : new long[] {100, 200, 300}) {
+            accounts.addBankBalance(current.id(), Money.eur(cents), old, "CLBD", at.plusSeconds(cents), AsOfBasis.BANK_TIME);
+        }
+        accounts.addBalance(current.id(), Money.eur(999), old); // typed, same old day: never touched
+        accounts.addBankBalance(current.id(), Money.eur(400), TODAY, "CLBD", at, AsOfBasis.FETCHED);
+        accounts.addBankBalance(current.id(), Money.eur(500), TODAY, "CLBD", at, AsOfBasis.FETCHED);
+        BankBalanceInfo newestBefore = accounts.latestBankBalance(current.id()).orElseThrow();
+        jdbc.sql("update account set source = 'bank' where id = ?").param(current.id()).update(); // a bank feeds it now
+
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isEqualTo(2);
+
+        assertThat(accounts.history(current.id())).extracting(e -> e.amount().cents()).containsExactly(500L, 400L, 999L, 300L);
+        assertThat(accounts.latestBankBalance(current.id())).contains(newestBefore);
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+    }
+
+    @Test
+    void thinningNeverTakesABalanceTheOwnerCorrectedOrOneOfAnAccountNoBankFeeds() {
+        Account detached = accounts.addManual("Was linked", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        Instant at = Instant.parse("2026-06-07T08:00:00Z");
+        LocalDate old = TODAY.minusDays(9);
+        accounts.addBankBalance(detached.id(), Money.eur(100), old, "CLBD", at, AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(detached.id(), Money.eur(200), old, "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+
+        // No bank feeds it (it is manual): nothing of it is thinned.
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+
+        // The owner corrects the older of the two; the account is later fed by a bank again: the correction is theirs and stays.
+        long lower = accounts.history(detached.id()).getLast().id();
+        accounts.correctBalance(detached.id(), lower, Money.eur(150), old);
+        jdbc.sql("update account set source = 'bank' where id = ?").param(detached.id()).update();
+
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+        assertThat(accounts.history(detached.id())).extracting(e -> e.amount().cents()).containsExactlyInAnyOrder(150L, 200L);
+    }
+
+    @Test
+    void thinningNeverTakesABankRowStoredBeforeTheMigrationBecauseACorrectionOfThenKeptTheBankColumns() {
+        Account detached = accounts.addManual("Was linked", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        Instant at = Instant.parse("2026-06-07T08:00:00Z");
+        LocalDate old = TODAY.minusDays(9);
+        // Two rows of one old day, stored (and one of them corrected by the owner) before the thinning existed: the correction kept the bank columns.
+        accounts.addBankBalance(detached.id(), Money.eur(100), old, "CLBD", at, AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(detached.id(), Money.eur(200), old, "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+        jdbc.sql("update balance set amount_cents = 150 where account_id = ? and amount_cents = 100").param(detached.id()).update();
+        jdbc.sql("update balance_thinning_floor set balance_id = (select max(id) from balance)").update(); // the migration has run
+        jdbc.sql("update account set source = 'bank' where id = ?").param(detached.id()).update(); // attached again
+
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isZero();
+        assertThat(accounts.history(detached.id())).extracting(e -> e.amount().cents()).containsExactlyInAnyOrder(150L, 200L);
+
+        // Rows a bank brings after the migration are thinned as before.
+        accounts.addBankBalance(detached.id(), Money.eur(300), old, "CLBD", at.plusSeconds(2), AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(detached.id(), Money.eur(400), old, "CLBD", at.plusSeconds(3), AsOfBasis.BANK_TIME);
+        assertThat(accounts.thinBankBalances(TODAY.minusDays(7))).isEqualTo(1);
+        assertThat(accounts.history(detached.id())).extracting(e -> e.amount().cents()).containsExactlyInAnyOrder(150L, 200L, 400L);
+    }
+
+    @Test
+    void balanceBatchReadsEveryRowInIdOrderAfterTheGivenIdWithTheBankFieldsOnlyWhereTheyExist() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        Instant at = Instant.parse("2026-06-15T08:00:00Z");
+        accounts.addBalance(current.id(), Money.eur(123456), TODAY.minusDays(2));
+        accounts.addBankBalance(current.id(), Money.eur(200000), TODAY, "CLBD", at, AsOfBasis.BANK_TIME);
+        accounts.addBankBalance(current.id(), Money.eur(210000), TODAY, "ITAV", at, AsOfBasis.BANK_DATE);
+
+        List<StoredBalance> all = accounts.balanceBatch(null, 100);
+
+        assertThat(all).extracting(StoredBalance::id).isSorted().hasSize(3);
+        assertThat(all.get(0).type()).isNull();
+        assertThat(all.get(0).asOf()).isNull();
+        assertThat(all.get(0).basis()).isNull();
+        assertThat(all.get(0).amount()).isEqualTo(Money.eur(123456));
+        assertThat(all.get(1).type()).isEqualTo("CLBD");
+        assertThat(all.get(1).asOf()).isEqualTo(at);
+        assertThat(all.get(1).basis()).isEqualTo(AsOfBasis.BANK_TIME);
+        assertThat(all.get(2).asOf()).as("a bank date has no moment").isNull();
+        assertThat(all.get(2).basis()).isEqualTo(AsOfBasis.BANK_DATE);
+
+        List<StoredBalance> first = accounts.balanceBatch(null, 2);
+        List<StoredBalance> rest = accounts.balanceBatch(first.get(1).id(), 2);
+        assertThat(first).hasSize(2);
+        assertThat(rest).extracting(StoredBalance::id).containsExactly(all.get(2).id());
+        assertThat(accounts.balanceBatch(all.get(2).id(), 2)).isEmpty();
+    }
+
+    @Test
     void addsAManualAccountAndShowsItWithoutABalanceYet() {
         Account account = accounts.addManual("  Everyday  ", Scope.PRIVATE, Kind.CURRENT, "NL51 xmpl 0000 0000 01");
 

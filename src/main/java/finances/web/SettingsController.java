@@ -2,12 +2,15 @@ package finances.web;
 
 import finances.backup.BackupException;
 import finances.backup.BackupService;
+import finances.backup.DataExport;
 import finances.backup.PreparedBackup;
 import finances.backup.RestorePlan;
+import finances.categories.CategoryService;
 import finances.outbound.BankApiException;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
 import finances.sync.LinkException;
+import finances.sync.PrivateExpensesService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
@@ -37,21 +40,28 @@ class SettingsController {
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final BackupService backups;
+    private final DataExport export;
     private final BankStatus bank;
     private final AfterTaxService afterTax;
+    private final PrivateExpensesService privateExpenses;
     private final Clock clock;
+    private final CategoryService categories;
 
-    SettingsController(BackupService backups, BankStatus bank, AfterTaxService afterTax, Clock clock) {
+    SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock,
+            CategoryService categories) {
         this.backups = backups;
+        this.export = export;
         this.bank = bank;
         this.afterTax = afterTax;
+        this.privateExpenses = privateExpenses;
         this.clock = clock;
+        this.categories = categories;
     }
 
     @GetMapping("/settings")
     String settings(@RequestParam(required = false) String done, @RequestParam(required = false) String failed,
             @RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
-            @RequestParam(required = false) String afterTax, Model model) {
+            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, Model model) {
         String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
         if (bank != null) {
             notice = switch (bank) {
@@ -68,7 +78,7 @@ class SettingsController {
         }
         error = bankError(bankFailed, error);
         String testNotice = AfterTaxViews.testNotice(afterTax);
-        return settingsPage(model, notice, error, testNotice);
+        return settingsPage(model, notice, error, testNotice, PrivateExpensesViews.notice(privateExpenses));
     }
 
     /** Only a reason this application names becomes a message: whatever else is in the address is ignored. */
@@ -90,12 +100,13 @@ class SettingsController {
     }
 
     private String settingsPage(Model model, String notice, String error) {
-        return settingsPage(model, notice, error, null);
+        return settingsPage(model, notice, error, null, null);
     }
 
-    private String settingsPage(Model model, String notice, String error, String afterTaxNotice) {
+    private String settingsPage(Model model, String notice, String error, String afterTaxNotice, String privateExpensesNotice) {
         model.addAttribute("bank", BankViews.settings(bank, clock.getZone()));
         model.addAttribute("afterTax", AfterTaxViews.section(afterTax, clock, afterTaxNotice));
+        model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
         model.addAttribute("hasPrevious", backups.hasPrevious());
         model.addAttribute("previousFrom", backups.previousFrom().map(this::moment).orElse(""));
         model.addAttribute("undoWord", BackupService.UNDO_WORD);
@@ -118,6 +129,35 @@ class SettingsController {
         };
     }
 
+    // ----- private-expenses source
+
+    /** Fetches the source once and waits for the answer (the exchange has a hard cap); a valid answer is stored like any other. */
+    @PostMapping("/settings/private-expenses/test")
+    String testPrivateExpenses() {
+        return privateExpensesDone(privateExpenses.test());
+    }
+
+    /** Asks from the start of last year, to pick up bookings the daily window cannot see. */
+    @PostMapping("/settings/private-expenses/full")
+    String fetchEverythingPrivateExpenses() {
+        return privateExpensesDone(privateExpenses.fetchEverything());
+    }
+
+    /** The owner confirms the removal a held-back answer would have made: fetches again and applies it. */
+    @PostMapping("/settings/private-expenses/confirm")
+    String confirmPrivateExpenses() {
+        return privateExpensesDone(privateExpenses.confirm());
+    }
+
+    private static String privateExpensesDone(PrivateExpensesService.Result result) {
+        return "redirect:/settings" + switch (result) {
+            case OK -> "?privateExpenses=ok#private-expenses";
+            case FAILED -> "?privateExpenses=failed#private-expenses";
+            case BUSY -> "?privateExpenses=busy#private-expenses";
+            case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "";
+        };
+    }
+
     // ----- download
 
     @PostMapping("/settings/backup/download")
@@ -133,6 +173,18 @@ class SettingsController {
                 response.sendRedirect("/settings?failed=" + e.reason().name().toLowerCase(Locale.ROOT));
             }
         }
+    }
+
+    // ----- export to CSV (issue #163)
+
+    /** One zip with one CSV file per table. Streamed: nothing is kept in memory or on disk. A failure half way leaves a broken zip, never a whole one. */
+    @PostMapping("/settings/export")
+    void export(HttpServletResponse response) throws IOException {
+        response.setContentType("application/zip");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + export.fileName() + "\"");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        export.write(response.getOutputStream());
+        response.flushBuffer();
     }
 
     // ----- restore: upload and check, then confirm
@@ -168,6 +220,7 @@ class SettingsController {
     String restore(@PathVariable String token, @RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.restore(token, confirm);
+            categories.catchUpAfterChange();
             return "redirect:/settings?done=restored";
         } catch (BackupException e) {
             if (e.reason() == BackupException.Reason.NOT_CONFIRMED) {
@@ -203,6 +256,7 @@ class SettingsController {
     String undo(@RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.undoRestore(confirm);
+            categories.catchUpAfterChange();
             return "redirect:/settings?done=undone";
         } catch (BackupException e) {
             return refused(model, response, e);

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.backup.BackupException.Reason;
+import finances.data.NewestMigration;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -64,7 +65,8 @@ class BackupServiceTest {
         assertThat(before).contains(BackupFixtures.NOTE).contains("Corner Grocery").contains("NL51XMPL0000000001")
                 .contains("counterparty=corner grocery").contains("transaction_category: {transaction_id=")
                 .contains("transaction_split: {transaction_id=").contains("note=Fruit and bread")
-                .contains("transfer_choice: {transaction_id=").contains("choice=not_transfer").contains("choice=transfer,");
+                .contains("transfer_choice: {transaction_id=").contains("choice=not_transfer").contains("choice=transfer,")
+                .contains("transfer_rejection: {out_transaction_id=");
         Path file = backup(folder, temp.resolve("backup.zip"));
         assertThat(file).exists();
 
@@ -116,7 +118,7 @@ class BackupServiceTest {
             assertThat(zip.stream().map(ZipEntry::getName).toList()).containsExactly("manifest.properties", "finances.db");
             String manifest = new String(zip.getInputStream(zip.getEntry("manifest.properties")).readAllBytes(), StandardCharsets.UTF_8);
             assertThat(manifest).contains("format=finances-backup").contains("formatVersion=1").contains("applicationVersion=1.2.3")
-                    .contains("schemaVersion=19").contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
+                    .contains("schemaVersion=" + NewestMigration.version()).contains("createdAt=2026-06-15T10\\:00\\:00Z").contains("databaseSha256=");
         }
         assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1)).as("no secret in the file").doesNotContain("not-a-real-key");
         assertNothingStaged(folder);
@@ -738,6 +740,270 @@ class BackupServiceTest {
         assertThat(restored.count("reservation")).as("an old backup holds no reservations").isZero();
         assertThat(restored.count("transaction_split")).as("an old backup holds no splits").isZero();
         assertThat(restored.count("transaction_split_part")).isZero();
+    }
+
+    /**
+     * A backup made by the version before the private-expenses source (database version 18, issue #117) still restores, is migrated to the
+     * newest version and keeps every row; the new source is then accepted by the database.
+     */
+    @Test
+    void aBackupAtDatabaseVersion18RestoresEndsAtTheNewVersionAndKeepsItsRows() throws Exception {
+        Path folder = folder("data");
+        org.sqlite.SQLiteConfig config = new org.sqlite.SQLiteConfig();
+        config.enforceForeignKeys(true);
+        org.sqlite.SQLiteDataSource dataSource = new org.sqlite.SQLiteDataSource(config);
+        dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
+        org.flywaydb.core.Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("18").load().migrate();
+        org.springframework.jdbc.core.simple.JdbcClient old = org.springframework.jdbc.core.simple.JdbcClient.create(dataSource);
+        old.sql("insert into account (id, name, scope, kind, source, iban, created_at) values (1, 'Everyday', 'private', 'current', 'bank', "
+                + "'NL51XMPL0000000001', '2026-06-01T10:00:00Z')").update();
+        old.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_name, description, status, source, reference, "
+                + "fingerprint, raw, first_seen_at, last_seen_at) values (7, 1, '2026-06-15', -1234, 'Corner Grocery', 'groceries', 'booked', 'bank', "
+                + "'ref-7', 'f7', 'raw', '2026-06-16T10:00:00Z', '2026-06-16T10:00:00Z')").update();
+        old.sql("insert into transaction_note (transaction_id, note, updated_at) values (7, 'a note', '2026-06-17T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("v18.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("18");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("account")).isEqualTo(1);
+        assertThat(restored.transactions.all(0).items()).singleElement().satisfies(t -> {
+            assertThat(t.note()).isEqualTo("a note");
+            assertThat(t.amount().cents()).isEqualTo(-1234);
+        });
+        assertThat(restored.accounts.ensureBookkeepingAccount().source()).isEqualTo(finances.accounts.Source.BOOKKEEPING);
+        assertThat(restored.jdbc.sql("pragma integrity_check").query(String.class).list()).containsExactly("ok");
+    }
+
+    /**
+     * A backup made by the version before budgets (database version 21, issue #119) still restores, is migrated to the newest version, keeps
+     * its categories and gets an empty budget table; a budget set afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion21RestoresAndGetsAnEmptyBudgetTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "21");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v21.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("21");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("budget")).as("an old backup holds no budgets").isZero();
+        assertThat(restored.count("category")).isGreaterThan(10);
+        assertThat(restored.count("transaction_split_part")).isEqualTo(2);
+        restored.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
+                + "'2026-06', 40000, '2026-06-15T10:00:00Z')").update();
+        assertThat(restored.count("budget")).isEqualTo(1);
+    }
+
+    /**
+     * A backup made before hand pairing (database version 22, issue #148) still restores, is migrated to the newest version, keeps its
+     * transfer choices and gets an empty rejection table; a rejection set afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion22RestoresAndGetsAnEmptyRejectionTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "22");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v22.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("22");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("transfer_rejection")).as("an old backup holds no rejections").isZero();
+        assertThat(restored.count("transfer_choice")).isEqualTo(3);
+        restored.jdbc.sql("insert into transfer_rejection (out_transaction_id, in_transaction_id, set_at) select a.id, b.id, '2026-06-15T10:00:00Z' "
+                + "from transactions a join transactions b on b.description = 'Invoice 1' where a.description = 'Groceries'").update();
+        assertThat(restored.count("transfer_rejection")).isEqualTo(1);
+    }
+
+    /**
+     * A backup made before the amount put in (database version 26, issue #124) still restores, is migrated to the newest version, keeps
+     * its rows and gets an empty {@code investment_flow} table; a flow entered afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion26RestoresAndGetsAnEmptyInvestmentFlowTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "26");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v26.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("26");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("investment_flow")).as("an old backup holds no deposits or withdrawals").isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+        restored.jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, entered_at) values (1, '2026-06-01', 10000, '2026-06-01T10:00:00Z')")
+                .update();
+        assertThat(restored.count("investment_flow")).isEqualTo(1);
+    }
+
+    @Test
+    void depositsAndWithdrawalsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, entered_at) values (1, '2026-05-01', 100000, '2026-05-02T10:00:00Z')")
+                .update();
+        original.jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, entered_at) values (1, '2026-06-01', -20000, '2026-06-02T10:00:00Z')")
+                .update();
+        Path file = backup(folder, temp.resolve("flows.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select flow_date || ':' || amount_cents from investment_flow order by id").query(String.class).list())
+                .containsExactly("2026-05-01:100000", "2026-06-01:-20000");
+    }
+
+    /**
+     * A backup made before savings goals (database version 27, issue #126) still restores, is migrated to the newest version, keeps its
+     * rows and gets an empty {@code savings_goal} table; a goal entered afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion27RestoresAndGetsEmptySavingsGoalAndDebtTables() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "27");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v27.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("27");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("savings_goal")).as("an old backup holds no goals").isZero();
+        assertThat(restored.count("debt")).as("an old backup holds no debt kinds").isZero();
+        assertThat(restored.count("debt_terms")).as("an old backup holds no debt terms").isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+        restored.jdbc.sql("insert into savings_goal (account_id, name, target_cents, created_at) values (2, 'New bike', 100000, '2026-06-01T10:00:00Z')").update();
+        assertThat(restored.count("savings_goal")).isEqualTo(1);
+    }
+
+    @Test
+    void savingsGoalsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into savings_goal (account_id, name, target_cents, target_date, share_cents, status, created_at, changed_at) values "
+                + "(2, 'New bike', 100000, '2027-06-30', 50000, 'active', '2026-06-01T10:00:00Z', null)").update();
+        original.jdbc.sql("insert into savings_goal (account_id, name, target_cents, target_date, share_cents, status, created_at, changed_at) values "
+                + "(2, 'Holiday', 120000, null, null, 'reached', '2026-06-02T10:00:00Z', '2026-06-03T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("goals.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select account_id || ':' || name || ':' || target_cents || ':' || ifnull(target_date, '-') || ':' || ifnull(share_cents, '-') || ':' "
+                + "|| status || ':' || created_at || ':' || ifnull(changed_at, '-') from savings_goal order by id").query(String.class).list())
+                .containsExactly("2:New bike:100000:2027-06-30:50000:active:2026-06-01T10:00:00Z:-",
+                        "2:Holiday:120000:-:-:reached:2026-06-02T10:00:00Z:2026-06-03T10:00:00Z");
+    }
+
+    /**
+     * A backup made before the debt terms (database version 28, issue #125) still restores, is migrated to the newest version, keeps its
+     * rows and gets empty {@code debt} and {@code debt_terms} tables; terms entered afterwards are accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion28RestoresAndGetsEmptyDebtTables() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "28");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v28.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("28");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("debt")).as("an old backup holds no debt kinds").isZero();
+        assertThat(restored.count("debt_terms")).as("an old backup holds no debt terms").isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+        restored.jdbc.sql("insert into debt (account_id, debt_kind, entered_at) values (4, 'general', '2026-06-01T10:00:00Z')").update();
+        restored.jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, entered_at) "
+                + "values (4, '2026-06-01', 6000, 20000, '2026-06-01T10:00:00Z')").update();
+        assertThat(restored.count("debt_terms")).isEqualTo(1);
+    }
+
+    @Test
+    void debtKindsAndTermsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into debt (account_id, debt_kind, entered_at) values (4, 'student', '2026-06-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, entered_at) "
+                + "values (4, '2026-01-01', 2565, 10000, '2026-06-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, entered_at) "
+                + "values (4, '2026-04-01', 2565, 0, '2026-06-02T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("debt.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select debt_kind from debt").query(String.class).list()).containsExactly("student");
+        assertThat(restored.jdbc.sql("select applies_from || ':' || rate_thousandths || ':' || monthly_amount_cents from debt_terms order by id")
+                .query(String.class).list()).containsExactly("2026-01-01:2565:10000", "2026-04-01:2565:0");
+    }
+
+    @Test
+    void budgetsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
+                + "'2026-05', 40000, '2026-05-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Groceries'), "
+                + "'2026-06', null, '2026-06-02T10:00:00Z')").update();
+        original.jdbc.sql("insert into budget (category_id, from_month, limit_cents, set_at) values ((select id from category where name = 'Eating out'), "
+                + "'2026-06', 15000, '2026-06-02T10:00:00Z')").update();
+        String before = original.budgetRows();
+        assertThat(before).contains("40000").contains("15000");
+        Path file = backup(folder, temp.resolve("budgets.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        assertThat(BackupFixtures.open(folder).budgetRows()).isEqualTo(before);
     }
 
     @Test

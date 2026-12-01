@@ -1,0 +1,171 @@
+package finances.money;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The forecast of the private balance (issue #122), and the only place where it is worked out. It is an estimate, never a stored figure:
+ * it takes a start balance and the dated events somebody collected (income, fixed costs, reservations, everyday spending) and walks the
+ * days, with every event of a day applied together, so a balance is the balance at the end of that day.
+ *
+ * <p>Pure rules on plain values: no clock, no database, no web layer, and no knowledge of where an event comes from (when something
+ * is due is {@link ChargeSchedule}'s to say, collected by the caller). An event dated before the start counts on the start day. Sums
+ * are exact: an amount that does not fit is {@link Status#TOO_LARGE}, not a wrapped-around figure. Nothing here logs.
+ */
+public final class Forecast {
+
+    private Forecast() {
+    }
+
+    /** What an event is, in the order a day lists them. */
+    public enum Kind {
+        INCOME, FIXED_COST, RESERVATION, BUDGET
+    }
+
+    /**
+     * One dated change of the balance: {@code amount} is signed (money in is positive). {@code late} says that its date has passed and it
+     * was moved to the start day because nothing says it happened.
+     */
+    public record Event(LocalDate date, Kind kind, String label, Money amount, boolean late) {
+        public Event {
+            Objects.requireNonNull(date, "date");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(amount, "amount");
+        }
+    }
+
+    /** What a period shows of its events: everyday spending of one category is one line for the whole period, the rest one line each. */
+    public record Line(LocalDate date, Kind kind, String label, Money amount, boolean late) {
+    }
+
+    /** A balance on a day. */
+    public record Point(LocalDate date, Money amount) {
+    }
+
+    /** One stretch of days: it ends on {@code end}, starts with the balance that the one before ended with, and lists what changed it. */
+    public record Period(LocalDate end, Money start, Money balance, List<Event> events, List<Line> lines) {
+        public Period {
+            events = List.copyOf(events);
+            lines = List.copyOf(lines);
+        }
+    }
+
+    /** Whether a forecast could be worked out. */
+    public enum Status {
+        OK, TOO_LARGE
+    }
+
+    /** The periods, and the lowest balance of any day from the start on (the start balance included); both empty on {@code TOO_LARGE}. */
+    public record Result(Status status, List<Period> periods, Point lowest) {
+        public Result {
+            periods = List.copyOf(periods);
+        }
+
+        public boolean shown() {
+            return status == Status.OK;
+        }
+
+        /** The period that holds a day: the first one that ends on or after it. */
+        public Period periodOf(LocalDate day) {
+            return periods.stream().filter(p -> !p.end().isBefore(day)).findFirst().orElse(periods.getLast());
+        }
+    }
+
+    /**
+     * Works the forecast out. {@code ends} are the last days of the periods, ascending, the first not before {@code from}; the walk stops
+     * at the last one. A tie for the lowest balance goes to the earliest day.
+     */
+    public static Result of(LocalDate from, Money start, List<Event> events, List<LocalDate> ends) {
+        if (ends.isEmpty() || ends.getFirst().isBefore(from)) {
+            throw new IllegalArgumentException("A forecast needs period ends that are not before its start.");
+        }
+        try {
+            return walk(from, start, events, ends);
+        } catch (ArithmeticException | AmountFormatException e) {
+            return new Result(Status.TOO_LARGE, List.of(), null);
+        }
+    }
+
+    private static Result walk(LocalDate from, Money start, List<Event> events, List<LocalDate> ends) {
+        LocalDate last = ends.getLast();
+        Map<LocalDate, List<Event>> byDay = new LinkedHashMap<>();
+        for (Event event : events.stream().sorted(Comparator.comparing(Event::date)).toList()) {
+            LocalDate day = event.date().isBefore(from) ? from : event.date();
+            if (!day.isAfter(last)) {
+                byDay.computeIfAbsent(day, d -> new ArrayList<>()).add(event);
+            }
+        }
+        long balance = start.cents();
+        Point lowest = new Point(from, start);
+        List<Period> periods = new ArrayList<>();
+        long periodStart = balance;
+        List<Event> inPeriod = new ArrayList<>();
+        int next = 0;
+        for (LocalDate day = from; !day.isAfter(last); day = day.plusDays(1)) {
+            for (Event event : byDay.getOrDefault(day, List.of())) {
+                balance = Math.addExact(balance, event.amount().cents());
+                inPeriod.add(event);
+            }
+            if (balance < lowest.amount().cents()) {
+                lowest = new Point(day, Money.eur(balance));
+            }
+            if (day.equals(ends.get(next))) {
+                periods.add(new Period(day, Money.eur(periodStart), Money.eur(balance), inPeriod, lines(inPeriod)));
+                periodStart = balance;
+                inPeriod = new ArrayList<>();
+                while (next < ends.size() && !ends.get(next).isAfter(day)) {
+                    next++;
+                }
+            }
+        }
+        return new Result(Status.OK, periods, lowest);
+    }
+
+    /** One line per event, but the everyday spending of one category is one line for the period, dated by its first day. */
+    private static List<Line> lines(List<Event> events) {
+        List<Line> lines = new ArrayList<>();
+        Map<String, Integer> budgetLine = new LinkedHashMap<>();
+        for (Event event : events) {
+            if (event.kind() != Kind.BUDGET) {
+                lines.add(new Line(event.date(), event.kind(), event.label(), event.amount(), event.late()));
+                continue;
+            }
+            Integer at = budgetLine.get(event.label());
+            if (at == null) {
+                budgetLine.put(event.label(), lines.size());
+                lines.add(new Line(event.date(), event.kind(), event.label(), event.amount(), false));
+            } else {
+                Line line = lines.get(at);
+                lines.set(at, new Line(line.date(), line.kind(), line.label(),
+                        Money.eur(Math.addExact(line.amount().cents(), event.amount().cents())), false));
+            }
+        }
+        lines.sort(Comparator.comparing(Line::date).thenComparing(Line::kind).thenComparing(Line::label, String.CASE_INSENSITIVE_ORDER));
+        return lines;
+    }
+
+    /**
+     * Splits {@code total} (not negative) over the days {@code from} to {@code to}, both included, in whole cents: day {@code i} gets
+     * {@code floor(total * (i + 1) / n) - floor(total * i / n)}, so the parts add up to the total exactly, whatever {@code n} is.
+     * Empty when {@code to} is before {@code from}.
+     */
+    public static List<Money> spreadDaily(Money total, LocalDate from, LocalDate to) {
+        if (total.isNegative()) {
+            throw new IllegalArgumentException("Only an amount that is not negative can be spread.");
+        }
+        long days = from.until(to, java.time.temporal.ChronoUnit.DAYS) + 1;
+        List<Money> parts = new ArrayList<>();
+        for (long i = 0; i < days; i++) {
+            long upTo = Math.floorDiv(Math.multiplyExact(total.cents(), i + 1), days);
+            long before = Math.floorDiv(Math.multiplyExact(total.cents(), i), days);
+            parts.add(Money.eur(upTo - before));
+        }
+        return parts;
+    }
+}

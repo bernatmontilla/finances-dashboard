@@ -8,8 +8,13 @@ import finances.accounts.FixedCostService;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionService;
+import finances.accounts.TransferService;
+import finances.categories.BudgetService;
+import finances.money.BalanceSeries;
 import finances.money.Freshness;
+import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
+import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
 import java.util.List;
@@ -40,10 +45,15 @@ class OverviewController {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final TransactionService transactions;
+    private final BudgetService budgets;
+    private final ForecastService forecast;
+    private final TransferService transfers;
+    private final AfterTaxService afterTax;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, TransactionService transactions) {
+            FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
+            TransferService transfers, AfterTaxService afterTax) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -52,6 +62,10 @@ class OverviewController {
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.transactions = transactions;
+        this.budgets = budgets;
+        this.forecast = forecast;
+        this.transfers = transfers;
+        this.afterTax = afterTax;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -81,7 +95,13 @@ class OverviewController {
         List<AccountSummary> active = accounts.list(false);
         Map<Long, Freshness.Stale> stale = freshness.stale(active);
         Map<Long, BankBalanceInfo> banks = accounts.latestBankBalances();
-        model.addAttribute("headlines", HeadlineViews.headlines(headlines.headlines(active, stale), accounts.today(), accounts.zone(), banks));
+        HeadlineService.Headlines both = headlines.headlines(active, stale);
+        model.addAttribute("headlines", HeadlineViews.headlines(both, accounts.today(), accounts.zone(), banks));
+        // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
+        ForecastService.Estimate estimate = forecast.estimate(both);
+        model.addAttribute("forecastWarning", forecast.warns(estimate)
+                ? ForecastViews.page(forecast, estimate, accounts.zone(), accounts.today(), banks, ForecastViews.basis(estimate, accounts, freshness))
+                : null);
         model.addAttribute("reservationGroups", reservationGroups());
         // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top
         // below counts accounts in use only.
@@ -90,6 +110,14 @@ class OverviewController {
         model.addAttribute("fixedCostFlags", fixedCosts.flags().size() + proposals.proposals().size());
         // The transactions waiting in the review inbox (issue #92): a count of rows, no figure from a source, so no age.
         model.addAttribute("reviewInbox", transactions.reviewInboxCount());
+        // The pairs of transactions that look like a transfer but have no IBAN to say so (issue #148): a count of rows, no age either.
+        model.addAttribute("transferProposals", transfers.proposalCount());
+        // The budgets of this month that are near or over their limit (issue #119), with the age of what they rest on (hard rule 9).
+        var budgetMonth = budgets.month(budgets.thisMonth());
+        var budgetAttention = BudgetViews.attention(budgetMonth);
+        model.addAttribute("budgetAttention", budgetAttention);
+        model.addAttribute("budgetBasis", budgetAttention.isEmpty() ? null
+                : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness)));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         model.addAttribute("attention", active.stream().filter(s -> stale.containsKey(s.account().id()))
                 .map(s -> new AttentionRow(s.account().id(), s.account().name())).toList());
@@ -137,6 +165,15 @@ class OverviewController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         model.addAttribute("page", page);
+        if ("business".equals(page.headline().slug()) && page.hasAfterTax()) {
+            // Only what is stored is read: no GET asks the source (issue #42). A stretch longer than the freshness limit is a break.
+            var days = afterTax.dailyHistory(accounts.zone());
+            model.addAttribute("afterTaxChartNotEnough", days.size() < 2);
+            // A value the headline marks as stale (too old, or the newest fetch failed) is not carried on to today: the line ends on its own day.
+            var end = days.isEmpty() || afterTax.standing().isEmpty() ? accounts.today() : days.getLast().day();
+            model.addAttribute("afterTaxChart", days.size() < 2 ? null
+                    : LineChart.of(BalanceSeries.of(days, end, afterTax.limitDays()), false).orElse(null));
+        }
         return "build-up";
     }
 }

@@ -7,14 +7,15 @@
   <main>
     <nav th:replace="~{fragments :: nav('accounts')}"></nav>
     <h1 th:text="${account.name}"></h1>
-    <p>
+    <p class="meta-line">
       <span th:text="#{${scopeKey}}"></span>
       <span class="muted" th:text="#{${kindKey}}"></span>
       <span class="muted" th:text="#{${sourceKey}}"></span>
       <span class="muted" th:if="${account.iban != null}" th:text="${account.iban}"></span>
     </p>
     <p th:if="${account.archived}" class="notice" th:text="#{account.archivedNotice}"></p>
-    <div class="actions">
+    <p th:if="${bookkeeping}" class="notice" th:text="#{account.bookkeepingNotice}"></p>
+    <div class="actions" th:unless="${bookkeeping}">
       <a class="button" th:href="@{/accounts/{id}/edit(id=${account.id})}" th:text="#{account.edit}"></a>
       <form th:if="${!account.archived}" method="post" th:action="@{/accounts/{id}/archive(id=${account.id})}" class="inline">
         <button type="submit" class="secondary" th:text="#{account.archive}"></button>
@@ -52,7 +53,7 @@
       </p>
     </th:block>
 
-    <h2 th:text="#{balances.title}"></h2>
+    <h2 th:unless="${bookkeeping}" th:text="#{balances.title}"></h2>
     <p th:if="${stale != null}"><th:block th:replace="~{fragments :: stale(${stale})}"></th:block></p>
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${manual and !account.archived}">
@@ -69,16 +70,140 @@
         <p><button type="submit" th:text="#{balances.add}"></button></p>
       </form>
     </th:block>
-    <p th:if="${!manual}" class="muted" th:text="#{balances.notManual}"></p>
+    <p th:if="${!manual and !bookkeeping}" class="muted" th:text="#{balances.notManual}"></p>
+    <p th:if="${bookkeeping}" class="muted" th:text="#{balances.bookkeeping}"></p>
     <p th:if="${manual and account.archived}" class="muted" th:text="#{balances.archived}"></p>
 
-    <p th:if="${history.empty}" th:text="#{balances.none}"></p>
+    <th:block th:if="${chart != null}"><th:block th:replace="~{fragments :: lineChart(${chart})}"></th:block></th:block>
+    <p th:if="${chartNotEnough == true}" class="muted" th:text="#{balances.chart.notEnough}"></p>
+
+    <p th:if="${history.empty and !bookkeeping}" th:text="#{balances.none}"></p>
     <ul class="list" th:unless="${history.empty}">
       <li th:each="entry : ${history}">
         <span th:replace="~{fragments :: balance(${entry.balance}, ${debt})}"></span>
         <a th:if="${manual and !account.archived}" th:href="@{/accounts/{id}/balances/{entry}/edit(id=${account.id}, entry=${entry.id})}" th:text="#{balances.edit}"></a>
       </li>
     </ul>
+
+    <th:block th:if="${investment != null}">
+      <h2 th:text="#{investment.title}"></h2>
+      <p th:if="${investment.hasValue()}" class="bank-row">
+        <strong th:text="#{investment.value(${investment.value}, ${investment.valueDate})}"></strong>
+        <th:block th:replace="~{fragments :: stale(${stale})}"></th:block>
+      </p>
+      <p th:unless="${investment.hasValue()}" class="muted" th:text="#{investment.noValue}"></p>
+      <p th:if="${investment.putIn != null}"><span th:text="#{investment.putIn(${investment.putIn})}"></span></p>
+      <p th:if="${investment.putIn == null and investment.hasFlows}" class="muted" th:text="#{investment.putIn.unavailable}"></p>
+      <p th:if="${investment.putIn == null and !investment.hasFlows}" class="muted" th:text="#{investment.putIn.none}"></p>
+      <p th:if="${investment.putInAtValue != null and investment.gain != null}" class="muted" th:text="#{investment.putInAtValue(${investment.putInAtValue}, ${investment.valueDate})}"></p>
+      <p th:if="${investment.hasValue() and investment.gain != null}">
+        <strong th:text="#{investment.gain(${investment.gain}, ${investment.valueDate})}"></strong>
+        <th:block th:replace="~{fragments :: stale(${stale})}"></th:block>
+      </p>
+      <p th:if="${investment.needsPutIn}" class="muted" th:text="#{investment.gain.needsPutIn}"></p>
+      <p th:if="${investment.hasValue() and investment.gain == null and !investment.needsPutIn}" class="muted" th:text="#{investment.gain.unavailable}"></p>
+      <p th:if="${investment.percent != null}">
+        <span th:text="#{investment.percent(${investment.percent})}"></span>
+      </p>
+      <p th:if="${investment.hasValue() and investment.gain != null and investment.percent == null}" class="muted" th:text="#{investment.percent.none}"></p>
+      <p th:if="${investment.putInSince != null}" class="muted" th:text="#{investment.since(${investment.putInSince}, ${investment.valueDate})}"></p>
+
+      <h3 th:text="#{investment.flows}"></h3>
+      <p th:if="${flowError != null}" class="error" role="alert" th:text="#{${flowError}}"></p>
+      <th:block th:if="${flowAllowed}">
+        <form method="post" th:action="@{/accounts/{id}/flows(id=${account.id})}">
+          <p>
+            <label for="flowDirection" th:text="#{investment.flow.field.direction}"></label>
+            <select id="flowDirection" name="direction">
+              <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == flowDirection}" th:text="#{${'investment.flow.' + code}}"></option>
+            </select>
+          </p>
+          <p>
+            <label for="flowAmount" th:text="#{investment.flow.field.amount}"></label>
+            <input id="flowAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${flowAmount}">
+          </p>
+          <p>
+            <label for="flowDate" th:text="#{investment.flow.field.date}"></label>
+            <input id="flowDate" name="date" type="date" required th:value="${flowDate}" th:max="${today}">
+          </p>
+          <p><button type="submit" th:text="#{investment.flow.add}"></button></p>
+        </form>
+      </th:block>
+      <p th:unless="${flowAllowed}" class="muted" th:text="#{investment.flow.archived}"></p>
+      <p th:if="${investment.flows.empty}" th:text="#{investment.flow.none}"></p>
+      <ul class="list" th:unless="${investment.flows.empty}">
+        <li th:each="row : ${investment.flows}">
+          <strong th:text="${row.deposit} ? #{investment.flow.deposit} : #{investment.flow.withdrawal}"></strong>
+          <span class="amount nowrap" th:text="${row.amount}"></span>
+          <span class="muted nowrap" th:text="${row.date}"></span>
+          <a th:if="${flowAllowed}" th:href="@{/accounts/{id}/flows/{flow}/edit(id=${account.id}, flow=${row.id})}" th:text="#{investment.flow.edit}"></a>
+        </li>
+      </ul>
+    </th:block>
+
+    <th:block th:if="${debtTerms != null}">
+      <h2 th:text="#{debt.title}"></h2>
+      <p th:if="${debtTerms.kindKey != null}"><strong th:text="#{debt.kind(#{${debtTerms.kindKey}})}"></strong></p>
+      <p th:if="${debtTerms.kindKey != null}" class="muted" th:text="#{${debtTerms.kindHintKey}}"></p>
+      <p th:if="${debtTerms.kindKey == null}" class="muted" th:text="#{debt.kind.none}"></p>
+      <p th:each="line : ${debtTerms.lines}">
+        <th:block th:if="${line.aged}"><th:block th:replace="~{fragments :: stale(${stale})}"></th:block></th:block>
+        <span th:text="#{${line.key}(${line.a}, ${line.b}, ${line.c}, ${line.d})}"></span>
+      </p>
+
+      <h3 id="terms" th:text="#{debt.terms}"></h3>
+      <p class="muted" th:text="#{debt.terms.hint}"></p>
+      <p th:if="${debtTerms.terms.empty}" th:text="#{debt.terms.none}"></p>
+      <ul class="list" th:unless="${debtTerms.terms.empty}">
+        <li th:each="row : ${debtTerms.terms}">
+          <span th:if="${!row.pause}" th:text="#{debt.terms.row(${row.from}, ${row.rate}, ${row.payment})}"></span>
+          <span th:if="${row.pause}" th:text="#{debt.terms.pause(${row.from}, ${row.rate})}"></span>
+          <a th:if="${termsAllowed}" th:href="@{/accounts/{id}/terms/{terms}/edit(id=${account.id}, terms=${row.id})}" th:text="#{debt.terms.edit}"></a>
+        </li>
+      </ul>
+      <p th:if="${termsError != null}" class="error" role="alert" th:text="#{${termsError}}"></p>
+      <th:block th:if="${termsAllowed}">
+        <form method="post" th:action="@{/accounts/{id}/terms(id=${account.id})}">
+          <p th:unless="${hasDebtKind}">
+            <label for="termsKind" th:text="#{debt.kind.field}"></label>
+            <select id="termsKind" name="kind">
+              <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == termsKind}" th:text="#{${'debt.kind.' + code}}"></option>
+            </select>
+          </p>
+          <p>
+            <label for="termsFrom" th:text="#{debt.terms.field.from}"></label>
+            <input id="termsFrom" name="from" type="date" required th:value="${termsFrom}">
+          </p>
+          <p>
+            <label for="termsRate" th:text="#{debt.terms.field.rate}"></label>
+            <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}" th:attr="autofocus=${termsError != null} ? 'autofocus'">
+          </p>
+          <p>
+            <label for="termsPayment" th:text="#{debt.terms.field.payment}"></label>
+            <input id="termsPayment" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsMonthly}">
+          </p>
+          <p><button type="submit" th:text="#{debt.terms.add}"></button></p>
+        </form>
+        <form th:if="${hasDebtKind}" method="post" th:action="@{/accounts/{id}/debt-kind(id=${account.id})}">
+          <p>
+            <label for="debtKind" th:text="#{debt.kind.field}"></label>
+            <select id="debtKind" name="kind">
+              <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == debtTerms.kindCode}" th:text="#{${'debt.kind.' + code}}"></option>
+            </select>
+          </p>
+          <p><button type="submit" class="secondary" th:text="#{debt.kind.save}"></button></p>
+        </form>
+      </th:block>
+      <p th:unless="${termsAllowed}" class="muted" th:text="#{debt.terms.archived}"></p>
+    </th:block>
+
+    <th:block th:if="${goals != null}">
+      <h2 th:text="#{goals.account.title}"></h2>
+      <th:block th:replace="~{fragments :: goalBlock(${goals}, false)}"></th:block>
+      <p th:unless="${goals.hasGoals()}" class="muted" th:text="#{goals.account.none}"></p>
+      <p th:if="${!account.archived}"><a th:href="@{/goals(account=${account.id})}" th:text="#{goals.account.add}"></a></p>
+      <p th:if="${account.archived}" class="muted" th:text="#{goals.archivedNote}"></p>
+    </th:block>
 
     <h2 th:text="#{transactions.title}"></h2>
     <p><span th:replace="~{fragments :: delivered(${delivery})}"></span></p>

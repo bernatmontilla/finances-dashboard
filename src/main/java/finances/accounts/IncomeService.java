@@ -13,6 +13,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * that writes the {@code income_source}, {@code income_expected} and {@code income_choice} tables, and no sync, import, restore or
  * migration touches them (hard rule 10). What was received is never stored: {@link #month} reads the booked incoming transactions of the
  * private accounts and {@link IncomeAttribution} says which source and month each counts for. Nothing here logs: names, IBANs and amounts
- * are the owner's data (hard rule 11), and a refusal names its reason only.
+ * are the owner's data (hard rule 11), and a refusal names its reason only. The private-expenses (bookkeeping) account is left out of
+ * every income query: a positive row there is a refund, never income (#170).
  */
 @Service
 public class IncomeService {
@@ -55,6 +57,24 @@ public class IncomeService {
     /** Every income source by name. */
     public List<IncomeSource> sources() {
         return jdbc.sql("select " + COLUMNS + " from income_source order by name collate nocase, id").query(IncomeService::map).list();
+    }
+
+    /** Every stored expected amount, by source then month (the CSV export, issue #213). */
+    public List<StoredIncomeExpected> storedExpected() {
+        return jdbc.sql("select source_id, month, amount_cents, set_at from income_expected order by source_id, month")
+                .query((rs, row) -> new StoredIncomeExpected(rs.getLong("source_id"), YearMonth.parse(rs.getString("month")),
+                        Money.eur(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every stored word about an incoming transaction, "no income of any source" included, by transaction (the CSV export, issue #213). */
+    public List<StoredIncomeChoice> storedChoices() {
+        return jdbc.sql("select transaction_id, source_id, month, chosen_at from income_choice order by transaction_id")
+                .query((rs, row) -> new StoredIncomeChoice(rs.getLong("transaction_id"),
+                        rs.getObject("source_id") == null ? null : rs.getLong("source_id"),
+                        rs.getString("month") == null ? null : YearMonth.parse(rs.getString("month")),
+                        Instant.parse(rs.getString("chosen_at"))))
+                .list();
     }
 
     public Optional<IncomeSource> find(long id) {
@@ -84,37 +104,24 @@ public class IncomeService {
      */
     public IncomeMonth month(YearMonth month) {
         List<IncomeSource> sources = sources();
-        List<IncomeAttribution.Payer> payers = new ArrayList<>();
-        for (IncomeSource source : sources) {
-            if (source.hasPayer()) {
-                payers.add(new IncomeAttribution.Payer(source.id(), source.counterpartyIban(),
-                        source.counterpartyIban() == null ? TransactionService.normalise(source.counterpartyName()) : "", source.schedule()));
-            }
-        }
+        List<IncomeAttribution.Payer> payers = payers(sources);
         Map<Long, List<IncomeMonth.Received>> bySource = new HashMap<>();
         Set<Long> shownAccounts = new TreeSet<>();
         List<IncomeMonth.Received> other = new ArrayList<>();
-        jdbc.sql("""
-                select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,
-                       t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month
-                from transactions t
-                join account a on a.id = t.account_id
-                left join income_choice c on c.transaction_id = t.id
-                where a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
-                  and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?)
-                order by t.booking_date, t.id""")
+        jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,"
+                        + " t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month,"
+                        + " " + CATEGORISED + " as categorised " + INCOMING_ROWS
+                        + " and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?) order by t.booking_date, t.id")
                 .params(month.minusMonths(1).atDay(1).toString(), month.plusMonths(1).atEndOfMonth().toString(), month.toString())
                 .query(rs -> {
                     LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
-                    Optional<IncomeAttribution.Choice> choice = rs.getObject("chosen") == null ? Optional.empty()
-                            : Optional.of(new IncomeAttribution.Choice(rs.getObject("source_id") == null ? null : rs.getLong("source_id"),
-                                    rs.getString("month") == null ? null : YearMonth.parse(rs.getString("month"))));
-                    IncomeAttribution.Row row = new IncomeAttribution.Row(rs.getLong("id"), booked,
-                            FixedCostService.compactIban(rs.getString("counterparty_iban")),
-                            TransactionService.normalise(rs.getString("counterparty_name")));
-                    IncomeAttribution.Result result = IncomeAttribution.attribute(row, choice, payers);
+                    IncomeAttribution.Row row = attributionRow(rs, booked);
+                    IncomeAttribution.Result result = IncomeAttribution.attribute(row, choice(rs), payers);
                     if (!result.month().equals(month)) {
                         return;
+                    }
+                    if (result.isOther() && rs.getInt("categorised") == 1) {
+                        return; // rule 1 (issue #120): incoming money with a split or a category that counts for no source is a refund, not income
                     }
                     boolean derived = rs.getString("clean_description") != null;
                     IncomeMonth.Received received = new IncomeMonth.Received(row.id(), booked,
@@ -146,6 +153,79 @@ public class IncomeService {
         Money otherTotal = Money.sum(other.stream().map(IncomeMonth.Received::amount).toList());
         return new IncomeMonth(month, rows, other, Money.sum(expectedAll), receivedFromSources, otherTotal,
                 receivedFromSources.plus(otherTotal), basis(shownAccounts));
+    }
+
+    /**
+     * The one {@code from} and {@code where} of every query for income: booked incoming rows of the private accounts that are not transfers,
+     * the bookkeeping account left out (a positive row there is a refund, never income, #170). {@link #month} and the two methods below
+     * share it, so "is this row income" is answered in one place.
+     */
+    private static final String INCOMING_ROWS = """
+            from transactions t
+            join account a on a.id = t.account_id
+            left join income_choice c on c.transaction_id = t.id
+            where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""";
+
+    /** 1 when the row has a split or a category (the owner's choice, else a rule's), else 0. */
+    private static final String CATEGORISED = """
+            case when exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                      or coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id) is not null
+                 then 1 else 0 end""";
+
+    private List<IncomeAttribution.Payer> payers(List<IncomeSource> sources) {
+        List<IncomeAttribution.Payer> payers = new ArrayList<>();
+        for (IncomeSource source : sources) {
+            if (source.hasPayer()) {
+                payers.add(new IncomeAttribution.Payer(source.id(), source.counterpartyIban(),
+                        source.counterpartyIban() == null ? TransactionService.normalise(source.counterpartyName()) : "", source.schedule()));
+            }
+        }
+        return payers;
+    }
+
+    private static IncomeAttribution.Row attributionRow(ResultSet rs, LocalDate booked) throws SQLException {
+        return new IncomeAttribution.Row(rs.getLong("id"), booked, FixedCostService.compactIban(rs.getString("counterparty_iban")),
+                TransactionService.normalise(rs.getString("counterparty_name")));
+    }
+
+    private static Optional<IncomeAttribution.Choice> choice(ResultSet rs) throws SQLException {
+        return rs.getObject("chosen") == null ? Optional.empty()
+                : Optional.of(new IncomeAttribution.Choice(rs.getObject("source_id") == null ? null : rs.getLong("source_id"),
+                        rs.getString("month") == null ? null : YearMonth.parse(rs.getString("month"))));
+    }
+
+    /**
+     * The ids of the incoming rows booked from {@code from} to {@code to} (both days included) that {@link IncomeAttribution} gives to an
+     * income source, for any month: the same {@code where} as {@link #month} and the same attribution call, never a second rule. Rule 1
+     * (issue #120): such a row is income, so category spending leaves it out whatever its category or split.
+     */
+    public Set<Long> countedForASource(LocalDate from, LocalDate to) {
+        return incomeRows(from, to, false);
+    }
+
+    /**
+     * The ids of the incoming rows booked from {@code from} to {@code to} that are income of this month's page one way or the other: the
+     * ones {@link #countedForASource} names, and "other income" (counted for no source, with no split and no category). Rule 1 counts a row
+     * once, so category spending leaves out all of these; the rest of the incoming rows are refunds that lower a category.
+     */
+    public Set<Long> countedAsIncome(LocalDate from, LocalDate to) {
+        return incomeRows(from, to, true);
+    }
+
+    private Set<Long> incomeRows(LocalDate from, LocalDate to, boolean withOther) {
+        List<IncomeAttribution.Payer> payers = payers(sources());
+        Set<Long> ids = new HashSet<>();
+        jdbc.sql("select t.id, t.booking_date, t.counterparty_name, t.counterparty_iban, c.transaction_id as chosen, c.source_id, c.month,"
+                        + " " + CATEGORISED + " as categorised " + INCOMING_ROWS + " and t.booking_date >= ? and t.booking_date <= ?")
+                .params(from.toString(), to.toString())
+                .query(rs -> {
+                    IncomeAttribution.Result result = IncomeAttribution.attribute(attributionRow(rs, LocalDate.parse(rs.getString("booking_date"))),
+                            choice(rs), payers);
+                    if (!result.isOther() || (withOther && rs.getInt("categorised") == 0)) {
+                        ids.add(rs.getLong("id"));
+                    }
+                });
+        return ids;
     }
 
     /**
@@ -283,11 +363,11 @@ public class IncomeService {
     private record Candidate(LocalDate booked, String iban, String name) {
     }
 
-    /** Only a booked incoming row of a private account that is not a transfer can be chosen: a pending row can vanish. */
+    /** Only a booked incoming row of a private account (not the bookkeeping one) that is not a transfer can be chosen: a pending row can vanish. */
     private Candidate candidate(long transactionId) {
         return jdbc.sql("""
                 select t.booking_date, t.counterparty_iban, t.counterparty_name from transactions t join account a on a.id = t.account_id
-                where t.id = ? and a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""")
+                where t.id = ? and a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""")
                 .param(transactionId)
                 .query((rs, n) -> new Candidate(LocalDate.parse(rs.getString("booking_date")),
                         FixedCostService.compactIban(rs.getString("counterparty_iban")), rs.getString("counterparty_name")))

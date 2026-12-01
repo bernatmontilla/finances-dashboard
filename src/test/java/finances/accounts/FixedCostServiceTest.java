@@ -75,6 +75,37 @@ class FixedCostServiceTest {
     // ----- create and totals
 
     @Test
+    void allListsEveryFixedCostRunningPausedAndEndedInIdOrder() {
+        var running = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        var paused = fixedCosts.create("Example Telecom", Scope.BUSINESS, Money.eur(1500), Rhythm.QUARTERLY, LocalDate.of(2026, 6, 1), null, null, null);
+        fixedCosts.pause(paused.id());
+        var ended = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.eur(9000), Rhythm.YEARLY, LocalDate.of(2026, 6, 1), null, null, null);
+        fixedCosts.end(ended.id(), LocalDate.of(2026, 6, 30));
+
+        assertThat(fixedCosts.all()).extracting(FixedCost::id).containsExactly(running.id(), paused.id(), ended.id());
+    }
+
+    @Test
+    void theStoredAnswersAreReadWholeByFixedCostThenMonthWithTheirMoments() {
+        var gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        var rent = fixedCosts.create("Example Landlord rent", Scope.PRIVATE, Money.eur(90000), Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2027-01', '2026-12-01T08:00:00Z')").param(gym.id()).update();
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-09', '2026-12-02T08:00:00Z')").param(gym.id()).update();
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-12', '2026-12-03T08:00:00Z')").param(rent.id()).update();
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-10', '2026-12-04T08:00:00Z')").param(gym.id()).update();
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-11', '2026-12-05T08:00:00Z')").param(gym.id()).update();
+
+        assertThat(fixedCosts.ticks()).containsExactly(
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2026, 9), java.time.Instant.parse("2026-12-02T08:00:00Z")),
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2027, 1), java.time.Instant.parse("2026-12-01T08:00:00Z")),
+                new FixedCostTick(rent.id(), java.time.YearMonth.of(2026, 12), java.time.Instant.parse("2026-12-03T08:00:00Z")));
+        assertThat(fixedCosts.unticks()).containsExactly(
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2026, 10), java.time.Instant.parse("2026-12-04T08:00:00Z")));
+        assertThat(fixedCosts.skips()).containsExactly(
+                new FixedCostTick(gym.id(), java.time.YearMonth.of(2026, 11), java.time.Instant.parse("2026-12-05T08:00:00Z")));
+    }
+
+    @Test
     void createsAFixedCostTrimsTheNameAndKeepsTheOptionalPartsEmpty() {
         FixedCost created = fixedCosts.create("  Example Telecom  ", Scope.PRIVATE, eur("12,34"), Rhythm.MONTHLY, date("2026-06-03"), " ", "", null);
 
@@ -134,6 +165,49 @@ class FixedCostServiceTest {
         assertThat(summary.running()).isEqualTo(1);
         assertThat(fixedCosts.months(Scope.PRIVATE)).extracting(FixedCostMonth::status)
                 .containsExactlyInAnyOrder(Status.STILL_TO_COME, Status.PAUSED, Status.ENDED);
+    }
+
+    // ----- the charges still to come (issue #122)
+
+    @Test
+    void chargesToComeListsEveryChargeStillToComeByDateWithTheStatusRulesOfThisMonth() {
+        clock.set(date("2026-06-10"));
+        FixedCost paid = add("Example Energy", Scope.PRIVATE, "80.00", Rhythm.MONTHLY, "2026-01-20");
+        FixedCost skipped = add("Example Telecom", Scope.PRIVATE, "25.00", Rhythm.MONTHLY, "2026-01-21");
+        FixedCost paused = add("Example Gym", Scope.PRIVATE, "30.00", Rhythm.MONTHLY, "2026-01-22");
+        FixedCost late = add("Example Insurance", Scope.PRIVATE, "40.00", Rhythm.MONTHLY, "2026-01-05");
+        add("Example Landlord rent", Scope.PRIVATE, "900.00", Rhythm.YEARLY, "2025-08-15");
+        add("Business hosting", Scope.BUSINESS, "12.00", Rhythm.MONTHLY, "2026-01-25");
+        fixedCosts.tick(paid.id());
+        fixedCosts.skip(skipped.id(), java.time.YearMonth.of(2026, 6));
+        fixedCosts.pause(paused.id());
+
+        List<FixedCostMonth> coming = fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-10"), date("2026-09-30"));
+
+        assertThat(coming).as("June: Energy is ticked, Telecom skipped, Gym paused; Insurance is overdue; a tick or a skip is for one month")
+                .extracting(m -> m.expected().orElseThrow() + " " + m.cost().name()).containsExactly(
+                        "2026-06-05 Example Insurance", "2026-07-05 Example Insurance", "2026-07-20 Example Energy",
+                        "2026-07-21 Example Telecom", "2026-08-05 Example Insurance", "2026-08-15 Example Landlord rent",
+                        "2026-08-20 Example Energy", "2026-08-21 Example Telecom", "2026-09-05 Example Insurance",
+                        "2026-09-20 Example Energy", "2026-09-21 Example Telecom");
+        assertThat(coming.getFirst().cost().id()).isEqualTo(late.id());
+        assertThat(coming.getFirst().overdue()).as("unpaid and dated before today").isTrue();
+        assertThat(coming.get(1).overdue()).isFalse();
+    }
+
+    @Test
+    void chargesToComeStopsAtTheEndDateAndFollowsTheRhythm() {
+        clock.set(date("2026-06-10"));
+        FixedCost ends = add("Example Gym", Scope.PRIVATE, "30.00", Rhythm.MONTHLY, "2026-01-22");
+        fixedCosts.end(ends.id(), date("2026-07-31"));
+        add("Example Insurance", Scope.PRIVATE, "400.00", Rhythm.HALF_YEARLY, "2025-12-15");
+
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-10"), date("2026-12-31")))
+                .extracting(m -> m.expected().orElseThrow() + " " + m.cost().name())
+                .containsExactly("2026-06-15 Example Insurance", "2026-06-22 Example Gym", "2026-07-22 Example Gym",
+                        "2026-12-15 Example Insurance");
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-10"), date("2026-06-21")))
+                .extracting(m -> m.cost().name()).containsExactly("Example Insurance");
     }
 
     // ----- this month, moving the clock
@@ -858,6 +932,172 @@ class FixedCostServiceTest {
         assertThat(jdbc.sql("select month from fixed_cost_match order by month").query(String.class).list())
                 .as("2 Dec links to 28 Nov; 6 Dec is 8 days after it and links to nothing before 28 Dec's window opens")
                 .containsExactly("2026-11");
+    }
+
+    // ----- back-filling past months (issue #69). Today is 2026-06-20; Example Telecom is 12.34 monthly, first charge 2026-01-15.
+
+    private long telecom(Account account, String day, long cents, String reference) {
+        return pay(account, day, cents, TransactionStatus.BOOKED, "Example Telecom", ENERGY_IBAN, reference);
+    }
+
+    private FixedCost telecomCost(Rhythm rhythm, String firstDue) {
+        return fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("12.34"), rhythm, date(firstDue), null, ENERGY_IBAN, null);
+    }
+
+    private List<String> linkedMonths() {
+        return jdbc.sql("select month from fixed_cost_match order by month").query(String.class).list();
+    }
+
+    @Test
+    void creatingAFixedCostLinksEveryPastMonthWhoseChargeIsAlreadyStoredWithinTheWindow() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2026-01-15", -1234, "REF-JAN");
+        telecom(account, "2026-02-16", -1234, "REF-FEB");
+        telecom(account, "2026-03-08", -1234, "REF-MAR");
+        telecom(account, "2026-04-22", -1234, "REF-APR");
+        telecom(account, "2026-05-07", -1234, "REF-MAY-EARLY");
+        telecom(account, "2026-05-23", -1234, "REF-MAY-LATE");
+        telecom(account, "2025-12-15", -1234, "REF-BEFORE");
+
+        telecomCost(Rhythm.MONTHLY, "2026-01-15");
+
+        assertThat(linkedMonths()).as("7 days early and late count, 8 do not, nothing before the first charge")
+                .containsExactly("2026-01", "2026-02", "2026-03", "2026-04");
+    }
+
+    @Test
+    void aYearlyFixedCostLinksOnlyItsOwnOccurrences() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2025-03-01", -1234, "REF-2025");
+        telecom(account, "2025-09-01", -1234, "REF-OTHER-MONTH");
+        telecom(account, "2026-03-02", -1234, "REF-2026");
+
+        telecomCost(Rhythm.YEARLY, "2025-03-01");
+
+        assertThat(linkedMonths()).containsExactly("2025-03", "2026-03");
+    }
+
+    @Test
+    void aPastChargeBeyondATenthIsNotLinkedAndRaisesNoFlag() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2026-02-15", -1358, "REF-FEB");
+
+        telecomCost(Rhythm.MONTHLY, "2026-01-15");
+
+        assertThat(linkedMonths()).isEmpty();
+        assertThat(fixedCosts.flags()).isEmpty();
+    }
+
+    @Test
+    void aSkippedOrUntickedPastMonthGetsNoLinkAndAnExistingLinkKeepsItsTransaction() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        FixedCost cost = telecomCost(Rhythm.MONTHLY, "2026-01-15");
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-01', 'x')").param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-02', 'x')").param(cost.id()).update();
+        long march = telecom(account, "2026-03-20", -1300, "REF-MAR-FIRST");
+        fixedCosts.matchPayments();
+        telecom(account, "2026-01-15", -1234, "REF-JAN");
+        telecom(account, "2026-02-15", -1234, "REF-FEB");
+        telecom(account, "2026-03-15", -1234, "REF-MAR-CLOSER");
+
+        assertThat(fixedCosts.matchPayments()).isZero();
+
+        assertThat(linkedMonths()).containsExactly("2026-03");
+        assertThat(jdbc.sql("select transaction_id from fixed_cost_match").query(Long.class).single()).isEqualTo(march);
+    }
+
+    @Test
+    void aTransactionLinkedElsewhereIsNotTakenAndTwoCostsOfOneCounterpartyGetOneEachByClosestAmount() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        long near = telecom(account, "2026-02-15", -1234, "REF-NEAR");
+        long far = telecom(account, "2026-02-15", -1300, "REF-FAR");
+
+        FixedCost exact = telecomCost(Rhythm.MONTHLY, "2026-01-15");
+        FixedCost other = fixedCosts.create("Example Telecom extra", Scope.PRIVATE, eur("13.00"), Rhythm.MONTHLY, date("2026-01-15"), null,
+                ENERGY_IBAN, null);
+
+        assertThat(jdbc.sql("select transaction_id from fixed_cost_match where fixed_cost_id = ? and month = '2026-02'").param(exact.id())
+                .query(Long.class).single()).isEqualTo(near);
+        assertThat(jdbc.sql("select transaction_id from fixed_cost_match where fixed_cost_id = ? and month = '2026-02'").param(other.id())
+                .query(Long.class).single()).isEqualTo(far);
+        assertThat(fixedCosts.matchPayments()).isZero();
+    }
+
+    @Test
+    void aPausedOrEndedFixedCostIsNotBackFilled() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2026-02-15", -1234, "REF-FEB");
+        FixedCost paused = telecomCost(Rhythm.MONTHLY, "2026-01-15");
+        jdbc.sql("delete from fixed_cost_match").update();
+        fixedCosts.pause(paused.id());
+        assertThat(fixedCosts.matchPayments()).isZero();
+        fixedCosts.resume(paused.id());
+        jdbc.sql("delete from fixed_cost_match").update();
+        fixedCosts.end(paused.id(), date("2026-06-01"));
+
+        assertThat(fixedCosts.matchPayments()).isZero();
+        assertThat(links()).isZero();
+    }
+
+    @Test
+    void backFillingTwiceAddsNothingAndANewImportOfOlderRowsLinksThosePastMonths() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2026-05-15", -1234, "REF-MAY");
+        telecomCost(Rhythm.MONTHLY, "2026-01-15");
+        assertThat(fixedCosts.matchPayments()).isZero();
+
+        telecom(account, "2026-01-14", -1234, "REF-OLD-JAN");
+        telecom(account, "2026-03-15", -1234, "REF-OLD-MAR");
+
+        assertThat(fixedCosts.matchPayments()).isEqualTo(2);
+        assertThat(linkedMonths()).containsExactly("2026-01", "2026-03", "2026-05");
+        assertThat(fixedCosts.matchPayments()).isZero();
+    }
+
+    @Test
+    void movingTheFirstChargeEarlierBackFillsAndANewAmountKeepsTheLinksOfEarlierMonths() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2026-01-15", -1234, "REF-JAN");
+        telecom(account, "2026-02-15", -1234, "REF-FEB");
+        telecom(account, "2026-03-15", -1234, "REF-MAR");
+        telecom(account, "2026-06-15", -1234, "REF-JUN");
+        FixedCost cost = telecomCost(Rhythm.MONTHLY, "2026-04-15");
+        assertThat(linkedMonths()).containsExactly("2026-06");
+
+        fixedCosts.update(cost.id(), cost.name(), cost.scope(), cost.amount(), cost.rhythm(), date("2026-01-15"), null, ENERGY_IBAN, null);
+        assertThat(linkedMonths()).containsExactly("2026-01", "2026-02", "2026-03", "2026-06");
+
+        fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("50.00"), cost.rhythm(), date("2026-01-15"), null, ENERGY_IBAN, null);
+        assertThat(linkedMonths()).as("this month's link no longer fits, the earlier ones stay").containsExactly("2026-01", "2026-02", "2026-03");
+    }
+
+    @Test
+    void theFlagsTheMonthsAndTheSummaryAreTheSameWithAndWithoutTheBackFilledLinks() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        telecom(account, "2026-01-15", -1234, "REF-JAN");
+        telecom(account, "2026-02-15", -1234, "REF-FEB");
+        telecom(account, "2026-03-15", -1234, "REF-MAR");
+        telecom(account, "2026-05-15", -1234, "REF-MAY");
+        telecomCost(Rhythm.MONTHLY, "2026-01-15");
+        assertThat(linkedMonths()).hasSize(4);
+        var flags = fixedCosts.flags();
+        var months = fixedCosts.months(Scope.PRIVATE);
+        var summary = fixedCosts.summary(Scope.PRIVATE);
+
+        jdbc.sql("delete from fixed_cost_match where month < '2026-05'").update();
+
+        assertThat(fixedCosts.flags()).isEqualTo(flags);
+        assertThat(fixedCosts.months(Scope.PRIVATE)).isEqualTo(months);
+        assertThat(fixedCosts.summary(Scope.PRIVATE)).isEqualTo(summary);
     }
 
     // ----- tolerance edges and price change

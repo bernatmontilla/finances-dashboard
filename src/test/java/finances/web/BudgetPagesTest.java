@@ -1,0 +1,341 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
+import finances.money.Money;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The budgets page and the overview notice through the real application on a temporary data folder (issue #119): the owner's journey
+ * from no budgets to a limit that is near, changed and removed, the refusals, the months, and the age of what the figures rest on. Dates are
+ * built from today, so the test holds on any day. Fictional data only.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class BudgetPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.sync.enabled", () -> "false");
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-budgets");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    Clock clock;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    CategoryService categories;
+
+    private long account;
+    private int references;
+
+    @BeforeEach
+    void emptyDatabase() {
+        for (String table : new String[] {"budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+                "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
+            jdbc.sql("delete from " + table).update();
+        }
+        jdbc.sql("update category set archived = 0").update();
+        account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        // A fresh balance, so the account is not stale unless a test says so.
+        accounts.addBalance(account, Money.eur(100000), LocalDate.now(clock));
+    }
+
+    // ----- helpers
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    private YearMonth thisMonth() {
+        return YearMonth.from(today());
+    }
+
+    private long category(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    /** A booked payment of the private account this month (the first day, so it is never in the future), in a category. */
+    private void spend(long cents, String categoryName) {
+        String reference = "BUD-" + (++references);
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(thisMonth().atDay(1), null, -cents, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        long id = jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+        categories.setHand(id, category(categoryName));
+    }
+
+    private long budgetRows() {
+        return jdbc.sql("select count(*) from budget").query(Long.class).single();
+    }
+
+    // ----- the journey
+
+    @Test
+    void theOwnerSetsChangesAndRemovesABudgetAndSeesWhatIsLeft() throws Exception {
+        HttpResponse<String> empty = get("/budgets");
+        assertThat(empty.statusCode()).isEqualTo(200);
+        assertThat(empty.body()).contains("No budgets in this month.").contains("id=\"budget-add\"").contains("action=\"/budgets\"")
+                .contains("href=\"/budgets\"").contains("aria-current=\"page\"");
+
+        spend(10000, "Groceries");
+        assertThat(post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400,00")).statusCode()).isEqualTo(302);
+        String page = get("/budgets").body();
+        assertThat(page).contains("Groceries").contains("€100.00 of €400.00").contains("25%").contains("€300.00 left")
+                .contains("id=\"budget-" + category("Groceries") + "\"").contains("value=\"400.00\"");
+        assertThat(page).as("the page says how old the spending is").contains("only as current as the latest delivery");
+
+        assertThat(post("/budgets/" + category("Groceries") + "/limit", Map.of("amount", "300.00")).statusCode()).isEqualTo(302);
+        assertThat(get("/budgets").body()).contains("€100.00 of €300.00").contains("€200.00 left").contains("value=\"300.00\"");
+        assertThat(budgetRows()).as("changed twice in the month: one row holding the last value").isEqualTo(1);
+
+        assertThat(post("/budgets/" + category("Groceries") + "/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/budgets").body()).contains("No budgets in this month.").doesNotContain("€200.00 left");
+    }
+
+    @Test
+    void aBudgetOverItsLimitSaysSoInWordsAndALimitNearSaysNear() throws Exception {
+        spend(32000, "Groceries");
+        spend(41000, "Shopping");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        post("/budgets", Map.of("category", Long.toString(category("Shopping")), "amount", "400.00"));
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("Near the limit").contains("Over the limit").contains("€10.00 over").contains("€80.00 left");
+        assertThat(page).as("each state is a word with a class").contains("pending budget-state near\">Near the limit")
+                .contains("pending budget-state over\">Over the limit");
+        assertThat(page.split("A change applies from this month on", -1).length - 1).as("the hint is shown once, under the list").isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedLimitShowsItsReasonWithStatus400AndStoresNothing() throws Exception {
+        long groceries = category("Groceries");
+        long archived = categories.add("Old habits", Scope.PRIVATE).id();
+        categories.archive(archived);
+
+        HttpResponse<String> zero = post("/budgets", Map.of("category", Long.toString(groceries), "amount", "0.00"));
+        assertThat(zero.statusCode()).isEqualTo(400);
+        assertThat(zero.body()).contains("A limit of zero is no limit").contains("value=\"0.00\"");
+        assertThat(post("/budgets", Map.of("category", Long.toString(groceries), "amount", "-5.00")).body()).contains("A limit cannot be negative");
+        assertThat(post("/budgets", Map.of("category", Long.toString(groceries), "amount", "twelve")).body()).contains("This is not an amount");
+        assertThat(post("/budgets", Map.of("category", Long.toString(groceries), "amount", "")).statusCode()).isEqualTo(400);
+        assertThat(post("/budgets", Map.of("category", Long.toString(category("Business costs")), "amount", "10.00")).body())
+                .contains("for the business scope only");
+        assertThat(post("/budgets", Map.of("category", Long.toString(archived), "amount", "10.00")).body()).contains("This category is archived");
+        assertThat(post("/budgets", Map.of("category", "99999", "amount", "10.00")).statusCode()).isEqualTo(400);
+        assertThat(post("/budgets", Map.of("category", "abc", "amount", "10.00")).statusCode()).isEqualTo(400);
+        assertThat(post("/budgets/" + groceries + "/remove", Map.of()).body()).contains("has no budget this month");
+        assertThat(budgetRows()).isZero();
+    }
+
+    @Test
+    void onlyPrivateAndBothScopeCategoriesAreOfferedAndABudgetedOneNoLonger() throws Exception {
+        String before = get("/budgets").body();
+        assertThat(before).contains(">Groceries</option>").contains(">Eating out</option>").doesNotContain(">Business costs</option>");
+
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+
+        assertThat(get("/budgets").body()).doesNotContain(">Groceries</option>").contains(">Eating out</option>");
+    }
+
+    // ----- the months
+
+    @Test
+    void anUnreadableMonthShowsItsErrorAndNoTable() throws Exception {
+        for (String bad : new String[] {"banana", "2026-13", "0000-01", "2026-1"}) {
+            HttpResponse<String> response = get("/budgets?month=" + bad);
+            assertThat(response.statusCode()).as(bad).isEqualTo(400);
+            assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"budget-list\"").doesNotContain("id=\"budget-add\"");
+        }
+    }
+
+    @Test
+    void aFutureMonthShowsNothingAndOffersNoForm() throws Exception {
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+
+        HttpResponse<String> response = get("/budgets?month=" + thisMonth().plusMonths(1));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("has not begun").doesNotContain("id=\"budget-list\"").doesNotContain("id=\"budget-add\"")
+                .doesNotContain("<form method=\"post\" action=\"/budgets");
+        assertThat(get("/budgets").body()).as("the current month has no link to a month that has not begun").doesNotContain("rel=\"next\"");
+    }
+
+    @Test
+    void aPastMonthShowsSpentAgainstTheLimitThatAppliedThenWithoutFormsOrPace() throws Exception {
+        long groceries = category("Groceries");
+        YearMonth last = thisMonth().minusMonths(1);
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', '2026-01-01T10:00:00Z')")
+                .params(groceries, last.toString()).update();
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(last.atEndOfMonth(), null, -38000, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, "BUD-PAST", "raw")));
+        categories.setHand(jdbc.sql("select id from transactions where reference = 'BUD-PAST'").query(Long.class).single(), groceries);
+
+        String page = get("/budgets?month=" + last).body();
+
+        assertThat(page).contains("€380.00 of €400.00").contains("95%").contains("€20.00 left").contains("Within the limit")
+                .doesNotContain("On track").doesNotContain("faster than the month").doesNotContain("action=\"/budgets/" + groceries + "/limit\"")
+                .doesNotContain("id=\"budget-add\"").contains("rel=\"next\"");
+        assertThat(get("/budgets?month=" + last.minusMonths(1)).body()).contains("No budgets in this month.");
+        assertThat(get("/budgets").body()).as("the current month carries the limit on").contains("€0.00 of €400.00");
+    }
+
+    @Test
+    void anArchivedCategoryKeepsItsPastMonthsMarkedArchived() throws Exception {
+        long groceries = category("Groceries");
+        YearMonth last = thisMonth().minusMonths(1);
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', '2026-01-01T10:00:00Z')")
+                .params(groceries, last.toString()).update();
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, null, 'EUR', '2026-01-01T10:00:00Z')")
+                .params(groceries, thisMonth().toString()).update();
+        categories.archive(groceries);
+
+        assertThat(get("/budgets?month=" + last).body()).contains("Groceries").contains("archived").contains("€0.00 of €400.00");
+    }
+
+    // ----- the overview
+
+    @Test
+    void theOverviewListsBudgetsThatAreNearOrOverAndNothingElse() throws Exception {
+        assertThat(get("/").body()).as("no budgets, no notice").doesNotContain("id=\"budget-attention\"");
+
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        spend(10000, "Groceries");
+        assertThat(get("/").body()).as("a budget far from its limit is not listed").doesNotContain("id=\"budget-attention\"");
+
+        spend(22000, "Groceries");
+        String near = get("/").body();
+        assertThat(near).contains("id=\"budget-attention\"").contains("1 budget is near or over the limit").contains("Groceries: €320.00 of €400.00")
+                .contains("href=\"/budgets\"").contains("Spending is read from transactions");
+        assertThat(near).contains("budget-state near\">Near the limit").doesNotContain("Over the limit");
+
+        spend(10000, "Groceries");
+        assertThat(get("/").body()).contains("Groceries: €420.00 of €400.00").contains("budget-state over\">Over the limit");
+
+        post("/budgets/" + category("Groceries") + "/remove", Map.of());
+        assertThat(get("/").body()).doesNotContain("id=\"budget-attention\"");
+    }
+
+    // ----- the age
+
+    @Test
+    void theAgeShowsAndTheFiguresAreMarkedStaleWhenAPrivateAccountIsStale() throws Exception {
+        jdbc.sql("delete from balance").update();
+        accounts.addBalance(account, Money.eur(1000), today().minusDays(90));
+
+        String page = get("/budgets").body();
+        assertThat(page).contains("Spending is read from transactions").contains("No transactions delivered yet").contains("Stale")
+                .contains("not updated for 90 days");
+
+        spend(1000, "Groceries");
+        String withDelivery = get("/budgets").body();
+        assertThat(withDelivery).contains("<summary>Read from transactions (today)</summary>").contains("only as current as the latest delivery")
+                .contains("Stale");
+
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "10.00"));
+        assertThat(get("/").body()).contains("id=\"budget-attention\"").contains("Read from transactions").contains("Stale");
+    }
+
+    @Test
+    void aFreshAccountIsNotMarkedStale() throws Exception {
+        spend(1000, "Groceries");
+        assertThat(get("/budgets").body()).contains("<summary>Read from transactions (today)</summary>").doesNotContain("Stale");
+    }
+
+    @Test
+    void theNavigationLinksToTheBudgetsPageOnEveryPage() throws Exception {
+        for (String path : new String[] {"/", "/accounts", "/categories", "/income", "/budgets"}) {
+            assertThat(get(path).body()).as(path).contains("href=\"/budgets\"");
+        }
+    }
+
+    @Test
+    void theMergePageMentionsTheBudgetRowsThatMoveAndDeleteIsNotOfferedForABudgetedCategory() throws Exception {
+        long pets = categories.add("Pets", Scope.PRIVATE).id();
+        post("/budgets", Map.of("category", Long.toString(pets), "amount", "50.00"));
+
+        assertThat(get("/categories/" + pets + "/merge").body()).contains("Budget rows that move: 1");
+        String categoriesPage = get("/categories").body();
+        assertThat(categoriesPage).doesNotContain("action=\"/categories/" + pets + "/delete\"");
+
+        HttpResponse<String> archive = post("/categories/" + pets + "/archive", Map.of());
+        assertThat(archive.statusCode()).isEqualTo(200);
+        assertThat(archive.body()).contains("has a budget limit this month");
+        assertThat(post("/categories/" + pets + "/delete", Map.of()).body()).contains("it cannot be deleted");
+    }
+}

@@ -54,11 +54,17 @@
         <label for="max" th:text="#{transactions.filter.max}"></label>
         <input id="max" name="max" type="text" inputmode="decimal" autocomplete="off" th:value="${form.max}">
       </details>
+      <p th:if="${form.category == 'transfers'}" class="muted transfer-proposals-link"><a th:href="@{/transfers/proposals}" th:text="#{transactions.transferProposals}"></a></p>
       <p class="actions">
         <button type="submit" class="secondary" th:text="#{transactions.filter.apply}"></button>
         <a th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>
       </p>
     </form>
+    <p th:if="${privateExpenses != null}" class="source-line">
+      <span th:text="#{privateexpenses.line}"></span>
+      <span th:replace="~{fragments :: sourceAge(${privateExpenses.age})}"></span>
+      <th:block th:replace="~{fragments :: stale(${privateExpenses.stale})}"></th:block>
+    </p>
     <th:block th:if="${errors.empty}">
       <section class="totals" aria-live="polite">
         <p>

@@ -60,6 +60,11 @@ final class ImportViews {
         public boolean isEmpty() {
             return rows.isEmpty();
         }
+
+        /** A cell or header too long for the table: it is cut off and opens to the whole text (issue #109). */
+        public boolean clipped(String text) {
+            return LongText.isLong(text, LongText.CELL);
+        }
     }
 
     record Report(Account account, ImportReport report, List<Refused> refused, String balanceKey) {

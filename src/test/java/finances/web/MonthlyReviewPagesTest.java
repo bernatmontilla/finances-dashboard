@@ -1,0 +1,348 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
+import finances.money.Money;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The monthly review page through the real application on a temporary data folder (issue #120): the last full month by default, a month
+ * that is not over yet, an unreadable month, the links back to the transactions page, the age of the figures and a month that may be
+ * incomplete. Dates are built from today, so the test holds on any day. Fictional data only.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class MonthlyReviewPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.sync.enabled", () -> "false");
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-monthly-review");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    Clock clock;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    CategoryService categories;
+
+    private long account;
+    private int references;
+
+    @BeforeEach
+    void emptyDatabase() {
+        for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+                "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
+            jdbc.sql("delete from " + table).update();
+        }
+        jdbc.sql("update category set archived = 0").update();
+        account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        // A fresh balance, so the account is not stale unless a test says so.
+        accounts.addBalance(account, Money.eur(100000), LocalDate.now(clock));
+    }
+
+    // ----- helpers
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private YearMonth lastFullMonth() {
+        return YearMonth.from(LocalDate.now(clock)).minusMonths(1);
+    }
+
+    private long category(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    /** A booked row of the private account on {@code day}; {@code cents} is negative for spending; in a category when one is named. */
+    private long book(LocalDate day, long cents, String counterparty, String iban, String categoryName) {
+        String reference = "REV-" + (++references);
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(day, null, cents, "EUR", counterparty, iban,
+                "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        long id = jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+        if (categoryName != null) {
+            categories.setHand(id, category(categoryName));
+        }
+        return id;
+    }
+
+    /** Two months of history before the reviewed month, so that the average is over two months and the month is complete. */
+    private void history() {
+        YearMonth last = lastFullMonth();
+        book(last.minusMonths(2).atDay(1), -2000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(last.minusMonths(1).atDay(2), -4000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+    }
+
+    // ----- the page
+
+    @Test
+    void theLastFullMonthIsShownByDefaultWithItsNavigationAndAge() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        HttpResponse<String> response = get("/monthly-review");
+        String page = response.body();
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(page).contains("Monthly review").contains("Review of " + last).contains("href=\"/monthly-review\"")
+                .contains("aria-current=\"page\"").contains("href=\"/monthly-review?month=" + last.minusMonths(1) + "\"");
+        assertThat(page).as("no later month than the last full one").doesNotContain("month=" + YearMonth.from(LocalDate.now(clock)));
+        assertThat(page).as("the age line is there").contains("only as current as the latest delivery").contains("Read from transactions");
+        assertThat(page).contains("id=\"income\"").contains("id=\"spending\"").contains("id=\"budgets\"").contains("id=\"savings\"")
+                .contains("id=\"changes\"").contains("id=\"todo\"");
+        assertThat(page).as("no script").doesNotContain("<script");
+    }
+
+    @Test
+    void theNavigationOfEveryPageLinksToTheMonthlyReview() throws Exception {
+        for (String path : new String[] {"/", "/budgets", "/income", "/transactions", "/review"}) {
+            assertThat(get(path).body()).as(path).contains("href=\"/monthly-review\"").contains("Monthly review");
+        }
+    }
+
+    @Test
+    void anEarlierMonthCanBePickedAndShowsItsFigures() throws Exception {
+        history();
+        YearMonth earlier = lastFullMonth().minusMonths(1);
+
+        String page = get("/monthly-review?month=" + earlier).body();
+
+        assertThat(page).contains("Review of " + earlier).contains("Spent €40.00").contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"")
+                .contains("Last full month");
+    }
+
+    @Test
+    void theCurrentMonthIsNotOverYetAndShowsNoFiguresButALinkToTheLastFullMonth() throws Exception {
+        history();
+        YearMonth current = YearMonth.from(LocalDate.now(clock));
+
+        HttpResponse<String> response = get("/monthly-review?month=" + current);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("not over yet").contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"")
+                .doesNotContain("id=\"spending\"").doesNotContain("id=\"income\"");
+        assertThat(get("/monthly-review?month=" + current.plusMonths(3)).body()).contains("not over yet").doesNotContain("id=\"spending\"");
+    }
+
+    @Test
+    void anUnreadableMonthShowsItsErrorWithStatus400AndNoFigures() throws Exception {
+        for (String bad : new String[] {"abc", "2026-13", "0000-05", "2026-5x"}) {
+            HttpResponse<String> response = get("/monthly-review?month=" + bad);
+
+            assertThat(response.statusCode()).as(bad).isEqualTo(400);
+            assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"spending\"").doesNotContain("id=\"income\"");
+        }
+    }
+
+    @Test
+    void eachCategoryLineLinksToTheTransactionsPageWithTheSameFilters() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(last.atDay(4), -500, "Example Telecom", null, null);
+
+        String page = get("/monthly-review").body();
+        String filters = "scope=private&amp;from=" + last.atDay(1) + "&amp;to=" + last.atEndOfMonth();
+
+        assertThat(page).contains("href=\"/transactions?" + filters + "&amp;category=" + category("Groceries") + "\"")
+                .contains("href=\"/transactions?" + filters + "&amp;category=none\"");
+        assertThat(page).contains("Spent €100.00").contains("Spent €5.00").contains("Average of 2 months: €30.00").contains("€70.00 above the average");
+        assertThat(page).contains("Total spending");
+    }
+
+    @Test
+    void theBiggestChangesAreSaidInPlainWords() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -12000, "Example Gym", null, "Eating out");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("Eating out €120.00 above your average").contains("Groceries €30.00 below your average");
+    }
+
+    @Test
+    void withNoEarlierMonthsThePageSaysThereIsNothingToCompareWith() throws Exception {
+        YearMonth last = lastFullMonth();
+        book(last.atDay(1), -12000, "Example Gym", null, "Eating out");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("Spent €120.00").contains("No earlier months to compare with").contains("nothing to say about changes yet")
+                .doesNotContain("above your average");
+    }
+
+    @Test
+    void theSavingsRateIsShownAsAnAmountAndAShareOfIncome() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Odd jobs', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')").update();
+        book(last.atDay(5), 100000, "Example Client BV", "NL53SHOP0000000103", null);
+        book(last.atDay(6), -75000, "Example Landlord", null, "Housing");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("Income €1,000.00").contains("Spending €750.00").contains("Saved €250.00").contains("That is 25% of your income");
+    }
+
+    @Test
+    void aMonthWithoutIncomeSaysSoInsteadOfAShare() throws Exception {
+        history();
+        book(lastFullMonth().atDay(6), -7500, "Example Landlord", null, "Housing");
+
+        assertThat(get("/monthly-review").body()).contains("Saved -€75.00").contains("There was no income this month");
+    }
+
+    @Test
+    void aRefundLowersItsCategoryAndIncomeCountedUnderACategoryIsListedAsNotSpending() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -5000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(last.atDay(9), 1234, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Pay', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')")
+                .update();
+        book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", "Groceries");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("Spent €37.66").contains("Counted as income, not as spending: €1,234.56");
+    }
+
+    @Test
+    void aStaleAccountMarksTheMonthIncompleteAndAFreshOneDoesNot() throws Exception {
+        history();
+        assertThat(get("/monthly-review").body()).doesNotContain("may be incomplete").doesNotContain("id=\"incomplete\"");
+
+        jdbc.sql("delete from balance").update();
+        accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("id=\"incomplete\"").contains("The data of this month may be incomplete").contains("Everyday: its figures are stale")
+                .contains("not updated for 90 days");
+    }
+
+    @Test
+    void aMonthBeforeTheFirstTransactionOfAnAccountIsMarkedIncomplete() throws Exception {
+        book(lastFullMonth().atDay(15), -1000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        assertThat(get("/monthly-review").body()).contains("id=\"incomplete\"")
+                .contains("Everyday: its first transaction is dated " + lastFullMonth().atDay(15) + ", after the start of the month");
+    }
+
+    @Test
+    void theIncomePageSaysThatCategorisedIncomingMoneyIsARefundNotIncome() throws Exception {
+        assertThat(get("/income").body()).contains("is a refund in that category, not income");
+    }
+
+    @Test
+    void theTodoListCountsTheReviewInboxAndLinksToIt() throws Exception {
+        history();
+        book(lastFullMonth().atDay(4), -500, "Example Telecom", null, null);
+        book(lastFullMonth().atDay(5), 700, "Alex Sample", null, null);
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("2 transactions of this month wait in the review inbox").contains("href=\"/review\"")
+                .contains("1 payment of other income can be linked to a source").contains("href=\"/income?month=" + lastFullMonth() + "\"");
+    }
+
+    @Test
+    void readingThePageWritesNothingAndLogsNoNameIbanOrAmount() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('SecretSource', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')")
+                .update();
+        book(last.atDay(3), -123456, "SecretCounterparty", "NL10SHOP0000000101", "Groceries");
+        book(last.atDay(4), 98765, "Example Client BV", "NL53SHOP0000000103", null);
+        long before = jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category)"
+                + " + (select count(*) from income_choice) + (select count(*) from budget) + (select sum(amount_cents) from transactions)")
+                .query(Long.class).single();
+        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Level level = root.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        root.setLevel(Level.DEBUG);
+        try {
+            assertThat(get("/monthly-review").body()).contains("1,234.56").contains("SecretSource");
+            assertThat(get("/monthly-review?month=" + last.minusMonths(1)).statusCode()).isEqualTo(200);
+            assertThat(get("/monthly-review?month=abc").statusCode()).isEqualTo(400);
+        } finally {
+            root.detachAppender(log);
+            root.setLevel(level);
+        }
+
+        assertThat(jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category)"
+                + " + (select count(*) from income_choice) + (select count(*) from budget) + (select sum(amount_cents) from transactions)")
+                .query(Long.class).single()).as("a GET writes nothing").isEqualTo(before);
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).doesNotContain("SecretCounterparty", "SecretSource", "1234.56", "1,234.56", "123456", "987.65", "98765", "NL10SHOP0000000101",
+                "NL53SHOP0000000103", "NL51XMPL0000000001");
+    }
+}

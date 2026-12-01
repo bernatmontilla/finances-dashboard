@@ -109,6 +109,19 @@ class GuardTest {
     }
 
     @Test
+    void textIsOnlyCutOffByTheCssOfAnOpener() throws IOException {
+        String css = Files.readString(STATIC.resolve("app.css"));
+        Matcher rule = Pattern.compile("([^{}]+)\\{([^{}]*)\\}").matcher(css.replaceAll("(?s)/\\*.*?\\*/", ""));
+        List<String> found = new ArrayList<>();
+        while (rule.find()) {
+            if ((rule.group(2).contains("text-overflow") || rule.group(2).contains("line-clamp")) && !rule.group(1).contains(".clip")) {
+                found.add(rule.group(1).strip());
+            }
+        }
+        assertThat(found).as("rules that cut text off without a details.clip opener (issue #109)").isEmpty();
+    }
+
+    @Test
     void everyMessageKeyUsedInATemplateExists() throws IOException {
         Properties messages = new Properties();
         try (var in = Files.newBufferedReader(MAIN.resolve("resources/messages.properties"))) {
@@ -206,6 +219,7 @@ class GuardTest {
         code.add(MAIN.resolve("java/finances/web/BankController.java"));
         code.add(MAIN.resolve("java/finances/web/BankViews.java"));
         code.add(MAIN.resolve("java/finances/web/AfterTaxViews.java"));
+        code.add(MAIN.resolve("java/finances/web/PrivateExpensesViews.java"));
         for (Path file : code) {
             if (!file.toString().endsWith(".java")) {
                 continue;

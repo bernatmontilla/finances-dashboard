@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{goals.edit.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('goals')}"></nav>
+    <h1 th:text="#{goals.edit.title}"></h1>
+    <p><a th:href="@{/accounts/{id}(id=${goal.accountId})}" th:text="${accountName}"></a></p>
+    <p th:replace="~{fragments :: error}"></p>
+    <p>
+      <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+    </p>
+    <p th:if="${block.hasBalance()}" class="muted" th:text="#{goals.progressAsOf(${block.balanceDate})}"></p>
+    <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
+    <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
+    <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+
+    <form th:if="${open}" method="post" th:action="@{/goals/{id}(id=${goal.id})}">
+      <p>
+        <label for="name" th:text="#{goals.field.name}"></label>
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+      </p>
+      <p>
+        <label for="target" th:text="#{goals.field.target}"></label>
+        <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}">
+      </p>
+      <p>
+        <label for="date" th:text="#{goals.field.date}"></label>
+        <input id="date" name="date" type="date" th:value="${date}">
+        <span class="muted" th:text="#{goals.field.date.hint}"></span>
+      </p>
+      <p>
+        <label for="share" th:text="#{goals.field.share}"></label>
+        <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}">
+        <span class="muted" th:text="#{goals.field.share.hint}"></span>
+      </p>
+      <p class="actions">
+        <button type="submit" th:text="#{goals.save}"></button>
+        <a th:href="@{/goals}" th:text="#{goals.cancel}"></a>
+      </p>
+    </form>
+    <p th:unless="${open}" class="muted" th:text="#{goals.reachedHint}"></p>
+
+    <form th:if="${open and !paused}" method="post" th:action="@{/goals/{id}/pause(id=${goal.id})}">
+      <p><button type="submit" th:text="#{goals.pause}"></button> <span class="muted" th:text="#{goals.pause.hint}"></span></p>
+    </form>
+    <form th:if="${paused}" method="post" th:action="@{/goals/{id}/resume(id=${goal.id})}">
+      <p><button type="submit" th:text="#{goals.resume}"></button></p>
+    </form>
+    <form th:if="${open}" method="post" th:action="@{/goals/{id}/reached(id=${goal.id})}">
+      <p><button type="submit" th:text="#{goals.reached}"></button> <span class="muted" th:text="#{goals.reached.hint}"></span></p>
+    </form>
+    <form th:unless="${open}" method="post" th:action="@{/goals/{id}/reopen(id=${goal.id})}">
+      <p><button type="submit" th:text="#{goals.reopen}"></button> <span class="muted" th:text="#{goals.reopen.hint}"></span></p>
+    </form>
+    <form method="post" th:action="@{/goals/{id}/remove(id=${goal.id})}">
+      <p><button type="submit" class="danger" th:text="#{goals.remove}"></button></p>
+    </form>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

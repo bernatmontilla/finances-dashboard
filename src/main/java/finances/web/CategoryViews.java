@@ -18,6 +18,7 @@ import finances.money.Money;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -44,6 +45,8 @@ final class CategoryViews {
             case NO_MATCH_FIELD -> "error.rule.no_match_field";
             case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : ".counterparty");
             case TRANSFER -> "error.category.transfer";
+            case BUDGET_CURRENT -> "error.category.budget_current";
+            case BUDGET_HISTORY -> "error.category.budget_history";
             case IBAN_INVALID -> "error.rule.iban_invalid";
             case UNKNOWN_ACCOUNT -> "error.rule.unknown_account";
             case UNKNOWN_CATEGORY -> "error.rule.unknown_category";
@@ -51,6 +54,9 @@ final class CategoryViews {
             case TOO_BROAD -> "error.rule.too_broad";
             case NOT_MATCHING_SOURCE -> "error.rule.not_matching_source";
             case NOT_SKIPPABLE -> "error.review.not_skippable";
+            case NOTHING_CHOSEN -> "error.review.nothing_chosen";
+            case TOO_MANY_CHOSEN -> "error.review.too_many_chosen";
+            case NOT_SAME_COUNTERPARTY -> "error.review.not_same_counterparty";
             case SPLIT_TOO_FEW -> "error.split.too_few";
             case SPLIT_TOO_MANY -> "error.split.too_many";
             case SPLIT_NEGATIVE_AMOUNT -> "error.split.negative_amount";
@@ -69,7 +75,7 @@ final class CategoryViews {
     // ----- how a transaction got its category (lists and the transaction page)
 
     /**
-     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code rule}, {@code split} or {@code none}, the end of a
+     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code handNone} ("no category" by hand), {@code rule}, {@code split} or {@code none}, the end of a
      * message key. A split has no category of its own (issue #99): {@code splitReview} says its amount changed since it was made.
      */
     record Label(Long categoryId, String name, boolean archived, String how, Long ruleId, boolean splitReview) {
@@ -98,6 +104,9 @@ final class CategoryViews {
     static Label label(Assignment assignment) {
         if (assignment != null && assignment.isSplit()) {
             return new Label(null, null, false, "split", null, assignment.splitNeedsReview());
+        }
+        if (assignment != null && assignment.how() == Assignment.How.NONE_BY_HAND) {
+            return new Label(null, null, false, "handNone", null, false);
         }
         if (assignment == null || !assignment.has()) {
             return new Label(null, null, false, "none", null, false);
@@ -154,7 +163,7 @@ final class CategoryViews {
         return categories.stream().map(c -> {
             CategoryService.Usage usage = service.usage(c.id());
             return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
-                    usage.bySplit(), usage.unused(), usage.rules() == 0);
+                    usage.bySplit(), usage.unused() && service.budgetRows(c.id()) == 0, usage.rules() == 0 && !service.hasBudgetNow(c.id()));
         }).toList();
     }
 
@@ -296,11 +305,44 @@ final class CategoryViews {
         public boolean hasDescription() {
             return !description.isEmpty();
         }
+
+        /** The description is too long for the row: it is cut off and opens to the whole text (issue #109). */
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
     }
 
     static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope) {
         return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null));
+    }
+
+    // ----- several rows of one counterparty (issue #147)
+
+    /** One row of the page of a counterparty: ticked when it is to get the category. */
+    record GroupRow(long id, String date, String accountName, String description, String amount, boolean incoming, boolean checked) {
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
+    }
+
+    /** The page of one counterparty: its rows (ticked as posted, or all), the categories of its scope and where to go back to. */
+    record GroupView(long sourceId, String counterparty, boolean more, int page, List<GroupRow> rows, List<Option> options) {
+    }
+
+    /** {@code ticked} is the set of ids to show ticked, or null for every row. {@code selected} is the category chosen before, or null. */
+    static GroupView group(CategoryService.CounterpartyGroup group, long sourceId, List<Transaction> rows, Set<Long> ticked,
+            List<Category> categories, Long selected, int page) {
+        List<GroupRow> shown = rows.stream()
+                .map(t -> new GroupRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownDescription(), t.amount().format(),
+                        TransactionViews.isIncoming(t.amount()), ticked == null || ticked.contains(t.id())))
+                .toList();
+        return new GroupView(sourceId, group.counterparty(), group.more(), page, shown, optionsFor(categories, group.scope(), selected));
     }
 
     /**

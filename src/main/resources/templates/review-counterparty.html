@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{review.several.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('categories')}"></nav>
+    <h1 th:text="#{review.several.title}"></h1>
+    <h2 class="counterparty" th:text="#{review.several.heading(${view.counterparty}, ${#lists.size(view.rows)})}"></h2>
+    <p class="muted" th:text="#{review.several.intro}"></p>
+    <p th:if="${view.more}" class="muted" th:text="#{review.several.more(${#lists.size(view.rows)})}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+    <form method="post" th:action="@{/review/counterparty/{id}/category(id=${view.sourceId})}" class="several-form">
+      <input type="hidden" name="page" th:value="${view.page}">
+      <ul class="list transactions review several-rows">
+        <li th:each="row : ${view.rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'">
+          <label class="tick">
+            <input type="checkbox" name="ids" th:value="${row.id}" th:checked="${row.checked}">
+            <span class="meta muted">
+              <span th:text="${row.date}"></span>
+              <span th:text="${row.accountName}"></span>
+            </span>
+            <span class="what">
+              <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
+              <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
+            </span>
+            <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+          </label>
+        </li>
+      </ul>
+      <div class="pick">
+        <select name="category" required th:aria-label="#{review.several.choose}">
+          <option value="" th:text="#{transaction.category.placeholder}"></option>
+          <option th:each="o : ${view.options}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
+        </select>
+        <button type="submit" th:text="#{review.several.set}"></button>
+      </div>
+    </form>
+    <p class="several-back"><a th:href="${backHref}" th:text="#{review.several.back}"></a></p>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

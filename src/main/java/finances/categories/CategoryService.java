@@ -6,6 +6,7 @@ import finances.accounts.TransferService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
+import finances.money.Money;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -13,6 +14,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -37,7 +40,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * The one place the categories, the rules and a category set by hand are written (issue #88,
  * docs/decisions/88-categories-and-rules.md), and the only writer of the {@code rule_*} columns of {@code transactions}. A delivery never
- * writes any of it (hard rule 10). A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
+ * writes any of it (hard rule 10). One exception, to the check flag only: when a field the rules read changes (a delivery that changes the clean counterparty,
+ * description, IBAN or direction of a row, a new derivation of the clean text, a completed cut-off name; #113, #143), the delivery or
+ * {@code CleaningService} sets {@code rules_checked = 0} on a row that has no category chosen by hand, no "no category" mark and no split, so that
+ * {@link #categoriseNew} looks at it again; it never writes a category, a rule id or anything the owner entered. A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
  * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
  * in its own short one, so a small machine never holds a long writer. Methods that write rules or run a pass share one lock, so a pass sees
  * one set of rules. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).
@@ -147,14 +153,43 @@ public class CategoryService {
         return category(id);
     }
 
-    /** Archived: no longer offered. Refused while a rule sets it (the count says how many). */
+    /**
+     * Archived: no longer offered. Refused while a rule sets it (the count says how many) and while a budget limit applies to it this
+     * month (issue #119: the owner removes the budget first); its past budget months stay readable.
+     */
     public synchronized void archive(long id) {
         category(id);
         long rules = usage(id).rules();
         if (rules > 0) {
             throw new CategoryException(CategoryException.Reason.IN_USE, "category", rules);
         }
-        inTransaction.executeWithoutResult(status -> jdbc.sql("update category set archived = 1 where id = ?").param(id).update());
+        if (hasBudgetNow(id)) {
+            throw new CategoryException(CategoryException.Reason.BUDGET_CURRENT, "category");
+        }
+        String month = YearMonth.from(LocalDate.now(clock)).toString();
+        inTransaction.executeWithoutResult(status -> {
+            // The guard is in the statement too, so a budget set between the check and the write still stops it.
+            int archived = jdbc.sql("""
+                            update category set archived = 1 where id = ? and not exists (
+                                select 1 from budget b where b.category_id = category.id and b.limit_cents is not null
+                                and b.from_month = (select max(x.from_month) from budget x where x.category_id = category.id and x.from_month <= ?))
+                            """)
+                    .params(id, month)
+                    .update();
+            if (archived == 0) {
+                throw new CategoryException(CategoryException.Reason.BUDGET_CURRENT, "category");
+            }
+        });
+    }
+
+    /** How many budget rows a category has (issue #119), a removed budget and past months included; any row means it cannot be deleted. */
+    public long budgetRows(long id) {
+        return BudgetRows.count(jdbc, id);
+    }
+
+    /** Whether a budget limit applies to the category this month. */
+    public boolean hasBudgetNow(long id) {
+        return BudgetHistory.limitIn(BudgetRows.steps(jdbc, id), YearMonth.from(LocalDate.now(clock))).isPresent();
     }
 
     public synchronized void unarchive(long id) {
@@ -169,12 +204,17 @@ public class CategoryService {
         if (!usage.unused()) {
             throw new CategoryException(CategoryException.Reason.IN_USE, "category", usage.total());
         }
+        long budgets = budgetRows(id);
+        if (budgets > 0) {
+            throw new CategoryException(CategoryException.Reason.BUDGET_HISTORY, "category", budgets);
+        }
         inTransaction.executeWithoutResult(status -> {
             int gone = jdbc.sql("delete from category where id = ? and not exists (select 1 from category_rule where category_id = ?)"
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
                             + " and not exists (select 1 from transactions where rule_category_id = ?)"
-                            + " and not exists (select 1 from transaction_split_part where category_id = ?)")
-                    .params(id, id, id, id, id)
+                            + " and not exists (select 1 from transaction_split_part where category_id = ?)"
+                            + " and not exists (select 1 from budget where category_id = ?)")
+                    .params(id, id, id, id, id, id)
                     .update();
             if (gone == 0) {
                 throw new CategoryException(CategoryException.Reason.IN_USE, "category");
@@ -198,7 +238,8 @@ public class CategoryService {
     }
 
     /**
-     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave and the parts of splits) to {@code to} and removes {@code from},
+     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave, the parts of splits and its budget limits, which are
+     * added to the target's month by month: {@link BudgetHistory#combine}) to {@code to} and removes {@code from},
      * in one short transaction. After that nothing uses the removed category, so a category in use is still never deleted.
      */
     public synchronized void merge(long from, long to) {
@@ -209,6 +250,8 @@ public class CategoryService {
             jdbc.sql("update transaction_category set category_id = ? where category_id = ?").params(to, from).update();
             jdbc.sql("update transactions set rule_category_id = ? where rule_category_id = ?").params(to, from).update();
             jdbc.sql("update transaction_split_part set category_id = ? where category_id = ?").params(to, from).update();
+            // The budgets (issue #119): the target's spending now includes the merged category's, so its limits do too.
+            BudgetRows.merge(jdbc, from, to, now);
             jdbc.sql("delete from category where id = ?").param(from).update();
         });
     }
@@ -435,13 +478,43 @@ public class CategoryService {
                     .update();
             // A transaction with a category is not "left uncategorised" any more (issue #92).
             jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
+            // A category chosen by hand replaces "no category" chosen by hand (issue #144).
+            jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(transactionId).update();
         });
     }
 
-    /** Takes the owner's choice away and runs the rules on that one transaction right away. */
+    /**
+     * Says by hand that one transaction has no category (issue #144): from then on no rule, pass or apply gives it one, and nothing but
+     * {@link #removeHand} or {@link #setHand} takes the choice away (hard rule 10). Unlike a category choice, the rule columns of the row are
+     * emptied, so every reader of the category of a row already sees none. Refused for an unknown transaction and for a transfer between own
+     * accounts, as {@link #setHand} is; a pending row and a split row are allowed.
+     */
+    public synchronized void setNone(long transactionId) {
+        Integer transfer = jdbc.sql("select is_transfer from transactions where id = ?").param(transactionId).query(Integer.class).optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        if (transfer == 1) {
+            throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("""
+                            insert into transaction_no_category (transaction_id, set_at) values (?, ?)
+                            on conflict (transaction_id) do update set set_at = excluded.set_at
+                            """)
+                    .params(transactionId, now)
+                    .update();
+            jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("update transactions set rule_category_id = null, rule_id = null, rules_checked = 1 where id = ?").param(transactionId).update();
+        });
+    }
+
+    /** Takes the owner's choice (a category, or "no category") away and runs the rules on that one transaction right away. */
     public synchronized void removeHand(long transactionId) {
-        inTransaction.executeWithoutResult(status ->
-                jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update());
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("delete from transaction_category where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(transactionId).update();
+        });
         List<CategoryRule> rules = rules();
         List<Row> rows = jdbc.sql(ROW_SELECT + " where t.id = ? and t.clean_version is not null").param(transactionId).query(CategoryService::row).list();
         if (rows.isEmpty()) {
@@ -530,6 +603,38 @@ public class CategoryService {
         LOG.info("Removed a split");
     }
 
+    /** Every category the owner chose by hand, by transaction (the CSV export, issue #214). */
+    public List<StoredCategoryChoice> storedChoices() {
+        return jdbc.sql("select transaction_id, category_id, set_at from transaction_category order by transaction_id")
+                .query((rs, row) -> new StoredCategoryChoice(rs.getLong("transaction_id"), rs.getLong("category_id"),
+                        Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every review-inbox "leave uncategorised" mark, by transaction (the CSV export, issue #214). */
+    public List<StoredReviewSkip> storedSkips() {
+        return jdbc.sql("select transaction_id, set_at from transaction_review_skip order by transaction_id")
+                .query((rs, row) -> new StoredReviewSkip(rs.getLong("transaction_id"), Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every stored split with the amount it was made for, by transaction (the CSV export, issue #213). */
+    public List<StoredSplit> storedSplits() {
+        return jdbc.sql("select transaction_id, amount_cents, set_at from transaction_split order by transaction_id")
+                .query((rs, row) -> new StoredSplit(rs.getLong("transaction_id"), Money.eur(rs.getLong("amount_cents")),
+                        Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
+    /** Every stored split part, by transaction then position, the owner's order (the CSV export, issue #213). */
+    public List<StoredSplitPart> storedSplitParts() {
+        return jdbc.sql("select id, transaction_id, position, category_id, amount_cents, note from transaction_split_part "
+                + "order by transaction_id, position")
+                .query((rs, row) -> new StoredSplitPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
+                        rs.getLong("category_id"), Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                .list();
+    }
+
     /** The split of a transaction, with the parts in order; empty when it has none. */
     public Optional<Split> split(long transactionId) {
         record Header(long madeFor, long current) {
@@ -603,7 +708,8 @@ public class CategoryService {
         record State(String status, boolean hand, boolean rule) {
         }
         State state = jdbc.sql("""
-                        select t.status, exists (select 1 from transaction_category h where h.transaction_id = t.id) as hand,
+                        select t.status, exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                                   or exists (select 1 from transaction_no_category m where m.transaction_id = t.id) as hand,
                                t.rule_category_id is not null or exists (select 1 from transaction_split sp where sp.transaction_id = t.id) as rule
                         from transactions t where t.id = ?
                         """)
@@ -636,6 +742,132 @@ public class CategoryService {
     /** Whether the owner left this transaction out of the review inbox. */
     public boolean skipped(long transactionId) {
         return jdbc.sql("select count(*) from transaction_review_skip where transaction_id = ?").param(transactionId).query(Long.class).single() > 0;
+    }
+
+    /**
+     * The review-inbox rows of one counterparty (issue #147, docs/decisions/147-categorise-several.md).
+     *
+     * @param scope the scope of the source's account: every row is on an account of this scope
+     * @param counterparty the counterparty as the source shows it
+     * @param ids the newest {@link TransactionService#PAGE_SIZE} rows, in inbox order ({@code booking_date desc, id desc}), the source included
+     * @param more whether there are more rows of this counterparty than {@code ids} holds
+     */
+    public record CounterpartyGroup(Scope scope, String counterparty, List<Long> ids, boolean more) {
+    }
+
+    private record Source(long id, String scope, String counterparty, boolean transfer, boolean inInbox) {
+    }
+
+    /** One transaction's counterparty, scope and transfer flag, whether or not it is in the inbox. */
+    private Optional<Source> source(long transactionId) {
+        return jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer, case when (" + TransactionService.REVIEW_INBOX_WHERE + ") then 1 else 0 end as inbox "
+                        + "from transactions t join account a on a.id = t.account_id where t.id = ?")
+                .param(transactionId)
+                .query((rs, row) -> new Source(rs.getLong("id"), rs.getString("scope"), rs.getString("counterparty"), rs.getInt("is_transfer") == 1,
+                        rs.getInt("inbox") == 1))
+                .optional();
+    }
+
+    /**
+     * The review-inbox rows that have the same counterparty (equal after {@link RuleMatcher#fold}, never empty) and the same account scope as
+     * this one, the rows the owner can give one category in one step. Empty when the transaction is not in the inbox or has no counterparty.
+     * A transfer between own accounts is left out: it has no category (issue #96). Read in batches outside any write transaction; writes nothing.
+     */
+    public Optional<CounterpartyGroup> inboxOfCounterparty(long sourceId) {
+        Optional<Source> found = source(sourceId).filter(Source::inInbox);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        String own = RuleMatcher.fold(found.get().counterparty());
+        if (own.isEmpty()) {
+            return Optional.empty();
+        }
+        record Member(long id, LocalDate date) {
+        }
+        List<Member> members = new ArrayList<>();
+        long after = 0;
+        while (true) {
+            List<Member> batch = new ArrayList<>();
+            List<String> shown = new ArrayList<>();
+            jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty from transactions t join account a on a.id = t.account_id "
+                            + "where t.id > ? and a.scope = ? and t.is_transfer = 0 and " + TransactionService.REVIEW_INBOX_WHERE + " order by t.id limit ?")
+                    .params(after, found.get().scope(), batchSize)
+                    .query((RowCallbackHandler) rs -> {
+                        batch.add(new Member(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date"))));
+                        shown.add(rs.getString("counterparty"));
+                    });
+            if (batch.isEmpty()) {
+                break;
+            }
+            for (int i = 0; i < batch.size(); i++) {
+                if (RuleMatcher.fold(shown.get(i)).equals(own)) {
+                    members.add(batch.get(i));
+                }
+            }
+            after = batch.getLast().id();
+        }
+        members.sort((a, b) -> a.date().equals(b.date()) ? Long.compare(b.id(), a.id()) : b.date().compareTo(a.date()));
+        int limit = TransactionService.PAGE_SIZE;
+        List<Long> ids = members.stream().limit(limit).map(Member::id).toList();
+        return Optional.of(new CounterpartyGroup(Scope.parse(found.get().scope()), found.get().counterparty().strip(), ids, members.size() > limit));
+    }
+
+    /**
+     * Gives several review-inbox rows of one counterparty the same category by hand, in one step and without a rule (issue #147). {@code sourceId}
+     * names the group ({@link #inboxOfCounterparty}); the category is checked as {@link #setHand} checks it against the group's scope. All is checked
+     * before anything is written, and one refusal stores nothing: no id or more than {@link TransactionService#PAGE_SIZE}
+     * ({@code NOTHING_CHOSEN}, {@code TOO_MANY_CHOSEN}), an unknown id ({@code NOT_FOUND}), a transfer ({@code TRANSFER}) or a row of another
+     * counterparty or scope ({@code NOT_SAME_COUNTERPARTY}). A row that left the inbox since it was shown (the owner set it elsewhere, split it, a rule
+     * gave it a category) is left alone and not counted (hard rule 10). Returns how many rows were set. No rule is added or run.
+     */
+    public synchronized int setHandForCounterparty(long sourceId, Collection<Long> ids, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        Source group = source(sourceId).filter(Source::inInbox).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        String own = RuleMatcher.fold(group.counterparty());
+        if (own.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+        }
+        if (!category.appliesTo(Scope.parse(group.scope()))) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+        List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
+        }
+        for (long id : chosen) {
+            Source row = source(id).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+            if (row.transfer()) {
+                throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+            }
+            if (!group.scope().equals(row.scope()) || !own.equals(RuleMatcher.fold(row.counterparty()))) {
+                throw new CategoryException(CategoryException.Reason.NOT_SAME_COUNTERPARTY, "transaction");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        Integer set = inTransaction.execute(status -> {
+            int count = 0;
+            for (long id : chosen) {
+                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.REVIEW_INBOX_WHERE)
+                        .params(categoryId, now, id)
+                        .update();
+            }
+            return count;
+        });
+        int done = set == null ? 0 : set;
+        LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        return done;
     }
 
     /**
@@ -796,8 +1028,10 @@ public class CategoryService {
         categories().forEach(c -> byId.put(c.id(), c));
         jdbc.sql("""
                         select t.id, h.category_id as hand_id, t.rule_category_id, t.rule_id,
-                               sp.transaction_id is not null as split, sp.amount_cents <> t.amount_cents as split_review
+                               sp.transaction_id is not null as split, sp.amount_cents <> t.amount_cents as split_review,
+                               m.transaction_id is not null as none_by_hand
                         from transactions t left join transaction_category h on h.transaction_id = t.id
+                             left join transaction_no_category m on m.transaction_id = t.id
                              left join transaction_split sp on sp.transaction_id = t.id
                         where t.id in (:ids)
                         """)
@@ -815,6 +1049,8 @@ public class CategoryService {
                         assignment = Assignment.split(rs.getInt("split_review") == 1);
                     } else if (hasHand) {
                         assignment = of(byId.get(hand), Assignment.How.HAND, null);
+                    } else if (rs.getInt("none_by_hand") == 1) {
+                        assignment = Assignment.NONE_BY_HAND;
                     } else if (hasRule) {
                         assignment = of(byId.get(rule), Assignment.How.RULE, hasRuleId ? ruleId : null);
                     } else {
@@ -840,6 +1076,9 @@ public class CategoryService {
     /** One transaction as the rules see it. */
     private record Row(long id, RuleMatcher.Subject subject, Long ruleCategoryId, Long ruleId, boolean checked) {
     }
+
+    /** The counterparty a transaction is shown and matched with (the same as {@code Transaction.shownCounterparty}), on the alias {@code t}. */
+    private static final String SHOWN_COUNTERPARTY = "case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end";
 
     private static final String ROW_SELECT = """
             select t.id, t.account_id, a.scope, t.amount_cents,
@@ -886,7 +1125,16 @@ public class CategoryService {
                 int count = 0;
                 for (Row row : batch) {
                     Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
-                    count += jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ? and rules_checked = 0")
+                    // A row the owner marked "no category" (issue #144) is only marked as looked at, and keeps its rule columns empty.
+                    count += jdbc.sql("""
+                                    update transactions set
+                                        rule_category_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
+                                                                then null else ? end,
+                                        rule_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
+                                                       then null else ? end,
+                                        rules_checked = 1
+                                    where id = ? and rules_checked = 0
+                                    """)
                             .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id())
                             .update();
                 }
@@ -941,6 +1189,7 @@ public class CategoryService {
             List<Row> batch = jdbc.sql(ROW_SELECT + """
                             where t.id > ? and t.clean_version is not null
                               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                              and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
                               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                             order by t.id limit ?
                             """)
@@ -974,6 +1223,7 @@ public class CategoryService {
                                         update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1
                                         where id = ? and rule_category_id is ? and rule_id is ?
                                           and not exists (select 1 from transaction_category h where h.transaction_id = transactions.id)
+                                          and not exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
                                           and not exists (select 1 from transaction_split sp where sp.transaction_id = transactions.id)
                                         """)
                                 .params(change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(), change.row().ruleId())
@@ -990,9 +1240,10 @@ public class CategoryService {
         }
     }
 
-    /** How many transactions have a category the owner chose. */
+    /** How many transactions the owner chose a category for, or chose "no category" for: the rules leave all of them alone. */
     public long keptByHand() {
-        return jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+        return jdbc.sql("select (select count(*) from transaction_category) + (select count(*) from transaction_no_category)")
+                .query(Long.class).single();
     }
 
     /** A fingerprint of the ordered rules (and the scopes of their categories), so that applying can tell the rules changed since a preview. */
@@ -1008,6 +1259,29 @@ public class CategoryService {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
+    }
+
+    /**
+     * Catches up after a restore or an undo has swapped the database (issue #145): the clean fields of rows that have none, transfers,
+     * then the rules for rows they have not looked at, in the order of {@link #start()}. The change is already committed, so a failure in
+     * one step never undoes it nor stops the next: it is logged by its exception class only (hard rule 11) and the next start-up, sync or
+     * import catches up. Never {@link #apply}: a row the rules already looked at keeps the result the backup holds.
+     */
+    public void catchUpAfterChange() {
+        try {
+            cleaning.rederive();
+        } catch (RuntimeException e) {
+            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
+        transfers.recogniseAfterChange();
+        try {
+            int count = categoriseNew();
+            if (count > 0) {
+                LOG.info("Looked at the category rules for {} transactions", count);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
         }
     }
 

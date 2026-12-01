@@ -120,7 +120,9 @@ form.inline { display: inline; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline; }
-.transactions .meta { grid-column: 1 / -1; font-size: 0.875rem; }
+.transactions li > .meta { grid-column: 1 / -1; font-size: 0.875rem; }
+/* The name comes first and the details below it are smaller (issue #108); the review inbox keeps its own order. */
+.transactions:not(.review) .who > :not(a) { font-size: 0.875rem; }
 .transactions .who { display: flex; flex-direction: column; min-width: 0; }
 .transactions .amount { text-align: right; white-space: nowrap; font-weight: 600; }
 .transactions .note { font-style: italic; }
@@ -129,19 +131,37 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .transactions details.as-delivered summary { cursor: pointer; padding: 0.5rem 0; }
 .transactions details.as-delivered[open] > span { display: block; overflow-wrap: anywhere; }
 .pending { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.375rem; }
+summary .pending { white-space: nowrap; }
 .pager { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
 .list .delivered { display: block; }
 .pager a { display: inline-block; padding: 0.5rem 0; }
 
 .scroll { overflow-x: auto; max-width: 100%; }
 table.preview { border-collapse: collapse; font-size: 0.875rem; }
-table.preview th, table.preview td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; white-space: nowrap; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+table.preview th, table.preview td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; white-space: nowrap; }
 table.preview thead th { font-weight: 600; }
+/* A text too long for its place (issue #109, decided by LongText): cut off while closed, the whole text when opened on tap or with the keyboard, no script.
+   Only text that has this opener is ever cut off; the marker sits beside the text, never inside the cut-off part. */
+details.clip > summary { display: flex; align-items: flex-start; gap: 0.25rem; cursor: pointer; list-style: none; }
+details.clip > summary::-webkit-details-marker { display: none; }
+details.clip > summary::after { content: "\25BE"; flex: none; }
+details.clip[open] > summary::after { content: "\25B4"; }
+.transactions details.clip > summary { padding: 0.25rem 0; }
+details.clip .clip-text { flex: 1 1 auto; min-width: 0; }
+details.clip:not([open]) .clip-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+details.clip[open] .clip-text { white-space: normal; overflow-wrap: anywhere; }
+table.preview details.clip .clip-text { max-width: 14rem; }
+table.preview details.clip:not([open]) .clip-text { display: block; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: none; line-clamp: none; }
 label.check { display: flex; gap: 0.5rem; align-items: center; }
 label.check input { width: auto; }
 .bank-row > * { margin-right: 0.5rem; }
 .bank-row > form.inline { display: inline-block; margin-top: 0.25rem; }
 .nowrap { white-space: nowrap; }
+/* Savings goals (issue #126): the name on its own line, the figures wrap with a gap, a mark is a small chip with its sign and words (never colour alone). */
+.goal-block p { margin: 0.25rem 0; }
+.goal-row { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.goal-row > strong:first-child { flex-basis: 100%; }
+.goal-mark { display: inline-block; border: 1px solid var(--danger); border-radius: 0.25rem; padding: 0 0.375rem; color: var(--danger); font-weight: 600; }
 
 /* A stale figure: a word and a sign (never colour alone); the reason opens on tap, with the keyboard or on hover. */
 details.stale { display: inline-block; vertical-align: top; max-width: 100%; }
@@ -182,11 +202,30 @@ details.age.headline-age { display: block; }
 .buildup-total { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 1.125rem; border-top: 2px solid var(--line); padding-top: 0.5rem; }
 .notcounted { opacity: 0.85; }
 
-.reservation-due { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+/* The standing of one reservation outside a list (the close page). */
+.reservation-due { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+/* The amount is already in its "Reserved X of Y" text there. */
+.reservation-due > .row-name { font-weight: 600; }
+.reservation-due .row-amount { display: none; }
+
+/* The row layout of the list pages (issue #108): the name first, the amount at the right of that line, the details smaller and muted below;
+   actions, flags and opened details take the full width under them. A nested list (the charges of a proposal) is not a row. */
+ul.rows > li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 0 0.75rem; align-items: baseline; }
+ul.rows > li > .row-name { grid-column: 1; grid-row: 1; min-width: 0; font-weight: 600; }
+ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min-width: 0; }
+.row-amount .amount { white-space: nowrap; font-weight: 600; }
+/* Under the figure: what dates or qualifies it (age, type note, stale mark, rhythm), smaller, each on its own line. */
+.row-amount .rhythm, .row-amount .balance > span > :not(.amount), .row-amount > details { display: block; font-size: 0.875rem; }
+.row-amount details.age { display: block; }
+.row-detail { grid-column: 1 / -1; font-size: 0.875rem; color: var(--muted); min-width: 0; }
+/* The parts of a detail line sit side by side with a gap and wrap, instead of running together. */
+.row-detail, .row-detail .fc-status, .row-detail .payment { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+.row-detail .pending { color: var(--fg); }
+.row-detail strong { color: var(--fg); }
+ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form, ul.rows > li > ul { grid-column: 1 / -1; }
+ul.rows > li > .actions { margin-top: 0.25rem; }
 
 /* Fixed costs (issue #21): at phone width the name, the amount and the dates each sit on their own line, so the amount is easy to find. */
-.fixed-costs li > .fc-name, .fixed-costs li > .fc-amount, .fixed-costs li > .balance { display: block; }
-.fixed-costs li > .actions { margin-top: 0.25rem; }
 .fixed-costs li > .fixed-cost-flag { margin: 0.5rem 0; }
 .fixed-costs-glance details > summary { cursor: pointer; font-weight: 600; }
 .fixed-costs-glance details > summary::marker { color: var(--accent, currentColor); }
@@ -237,6 +276,27 @@ textarea { resize: vertical; }
 .review .pick button, .review .skip button { min-height: 2.75rem; }
 .review .skip { margin-top: 0.25rem; }
 .review .who a { display: inline-block; padding: 0.25rem 0; }
+/* Several rows of one counterparty on one page (issue #147): each row is one label with its box, so the whole row is the tap target; select and button share a line. */
+.review .several { grid-column: 1 / -1; display: flex; align-items: center; min-height: 2.75rem; }
+.several-rows li { padding: 0; }
+.several-rows .tick { grid-column: 1 / -1; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto; gap: 0 0.5rem; align-items: center; min-height: 2.75rem; padding: 0.25rem 0; cursor: pointer; }
+.several-rows .tick input { grid-row: 1 / span 2; grid-column: 1; justify-self: center; width: 1.5rem; height: 1.5rem; margin: 0; }
+.several-rows .tick .meta { grid-column: 2 / -1; font-size: 0.875rem; }
+.several-rows .tick .what { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+.several-rows .tick .amount { grid-column: 3; }
+.several-form .pick { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: stretch; margin-top: 0.75rem; }
+.several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: 2.75rem; }
+.several-form .pick button { flex: 1 1 auto; min-height: 2.75rem; }
+.several-back a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+h2.counterparty { overflow-wrap: anywhere; }
+/* Proposed transfers (issue #148): each pair is stacked, its two actions sit on one line, every control is at least 2.75rem high. */
+.proposals li { display: flex; flex-direction: column; gap: 0.25rem; }
+.proposals li a { display: flex; align-items: center; min-height: 2.75rem; overflow-wrap: anywhere; }
+.proposals .proposal-actions, .candidates li form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.proposals .proposal-actions form, .candidates li form { margin: 0; }
+.proposals button, .candidates button { min-height: 2.75rem; }
+.candidates li a { display: flex; align-items: center; min-height: 2.75rem; overflow-wrap: anywhere; }
+.transfer-proposals-link a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .offer { border: 1px solid var(--line); background: var(--surface); border-radius: 0.375rem; padding: 0 0.75rem 0.75rem; margin: 1rem 0; }
 .offer select, .offer .actions button { min-height: 2.75rem; }
 .offer-source { overflow-wrap: anywhere; }
@@ -257,11 +317,60 @@ textarea { resize: vertical; }
   .split li select, .split li input { grid-row: 2; }
 }
 
+/* A status of the private-expenses source that wraps over several lines: its own box, so wrapped lines never overlap (issue #117). */
+.source-status { display: inline-block; max-width: 100%; margin: 0.25rem 0; line-height: 1.4; overflow-wrap: anywhere; }
+/* An expense the bookkeeping tool removed is kept but not counted: dimmed, its amount struck through. */
+.transactions li.removed { opacity: 0.7; }
+.transactions li.removed .amount { text-decoration: line-through; }
+.meta-line > span + span::before { content: "\00B7\00A0"; }
+
 /* Income (issue #118): like the fixed costs, each part of a source sits on its own line at phone width; the link form wraps. */
 .income-sources li > .fc-name, .income-sources li > .balance, .income-sources li > .expected-form { display: block; }
 .income-sources li > .actions { margin-top: 0.25rem; }
 .income-sources .received { margin-top: 0.5rem; padding-left: 0.75rem; }
 .income-sources .received li { padding: 0.375rem 0; }
+/* The transactions listed under a figure of the monthly review (issue #120). */
+ul.rows .received { margin-top: 0.5rem; padding-left: 0.75rem; }
+ul.rows .received li { padding: 0.375rem 0; }
 .link-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.25rem; }
 .link-form select, .expected-form input { min-height: 2.75rem; }
 .month-nav { justify-content: space-between; }
+
+/* Budgets (issue #119): each part of a budget sits on its own line at phone width; controls are at least 2.75rem high. */
+.budgets li { overflow-wrap: anywhere; }
+.budgets li > .fc-name, .budgets li > .balance, .budgets li > .budget-forms { display: block; }
+.budgets .balance > span, .budgets .balance > strong { margin-right: 0.5rem; }
+.budgets .budget-forms { margin-top: 0.25rem; }
+.budgets .budget-forms input, .budgets .budget-forms button, #budget-add select, #budget-add input, #budget-add button { min-height: 2.75rem; }
+.budgets .budget-forms .expected-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+/* The state of a budget is a word first; its colour only helps (issue #119). Both tokens have a dark-mode value. */
+.budget-state { font-weight: 600; }
+.budget-state.over { color: var(--danger); border-color: var(--danger); }
+.budget-state.near { color: var(--owed); border-color: var(--owed); }
+/* The links to the months before and after are tap targets. */
+.month-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.5rem; }
+
+/* Closing a yearly reservation (issue #60): two boxes with the same text, the one for a payment that already closes another
+   reservation is unticked. The page has no script, so the picked payment decides which one is shown (the selectors are as specific
+   as `label.check` above, which sets display). The server reads the box that matches the payment, whichever one is shown. */
+label.check.use-paid-shared { display: none; }
+form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-alone { display: none; }
+form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-shared { display: flex; }
+
+/* The yearly review (issue #121): bars drawn on the server as inline SVG. The figures stay in the text beside them; the colours are tokens
+   that have a dark-mode value, and an amount that is zero or below draws no bar. */
+ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; margin-top: 0.25rem; }
+.bar-income { fill: var(--incoming); }
+.bar-spent { fill: var(--accent); }
+.legend-income { color: var(--incoming); }
+.legend-spent { color: var(--accent); }
+.year-months .row-amount > span, .year-months .row-amount > strong { display: inline-block; margin-left: 0.5rem; }
+
+/* A line over time drawn on the server (issue #123): a step line in the accent colour, an amount owed in the colour of debts. */
+.line-chart { margin: 0.75rem 0; }
+.line-chart svg { display: block; box-sizing: border-box; width: 100%; height: 8rem; padding: 4px 6px; overflow: visible; border: 1px solid var(--line); border-radius: 0.375rem; background: var(--surface); }
+.line-chart path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.line-chart.owed path { stroke: var(--owed); }
+.line-chart path.put-in { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
+.line-chart .chart-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+.line-chart figcaption { font-size: 0.875rem; margin-top: 0.25rem; }

@@ -163,4 +163,189 @@ class CleaningServiceTest {
         assertThat(clean(1)).isEqualTo("Corner Grocery||" + CleanText.VERSION);
         assertThat(clean(2)).as("not derived from text it no longer has").isEqualTo("-|-|-");
     }
+
+    @Test
+    void aRowWhoseDeliveredTextChangedBetweenTheReadAndTheWriteIsNeitherWrittenNorSetBackForTheRules() {
+        insert(1, "Example Landlord", "Rent January");
+        jdbc.sql("update transactions set clean_counterparty = 'old', clean_description = 'old', clean_pattern = 'none', clean_version = ?, "
+                + "rules_checked = 1 where id = 1").param(CleanText.VERSION - 1).update();
+        manager.beforeBegin = () -> jdbc.sql("update transactions set counterparty_name = 'Example Gym', description = 'Membership' where id = 1")
+                .update();
+
+        assertThat(new CleaningService(jdbc, manager).rederive()).isZero();
+
+        assertThat(jdbc.sql("select rules_checked from transactions where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(clean(1)).isEqualTo("old|old|" + (CleanText.VERSION - 1));
+    }
+
+    // ----- a cut-off counterparty name is completed from the same IBAN (#113)
+
+    private static final String GYM_IBAN = "NL10SHOP0000000101";
+
+    private void insertOn(int id, String counterparty, String iban, String description, String date) {
+        jdbc.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_name, counterparty_iban, description, status, "
+                + "source, fingerprint, occurrence, raw, first_seen_at, last_seen_at) values (?, 1, ?, -100, ?, ?, ?, 'booked', 'csv', ?, 1, "
+                + "'raw line', '2026-06-16T10:00:00Z', '2026-06-16T10:00:00Z')")
+                .params(id, date, counterparty, iban, description, "f" + id).update();
+    }
+
+    private String shownName(int id) {
+        return jdbc.sql("select coalesce(clean_counterparty, '-') from transactions where id = ?").param(id).query(String.class).single();
+    }
+
+    private void businessAccount() {
+        jdbc.sql("insert into account (id, name, scope, kind, source, iban, created_at) values (2, 'Company', 'business', 'current', "
+                + "'manual', 'NL94XMPL0000000003', '2026-06-01T10:00:00Z')").update();
+    }
+
+    private String owned() {
+        return jdbc.sql("select (select count(*) from transaction_note) || '/' || (select count(*) from transaction_category) || '/' "
+                + "|| (select count(*) from category_rule) || '/' || (select count(*) from fixed_cost) || '/' "
+                + "|| (select count(*) from fixed_cost_rejection)").query(String.class).single();
+    }
+
+    @Test
+    void aCutOffNameBecomesTheLongerNameOfTheSameIbanOnAnyOwnAccountAndNoDeliveredFieldChanges() {
+        businessAccount();
+        insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
+        jdbc.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_name, counterparty_iban, description, status, "
+                + "source, fingerprint, occurrence, raw, first_seen_at, last_seen_at) values (2, 2, '2026-06-02', -100, 'Example Gym', "
+                + "'NL10 SHOP 0000 0001 01', 'Membership', 'booked', 'csv', 'f2', 1, 'raw line', '2026-06-16T10:00:00Z', '2026-06-16T10:00:00Z')")
+                .update();
+        var before = jdbc.sql("select counterparty_name, counterparty_iban, description from transactions where id = 1")
+                .query().singleRow();
+        String owners = owned();
+
+        int n = new CleaningService(jdbc, manager).rederive();
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+        assertThat(n).isEqualTo(3);
+        assertThat(jdbc.sql("select clean_pattern || '/' || clean_version from transactions where id = 1").query(String.class).single())
+                .isEqualTo("none/" + CleanText.VERSION);
+
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+        assertThat(shownName(2)).isEqualTo("Example Gym");
+        assertThat(jdbc.sql("select counterparty_name, counterparty_iban, description from transactions where id = 1")
+                .query().singleRow()).isEqualTo(before);
+        assertThat(owned()).isEqualTo(owners);
+        assertThat(new CleaningService(jdbc, manager).rederive()).as("a second pass writes nothing").isZero();
+    }
+
+    @Test
+    void nothingIsRepairedWithoutAnIbanOrOnDifferentIbans() {
+        insertOn(1, "Example Gy", null, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym", null, "Membership", "2026-06-02");
+        insertOn(3, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(4, "Example Gym", "NL80SHOP0000000102", "Membership", "2026-06-02");
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(shownName(1)).isEqualTo("Example Gy");
+        assertThat(shownName(3)).isEqualTo("Example Gy");
+    }
+
+    @Test
+    void theKeyComesFromTheCleanIbanWhenTheIbanIsOnlyInTheDescription() {
+        String sepa = "SEPA Overboeking IBAN: " + GYM_IBAN + " BIC: XMPLNL2A Naam: Example Gym Omschrijving: Membership";
+        insertOn(1, "Example Gy", null, sepa, "2026-06-01");
+        insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+    }
+
+    @Test
+    void aProcessorSuffixIsNotBroughtBackFromAnotherRowsDeliveredName() {
+        insertOn(1, "Example Gym", GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym via Example Pay", GYM_IBAN, "Membership", "2026-06-02");
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+        assertThat(shownName(2)).isEqualTo("Example Gym");
+    }
+
+    @Test
+    void aRepairIsUndoneWhenItsEvidenceGoesOrASecondLongerNameArrives() {
+        insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+        CleaningService cleaning = new CleaningService(jdbc, manager);
+        cleaning.rederive();
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+
+        insertOn(3, "Example Gyro", GYM_IBAN, "Lunch", "2026-06-03");
+        assertThat(cleaning.rederive()).as("derives the new row and puts the name back").isEqualTo(2);
+        assertThat(shownName(1)).isEqualTo("Example Gy");
+
+        jdbc.sql("delete from transactions where id in (2, 3)").update();
+        cleaning.rederive();
+        assertThat(shownName(1)).isEqualTo("Example Gy");
+    }
+
+    @Test
+    void aRowThatIsDerivedAgainIsRepairedAgain() {
+        insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+        CleaningService cleaning = new CleaningService(jdbc, manager);
+        cleaning.rederive();
+
+        jdbc.sql("update transactions set clean_version = null, clean_counterparty = null where id = 1").update();
+        cleaning.rederive();
+
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+    }
+
+    @Test
+    void aRowThatChangedBetweenTheReadAndTheWriteIsLeftAlone() {
+        insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+        CleaningService first = new CleaningService(jdbc, manager);
+        first.rederive();
+        jdbc.sql("update transactions set clean_counterparty = 'Example Gy' where id = 1").update();
+        manager.beforeBegin = () -> jdbc.sql("update transactions set clean_counterparty = 'Hand edited by a restore' where id = 1").update();
+
+        first.rederive();
+
+        assertThat(shownName(1)).isEqualTo("Hand edited by a restore");
+    }
+
+    @Test
+    void everyRepairIsWrittenInBatches() {
+        for (int i = 0; i < 5; i++) {
+            insertOn(10 + i, "Example Gy", GYM_IBAN, "Membership " + i, "2026-06-01");
+        }
+        insertOn(1, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+        CleaningService cleaning = new CleaningService(jdbc, manager, 2);
+        cleaning.rederive();
+        int commits = manager.commits;
+        assertThat(commits).as("six rows derived in three batches, five repairs in three").isEqualTo(3 + 3);
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(shownName(10 + i)).isEqualTo("Example Gym");
+        }
+    }
+
+    @Test
+    void theLogHoldsNoCounterpartyIbanOrAmount() {
+        var log = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(CleaningService.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        log.addAppender(appender);
+        try {
+            insertOn(1, "SecretGymName", "NL10SHOP0000000101", "Membership", "2026-06-01");
+            insertOn(2, "SecretGymNameLong", "NL10SHOP0000000101", "Membership", "2026-06-02");
+            new CleaningService(jdbc, manager).start();
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            while (System.nanoTime() < deadline && !shownName(1).equals("SecretGymNameLong")) {
+                Thread.sleep(50);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            log.detachAppender(appender);
+        }
+        assertThat(shownName(1)).isEqualTo("SecretGymNameLong");
+        String everything = String.join("\n", appender.list.stream().map(e -> e.getFormattedMessage()).toList());
+        assertThat(everything).doesNotContain("SecretGym", "NL10SHOP", "1.00", "100");
+    }
 }

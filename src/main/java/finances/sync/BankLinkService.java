@@ -350,8 +350,8 @@ public class BankLinkService {
         }
     }
 
-    /** True when the owner may attach this account: no bank link yet and not archived. Used by the pages to offer a choice. */
+    /** True when the owner may attach this account: no bank link yet, not archived and not the account of the private-expenses source (issue #117). Used by the pages to offer a choice. */
     public boolean attachable(Account account) {
-        return !account.archived() && account.source() != Source.BANK;
+        return !account.archived() && account.source() != Source.BANK && account.source() != Source.BOOKKEEPING;
     }
 }

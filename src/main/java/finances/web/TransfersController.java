@@ -1,0 +1,148 @@
+package finances.web;
+
+import finances.accounts.OwnIbanException;
+import finances.accounts.OwnIbanService;
+import finances.accounts.Scope;
+import finances.accounts.TransferException;
+import finances.accounts.TransferProposal;
+import finances.accounts.TransferService;
+import java.util.List;
+import java.util.Locale;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Proposed transfers (issue #148): two transactions that look like the two sides of a move between own accounts with no IBAN to say so. A GET
+ * never writes; the owner's answers (pair, not a pair, propose again) are written by {@link TransferService}.
+ */
+@Controller
+class TransfersController {
+
+    private static final String PATH = "/transfers/proposals";
+
+    private static final String OWN_IBANS = "/transfers/own-ibans";
+
+    private final TransferService transfers;
+    private final OwnIbanService ownIbans;
+
+    TransfersController(TransferService transfers, OwnIbanService ownIbans) {
+        this.transfers = transfers;
+        this.ownIbans = ownIbans;
+    }
+
+    /** An entry of the list of own IBANs as the page shows it (issue #149). */
+    record OwnIbanView(long id, String iban, String name, String scope, boolean isAccount) {
+    }
+
+    @GetMapping(OWN_IBANS)
+    String ownIbans(Model model) {
+        return showOwnIbans(model, null, "", "", "private");
+    }
+
+    @PostMapping(OWN_IBANS)
+    String addOwnIban(@RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String name,
+            @RequestParam(defaultValue = "private") String scope, Model model) {
+        try {
+            ownIbans.add(iban, name, Scope.valueOf(scope.strip().toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            return showOwnIbans(model, "error.ownIban.scope", iban, name, "private");
+        } catch (OwnIbanException e) {
+            return showOwnIbans(model, ownIbanError(e), iban, name, scope);
+        }
+        return "redirect:" + OWN_IBANS;
+    }
+
+    @PostMapping(OWN_IBANS + "/{id}/remove")
+    String removeOwnIban(@PathVariable long id) {
+        try {
+            ownIbans.remove(id);
+        } catch (OwnIbanException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return "redirect:" + OWN_IBANS;
+    }
+
+    private static String ownIbanError(OwnIbanException e) {
+        return switch (e.reason()) {
+            case IBAN_INVALID -> "error.ownIban.invalid";
+            case IBAN_TAKEN -> "error.ownIban.taken";
+            case ACCOUNT_IBAN -> "error.ownIban.account";
+            case NAME_EMPTY -> "error.ownIban.name";
+            case NAME_TOO_LONG -> "error.ownIban.nameLong";
+            case SCOPE_INVALID -> "error.ownIban.scope";
+            case NOT_FOUND -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        };
+    }
+
+    private String showOwnIbans(Model model, String error, String iban, String name, String scope) {
+        List<OwnIbanView> entries = ownIbans.list().stream().map(e -> new OwnIbanView(e.id(), e.iban(), e.name(), e.scope().code(), e.isAccount())).toList();
+        model.addAttribute("entries", entries);
+        model.addAttribute("scopes", java.util.Arrays.stream(Scope.values()).map(Scope::code).toList());
+        model.addAttribute("iban", iban);
+        model.addAttribute("name", name);
+        model.addAttribute("scope", scope);
+        model.addAttribute("error", error);
+        return "own-ibans";
+    }
+
+    /** A proposed or rejected pair as the page shows it. */
+    record ProposalView(long outId, long inId, String outAccount, String inAccount, String outDate, String inDate, String amount) {
+    }
+
+    private static ProposalView view(TransferProposal p) {
+        return new ProposalView(p.outId(), p.inId(), p.outAccountName(), p.inAccountName(), p.outDate().toString(), p.inDate().toString(),
+                p.amount().format());
+    }
+
+    @GetMapping(PATH)
+    String proposals(Model model) {
+        return show(model, null);
+    }
+
+    @PostMapping(PATH + "/pair")
+    String pair(@RequestParam long out, @RequestParam("in") long in, Model model) {
+        return act(model, () -> transfers.pairByHand(out, in));
+    }
+
+    @PostMapping(PATH + "/reject")
+    String reject(@RequestParam long out, @RequestParam("in") long in, Model model) {
+        return act(model, () -> transfers.rejectProposal(out, in));
+    }
+
+    @PostMapping("/transfers/rejections/undo")
+    String undo(@RequestParam long out, @RequestParam("in") long in, Model model) {
+        return act(model, () -> transfers.undoRejection(out, in));
+    }
+
+    private String act(Model model, Runnable action) {
+        try {
+            action.run();
+        } catch (TransferException e) {
+            if (e.reason() == TransferException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return show(model, switch (e.reason()) {
+                case NOT_BOOKED -> "error.transfer.not_booked";
+                case BOOKKEEPING -> "error.transfer.bookkeeping";
+                case SAME_ACCOUNT -> "error.transfer.same_account";
+                case IN_PAIR -> "error.transfer.in_pair";
+                default -> "error.transfer.not_a_candidate";
+            });
+        }
+        return "redirect:" + PATH;
+    }
+
+    private String show(Model model, String error) {
+        List<ProposalView> found = transfers.proposals().stream().map(TransfersController::view).toList();
+        model.addAttribute("proposals", found);
+        model.addAttribute("rejections", transfers.rejections().stream().map(TransfersController::view).toList());
+        model.addAttribute("error", error);
+        return "transfer-proposals";
+    }
+}

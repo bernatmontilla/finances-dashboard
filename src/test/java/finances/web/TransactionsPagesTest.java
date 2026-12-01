@@ -17,6 +17,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.categories.Assignment;
 import finances.categories.CategoryService;
 import java.io.IOException;
 import java.net.URI;
@@ -118,6 +119,34 @@ class TransactionsPagesTest {
         assertThat(page).contains("No transactions yet.").contains("No transactions delivered yet").doesNotContain("<summary>Transactions (");
         assertThat(get("/accounts").body()).contains("No transactions delivered yet");
         assertThat(get("/transactions").statusCode()).isEqualTo(200);
+    }
+
+    /** A fictional description of exactly this many characters, no spaces at the ends. */
+    private static String words(int length) {
+        return ("Insurance premium for the whole year " + "x".repeat(length)).substring(0, length);
+    }
+
+    @Test
+    void aLongDescriptionIsCutOffAndOpensToTheWholeTextOnBothPagesAndAShortOneIsLeftAlone() throws Exception {
+        long id = accounts.addManual("Clip Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longText = words(71);
+        String exactly = words(70);
+        assertThat(longText).hasSize(71);
+        assertThat(exactly).hasSize(70);
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.now().minusDays(2), -1000, "Example Insurance", longText, "CLIP-LONG"),
+                booked(LocalDate.now().minusDays(3), -1000, "Example Gym", exactly, "CLIP-EXACT"),
+                booked(LocalDate.now().minusDays(4), -1000, "Example Energy", "", "CLIP-EMPTY")));
+
+        for (String path : List.of("/transactions", "/accounts/" + id)) {
+            String page = get(path).body();
+            assertThat(page).as(path).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
+            assertThat(page.split(longText, -1).length - 1).as(path + ": the whole text once").isEqualTo(1);
+            assertThat(page).as(path).contains("<span class=\"muted\">" + exactly + "</span>");
+            if (path.startsWith("/accounts/")) {
+                assertThat(page.split("<details class=\"clip", -1).length - 1).as(path + ": only the long one is cut off").isEqualTo(1);
+            }
+        }
     }
 
     @Test
@@ -453,6 +482,22 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aBackFilledOldTransactionShowsItsFixedCostAndMonth() throws Exception {
+        long account = accounts.addManual("Backfill Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        LocalDate first = accounts.today().minusMonths(3);
+        transactions.deliver(account, Source.CSV, List.of(
+                new DeliveredTransaction(first, null, -7777, "EUR", "Example Telecom Backfill", "NL53SHOP0000000103", "Old charge",
+                        TransactionStatus.BOOKED, "BACKFILL-1", "raw")));
+        long fixedCostId = fixedCosts.create("Backfill telecom", Scope.PRIVATE, Money.eur(7777), Rhythm.MONTHLY, first,
+                "Example Telecom Backfill", "NL53SHOP0000000103", null).id();
+
+        String page = get("/transactions/" + idOf(account, "BACKFILL-1")).body();
+
+        assertThat(page).contains("Matched to fixed cost Backfill telecom, month " + first.toString().substring(0, 7))
+                .contains("href=\"/fixed-costs#fixed-cost-" + fixedCostId + "\"");
+    }
+
+    @Test
     void theArchivedAccountsAreInTheAccountChoiceMarkedAsArchived() throws Exception {
         long id = accounts.addManual("Old Savings Choice", Scope.PRIVATE, Kind.SAVINGS, "").id();
         accounts.archive(id);
@@ -569,6 +614,33 @@ class TransactionsPagesTest {
         assertThat(categories.skipped(id)).isFalse();
         assertThat(get("/transactions/" + id).body()).doesNotContain("Left out of the review inbox");
         assertThat(post("/transactions/999999/skip/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void choosingNoCategoryByHandShowsItAndTheChoiceCanBeRemoved() throws Exception {
+        long account = accounts.addManual("No Category Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -1234, "Nocat Shop", "no category", "NC-1")));
+        categories.categoriseNew();
+        long id = idOf(account, "NC-1");
+        String before = get("/transactions/" + id).body();
+        assertThat(before).contains("<option value=\"none\"").contains("No category (rules leave it alone)")
+                .doesNotContain("Remove my choice and use the rules");
+
+        HttpResponse<String> chosen = post("/transactions/" + id + "/category", Map.of("category", "none"));
+
+        assertThat(chosen.statusCode()).isEqualTo(302);
+        assertThat(chosen.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + id + "#category");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("No category").contains("chosen by you").contains("Remove my choice and use the rules")
+                .contains("<option value=\"none\" selected=\"selected\"");
+        assertThat(post("/transactions/" + id + "/category", Map.of("category", "abc")).body()).contains("Category: choose a category. Nothing was saved.");
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.NONE_BY_HAND);
+
+        assertThat(post("/transactions/" + id + "/category/remove", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.NONE);
+        assertThat(get("/transactions/" + id).body()).doesNotContain("chosen by you");
+        assertThat(post("/transactions/99999999/category", Map.of("category", "none")).statusCode()).isEqualTo(404);
     }
 
     // ----- splitting a transaction over several categories (issue #99)
@@ -755,6 +827,32 @@ class TransactionsPagesTest {
         assertThat(response.headers().firstValue("Content-Disposition")).hasValue("attachment; filename=\"transactions-" + accounts.today() + ".csv\"");
         assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
         assertThat(response.body()).contains("Corner Grocery").contains("-12.34,-1234,EUR").doesNotContain("Example Gym");
+    }
+
+    @Test
+    void theExportOfARowMarkedNoCategoryByHandHasNoCategoryEvenWhenARuleMatches() throws Exception {
+        long id = accounts.addManual("Export Nocat Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 3), -1234, "Nocat Export Shop", "Weekly", "NX1")));
+        categories.addRule(new CategoryService.RuleInput("nocat export shop", null, null, null, null, null, categoryByName("Groceries")));
+        categories.categoriseNew();
+        assertThat(postExport(Map.of("q", "Nocat Export")).body()).contains("Groceries");
+
+        categories.setNone(idOf(id, "NX1"));
+
+        assertThat(postExport(Map.of("q", "Nocat Export")).body()).contains("Nocat Export Shop").doesNotContain("Groceries");
+    }
+
+    @Test
+    void theCategoryOptionNoCategoryIsNotOfferedOnATransfer() throws Exception {
+        long id = accounts.addManual("Transfer Option Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 3), -1234, "Transfer Option Shop", "Move", "TO1")));
+        long tx = idOf(id, "TO1");
+        categories.categoriseNew();
+        assertThat(get("/transactions/" + tx).body()).contains("No category (rules leave it alone)");
+
+        assertThat(post("/transactions/" + tx + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions/" + tx).body()).doesNotContain("No category (rules leave it alone)");
     }
 
     @Test

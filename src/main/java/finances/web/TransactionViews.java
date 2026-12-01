@@ -5,6 +5,7 @@ import finances.accounts.AccountException;
 import finances.accounts.MatchedFixedCost;
 import finances.accounts.Reservation;
 import finances.accounts.Scope;
+import finances.accounts.Source;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionPage;
@@ -38,12 +39,17 @@ final class TransactionViews {
      * {@code deliveredCounterparty} and {@code deliveredDescription} are only shown (under "As delivered") when they differ.
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
-            String amount, boolean incoming, boolean pending, boolean noLongerReported, String note,
+            String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
             String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer) {
 
         /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
         public boolean hasTransfer() {
             return transfer != null;
+        }
+
+        /** An expense the bookkeeping tool removed (issue #117): kept, not counted, shown dimmed. */
+        public boolean hasRemovedExpense() {
+            return noLongerReported && "transactions.removedInBookkeeping".equals(noLongerReportedKey);
         }
 
         /** The bank's text differs from the clean text shown, so it is offered under "As delivered". */
@@ -71,6 +77,11 @@ final class TransactionViews {
 
         public boolean hasDescription() {
             return !description.isEmpty();
+        }
+
+        /** The description is too long for the row: it is cut off and opens to the whole text (issue #109). */
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
         }
 
         public boolean hasNote() {
@@ -115,6 +126,14 @@ final class TransactionViews {
         }
     }
 
+    /** A transaction the owner can pair the one on the page with by hand (issue #148). */
+    record CandidateView(long id, String accountName, String date, String amount) {
+    }
+
+    static List<CandidateView> candidates(List<finances.accounts.TransferCandidate> found) {
+        return found.stream().map(c -> new CandidateView(c.id(), c.accountName(), c.bookingDate().toString(), c.amount().format())).toList();
+    }
+
     /** How a transfer is shown, or null for a transaction that is none (and for the owner's "not a transfer" when {@code onlyTransfers}). */
     static TransferView transferView(Transfer transfer, boolean incoming, boolean onlyTransfers) {
         if (transfer == null || (onlyTransfers && !transfer.isTransferKind())) {
@@ -123,10 +142,19 @@ final class TransactionViews {
         return switch (transfer.kind()) {
             case PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), false,
                     transfer.crossesScope(), false);
+            case HAND_PAIRED -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.otherAccountName(), transfer.otherId(), true,
+                    transfer.crossesScope(), false);
             case OWN_ACCOUNT -> new TransferView("transfer.own", null, null, false, transfer.crossesScope(), false);
+            case OWN_IBAN -> new TransferView(incoming ? "transfer.from" : "transfer.to", transfer.ownAccountName(), null, false, transfer.crossesScope(),
+                    false);
             case HAND -> new TransferView("transfer.own", null, null, true, transfer.crossesScope(), false);
             case NOT_TRANSFER -> new TransferView("transfer.not", null, null, true, false, true);
         };
+    }
+
+    /** What a row the source no longer reports says: the bank stopped reporting a pending row, the bookkeeping tool removed an expense (issue #117). */
+    static String noLongerReportedKey(Transaction t) {
+        return t.source() == Source.BOOKKEEPING ? "transactions.removedInBookkeeping" : "transactions.noLongerReported";
     }
 
     static Row row(Transaction t, Assignment assignment) {
@@ -135,7 +163,7 @@ final class TransactionViews {
 
     static Row row(Transaction t, Assignment assignment, Transfer transfer) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
-                t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), t.note(),
+                t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
                 transferView(transfer, isIncoming(t.amount()), true));
     }
@@ -414,12 +442,17 @@ final class TransactionViews {
 
     /** Everything about one transaction: the fields as delivered, the clean ones, what refers to it. */
     record Detail(long id, long accountId, String accountName, String date, String valueDate, String amount, boolean incoming,
-            boolean pending, String sourceKey, String reference, boolean noLongerReported, String firstSeen, String lastSeen,
+            boolean pending, String sourceKey, String reference, boolean noLongerReported, String noLongerReportedKey, String firstSeen, String lastSeen,
             String counterparty, String description, String deliveredCounterparty, String deliveredIban, String cleanIban,
             String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer) {
 
         public boolean hasTransfer() {
             return transfer != null;
+        }
+
+        /** A private expense of the bookkeeping tool (issue #117): never a transfer between own accounts, so the page offers no transfer action. */
+        public boolean hasBookkeepingSource() {
+            return "source.bookkeeping".equals(sourceKey);
         }
 
         /** It counts as a transfer between own accounts (issue #96), so it has no category. */
@@ -485,7 +518,8 @@ final class TransactionViews {
     static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone, Transfer transfer) {
         return new Detail(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(),
                 t.valueDate() == null ? null : t.valueDate().toString(), t.amount().format(), isIncoming(t.amount()), t.pending(),
-                "source." + t.source().code(), t.reference(), t.noLongerReported(), moment(t.firstSeenAt(), zone), moment(t.lastSeenAt(), zone),
+                "source." + t.source().code(), t.reference(), t.noLongerReported(), noLongerReportedKey(t), moment(t.firstSeenAt(), zone),
+                moment(t.lastSeenAt(), zone),
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
                 t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
                 match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),

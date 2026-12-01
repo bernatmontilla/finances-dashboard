@@ -5,7 +5,7 @@ package finances.accounts;
  *
  * @param transactionId the transaction
  * @param kind what it is
- * @param otherId the other side of the pair ({@link Kind#PAIRED} only), else null
+ * @param otherId the other side of the pair ({@link Kind#PAIRED} and {@link Kind#HAND_PAIRED}), else null
  * @param otherAccountName the account of the other side, when paired
  * @param ownAccountName the own account the counterparty IBAN names, when there is one
  * @param crossesScope the money moves between a private and a business account
@@ -17,8 +17,12 @@ public record Transfer(long transactionId, Kind kind, Long otherId, String other
         PAIRED,
         /** The counterparty IBAN is an own account's, and the other side is not a transaction in the dashboard. */
         OWN_ACCOUNT,
+        /** The counterparty IBAN is on the owner's list of own IBANs without an account (issue #149); {@code ownAccountName} is the entry's name. */
+        OWN_IBAN,
         /** The owner marked it as a transfer. */
         HAND,
+        /** The owner paired two transactions by hand (issue #148). */
+        HAND_PAIRED,
         /** The owner said it is not a transfer, so the automatic recognition leaves it alone. */
         NOT_TRANSFER
     }
@@ -30,6 +34,6 @@ public record Transfer(long transactionId, Kind kind, Long otherId, String other
 
     /** The owner decided this one; it can be handed back to the dashboard. */
     public boolean isByHand() {
-        return kind == Kind.HAND || kind == Kind.NOT_TRANSFER;
+        return kind == Kind.HAND || kind == Kind.HAND_PAIRED || kind == Kind.NOT_TRANSFER;
     }
 }

@@ -199,7 +199,7 @@ class AfterTaxServiceTest {
 
     @Test
     void theSchedulersDailyRunStartsAFetchEvenWithoutABank() throws Exception {
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.clock, true, "04:30");
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, true, "04:30");
 
         scheduler.runOnce();
         awaitIdle();
@@ -506,7 +506,7 @@ class AfterTaxServiceTest {
         long consent = linkAndCreateAccounts();
         service = serviceFor(source.url(), Duration.ofSeconds(3));
         source.hang();
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.clock, true, "04:30");
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, true, "04:30");
         h.bank.forget();
 
         long started = System.nanoTime();

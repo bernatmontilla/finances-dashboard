@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{investment.flow.edit.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+    <h1 th:text="#{investment.flow.edit.title}"></h1>
+    <p th:text="${account.name}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+    <form method="post" th:action="@{/accounts/{id}/flows/{flow}(id=${account.id}, flow=${flow.id})}">
+      <p>
+        <label for="direction" th:text="#{investment.flow.field.direction}"></label>
+        <select id="direction" name="direction">
+          <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == direction}" th:text="#{${'investment.flow.' + code}}"></option>
+        </select>
+      </p>
+      <p>
+        <label for="amount" th:text="#{investment.flow.field.amount}"></label>
+        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
+      </p>
+      <p>
+        <label for="date" th:text="#{investment.flow.field.date}"></label>
+        <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}">
+      </p>
+      <p class="actions">
+        <button type="submit" th:text="#{account.save}"></button>
+        <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
+      </p>
+    </form>
+    <form method="post" th:action="@{/accounts/{id}/flows/{flow}/remove(id=${account.id}, flow=${flow.id})}">
+      <p><button type="submit" class="danger" th:text="#{investment.flow.remove}"></button></p>
+    </form>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

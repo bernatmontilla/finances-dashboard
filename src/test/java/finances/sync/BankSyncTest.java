@@ -419,6 +419,27 @@ class BankSyncTest {
     }
 
     @Test
+    void aSyncThatDeliversARowAgainWithAChangedDescriptionGivesItTheCategoryOfTheCurrentRules() {
+        long energy = h.categories.categories().stream().filter(c -> c.name().equals("Energy")).findFirst().orElseThrow().id();
+        long eatingOut = h.categories.categories().stream().filter(c -> c.name().equals("Eating out")).findFirst().orElseThrow().id();
+        h.categories.addRule(new finances.categories.CategoryService.RuleInput(null, null, "premium", null, null, null, eatingOut));
+        h.categories.addRule(new finances.categories.CategoryService.RuleInput("example gym", null, null, null, null, null, energy));
+        h.bank.transactionsBody(transactionsJson(item("E-1", "BOOK", "12.34", "DBIT", "2026-11-20", "Basic plan")));
+        linkBothAsNewAccounts();
+        long id = h.jdbc.sql("select id from transactions where reference = 'E-1'").query(Long.class).single();
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Energy");
+
+        // The bank delivers the same item again, now with another text: the rule result is derived data and is worked out again.
+        h.bank.transactionsBody(transactionsJson(item("E-1", "BOOK", "12.34", "DBIT", "2026-11-20", "Premium plan")));
+        nextDay();
+        h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+
+        assertThat(h.categories.assignment(id).categoryName()).isEqualTo("Eating out");
+        assertThat(h.categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.RULE);
+        assertThat(h.count("select count(*) from transactions where rules_checked = 0")).isZero();
+    }
+
+    @Test
     void aFailureOfTheCategoryRulesDoesNotFailTheSyncAndLogsOnlyTheClass() {
         linkBothAsNewAccounts();
         h.jdbc.sql("update transactions set rules_checked = 0").update();
@@ -577,6 +598,63 @@ class BankSyncTest {
             assertThat(t.note()).isEqualTo("With Alex Sample");
             assertThat(t.pending()).isTrue();
         });
+    }
+
+    @Test
+    void aFinishedRunKeepsOneBankBalancePerOlderDayAndLeavesTheLastWeekAndManualRowsAlone() {
+        linkBothAsNewAccounts();
+        long account = everyday();
+        LocalDate today = LocalDate.of(2026, 11, 26);
+        Instant at = Instant.parse("2026-11-18T08:00:00Z");
+        // What an import or the owner stored before the bank was linked: no bank basis, so it is never thinned.
+        h.jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, 1111, 'EUR', ?, ?)")
+                .params(account, today.minusDays(8).toString(), at.toString()).update();
+        for (long cents : new long[] {100, 200, 300}) {
+            h.accounts.addBankBalance(account, Money.eur(cents), today.minusDays(8), "CLBD", at.plusSeconds(cents), AsOfBasis.BANK_TIME);
+        }
+        h.accounts.addBankBalance(account, Money.eur(400), today.minusDays(6), "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+        h.accounts.addBankBalance(account, Money.eur(500), today.minusDays(6), "CLBD", at.plusSeconds(2), AsOfBasis.BANK_TIME);
+
+        assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of()).state()).isEqualTo(SyncSummary.State.DONE);
+
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '" + today.minusDays(8) + "'", account))
+                .isEqualTo(2); // the typed one and the last bank one
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '" + today.minusDays(6) + "'", account))
+                .isEqualTo(2);
+        assertThat(h.accounts.history(account)).extracting(e -> e.amount().cents()).contains(1_111L, 300L);
+
+        // The newest bank balance is untouched, and a second run has nothing more to thin.
+        BankBalanceInfo newest = h.accounts.latestBankBalance(account).orElseThrow();
+        int rows = h.count("select count(*) from balance where account_id = ?", account);
+        nextDay();
+        assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of()).state()).isEqualTo(SyncSummary.State.DONE);
+        assertThat(h.accounts.latestBankBalance(account).orElseThrow().amount()).isEqualTo(newest.amount());
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date < '2026-11-20'", account)).isEqualTo(2);
+        assertThat(h.count("select count(*) from balance where account_id = ?", account)).isGreaterThanOrEqualTo(rows);
+    }
+
+    @Test
+    void aBusyRunThinsNothing() throws Exception {
+        linkBothAsNewAccounts();
+        long account = everyday();
+        Instant at = Instant.parse("2026-11-18T08:00:00Z");
+        LocalDate old = LocalDate.of(2026, 11, 18);
+        h.accounts.addBankBalance(account, Money.eur(100), old, "CLBD", at.plusSeconds(1), AsOfBasis.BANK_TIME);
+        h.accounts.addBankBalance(account, Money.eur(200), old, "CLBD", at.plusSeconds(2), AsOfBasis.BANK_TIME);
+        CountDownLatch seen = new CountDownLatch(1);
+        h.bank.balancesDelay(700, seen);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<SyncSummary> first = pool.submit(() -> h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of()));
+            assertThat(seen.await(10, TimeUnit.SECONDS)).isTrue();
+
+            assertThat(h.sync.syncAll(SyncTrigger.USER, USER).state()).isEqualTo(SyncSummary.State.BUSY);
+            assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '2026-11-18'", account)).isEqualTo(2);
+            first.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(h.count("select count(*) from balance where account_id = ? and balance_date = '2026-11-18'", account)).isEqualTo(1);
     }
 
     @Test

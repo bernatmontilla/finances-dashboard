@@ -63,6 +63,15 @@ class ReservationServiceTest {
     // ----- create
 
     @Test
+    void allListsEveryReservationOpenAndClosedInIdOrder() {
+        Reservation first = premium();
+        Reservation second = reservations.create("Example Holiday", Scope.PRIVATE, eur("300.00"), DEC_31, false, null);
+        reservations.close(first.id());
+
+        assertThat(reservations.all()).extracting(Reservation::id).containsExactly(first.id(), second.id());
+    }
+
+    @Test
     void createsAReservationThatStartsAtZeroAndTrimsTheName() {
         Reservation created = reservations.create("  Example Insurance premium  ", Scope.PRIVATE, eur("1.200,00"), DEC_31, false, null);
 
@@ -476,6 +485,116 @@ class ReservationServiceTest {
         assertThat(next.followsId()).isEqualTo(created.id());
         assertThat(next.transactionId()).isNull();
         assertThat(link(created)).isEqualTo(payment);
+    }
+
+    // ----- the paid amount for the next round (issue #60)
+
+    private Reservation yearlyPremium() {
+        return reservations.create("Example Insurance premium", Scope.PRIVATE, eur("1200.00"), DEC_31, true, null);
+    }
+
+    @Test
+    void theNextRoundTakesThePaidAmountWhenAsked() {
+        Reservation created = yearlyPremium();
+        long payment = spend(everyday(), JAN_1, 123456, "REF-1");
+
+        reservations.close(created.id(), payment, true);
+
+        Reservation next = reservations.open(Scope.PRIVATE).getFirst();
+        assertThat(next.amount()).isEqualTo(eur("1234.56"));
+        assertThat(next.dueDate()).isEqualTo(DEC_31.plusYears(1));
+        assertThat(next.anchorDate()).isEqualTo(JAN_1);
+        assertThat(next.anchorAmount()).isEqualTo(Money.zero());
+        assertThat(next.followsId()).isEqualTo(created.id());
+        assertThat(next.changedAt()).isNull();
+        assertThat(next.isUntouched()).isTrue();
+    }
+
+    @Test
+    void theNextRoundKeepsTheClosedAmountWhenNotAsked() {
+        Reservation created = yearlyPremium();
+        long payment = spend(everyday(), JAN_1, 123456, "REF-1");
+
+        reservations.close(created.id(), payment, false);
+
+        assertThat(reservations.open(Scope.PRIVATE).getFirst().amount()).isEqualTo(eur("1200.00"));
+    }
+
+    @Test
+    void closingWithTwoArgumentsStillKeepsTheClosedAmount() {
+        Reservation created = yearlyPremium();
+        long payment = spend(everyday(), JAN_1, 123456, "REF-1");
+
+        reservations.close(created.id(), payment);
+
+        assertThat(reservations.open(Scope.PRIVATE).getFirst().amount()).isEqualTo(eur("1200.00"));
+    }
+
+    @Test
+    void aPaymentOfExactlyOrLessThanReservedIsUsedAsIs() {
+        Reservation exact = yearlyPremium();
+        reservations.close(exact.id(), spend(everyday(), JAN_1, 120000, "REF-1"), true);
+        assertThat(reservations.open(Scope.PRIVATE).getFirst().amount()).isEqualTo(eur("1200.00"));
+
+        Reservation less = reservations.create("Other yearly", Scope.PRIVATE, eur("1200.00"), DEC_31, true, null);
+        reservations.close(less.id(), spend(everyday(), JAN_1, 10000, "REF-2"), true);
+        assertThat(reservations.open(Scope.PRIVATE)).extracting(r -> r.amount().cents()).contains(10000L);
+    }
+
+    @Test
+    void thePaidAmountIsIgnoredWithoutAYearlyRoundOrWithoutAPayment() {
+        Reservation once = premium();
+        reservations.close(once.id(), spend(everyday(), JAN_1, 123456, "REF-1"), true);
+        assertThat(reservations.open(Scope.PRIVATE)).isEmpty();
+
+        Reservation yearly = yearlyPremium();
+        reservations.close(yearly.id(), null, true);
+        assertThat(reservations.open(Scope.PRIVATE).getFirst().amount()).isEqualTo(eur("1200.00"));
+    }
+
+    @Test
+    void reopeningRemovesANextRoundThatTookThePaidAmount() {
+        Reservation created = yearlyPremium();
+        reservations.close(created.id(), spend(everyday(), JAN_1, 123456, "REF-1"), true);
+
+        Reservation reopened = reservations.reopen(created.id());
+
+        assertThat(reopened.isOpen()).isTrue();
+        assertThat(reopened.transactionId()).isNull();
+        assertThat(reservations.open(Scope.PRIVATE)).extracting(Reservation::id).containsExactly(created.id());
+    }
+
+    @Test
+    void aPaidAmountAboveTheMaximumIsRefusedAndChangesNothing() {
+        Reservation created = yearlyPremium();
+        long huge = spend(everyday(), JAN_1, Reserving.MAX_AMOUNT_CENTS + 1, "REF-1");
+
+        assertRefused(Reason.PAID_TOO_LARGE, () -> reservations.close(created.id(), huge, true));
+
+        assertThat(reservations.get(created.id()).isOpen()).isTrue();
+        assertThat(link(created)).isNull();
+        assertThat(reservations.open(Scope.PRIVATE)).hasSize(1);
+        assertThat(reservations.close(created.id(), huge, false).transactionId()).isEqualTo(huge);
+    }
+
+    @Test
+    void aPaymentClosesAnotherOnlyWhileAnotherClosedReservationLinksIt() {
+        Reservation one = premium();
+        Reservation two = reservations.create("Second", Scope.PRIVATE, eur("10.00"), DEC_31, false, null);
+        long payment = spend(everyday(), JAN_1, 1210, "REF-1");
+        long unlinked = spend(everyday(), JAN_1, 500, "REF-2");
+        assertThat(reservations.closesAnother(two.id(), payment)).isFalse();
+
+        reservations.close(one.id(), payment);
+
+        assertThat(reservations.closesAnother(two.id(), payment)).isTrue();
+        assertThat(reservations.closesAnother(one.id(), payment)).as("its own link does not count").isFalse();
+        assertThat(reservations.closesAnother(two.id(), unlinked)).isFalse();
+        assertThat(reservations.paymentCandidates(two.id())).extracting(c -> c.transaction().id(), PaymentCandidate::alreadyCloses)
+                .contains(org.assertj.core.api.Assertions.tuple(payment, true), org.assertj.core.api.Assertions.tuple(unlinked, false));
+
+        reservations.reopen(one.id());
+        assertThat(reservations.closesAnother(two.id(), payment)).isFalse();
     }
 
     @Test

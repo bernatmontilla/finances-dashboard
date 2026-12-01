@@ -1,0 +1,519 @@
+# Contract: data export CSV (version 1)
+
+Settings can export the owner's data as **one zip with one CSV file per table**, for a spreadsheet
+or another tool. This file describes that zip. The transactions file is the format of
+[transactions-csv.md](transactions-csv.md), unchanged, but all transactions, without a filter.
+
+The zip is for **reading elsewhere only**: it is not a backup and cannot be restored (the backup
+file does that). It holds only what is stored; no figure that is worked out from it (what is
+reserved so far, what is still to come, the fixed costs of the month) is a column, because such a
+figure belongs with its age on the page that shows it.
+
+This file is a public interface (`AGENTS.md`, hard rule 4): change it only backwards-compatibly.
+Columns are only ever **added at the end** of a file; a column is never renamed, reordered, removed
+or given another meaning, and a file is never removed from the zip. Anything else needs a version 2
+next to this one.
+
+## The zip
+
+- Named `finances-export-<yyyy-MM-dd>.zip`.
+- Exactly these entries, in this order: `transactions.csv`, `accounts.csv`, `balances.csv`,
+  `categories.csv`, `rules.csv`, `reservations.csv`, `fixed_costs.csv`, `after_tax_values.csv`,
+  `after_tax_reserved.csv`, `fixed_cost_paid.csv`, `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`,
+  `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
+  `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
+  `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`. A file with no rows is still there, holding the header line only.
+- The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
+  `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
+  `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
+  cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv`, `source_id` an income source's
+  `id` in `income_sources.csv`; `with_transaction_id`, `out_transaction_id` and `in_transaction_id`
+  are transaction ids in `transactions.csv`.
+
+## Every file
+
+- UTF-8 **with a byte-order mark** at the start (a tool that does not want it strips the first
+  three bytes). Comma separated, lines end with CRLF, the first line is the header with the column
+  names below. RFC 4180 quoting, as in the transactions file.
+- **Formula guard**: a text field that starts with `=`, `+`, `-`, `@`, a tab or a CR is written with
+  a single `'` in front. Only text columns are guarded; ids (`id`, `*_id`), `position`, dates,
+  moments, amounts and cents are written as they are, so `-12.34` stays a number. Names, labels,
+  IBANs and codes are text.
+- Amounts are euros as a decimal with a point and two decimals (`-1234.56`), next to the exact whole
+  cents. The currency is always `EUR`. Dates are ISO `yyyy-MM-dd`. A moment is UTC, as
+  `2026-10-10T08:00:00Z`. A yes/no flag is `yes` or `no`. A missing value is an empty field.
+- Rows are ordered by `id`, oldest first, except `rules.csv` (by `position`) and the files with no
+  `id`, which are ordered by their key: `fixed_cost_id` then `month` (`fixed_cost_paid.csv`,
+  `fixed_cost_unpaid.csv`, `fixed_cost_skipped.csv`, `fixed_cost_matches.csv`), `fixed_cost_id` then
+  `transaction_id` (`fixed_cost_prices_kept.csv`), `proposal_id` then `transaction_id`
+  (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
+  `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
+  `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
+  (`transfer_rejections.csv`). `split_parts.csv` is ordered by `transaction_id` then `position`, not
+  by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
+  owner's order. `after_tax_reserved.csv` keeps the source's order.
+- A `month` is `yyyy-MM`, as stored.
+
+## transactions.csv
+
+See [transactions-csv.md](transactions-csv.md): the same columns, every transaction, newest booking
+date first.
+
+## accounts.csv
+
+Every account: active, archived, and the one of the private-expenses source (source `bookkeeping`),
+because transactions name it.
+
+| Column | Content |
+|---|---|
+| `id` | the account's number |
+| `name` | the name |
+| `scope` | `private` or `business` |
+| `kind` | `current`, `savings`, `investment` or `debt` |
+| `source` | `manual`, `csv`, `bank` or `bookkeeping` |
+| `iban` | the IBAN; empty when none |
+| `currency` | `EUR` |
+| `archived` | `yes` when archived |
+
+## balances.csv
+
+Every balance row of every account. A debt holds the amount owed, as stored (positive). A balance
+typed in or imported has no `balance_type`, `as_of` or `as_of_basis`; a balance a bank reported
+has a `balance_type` and an `as_of_basis`, and an `as_of` unless the basis is `bank_date`.
+
+| Column | Content |
+|---|---|
+| `id` | the balance row's number |
+| `account_id` | the account |
+| `account` | the account's name |
+| `balance_date` | the day the balance is from |
+| `amount` | decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `entered_at` | when it was stored (UTC) |
+| `balance_type` | the bank's balance type (for example booked or available); empty for a typed or imported one |
+| `as_of` | when the bank says the balance was correct (UTC); empty for a typed or imported one and when `as_of_basis` is `bank_date` (the age is then the day `balance_date`) |
+| `as_of_basis` | how `as_of` is known: `bank_time` (the bank's timestamp), `bank_date` (only a date from the bank), `fetched` (the bank said nothing; `as_of` is when it was fetched); empty for a typed or imported one. The basis, not an empty `as_of`, marks a bank row |
+
+## categories.csv
+
+| Column | Content |
+|---|---|
+| `id` | the category's number |
+| `name` | the name |
+| `scope` | `private` or `business`; empty when it applies to both |
+| `archived` | `yes` when no longer offered |
+
+## rules.csv
+
+The category rules in the order they are tried (`position`); the first that matches wins. A part
+that is empty is not part of the rule.
+
+| Column | Content |
+|---|---|
+| `id` | the rule's number |
+| `position` | the order the rules are tried in |
+| `category_id` | the category the rule sets |
+| `category` | that category's name |
+| `counterparty` | text the counterparty contains |
+| `counterparty_iban` | the counterparty's IBAN |
+| `description_words` | words that must all occur in the description |
+| `account_id` | limited to this account |
+| `account` | that account's name |
+| `scope` | limited to accounts of this scope |
+| `direction` | `in` or `out`; empty for both |
+
+## reservations.csv
+
+Open and closed reservations. What is reserved so far on a day is worked out from `anchor_date` and
+`anchor_cents` (how much was reserved on which day) and the due date; it is not a column.
+
+| Column | Content |
+|---|---|
+| `id` | the reservation's number |
+| `name` | the name |
+| `scope` | `private` or `business` |
+| `amount` | the amount to reserve, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `due_date` | the day it is due |
+| `yearly` | `yes` when it comes round every year |
+| `status` | `open` or `closed` |
+| `closed_at` | when it was closed (UTC); empty while open |
+| `transaction_id` | the transaction it was closed against; empty while open and when closed without one |
+| `follows_id` | the reservation this one follows (a yearly round); may be empty |
+| `created_at` | when it was created (UTC) |
+| `changed_at` | when the owner last edited it (UTC); empty until then |
+| `anchor_date` | the day `anchor_amount` was reserved |
+| `anchor_amount` | how much was reserved on `anchor_date`, decimal euros |
+| `anchor_cents` | the same in whole cents |
+
+## fixed_costs.csv
+
+Running, paused and ended fixed costs.
+
+| Column | Content |
+|---|---|
+| `id` | the fixed cost's number |
+| `name` | the name |
+| `scope` | `private` or `business` |
+| `amount` | the amount of one charge, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rhythm` | how often it is charged (for example `monthly`, `half_yearly`, `yearly`) |
+| `first_due` | the first charge; sets the day and the months |
+| `counterparty` | who is paid; may be empty |
+| `counterparty_iban` | the IBAN of who is paid; may be empty |
+| `account_id` | the account it leaves from; may be empty |
+| `account` | that account's name |
+| `paused_at` | when it was paused (UTC); empty while it runs |
+| `ended_on` | the last day it may be charged; empty until ended |
+| `created_at` | when it was created (UTC) |
+| `changed_at` | when the owner last edited it (UTC); empty until then |
+
+## after_tax_values.csv
+
+Every distinct value the after-tax source answered, oldest first.
+
+| Column | Content |
+|---|---|
+| `id` | the value's number |
+| `received_at` | when we received it (UTC) |
+| `as_of` | when the source says it calculated it (UTC) |
+| `available` | what the source says is free after tax, decimal euros |
+| `available_cents` | the same in whole cents |
+| `gross_balance` | the gross balance the source sent, decimal euros; empty when none |
+| `gross_balance_cents` | the same in whole cents; empty when none |
+| `currency` | `EUR` |
+| `mismatch` | `yes` when gross minus the reserved lines is not `available` |
+
+## after_tax_reserved.csv
+
+What the source held back, one row per line, in the order the source sent them.
+
+| Column | Content |
+|---|---|
+| `value_id` | the value in `after_tax_values.csv` |
+| `position` | the line's place in the source's order, from 0 |
+| `label` | the source's label for the line |
+| `amount` | decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+
+## fixed_cost_paid.csv
+
+The months the owner ticked as paid, one row per fixed cost and month. A month that counts as paid
+because a transaction was matched to it has no row here (see `fixed_cost_matches.csv`).
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month that was ticked |
+| `ticked_at` | when it was ticked (UTC) |
+
+## fixed_cost_unpaid.csv
+
+The months the owner unticked although a transaction was matched to them.
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month that was unticked |
+| `unticked_at` | when it was unticked (UTC) |
+
+## fixed_cost_skipped.csv
+
+The months in which the owner said a missing charge is not coming.
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month that was skipped |
+| `skipped_at` | when it was skipped (UTC) |
+
+## fixed_cost_matches.csv
+
+The booked transaction the app matched to a month of a fixed cost.
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `month` | the month of the expected charge |
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `matched_at` | when it was matched (UTC) |
+
+## fixed_cost_prices_kept.csv
+
+The charges whose price the owner accepted as it was ("keep the amount").
+
+| Column | Content |
+|---|---|
+| `fixed_cost_id` | the fixed cost |
+| `fixed_cost` | its name |
+| `transaction_id` | the charge, in `transactions.csv` |
+| `amount` | the price that was kept, decimal euros, positive (the charge is negative in `transactions.csv`); empty when it was not stored |
+| `amount_cents` | the same in whole cents; empty when it was not stored |
+| `currency` | `EUR` |
+| `kept_at` | when it was kept (UTC) |
+
+## fixed_cost_proposals.csv
+
+Every stored proposal of a fixed cost, also one that is hidden now because a fixed cost or a
+rejection covers it. A proposal is detected from the transactions; each detection brings its
+amount, rhythm and dates up to date, so `latest_booked` dates the amount, while `detected_at` says
+when the proposal was first stored.
+
+| Column | Content |
+|---|---|
+| `id` | the proposal's number |
+| `name` | the name it was given |
+| `scope` | `private` or `business` |
+| `counterparty` | who was paid; may be empty |
+| `counterparty_iban` | the IBAN of who was paid; may be empty |
+| `amount` | the amount of the newest charge, decimal euros, positive |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
+| `first_due` | the booking date of the newest charge; sets the day |
+| `latest_booked` | the booking date of the newest charge |
+| `detected_at` | when the proposal was first stored (UTC); the other columns follow the newest detection |
+
+## fixed_cost_proposal_charges.csv
+
+The charges each proposal rests on.
+
+| Column | Content |
+|---|---|
+| `proposal_id` | the proposal |
+| `transaction_id` | the charge, in `transactions.csv` |
+
+## fixed_cost_rejections.csv
+
+What the owner said is not a fixed cost ("not a fixed cost").
+
+| Column | Content |
+|---|---|
+| `id` | the rejection's number |
+| `scope` | `private` or `business` |
+| `name` | the name of the proposal that was rejected |
+| `counterparty_iban` | its IBAN; may be empty |
+| `amount` | its amount, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rejected_at` | when it was rejected (UTC) |
+
+## income_sources.csv
+
+Where the private income comes from, entered by hand. What was received is not a column: it is
+worked out from the booked incoming transactions and belongs with its age on the page.
+
+| Column | Content |
+|---|---|
+| `id` | the source's number |
+| `name` | the name |
+| `kind` | `repeating` or `irregular` |
+| `amount` | the amount of one payment, decimal euros; empty for an irregular source |
+| `amount_cents` | the same in whole cents; empty for an irregular source |
+| `currency` | `EUR` |
+| `rhythm` | how often it pays (for example `monthly`, `yearly`); empty for an irregular source |
+| `first_due` | the first expected payment; empty for an irregular source |
+| `ended_on` | the last day it may pay; empty until ended and for an irregular source |
+| `counterparty` | who pays it; may be empty |
+| `counterparty_iban` | the IBAN of who pays it; may be empty |
+| `created_at` | when it was created (UTC) |
+| `changed_at` | when the owner last edited it (UTC); empty until then |
+
+## income_expected.csv
+
+The amount the owner expects from an irregular source in one month.
+
+| Column | Content |
+|---|---|
+| `source_id` | the source |
+| `source` | its name |
+| `month` | the month |
+| `amount` | the expected amount, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `set_at` | when it was set (UTC) |
+
+## income_choices.csv
+
+The owner's word about one booked incoming transaction. It beats the match by payer.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `source_id` | the source it counts for; empty when the owner said it is income of no source |
+| `source` | that source's name; empty with `source_id` |
+| `month` | the month it counts for; empty with `source_id` |
+| `chosen_at` | when the owner chose (UTC) |
+
+## budgets.csv
+
+A row means "from `from_month` on, the limit is this". The limit of a month is the row with the
+greatest `from_month` not after it. What was spent is not a column.
+
+| Column | Content |
+|---|---|
+| `category_id` | the category |
+| `category` | its name |
+| `from_month` | the first month the limit applies to |
+| `limit` | the monthly limit, decimal euros; empty when the budget was removed from this month on |
+| `limit_cents` | the same in whole cents; empty when removed |
+| `currency` | `EUR` |
+| `set_at` | when it was set (UTC) |
+
+## transfer_choices.csv
+
+The owner's word that a booked transaction is, or is not, a transfer between their own accounts.
+Whether a row counts as a transfer now is the `transfer` column of `transactions.csv`.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `choice` | `transfer` or `not_transfer` |
+| `with_transaction_id` | the other side, when the owner paired by hand or broke a pair; otherwise empty |
+| `set_at` | when the owner chose (UTC) |
+
+## transfer_rejections.csv
+
+Proposed pairs the owner said are no pair.
+
+| Column | Content |
+|---|---|
+| `out_transaction_id` | the outgoing side, in `transactions.csv` |
+| `in_transaction_id` | the incoming side, in `transactions.csv` |
+| `set_at` | when it was rejected (UTC) |
+
+## splits.csv
+
+A transaction the owner split over several categories. `amount` is the transaction's amount when
+the split was saved; when it differs from the transaction in `transactions.csv`, the bank changed
+the amount since and the split needs review (worked out by the reader, not a column).
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `amount` | the amount the split was made for, decimal euros, signed like the transaction |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `set_at` | when the split was saved (UTC) |
+
+## split_parts.csv
+
+The parts of each split, in the owner's order.
+
+| Column | Content |
+|---|---|
+| `id` | the part's number |
+| `transaction_id` | the split's transaction |
+| `position` | the part's place, from 1 |
+| `category_id` | the part's category |
+| `category` | its name |
+| `amount` | the part's amount, decimal euros, signed like the transaction |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `note` | the owner's note; may be empty |
+
+## category_choices.csv
+
+The category the owner chose by hand for a transaction, one row per choice, as stored. A category a
+rule gave is not here, and neither is whether the choice shows now (a split or a transfer hides it
+in `transactions.csv`): the `category` column there is the one that counts.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `category_id` | the chosen category |
+| `category` | its name (an archived category keeps its name) |
+| `set_at` | when the owner chose (UTC) |
+
+## review_skips.csv
+
+The transactions the owner left uncategorised in the review inbox ("Leave uncategorised"), one row
+per mark, as stored. A row is not removed from this file when a rule later categorises the
+transaction.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `set_at` | when the owner left it (UTC) |
+
+## investment_flows.csv
+
+What the owner put into an investment account and took out of it (issue #124), one row per entry,
+as entered. The amount is signed: positive for a deposit, negative for a withdrawal. The amount put
+in of an account is the sum of its rows. Ordered by `id`.
+
+| Column | Content |
+|---|---|
+| `id` | the entry's number |
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `flow_date` | the day the money moved |
+| `direction` | `deposit` or `withdrawal` |
+| `amount` | decimal euros, negative for a withdrawal |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `entered_at` | when it was typed in (UTC) |
+
+## savings_goals.csv
+
+The savings goals the owner entered by hand on savings and investment accounts (issue #126), one row per
+goal, as stored. Progress, what is still needed and the monthly amount are worked out when read, from the
+account's newest balance and today, so they are not in this file. A reached goal is a row with
+`status` `reached`. Ordered by `id`.
+
+| Column | Content |
+|---|---|
+| `id` | the goal's number |
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `name` | the goal's name (text) |
+| `target` | decimal euros |
+| `target_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `target_date` | the day the goal is meant to be reached; empty when there is none |
+| `share` | decimal euros of the account's balance set aside for the goal; empty when the goal takes the whole balance |
+| `share_cents` | the same in whole cents; empty with no share |
+| `status` | `active`, `paused` or `reached` |
+| `created_at` | when it was entered (UTC) |
+| `changed_at` | when it was last changed (UTC); empty when never |
+
+## debts.csv
+
+The kind of each debt account that has one (issue #125): `general` or `student`. Only an account of
+kind `debt` that the owner chose a kind for has a row. Ordered by `account_id`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `debt_kind` | `general` (a general loan, fixed payment) or `student` (a student loan, which can pause) |
+| `entered_at` | when the kind was first chosen (UTC) |
+
+## debt_terms.csv
+
+The interest rate and monthly payment of a debt from a day on, as entered (issue #125), one row per
+entry, so a change of rate or payment is a new row with its own `applies_from`. The terms in force
+on a day are the row with the newest `applies_from` on or before it. Ordered by `id`.
+
+| Column | Content |
+|---|---|
+| `id` | the entry's number |
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `applies_from` | the day the terms apply from |
+| `rate_percent` | the yearly interest rate in percent, with three decimals (`2.565`) |
+| `rate_thousandths` | the same in thousandths of a percent (`2565`) |
+| `monthly_amount` | the monthly payment, decimal euros |
+| `monthly_amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `pause` | `yes` when the payment is 0 (a pause of a student loan) |
+| `entered_at` | when it was typed in (UTC) |

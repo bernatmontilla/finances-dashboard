@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AccountService {
 
     static final int MAX_NAME_LENGTH = 100;
+    /** The name of the one account that holds the expenses of the private-expenses source (issue #117). */
+    public static final String BOOKKEEPING_ACCOUNT_NAME = "Private expenses (bookkeeping)";
     /** Format only, no check digits: the fictional IBANs of the tests are not real ones either. */
     private static final Pattern IBAN = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}");
 
@@ -72,6 +74,26 @@ public class AccountService {
         return insert(name, scope, kind, iban, Source.BANK);
     }
 
+    /**
+     * The one account of the private-expenses source (issue #117), created when there is none: scope private, kind current, no IBAN,
+     * never archived, holding no balance. Only the private-expenses service calls this, with the first valid answer it applies.
+     */
+    @Transactional
+    public Account ensureBookkeepingAccount() {
+        Optional<Account> existing = bookkeepingAccount();
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        return insert(BOOKKEEPING_ACCOUNT_NAME, Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
+    }
+
+    /** The account of the private-expenses source, or empty while no answer has been applied. */
+    public Optional<Account> bookkeepingAccount() {
+        return jdbc.sql("select id, name, scope, kind, source, iban, archived from account where source = 'bookkeeping'")
+                .query(AccountService::account)
+                .optional();
+    }
+
     /** Only the sources that need no bank connection can be chosen; a bank account comes from the sync. */
     @Transactional
     public Account add(String name, Scope scope, Kind kind, String iban, Source source) {
@@ -99,6 +121,7 @@ public class AccountService {
     @Transactional
     public Account update(long id, String name, Scope scope, Kind kind, String iban) {
         Account current = get(id);
+        requireNotBookkeeping(current);
         String cleanName = cleanName(name);
         String cleanIban = cleanIban(iban);
         requireIbanFree(cleanIban, id);
@@ -106,6 +129,19 @@ public class AccountService {
         // that line would silently turn a debt into an asset (or the reverse), so it is refused.
         if ((kind == Kind.DEBT) != (current.kind() == Kind.DEBT) && hasBalance(id)) {
             throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_BALANCES);
+        }
+        // The amount put in (issue #124) only means something on an investment account: its entries would silently stop counting.
+        if (current.kind() == Kind.INVESTMENT && kind != Kind.INVESTMENT && hasFlows(id)) {
+            throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_PUT_IN);
+        }
+        // The kind and terms of a debt (issue #125) only mean something on a debt account: they would silently stop counting, and the export
+        // would list a debt for an account that is none.
+        if (current.kind() == Kind.DEBT && kind != Kind.DEBT && hasTerms(id)) {
+            throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_TERMS);
+        }
+        // A goal (issue #126) only lives on a savings or investment account: a goal that is not reached would silently stop meaning anything.
+        if (kind != Kind.SAVINGS && kind != Kind.INVESTMENT && hasOpenGoals(id)) {
+            throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_GOALS);
         }
         try {
             jdbc.sql("update account set name = ?, scope = ?, kind = ?, iban = ? where id = ?")
@@ -124,6 +160,7 @@ public class AccountService {
     @Transactional
     public Account attachToBank(long id) {
         Account account = get(id);
+        requireNotBookkeeping(account);
         if (account.archived()) {
             throw new AccountException(AccountException.Reason.ARCHIVED);
         }
@@ -145,13 +182,13 @@ public class AccountService {
     /** Hides the account from the overview; its balances (and later its transactions) stay. */
     @Transactional
     public void archive(long id) {
-        get(id);
+        requireNotBookkeeping(get(id));
         jdbc.sql("update account set archived = 1 where id = ?").param(id).update();
     }
 
     @Transactional
     public void unarchive(long id) {
-        get(id);
+        requireNotBookkeeping(get(id));
         jdbc.sql("update account set archived = 0 where id = ?").param(id).update();
     }
 
@@ -166,14 +203,18 @@ public class AccountService {
         return find(id).orElseThrow(() -> new AccountException(AccountException.Reason.NOT_FOUND));
     }
 
-    /** Active or archived accounts with their latest balance, by scope, then kind, then name. */
+    /**
+     * Active or archived accounts with their latest balance, by scope, then kind, then name. The account of the private-expenses source
+     * (issue #117) is never in it: it holds no balance, so it belongs in no headline, group, freshness list or fixed cost; a page that
+     * names transactions adds {@link #bookkeepingAccount()} where it needs it.
+     */
     public List<AccountSummary> list(boolean archived) {
         return jdbc.sql("""
                         select a.id, a.name, a.scope, a.kind, a.source, a.iban, a.archived,
                                b.id as balance_id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at
                         from account a
                         """ + LATEST_BALANCE_JOIN + """
-                        where a.archived = ?
+                        where a.archived = ? and a.source <> 'bookkeeping'
                         """)
                 .param(archived ? 1 : 0)
                 .query((rs, row) -> new AccountSummary(account(rs, row), rs.getObject("balance_id") == null
@@ -188,6 +229,17 @@ public class AccountService {
                 .toList();
     }
 
+    /**
+     * Every account a transaction can be on, for a page that names or filters transactions: the active ones, the archived ones and the
+     * account of the private-expenses source (issue #117), which {@link #list} leaves out because it holds no balance.
+     */
+    public List<Account> everyAccount() {
+        List<Account> every = new java.util.ArrayList<>(list(false).stream().map(AccountSummary::account).toList());
+        every.addAll(list(true).stream().map(AccountSummary::account).toList());
+        bookkeepingAccount().ifPresent(every::add);
+        return every;
+    }
+
     // ----- balances
 
     /** Newest date first; among the same date, the last typed first. */
@@ -199,6 +251,69 @@ public class AccountService {
                         """)
                 .param(accountId)
                 .query((rs, row) -> balance(rs, "id"))
+                .list();
+    }
+
+    /**
+     * One balance per day, oldest day first, for the chart of the account (issue #123): of the rows of a day the one {@link #history}
+     * lists first (the highest id, a typed, imported or bank row alike), the same rule as the latest balance. An archived account keeps
+     * its days.
+     */
+    public List<BalanceEntry> dailyHistory(long accountId) {
+        get(accountId);
+        return jdbc.sql("""
+                        select b.id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at
+                        from balance b
+                        where b.account_id = ? and b.id = (
+                            select max(id) from balance where account_id = b.account_id and balance_date = b.balance_date)
+                        order by b.balance_date
+                        """)
+                .param(accountId)
+                .query((rs, row) -> balance(rs, "id"))
+                .list();
+    }
+
+    /**
+     * Keeps one bank balance per account per day for the days before {@code before}: of several rows a bank brought for the same day it
+     * deletes all but the last. Only rows a bank reported, of an account a bank feeds now, are ever deleted; what was typed in, corrected or imported
+     * ({@code as_of_basis} empty) is not touched (hard rule 10). A row stored before migration 26 (id up to {@code balance_thinning_floor}) is
+     * never deleted either: until then a correction kept the bank columns, so a corrected row could not be told from a bank row.
+     * Returns how many rows were deleted. Logs nothing.
+     */
+    @Transactional
+    public int thinBankBalances(LocalDate before) {
+        return jdbc.sql("""
+                        delete from balance
+                        where as_of_basis is not null and balance_date < ?
+                          and id > (select balance_id from balance_thinning_floor)
+                          and account_id in (select id from account where source = 'bank')
+                          and exists (select 1 from balance later
+                                      where later.account_id = balance.account_id and later.balance_date = balance.balance_date
+                                        and later.as_of_basis is not null and later.id > balance.id)
+                        """)
+                .param(before.toString())
+                .update();
+    }
+
+    /**
+     * Every balance row in {@code id} order, {@code limit} at a time, the ones after {@code afterId} (null: from the start); for the export
+     * (issue #163), which writes one batch before it reads the next.
+     */
+    public List<StoredBalance> balanceBatch(Long afterId, int limit) {
+        return jdbc.sql("""
+                        select id, account_id, amount_cents, currency, balance_date, entered_at, balance_type, as_of, as_of_basis
+                        from balance where id > ? order by id limit ?
+                        """)
+                .params(afterId == null ? 0L : afterId, limit)
+                .query((rs, row) -> new StoredBalance(
+                        rs.getLong("id"),
+                        rs.getLong("account_id"),
+                        Money.of(rs.getLong("amount_cents"), rs.getString("currency")),
+                        LocalDate.parse(rs.getString("balance_date")),
+                        Instant.parse(rs.getString("entered_at")),
+                        rs.getString("balance_type"),
+                        rs.getString("as_of") == null ? null : Instant.parse(rs.getString("as_of")),
+                        rs.getString("as_of_basis") == null ? null : AsOfBasis.parse(rs.getString("as_of_basis"))))
                 .list();
     }
 
@@ -237,6 +352,7 @@ public class AccountService {
     @Transactional
     public boolean addBankBalance(long accountId, Money amount, LocalDate date, String type, Instant asOf, AsOfBasis basis) {
         Account account = get(accountId);
+        requireNotBookkeeping(account);
         Money stored = account.kind() == Kind.DEBT && amount.isNegative() ? amount.negate() : amount;
         LocalDate day = date.isAfter(today()) ? today() : date;
         if (basis != AsOfBasis.FETCHED) {
@@ -306,7 +422,12 @@ public class AccountService {
         Account account = requireEditable(accountId);
         getEntry(accountId, entryId);
         checkBalance(account, amount, date);
-        jdbc.sql("update balance set amount_cents = ?, currency = ?, balance_date = ? where id = ? and account_id = ?")
+        // What the owner corrects is theirs from then on: it no longer counts as something a bank reported (hard rule 10), so thinning
+        // (issue #123) and the bank figures never take it for a bank row.
+        jdbc.sql("""
+                        update balance set amount_cents = ?, currency = ?, balance_date = ?, balance_type = null, as_of = null, as_of_basis = null
+                        where id = ? and account_id = ?
+                        """)
                 .params(amount.cents(), amount.currency(), date.toString(), entryId, accountId)
                 .update();
         return getEntry(accountId, entryId);
@@ -363,6 +484,7 @@ public class AccountService {
     /** A balance can be typed in for an account that is not fed by a bank: a manual one or a CSV one. */
     private Account requireEditable(long accountId) {
         Account account = get(accountId);
+        requireNotBookkeeping(account);
         if (account.source() == Source.BANK) {
             throw new AccountException(AccountException.Reason.NOT_MANUAL);
         }
@@ -370,6 +492,13 @@ public class AccountService {
             throw new AccountException(AccountException.Reason.ARCHIVED);
         }
         return account;
+    }
+
+    /** Nothing about the account of the private-expenses source is changed by hand (issue #117). */
+    private static void requireNotBookkeeping(Account account) {
+        if (account.source() == Source.BOOKKEEPING) {
+            throw new AccountException(AccountException.Reason.BOOKKEEPING);
+        }
     }
 
     private void checkBalance(Account account, Money amount, LocalDate date) {
@@ -386,6 +515,27 @@ public class AccountService {
 
     private boolean hasBalance(long accountId) {
         return jdbc.sql("select count(*) from balance where account_id = ?")
+                .param(accountId)
+                .query(Integer.class)
+                .single() > 0;
+    }
+
+    private boolean hasTerms(long accountId) {
+        return jdbc.sql("select count(*) from debt where account_id = ?")
+                .param(accountId)
+                .query(Integer.class)
+                .single() > 0;
+    }
+
+    private boolean hasOpenGoals(long accountId) {
+        return jdbc.sql("select count(*) from savings_goal where account_id = ? and status <> 'reached'")
+                .param(accountId)
+                .query(Integer.class)
+                .single() > 0;
+    }
+
+    private boolean hasFlows(long accountId) {
+        return jdbc.sql("select count(*) from investment_flow where account_id = ?")
                 .param(accountId)
                 .query(Integer.class)
                 .single() > 0;

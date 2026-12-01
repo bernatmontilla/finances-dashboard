@@ -271,9 +271,19 @@
     <th:block th:if="${basis != null}"><div th:replace="~{fragments :: budgetBasis(${basis})}"></div></th:block>
   </div>
 
+  <!-- The runway line of the overview and the wealth page (issues #127, #293): the figure as a link to /runway, its stale mark and its age. -->
+  <th:block th:fragment="runwayLine(runway)">
+    <p>
+      <a th:href="@{/runway}" th:if="${runway.savings.shown()}" th:text="#{overview.runway(${runway.savings.months})}"></a>
+      <a th:href="@{/runway}" th:unless="${runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${runway.savings.shortKey}})}"></a>
+      <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
+    </p>
+    <div th:replace="~{fragments :: runwayAge(${runway})}"></div>
+  </th:block>
+
   <!--
     The age of a runway figure (issue #127, hard rule 9): the oldest balance it starts from, the stale accounts among them and why, and what the
-    spending rests on with its own stale mark. Used by the page and by the line on the overview.
+    spending rests on with its own stale mark. Used by the page and by the line on the overview and the wealth page.
   -->
   <div th:fragment="runwayAge(page)" class="muted runway-age">
     <details th:if="${page.hasOldest()}" class="age muted" th:title="#{balance.asOf(${page.oldest.date})}">

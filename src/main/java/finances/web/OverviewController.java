@@ -107,10 +107,7 @@ class OverviewController {
                 : null);
         // Runway of the private savings (issue #127): one line with its age, only when a private savings account is in use.
         RunwayService.Estimate runwayEstimate = runway.estimate(false);
-        model.addAttribute("runway", runwayEstimate.hasSavings()
-                ? RunwayViews.page(runwayEstimate, RunwayViews.basis(runwayEstimate, accounts, freshness), accounts.today(),
-                        accounts.zone())
-                : null);
+        model.addAttribute("runway", RunwayViews.line(runwayEstimate, accounts, freshness));
         model.addAttribute("reservationGroups", reservationGroups());
         // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top
         // below counts accounts in use only.

@@ -179,6 +179,11 @@ final class RunwayViews {
                 figure(result, List.of(), false));
     }
 
+    /** The one-line view shared by the overview and the wealth page (issues #127, #293): null unless a private savings account is in use. */
+    static Page line(RunwayService.Estimate estimate, AccountService accounts, FreshnessService freshness) {
+        return estimate.hasSavings() ? page(estimate, basis(estimate, accounts, freshness), accounts.today(), accounts.zone()) : null;
+    }
+
     /** The accounts' stale reasons the page and the overview need: what the controllers read once. */
     static IncomeViews.Basis basis(RunwayService.Estimate estimate, AccountService accounts, FreshnessService freshness) {
         return IncomeViews.basis(estimate.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness));

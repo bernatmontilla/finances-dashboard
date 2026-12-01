@@ -512,6 +512,99 @@ class IncomeServiceTest {
         return jdbc.sql("select count(*) from " + table).query(Long.class).single();
     }
 
+    // ----- the private-expenses (bookkeeping) account is never income (#170)
+
+    /** Deliver in ascending date order: a row dated before the call's own day is never marked removed by a later call. */
+    private long bookkeepingRow(String reference, String day, long cents, String name, String iban) {
+        Account bookkeeping = accounts.ensureBookkeepingAccount();
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(new DeliveredTransaction(date(day), null, cents, "EUR", name, iban,
+                "Fictional private expense", TransactionStatus.BOOKED, reference, "raw " + reference)), date(day), Removal.GUARDED);
+        return jdbc.sql("select id from transactions where account_id = ? and reference = ?").params(bookkeeping.id(), reference)
+                .query(Long.class).single();
+    }
+
+    @Test
+    void aRefundOnTheBookkeepingAccountIsNotOtherIncome() {
+        IncomeSource subsidy = subsidy();
+        pay(everyday, "2026-11-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        pay(everyday, "2026-11-12", "10.00", "Corner Grocery", null);
+        IncomeMonth before = income.month(month("2026-11"));
+
+        bookkeepingRow("r1", "2026-11-15", 2500, "Corner Grocery", null);
+        bookkeepingRow("r2", "2026-11-16", -1234, "Corner Grocery", null);
+        IncomeMonth after = income.month(month("2026-11"));
+
+        assertThat(after.other()).isEqualTo(before.other()).hasSize(1);
+        assertThat(after.allIncome()).isEqualTo(before.allIncome());
+        assertThat(after.otherTotal()).isEqualTo(before.otherTotal());
+        assertThat(row(after, subsidy).received()).isEqualTo(row(before, subsidy).received());
+    }
+
+    @Test
+    void aBookkeepingRowWhosePayerMatchesASourceDoesNotCountForIt() {
+        IncomeSource subsidy = subsidy();
+        pay(everyday, "2026-11-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        IncomeMonth before = income.month(month("2026-11"));
+
+        bookkeepingRow("r1", "2026-11-28", 2500, "Example Client BV", SUBSIDY_IBAN);
+        IncomeMonth after = income.month(month("2026-11"));
+
+        assertThat(row(after, subsidy).received()).isEqualTo(row(before, subsidy).received());
+        assertThat(row(after, subsidy).rows()).hasSize(1);
+        assertThat(after.allIncome()).isEqualTo(before.allIncome());
+    }
+
+    @Test
+    void aBookkeepingRowOfTheNeighbouringMonthIsNotAttributedToTheAskedMonth() {
+        subsidy();
+        bookkeepingRow("r1", "2026-10-31", 2500, "Corner Grocery", null);
+        bookkeepingRow("r2", "2026-12-01", 2500, "Corner Grocery", null);
+
+        assertThat(income.month(month("2026-11")).other()).isEmpty();
+        assertThat(income.month(month("2026-10")).other()).isEmpty();
+        assertThat(income.month(month("2026-12")).other()).isEmpty();
+    }
+
+    @Test
+    void aBookkeepingRowCannotBeLinkedOrUnlinked() {
+        IncomeSource subsidy = subsidy();
+        long row = bookkeepingRow("r1", "2026-11-15", 2500, "Corner Grocery", null);
+
+        refuse(Reason.NOT_INCOME, () -> income.link(row, subsidy.id(), month("2026-11")));
+        refuse(Reason.NOT_INCOME, () -> income.unlink(row));
+        assertThat(count("income_choice")).isZero();
+    }
+
+    @Test
+    void anEarlierChoiceOnABookkeepingRowIsIgnoredButKeptAndCanBeTakenAway() {
+        IncomeSource subsidy = subsidy();
+        long row = bookkeepingRow("r1", "2026-11-15", 2500, "Corner Grocery", null);
+        jdbc.sql("insert into income_choice (transaction_id, source_id, month, chosen_at) values (?, ?, ?, ?)")
+                .params(row, subsidy.id(), "2026-11", "2026-12-01T00:00:00Z").update();
+
+        IncomeMonth month = income.month(month("2026-11"));
+
+        assertThat(month.other()).isEmpty();
+        assertThat(row(month, subsidy).rows()).isEmpty();
+        assertThat(count("income_choice")).isEqualTo(1);
+        income.decide(row);
+        assertThat(count("income_choice")).isZero();
+    }
+
+    @Test
+    void theBasisNeverNamesTheBookkeepingAccountAndAnOrdinaryPrivateRowStillCounts() {
+        long bookkeepingId = accounts.ensureBookkeepingAccount().id();
+        bookkeepingRow("r1", "2026-11-15", 2500, "Corner Grocery", null);
+        pay(everyday, "2026-11-15", "25.00", "Corner Grocery", null);
+
+        IncomeMonth month = income.month(month("2026-11"));
+
+        assertThat(month.other()).hasSize(1);
+        assertThat(month.other().get(0).accountId()).isEqualTo(everyday.id());
+        assertThat(month.basis()).isPresent();
+        assertThat(month.basis().get().accountIds()).contains(everyday.id()).doesNotContain(bookkeepingId);
+    }
+
     // ----- time
 
     @Test

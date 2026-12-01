@@ -30,7 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
  * that writes the {@code income_source}, {@code income_expected} and {@code income_choice} tables, and no sync, import, restore or
  * migration touches them (hard rule 10). What was received is never stored: {@link #month} reads the booked incoming transactions of the
  * private accounts and {@link IncomeAttribution} says which source and month each counts for. Nothing here logs: names, IBANs and amounts
- * are the owner's data (hard rule 11), and a refusal names its reason only.
+ * are the owner's data (hard rule 11), and a refusal names its reason only. The private-expenses (bookkeeping) account is left out of
+ * every income query: a positive row there is a refund, never income (#170).
  */
 @Service
 public class IncomeService {
@@ -100,7 +101,7 @@ public class IncomeService {
                 from transactions t
                 join account a on a.id = t.account_id
                 left join income_choice c on c.transaction_id = t.id
-                where a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
+                where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
                   and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?)
                 order by t.booking_date, t.id""")
                 .params(month.minusMonths(1).atDay(1).toString(), month.plusMonths(1).atEndOfMonth().toString(), month.toString())
@@ -283,11 +284,11 @@ public class IncomeService {
     private record Candidate(LocalDate booked, String iban, String name) {
     }
 
-    /** Only a booked incoming row of a private account that is not a transfer can be chosen: a pending row can vanish. */
+    /** Only a booked incoming row of a private account (not the bookkeeping one) that is not a transfer can be chosen: a pending row can vanish. */
     private Candidate candidate(long transactionId) {
         return jdbc.sql("""
                 select t.booking_date, t.counterparty_iban, t.counterparty_name from transactions t join account a on a.id = t.account_id
-                where t.id = ? and a.scope = 'private' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""")
+                where t.id = ? and a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""")
                 .param(transactionId)
                 .query((rs, n) -> new Candidate(LocalDate.parse(rs.getString("booking_date")),
                         FixedCostService.compactIban(rs.getString("counterparty_iban")), rs.getString("counterparty_name")))

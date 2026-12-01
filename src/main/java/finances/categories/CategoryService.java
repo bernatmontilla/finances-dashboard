@@ -1262,6 +1262,29 @@ public class CategoryService {
         }
     }
 
+    /**
+     * Catches up after a restore or an undo has swapped the database (issue #145): the clean fields of rows that have none, transfers,
+     * then the rules for rows they have not looked at, in the order of {@link #start()}. The change is already committed, so a failure in
+     * one step never undoes it nor stops the next: it is logged by its exception class only (hard rule 11) and the next start-up, sync or
+     * import catches up. Never {@link #apply}: a row the rules already looked at keeps the result the backup holds.
+     */
+    public void catchUpAfterChange() {
+        try {
+            cleaning.rederive();
+        } catch (RuntimeException e) {
+            LOG.warn("Deriving clean transaction fields failed: {}", e.getClass().getSimpleName());
+        }
+        transfers.recogniseAfterChange();
+        try {
+            int count = categoriseNew();
+            if (count > 0) {
+                LOG.info("Looked at the category rules for {} transactions", count);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
     /** Once at start-up, on a thread of its own, after the clean fields are there, so installing this version never delays the pages. */
     @EventListener(ApplicationReadyEvent.class)
     void start() {

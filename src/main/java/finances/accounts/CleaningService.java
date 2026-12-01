@@ -21,7 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * identity or anything the owner entered. After the derivation, {@link #repairTruncated()} replaces a counterparty name that was
  * delivered cut off by the one longer name seen for the same IBAN (issue #113); it too writes only {@code clean_counterparty}.
  * Both also set {@code rules_checked = 0} on a row whose rule result is out of date because a field the category rules read changed, unless
- * the owner chose for it (issue #143, {@link TransactionService#RULES_MAY_RESET_WHERE}). Only a count is logged, never a counterparty, IBAN, description or amount (hard rule 11).
+ * the owner marked it "no category" (issues #143, #271, {@link TransactionService#RULES_MAY_RESET_WHERE}). Only a count is logged, never a counterparty, IBAN, description or amount (hard rule 11).
  */
 @Service
 public class CleaningService {
@@ -128,8 +128,8 @@ public class CleaningService {
      * row back to its own name when the evidence is gone. Rows are read in order of IBAN, one group in memory at a time, outside any
      * write transaction; the writes then go in batches, each in a short transaction of its own that starts with a write. A write is
      * bound to the clean name and the delivered text the row was read with, so a sync, a re-derive or a restore in between leaves it
-     * alone. Writes only {@code clean_counterparty}, and sets {@code rules_checked = 0} on a row that has no category chosen by hand, no
-     * "no category" mark and no split (a rule category it had is looked at again, issue #143), so the category rules look at it again;
+     * alone. Writes only {@code clean_counterparty}, and sets {@code rules_checked = 0} on a row that has no "no category" mark (a
+     * rule category it had, also under a hand choice or a split, is looked at again, issues #143, #271), so the category rules look at it again;
      * never anything the owner entered. Returns the writes.
      */
     int repairTruncated() {

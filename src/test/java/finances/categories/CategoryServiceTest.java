@@ -1717,7 +1717,8 @@ class CategoryServiceTest {
     }
 
     @Test
-    void aRepairedRowWithAHandChoiceKeepsItAndIsNotCheckedAgain() {
+    void aRepairedRowWithAHandChoiceKeepsItAndItsRuleColumnsAreWorkedOutAgain() {
+        categories.addRule(byCounterparty("example gym", eatingOut));
         cutOffAndFull();
         categories.categoriseNew();
         categories.setHand(txId("C1"), groceries);
@@ -1725,13 +1726,15 @@ class CategoryServiceTest {
 
         new CleaningService(jdbc, manager).rederive();
 
+        assertThat(checked("C1")).as("the rule result under the hand choice is out of date").isZero();
+        categories.categoriseNew();
         assertThat(shown("C1")).isEqualTo("Groceries|HAND");
-        assertThat(jdbc.sql("select rules_checked from transactions where reference = 'C1'").query(Integer.class).single()).isEqualTo(1);
+        assertThat(ruleColumns("C1")).isEqualTo("1|" + eatingOut + "|" + jdbc.sql("select id from category_rule").query(Long.class).single());
         assertThat(ownerEntries()).isEqualTo(before);
     }
 
     @Test
-    void aRepairedRowWithASplitIsNotCheckedAgain() {
+    void aRepairedRowWithASplitKeepsItAndItsRuleColumnsAreWorkedOutAgain() {
         cutOffAndFull();
         categories.categoriseNew();
         categories.setSplit(txId("C1"), List.of(part(groceries, "10.00"), part(eatingOut, "")));
@@ -1739,9 +1742,11 @@ class CategoryServiceTest {
 
         new CleaningService(jdbc, manager).rederive();
 
-        assertThat(jdbc.sql("select rules_checked from transactions where reference = 'C1'").query(Integer.class).single()).isEqualTo(1);
+        assertThat(checked("C1")).isZero();
         assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'C1'").query(String.class).single())
                 .isEqualTo("Example Gym");
+        categories.categoriseNew();
+        assertThat(checked("C1")).isEqualTo(1);
         assertThat(ownerEntries()).isEqualTo(before);
     }
 
@@ -1860,38 +1865,102 @@ class CategoryServiceTest {
     }
 
     @Test
-    void aRowWithAHandChoiceANoCategoryMarkOrASplitIsNeverSetBackOnADelivery() {
+    void aRowWithANoCategoryMarkIsNeverSetBackButAHandChoiceOrASplitHasItsRuleColumnsRefreshedOnADelivery() {
         protectedRows();
-        String before = ruleColumns("H1", "H2", "H3");
+        String marked = ruleColumns("H2");
+        categories.addRule(byCounterparty("example landlord", energy));
         String entries = ownerEntries();
+        String splitState = splitState();
         long marks = jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single();
 
         deliver(everyday, booked(-1500, "Example Landlord", "Other text", "H1"), booked(-1500, "Example Landlord", "Other text", "H2"),
                 booked(-1500, "Example Landlord", "Other text", "H3"), booked(-1500, "Example Landlord", "Other text", "H4"));
+        assertThat(checked("H1")).isZero();
+        assertThat(checked("H3")).isZero();
+        assertThat(checked("H4")).isZero();
         categories.categoriseNew();
 
-        assertThat(ruleColumns("H1", "H2", "H3")).isEqualTo(before);
-        assertThat(checked("H4")).as("the row with only a rule result is looked at again").isEqualTo(1);
-        assertThat(shown("H4")).isEqualTo("-|NONE");
+        assertThat(ruleColumns("H2")).isEqualTo(marked);
+        assertThat(ruleColumns("H1")).startsWith("1|" + energy + "|");
+        assertThat(ruleColumns("H3")).startsWith("1|" + energy + "|");
+        assertThat(shown("H4")).isEqualTo("Energy|RULE");
         assertThat(ownerEntries()).isEqualTo(entries);
+        assertThat(splitState()).isEqualTo(splitState);
         assertThat(jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()).isEqualTo(marks);
         assertThat(shown("H1")).isEqualTo("Eating out|HAND");
         assertThat(shown("H2")).isEqualTo("-|NONE_BY_HAND");
     }
 
     @Test
-    void aRowWithAHandChoiceANoCategoryMarkOrASplitIsNeverSetBackWhenTheCleanTextIsDerivedAgain() {
+    void aDeliveryThatChangesOnlyDatesOrTextTheRulesDoNotReadSetsNothingBackOnAHandOrSplitRow() {
         protectedRows();
-        String before = ruleColumns("H1", "H2", "H3");
+        jdbc.sql("update transactions set booking_date = '2000-01-01' where reference in ('H1', 'H3')").update();
+        String before = ruleColumns("H1", "H3");
+
+        deliver(everyday, booked(-1500, "Example Gy", "Membership", "H1"), booked(-1500, "Example Gy", "Membership", "H3"));
+
+        assertThat(ruleColumns("H1", "H3")).isEqualTo(before);
+    }
+
+    private String splitState() {
+        return String.join(";", jdbc.sql("select transaction_id || ':' || amount_cents from transaction_split order by 1").query(String.class).list())
+                + "|" + String.join(";", jdbc.sql("select transaction_id || ':' || position || ':' || category_id || ':' || amount_cents || ':' || coalesce(note, '') "
+                + "from transaction_split_part order by 1").query(String.class).list());
+    }
+
+    @Test
+    void aRowWithAHandChoiceOrASplitHasItsRuleColumnsWorkedOutAgainWhenTheCleanTextIsDerivedAgain() {
+        protectedRows();
+        String marked = ruleColumns("H2");
         String entries = ownerEntries();
         jdbc.sql("update transactions set clean_version = 0, clean_counterparty = 'stale', clean_description = 'stale'").update();
 
         new CleaningService(jdbc, manager).rederive();
 
         assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'H1'").query(String.class).single()).isEqualTo("Example Gy");
-        assertThat(ruleColumns("H1", "H2", "H3")).isEqualTo(before);
-        assertThat(checked("H4")).as("the row with only a rule result is looked at again").isZero();
+        assertThat(ruleColumns("H2")).isEqualTo(marked);
+        assertThat(checked("H1")).isZero();
+        assertThat(checked("H3")).isZero();
+        assertThat(checked("H4")).isZero();
         assertThat(ownerEntries()).isEqualTo(entries);
+    }
+
+    @Test
+    void aSplitRemovedAfterItsCounterpartyChangedShowsWhatTheRulesGiveNowAndIsInTheInbox() {
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        deliver(everyday, booked(-1500, "Example Gym", "Membership", "X1"), booked(-1500, "Example Gym", "Membership", "X2"));
+        categories.categoriseNew();
+        categories.setSplit(txId("X1"), List.of(part(groceries, "10.00"), part(eatingOut, "")));
+        categories.setSplit(txId("X2"), List.of(part(groceries, "10.00"), part(eatingOut, "")));
+        jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) values (?, ?)").params(txId("X2"), "2026-01-01T00:00:00Z").update();
+
+        deliver(everyday, booked(-1500, "Example Landlord", "Rent", "X1"), booked(-1500, "Example Landlord", "Rent", "X2"));
+        categories.categoriseNew();
+        categories.removeSplit(txId("X1"));
+        categories.removeSplit(txId("X2"));
+
+        assertThat(shown("X1")).isEqualTo("-|NONE");
+        assertThat(shown("X2")).isEqualTo("-|NONE");
+        assertThat(jdbc.sql("select count(*) from transactions t where " + TransactionService.REVIEW_INBOX_WHERE + " and t.reference = 'X1'")
+                .query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transactions t where " + TransactionService.REVIEW_INBOX_WHERE + " and t.reference = 'X2'")
+                .query(Long.class).single()).as("left uncategorised").isZero();
+    }
+
+    @Test
+    void aHandRowWhoseRuleNoLongerMatchesDropsOutOfTheRuleCounts() {
+        categories.addRule(byCounterparty("example gym", eatingOut));
+        deliver(everyday, booked(-1500, "Example Gym", "Membership", "Y1"));
+        categories.categoriseNew();
+        categories.setHand(txId("Y1"), groceries);
+        assertThat(categories.usage(eatingOut).byRule()).isEqualTo(1);
+
+        deliver(everyday, booked(-1500, "Example Landlord", "Rent", "Y1"));
+        categories.categoriseNew();
+
+        assertThat(categories.usage(eatingOut).byRule()).isZero();
+        assertThat(ruleColumns("Y1")).isEqualTo("1|-|-");
+        assertThat(shown("Y1")).isEqualTo("Groceries|HAND");
     }
 
     @Test

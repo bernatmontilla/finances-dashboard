@@ -32,6 +32,8 @@ preview would count the row as "changed" for a reason the owner cannot see.
 
 ## What is never set back (hard rule 10)
 
+Narrowed by #271: now only a "no category" row; see `271-refresh-rule-columns-under-choices.md`.
+
 A row with a category chosen by hand, a "no category" mark or a split keeps `rules_checked`, `rule_category_id` and `rule_id` as they are on all
 three paths. Their rule columns may be out of date underneath the choice; that is harmless: `removeHand` already runs the rules on that row at once.
 

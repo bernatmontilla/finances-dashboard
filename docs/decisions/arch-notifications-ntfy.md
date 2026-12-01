@@ -11,9 +11,15 @@ the one notification host hard rule 7 allows.
 
 **Content.** By default a message names the kind of event and the owner's own labels for a
 category, budget or savings goal, never an amount, counterparty, fixed-cost or account name, person
-or IBAN. The switch *include amounts and names* in Settings (meant for a self-hosted server) adds
-amounts, fixed-cost and account names and counterparties; an IBAN is never sent. A unit test builds
-every kind of message with the switch off and checks it holds none of these.
+or IBAN. Those labels are sent as typed (the owner could type a name or an amount in one), which
+Settings says next to the switch. The switch *include amounts and names* in Settings (meant for a
+self-hosted server) adds amounts, fixed-cost and account names and counterparties; a person's name
+and an IBAN are never sent, in any mode. Settings warns when the switch is on and the host is not on
+the private network. A unit test builds every kind of message with the switch off and checks it
+holds none of these, and with it on checks it holds no person's name or IBAN.
+
+**Logs.** A failed send logs only the kind of event and the HTTP status (hard rule 11), never the
+request body, which holds amounts and names when the switch is on.
 
 **Once per event.** Each sent notification is stored with its kind and the thing it is about, so the
 same event is not sent again the next day; it is sent again only when the event happens anew (a

@@ -109,7 +109,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
 7. **Nothing leaves the machine** except through `finances.outbound`, to the hosts the installer
    configured (Enable Banking, the after-tax and private-expenses sources, the notification channel). No telemetry; no
    font, script, stylesheet or image loaded from another host. A notification carries no amount, counterparty,
-   fixed-cost or account name, person or IBAN unless the owner turned on *include amounts and names*; an IBAN never.
+   fixed-cost or account name unless the owner turned on *include amounts and names*; a person's name
+   and an IBAN never.
 8. **Money is integer cents (`long`) with a currency**: never `double`, `float` or decimal
    arithmetic on amounts. Euro only; another currency is refused, not converted. Times are stored
    in UTC, booking dates as plain dates.

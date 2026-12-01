@@ -137,9 +137,12 @@ The app does a lot; it should look simple. These hold for every page:
   the private network, or a public server). A test button in Settings.
 - A message says what happened and links to the page. By default it names only the kind of event
   and the owner's own labels for a category, budget or savings goal; it carries **no amount,
-  counterparty, fixed-cost or account name, person or IBAN** ("A fixed cost changed price", "Budget
+  counterparty, fixed-cost or account name** ("A fixed cost changed price", "Budget
   Going out passed its limit"). One switch, *include amounts and names* (meant for a self-hosted
-  server), adds amounts, fixed-cost and account names and counterparties. An IBAN is never sent.
+  server), adds amounts, fixed-cost and account names and counterparties. A person's name and an IBAN are
+  never sent. The owner's own labels are sent as typed, so Settings says next to the switch that a
+  label should hold no amount or name; Settings also warns when the switch is on and the ntfy host
+  is not on the private network.
 - The link needs the address the dashboard is reached at on the private network; without it a
   message has no link. That address is visible to the ntfy server.
 - Sent once per event, never repeated every day:
@@ -156,8 +159,8 @@ The app does a lot; it should look simple. These hold for every page:
 1. **Read-only.** The app never moves money and never starts a payment.
 2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax
    and private-expenses sources and the configured notification channel. No telemetry, no external fonts, scripts or
-   images. A notification carries no amount, counterparty, fixed-cost or account name, person or IBAN
-   unless the owner turned on *include amounts and names*; an IBAN never.
+   images. A notification carries no amount, counterparty, fixed-cost or account name
+   unless the owner turned on *include amounts and names*; a person's name and an IBAN never.
 3. **Amounts are integer cents with a currency**, never floating point.
 4. **No figure without its age.** A value whose source failed, expired or is older than its limit
    is shown as stale, never as if it were current.

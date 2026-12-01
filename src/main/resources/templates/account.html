@@ -141,6 +141,14 @@
       </ul>
     </th:block>
 
+    <th:block th:if="${goals != null}">
+      <h2 th:text="#{goals.account.title}"></h2>
+      <th:block th:replace="~{fragments :: goalBlock(${goals}, false)}"></th:block>
+      <p th:unless="${goals.hasGoals()}" class="muted" th:text="#{goals.account.none}"></p>
+      <p th:if="${!account.archived}"><a th:href="@{/goals(account=${account.id})}" th:text="#{goals.account.add}"></a></p>
+      <p th:if="${account.archived}" class="muted" th:text="#{goals.archivedNote}"></p>
+    </th:block>
+
     <h2 th:text="#{transactions.title}"></h2>
     <p><span th:replace="~{fragments :: delivered(${delivery})}"></span></p>
     <th:block th:replace="~{fragments :: transactions(${transactions}, false)}"></th:block>

@@ -883,6 +883,54 @@ class BackupServiceTest {
                 .containsExactly("2026-05-01:100000", "2026-06-01:-20000");
     }
 
+    /**
+     * A backup made before savings goals (database version 27, issue #126) still restores, is migrated to the newest version, keeps its
+     * rows and gets an empty {@code savings_goal} table; a goal entered afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion27RestoresAndGetsAnEmptySavingsGoalTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "27");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v27.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("27");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("savings_goal")).as("an old backup holds no goals").isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+        restored.jdbc.sql("insert into savings_goal (account_id, name, target_cents, created_at) values (2, 'New bike', 100000, '2026-06-01T10:00:00Z')").update();
+        assertThat(restored.count("savings_goal")).isEqualTo(1);
+    }
+
+    @Test
+    void savingsGoalsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into savings_goal (account_id, name, target_cents, target_date, share_cents, status, created_at, changed_at) values "
+                + "(2, 'New bike', 100000, '2027-06-30', 50000, 'active', '2026-06-01T10:00:00Z', null)").update();
+        original.jdbc.sql("insert into savings_goal (account_id, name, target_cents, target_date, share_cents, status, created_at, changed_at) values "
+                + "(2, 'Holiday', 120000, null, null, 'reached', '2026-06-02T10:00:00Z', '2026-06-03T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("goals.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select account_id || ':' || name || ':' || target_cents || ':' || ifnull(target_date, '-') || ':' || ifnull(share_cents, '-') || ':' "
+                + "|| status || ':' || created_at || ':' || ifnull(changed_at, '-') from savings_goal order by id").query(String.class).list())
+                .containsExactly("2:New bike:100000:2027-06-30:50000:active:2026-06-01T10:00:00Z:-",
+                        "2:Holiday:120000:-:-:reached:2026-06-02T10:00:00Z:2026-06-03T10:00:00Z");
+    }
+
     @Test
     void budgetsSurviveABackupAndRestoreOfTheSameData() throws Exception {
         Path folder = folder("data");

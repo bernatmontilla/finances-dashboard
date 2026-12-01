@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{goals.title}"></title>
+</head>
+<body>
+  <main>
+    <nav th:replace="~{fragments :: nav('goals')}"></nav>
+    <h1 th:text="#{goals.title}"></h1>
+    <p class="muted" th:text="#{goals.intro}"></p>
+
+    <h2 th:text="#{goals.new.title}"></h2>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${accountsToChoose.empty}" class="muted" th:text="#{goals.noAccounts}"></p>
+    <form th:unless="${accountsToChoose.empty}" method="post" th:action="@{/goals}">
+      <p>
+        <label for="account" th:text="#{goals.field.account}"></label>
+        <select id="account" name="account">
+          <option th:each="a : ${accountsToChoose}" th:value="${a.id}" th:selected="${#strings.toString(a.id) == account}" th:text="${a.name}"></option>
+        </select>
+      </p>
+      <p>
+        <label for="name" th:text="#{goals.field.name}"></label>
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+      </p>
+      <p>
+        <label for="target" th:text="#{goals.field.target}"></label>
+        <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}">
+      </p>
+      <p>
+        <label for="date" th:text="#{goals.field.date}"></label>
+        <input id="date" name="date" type="date" th:value="${date}">
+        <span class="muted" th:text="#{goals.field.date.hint}"></span>
+      </p>
+      <p>
+        <label for="share" th:text="#{goals.field.share}"></label>
+        <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}">
+        <span class="muted" th:text="#{goals.field.share.hint}"></span>
+      </p>
+      <p><button type="submit" th:text="#{goals.add}"></button></p>
+    </form>
+
+    <p th:if="${blocks.empty}" th:text="#{goals.none}"></p>
+    <th:block th:each="block : ${blocks}">
+      <th:block th:replace="~{fragments :: goalBlock(${block}, true)}"></th:block>
+    </th:block>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

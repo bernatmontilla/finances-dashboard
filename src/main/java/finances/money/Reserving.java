@@ -59,7 +59,8 @@ public final class Reserving {
         return today.isAfter(due);
     }
 
-    private static long monthsLeft(LocalDate today, LocalDate due) {
+    /** Whole months from {@code today} to {@code due}, a started month counting as one, at least one (also used by {@link Saving}). */
+    static long monthsLeft(LocalDate today, LocalDate due) {
         Period left = Period.between(today, due);
         return Math.max(1, left.toTotalMonths() + (left.getDays() > 0 ? 1 : 0));
     }

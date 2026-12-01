@@ -22,6 +22,8 @@ public class AccountException extends RuntimeException {
         KIND_CHANGE_HAS_BALANCES,
         /** An investment account with deposits or withdrawals entered (issue #124) cannot become another kind: the amount put in would stop counting. */
         KIND_CHANGE_HAS_PUT_IN,
+        /** A savings or investment account with a goal that is not reached (issue #126) cannot become another kind: the goal would stop meaning anything. */
+        KIND_CHANGE_HAS_GOALS,
         ALREADY_BANK,
         /** The account of the private-expenses source: read-only, nothing about it is changed by hand. */
         BOOKKEEPING

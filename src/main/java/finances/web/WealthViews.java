@@ -3,6 +3,7 @@ package finances.web;
 import finances.accounts.BalanceEntry;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
+import finances.money.DebtTotal;
 import finances.money.InvestmentResult;
 import finances.money.InvestmentTotal;
 import finances.money.Money;
@@ -83,12 +84,75 @@ final class WealthViews {
         }
     }
 
+    /** The interest of one year of one debt, or the reason it has none; {@code from} is a month ({@code 2027-03}) when the figure is of fewer than twelve months. */
+    record Cell(String amount, String from, String reasonKey) {
+
+        public boolean shown() {
+            return amount != null;
+        }
+
+        public boolean hasFrom() {
+            return from != null;
+        }
+    }
+
+    /** The interest of one debt in one year, with the year as text (a number would be shown with a thousands separator). */
+    record YearCell(String year, Cell cell) {
+    }
+
+    /** One debt in the details: the interest of both years, this year first, and the payoff month ({@code payoffMonth}) or the key of why there is none ({@code payoffKey}). */
+    record DebtRow(long id, String name, List<YearCell> years, String payoffMonth, String payoffKey) {
+
+        public boolean hasPayoffMonth() {
+            return payoffMonth != null;
+        }
+    }
+
+    /** The interest added up over a year: a figure or the key of why there is none, with how many debts it covers. */
+    record DebtYear(String year, Figure figure, int counted, int debts, boolean missingMonths) {
+
+        public boolean partial() {
+            return counted > 0 && counted < debts;
+        }
+    }
+
+    /**
+     * The debt figures (issue #289). {@code freeMonth} is the month all debts are paid off, {@code nothingOwed} says no debt owes anything;
+     * with neither, {@code withoutEnd} names the debts that have no payoff month, with the key of why. {@code oldest} is the age of the
+     * oldest debt balance and {@code staleRows} the debt accounts with a balance that are stale.
+     */
+    record Debts(DebtYear thisYear, DebtYear lastYear, String freeMonth, boolean nothingOwed, List<LeftOut> withoutEnd, List<DebtRow> rows,
+            AccountViews.BalanceView oldest, List<Row> staleRows) {
+
+        public boolean hasFreeMonth() {
+            return freeMonth != null;
+        }
+
+        public boolean hasWithoutEnd() {
+            return !withoutEnd.isEmpty();
+        }
+
+        public boolean hasOldest() {
+            return oldest != null;
+        }
+
+        public boolean hasStale() {
+            return !staleRows.isEmpty();
+        }
+    }
+
     /**
      * The page. {@code oldest} is the age of the oldest counted balance and {@code staleRows} the counted accounts that are stale, each
      * with its reason; {@code unknown} names the accounts without a balance; {@code chart} is null when there is nothing to draw.
      */
     record Page(boolean hasAccounts, Figure total, List<Part> kinds, List<Part> scopes, List<Group> groups, List<String> unknown,
-            AccountViews.BalanceView oldest, List<Row> staleRows, LineChart chart, boolean hasBusinessCurrent, String chartEnd, Investments investments) {
+            AccountViews.BalanceView oldest, List<Row> staleRows, LineChart chart, boolean hasBusinessCurrent, String chartEnd, Investments investments,
+            Debts debts) {
+
+        /** Whether there is a debt account, so the section of the debt figures is there. */
+        public boolean hasDebts() {
+            return debts != null;
+        }
 
         /** Whether there is an investment account, so the section of the total gain or loss is there. */
         public boolean hasInvestments() {
@@ -144,7 +208,7 @@ final class WealthViews {
                 wealth.figures().scopes().stream().map(part -> new Part("scope." + part.key(), figure(part.figure(), false))).toList(), groups,
                 wealth.figures().unknown(), oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null),
                 rows.stream().filter(row -> row.stale() != null).toList(), chart, rows.stream().anyMatch(Row::businessCurrent), chartEnd(wealth, chart),
-                investments(wealth, rows, today));
+                investments(wealth, rows, today), debts(wealth, rows, today));
     }
 
     /** Null when there is no investment account. The age and the stale marks are those of the accounts counted in the total only. */
@@ -171,6 +235,58 @@ final class WealthViews {
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows);
     }
 
+    /** Null when there is no debt account. The age and the stale marks are those of the debt accounts that have a balance. */
+    private static Debts debts(NetWorthService.Wealth wealth, List<Row> rows, LocalDate today) {
+        DebtTotal.Outcome outcome = wealth.debts();
+        if (outcome.debts().isEmpty()) {
+            return null;
+        }
+        List<NetWorthService.Line> withBalance = wealth.lines().stream().filter(line -> line.debt() && line.hasBalance()).toList();
+        Optional<LocalDate> oldest = withBalance.stream().map(NetWorthService.Line::date).min(java.util.Comparator.naturalOrder());
+        List<Row> staleRows = rows.stream().filter(row -> row.debt() && row.stale() != null).toList();
+        DebtTotal.DebtFree free = outcome.debtFree();
+        return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1),
+                free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
+                free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
+                outcome.debts().stream().map(debt -> debtRow(debt, today.getYear())).toList(),
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows);
+    }
+
+    private static DebtYear debtYear(DebtTotal.Year year, int number) {
+        Figure figure = switch (year.status()) {
+            case KNOWN -> new Figure(Money.eur(year.cents()).format(), null, false, false);
+            case NONE -> new Figure(null, "wealth.debts.interest.none", false, false);
+            case TOO_LARGE -> new Figure(null, "wealth.debts.interest.tooLarge", false, false);
+        };
+        return new DebtYear(Integer.toString(number), figure, year.counted(), year.debts(), year.missingMonths());
+    }
+
+    private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear) {
+        DebtTotal.Payoff payoff = debt.payoff();
+        String month = payoff.hasEnd() && !payoff.owesNothing() ? payoff.month().toString() : null;
+        String key = payoff.hasEnd() ? (payoff.owesNothing() ? "wealth.debts.paid" : null) : reasonKey(payoff.reason());
+        return new DebtRow(debt.id(), debt.name(), List.of(new YearCell(Integer.toString(thisYear), cell(debt.thisYear())),
+                new YearCell(Integer.toString(thisYear - 1), cell(debt.lastYear()))), month, key);
+    }
+
+    private static Cell cell(DebtTotal.Interest interest) {
+        if (!interest.counted()) {
+            return new Cell(null, null, reasonKey(interest.reason()));
+        }
+        return new Cell(Money.eur(interest.cents()).format(), interest.startsLate() ? interest.from().toString() : null, null);
+    }
+
+    private static String reasonKey(DebtTotal.Reason reason) {
+        return "wealth.debts.reason." + switch (reason) {
+            case NO_BALANCE -> "noBalance";
+            case NO_TERMS -> "noTerms";
+            case NO_MONTH -> "noMonth";
+            case TOO_LARGE -> "tooLarge";
+            case DOES_NOT_COVER -> "doesNotCover";
+            case PAUSED_NO_END -> "pausedNoEnd";
+            case TOO_LONG -> "tooLong";
+        };
+    }
 
     /** The last day the line is drawn, when that is before today: the reader is told why the line does not reach the figure above it. */
     private static String chartEnd(NetWorthService.Wealth wealth, LineChart chart) {

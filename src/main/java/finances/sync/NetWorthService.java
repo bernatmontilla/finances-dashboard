@@ -4,11 +4,15 @@ import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.AccountSummary;
 import finances.accounts.BalanceEntry;
+import finances.accounts.DebtService;
+import finances.accounts.DebtTerms;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.Source;
 import finances.money.BalanceSeries;
+import finances.money.DebtSchedule;
+import finances.money.DebtTotal;
 import finances.money.Freshness;
 import finances.money.InvestmentResult;
 import finances.money.InvestmentTotal;
@@ -36,11 +40,13 @@ public class NetWorthService {
     private final AccountService accounts;
     private final FreshnessService freshness;
     private final InvestmentService investments;
+    private final DebtService debts;
 
-    NetWorthService(AccountService accounts, FreshnessService freshness, InvestmentService investments) {
+    NetWorthService(AccountService accounts, FreshnessService freshness, InvestmentService investments, DebtService debts) {
         this.accounts = accounts;
         this.freshness = freshness;
         this.investments = investments;
+        this.debts = debts;
     }
 
     /** One counted account with its newest balance ({@code balance} and {@code date} are null while it has none) and why it is stale. */
@@ -55,8 +61,12 @@ public class NetWorthService {
         }
     }
 
-    /** What the wealth page shows: the counted accounts, today's figures, the history and the total gain or loss of the investment accounts. */
-    public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments) {
+    /**
+     * What the wealth page shows: the counted accounts, today's figures, the history, the total gain or loss of the investment accounts and
+     * the debt figures ({@code debts} has no debt in it when there is no debt account).
+     */
+    public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments,
+            DebtTotal.Outcome debts) {
 
         /** The oldest balance date of the counted accounts, empty when none has a balance. */
         public Optional<LocalDate> oldest() {
@@ -85,12 +95,34 @@ public class NetWorthService {
                 line.account().kind().code(), line.account().scope().code(), line.debt(),
                 line.hasBalance() ? OptionalLong.of(line.balance().cents()) : OptionalLong.empty())).toList();
         List<NetWorth.Line> series = new ArrayList<>();
+        List<DebtTotal.Item> debtItems = new ArrayList<>();
         for (Line line : lines) {
-            List<BalanceSeries.DayValue> values = accounts.dailyHistory(line.account().id()).stream()
-                    .map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
+            List<BalanceEntry> days = accounts.dailyHistory(line.account().id());
+            List<BalanceSeries.DayValue> values = days.stream().map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
             series.add(new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account()))));
+            if (line.debt()) {
+                debtItems.add(debtItem(line, days, today));
+            }
         }
-        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines));
+        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines), DebtTotal.of(debtItems));
+    }
+
+    /**
+     * The figures of one debt (issue #289): the same {@link DebtSchedule} calls with the same inputs as its account page, from every balance
+     * entered and the terms. A debt without a balance or without terms gets no figure and says which is missing.
+     */
+    private DebtTotal.Item debtItem(Line line, List<BalanceEntry> days, LocalDate today) {
+        List<DebtTerms> terms = debts.terms(line.account().id());
+        List<DebtSchedule.Terms> plainTerms = terms.stream()
+                .map(t -> new DebtSchedule.Terms(t.appliesFrom(), t.rateThousandths(), t.payment().cents())).toList();
+        if (days.isEmpty() || plainTerms.isEmpty()) {
+            return new DebtTotal.Item(line.account().id(), line.account().name(), !days.isEmpty(), !plainTerms.isEmpty(), Optional.empty(), Optional.empty(), null);
+        }
+        List<DebtSchedule.Balance> balances = days.stream().map(e -> new DebtSchedule.Balance(e.date(), e.amount().cents())).toList();
+        return new DebtTotal.Item(line.account().id(), line.account().name(), true, true,
+                DebtSchedule.interestInYear(balances, plainTerms, today.getYear(), today),
+                DebtSchedule.interestInYear(balances, plainTerms, today.getYear() - 1, today),
+                DebtSchedule.project(balances.getLast(), plainTerms, today));
     }
 
     /** The total gain or loss (issue #281): each counted investment account's own {@link InvestmentResult}, added up by {@link InvestmentTotal}. */

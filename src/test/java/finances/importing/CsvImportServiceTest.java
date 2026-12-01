@@ -3,10 +3,8 @@ package finances.importing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
@@ -34,7 +32,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.sqlite.SQLiteConfig;
@@ -768,20 +765,12 @@ class CsvImportServiceTest {
 
     @Test
     void nothingOfTheFileReachesTheLog() throws IOException {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             importDetectedConfirmed(file("comma-signed.csv"));
             importDetectedConfirmed(file("comma-signed.csv"));
             importDetectedConfirmed(file("two-bad-rows.csv"));
             importDetectedConfirmed(text("Date;Amount\n31-02-2026;-123,45\n"));
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
         String everything = log.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
         assertThat(everything).doesNotContain("Corner Grocery", "Example Landlord", "NL10SHOP", "NL80SHOP", "1,234.56", "123,45", "REF-00", "Rent");

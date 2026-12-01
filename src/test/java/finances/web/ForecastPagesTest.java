@@ -2,10 +2,8 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
@@ -28,7 +26,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -188,18 +185,10 @@ class ForecastPagesTest {
         everyday(123_456, today());
         fixedCosts.create("SecretFixedCost", Scope.PRIVATE, Money.eur(98_765), Rhythm.MONTHLY, today().plusDays(2), null, null, null);
         List<Long> before = rowCounts();
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level level = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             assertThat(get("/forecast").body()).contains("SecretFixedCost");
             assertThat(get("/").statusCode()).isEqualTo(200);
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(level);
         }
 
         assertThat(rowCounts()).as("no table changed").isEqualTo(before);

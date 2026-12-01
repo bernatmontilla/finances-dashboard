@@ -2,11 +2,9 @@ package finances.sync;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Freshness;
@@ -24,7 +22,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 
 /**
  * The after-tax source (issue #18) against a fake source on this machine that serves valid, invalid, slow and failing
@@ -579,13 +576,8 @@ class AfterTaxServiceTest {
     void noUrlTokenAmountOrLabelReachesTheLogDuringValidInvalidSlowAndFailingFetches() throws Exception {
         writeToken(TOKEN);
         AfterTaxService quick = serviceFor(source.url(), Duration.ofMillis(600));
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        root.setLevel(Level.DEBUG);
-        root.addAppender(appender);
-        try {
+        LogCapture appender = LogCapture.open();
+        try (appender) {
             quick.test();
             source.answer(500, "{\"error\": \"leaky-secret\"}");
             quick.test();
@@ -599,9 +591,6 @@ class AfterTaxServiceTest {
             quick.test();
             h.jdbc.sql("drop table after_tax_reserved").update();
             quick.test();
-        } finally {
-            root.detachAppender(appender);
-            root.setLevel(before);
         }
 
         List<String> logged = new ArrayList<>();

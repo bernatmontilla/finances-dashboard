@@ -3,10 +3,8 @@ package finances.accounts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import finances.LogCapture;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -15,7 +13,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.sqlite.SQLiteConfig;
@@ -271,21 +268,13 @@ class OwnIbanServiceTest {
 
     @Test
     void noIbanOrNameIsWrittenToTheLog() {
-        Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        Level before = root.getLevel();
-        ListAppender<ILoggingEvent> log = new ListAppender<>();
-        log.start();
-        root.addAppender(log);
-        root.setLevel(Level.DEBUG);
-        try {
+        LogCapture log = LogCapture.open();
+        try (log) {
             tx(1, 1, "2026-03-02", -123456, L);
             tx(2, 1, "2026-03-03", -777, SHOP);
             OwnIban added = ownIbans.add(L, "Old savings", Scope.PRIVATE);
             assertReason(OwnIbanException.Reason.IBAN_TAKEN, () -> ownIbans.add(L, "Old savings", Scope.PRIVATE));
             ownIbans.remove(added.id());
-        } finally {
-            root.detachAppender(log);
-            root.setLevel(before);
         }
 
         assertThat(log.list).isNotEmpty();

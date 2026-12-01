@@ -163,6 +163,23 @@ class SavingsGoalServiceTest {
     }
 
     @Test
+    void onAnUnderWaterAccountAGoalCanBeRenamedOrGetALowerShareButNotAHigherOne() {
+        SavingsGoal first = bike("500.00");
+        SavingsGoal second = holiday("600.00");
+        accounts.addBalance(savings.id(), eur("300.00"), TODAY);
+
+        goals.update(first.id(), "New bike renamed", eur("1000.00"), TODAY.plusMonths(7), eur("500.00"));
+        refused(Reason.SHARES_EXCEED_BALANCE, () -> goals.update(first.id(), "New bike", eur("1000.00"), null, eur("500.01")));
+        goals.update(first.id(), "New bike", eur("1000.00"), null, eur("100.00"));
+        goals.update(second.id(), "Holiday", eur("1200.00"), null, eur("200.00"));
+
+        AccountGoals view = view();
+        assertThat(view.underWater()).isFalse();
+        assertThat(view.unassigned()).isEqualTo(eur("0.00"));
+        refused(Reason.SHARES_EXCEED_BALANCE, () -> goals.add(savings.id(), "Third", eur("10.00"), null, eur("0.01")));
+    }
+
+    @Test
     void withNoBalanceOnlyAZeroShareOrNoShareIsAccepted() {
         Account fresh = accounts.addManual("Fresh", Scope.PRIVATE, Kind.SAVINGS, "");
 

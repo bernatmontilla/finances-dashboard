@@ -253,6 +253,15 @@ class GoalsPagesTest {
     }
 
     @Test
+    void aNegativeBalanceWithNoGoalsShowsNoShortfall() throws Exception {
+        accounts.addBalance(savings.id(), Money.parse("-10.00"), today());
+
+        String page = get("/accounts/" + savings.id()).body();
+
+        assertThat(page).contains("No goals on this account yet.").doesNotContain("Under water");
+    }
+
+    @Test
     void anAccountWithAnOpenGoalCannotBecomeACurrentAccount() throws Exception {
         post("/goals", goal(savings, "New bike", "1000.00", "", "500.00"));
 

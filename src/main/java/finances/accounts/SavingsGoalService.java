@@ -204,7 +204,7 @@ public class SavingsGoalService {
         checkTarget(target);
         checkDate(targetDate, null);
         checkShare(share);
-        checkShares(account, null, share);
+        checkShares(account, null, share, null);
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
                         insert into savings_goal (account_id, name, target_cents, currency, target_date, share_cents, status, created_at)
@@ -228,7 +228,7 @@ public class SavingsGoalService {
         checkTarget(target);
         checkDate(targetDate, current.targetDate());
         checkShare(share);
-        checkShares(account, id, share);
+        checkShares(account, id, share, current.share());
         jdbc.sql("update savings_goal set name = ?, target_cents = ?, target_date = ?, share_cents = ?, changed_at = ? where id = ?")
                 .params(cleanName, target.cents(), targetDate == null ? null : targetDate.toString(), share == null ? null : share.cents(), now(), id)
                 .update();
@@ -277,7 +277,7 @@ public class SavingsGoalService {
             throw new SavingsGoalException(Reason.NOT_REACHED);
         }
         Account account = requireEditable(current.accountId());
-        checkShares(account, id, current.share());
+        checkShares(account, id, current.share(), null);
         return setStatus(id, Status.ACTIVE);
     }
 
@@ -364,9 +364,11 @@ public class SavingsGoalService {
     /**
      * The shares of the open goals of the account, with {@code share} for the goal being saved ({@code replacing} is that goal, null for a
      * new one), may not add up to more than the newest balance; a goal without a share takes the whole balance, so it can only be alone.
-     * Later drops of the balance only flag the goals (under water), they never reduce a share.
+     * Later drops of the balance only flag the goals (under water), they never reduce a share. An edit of an open goal that does not raise its
+     * share ({@code heldBefore}, null for a new or reopened goal) is never refused for the balance: on an account that is under water the owner can
+     * still rename a goal or lower its share, one goal at a time.
      */
-    private void checkShares(Account account, Long replacing, Money share) {
+    private void checkShares(Account account, Long replacing, Money share, Money heldBefore) {
         List<SavingsGoal> others = goalsOf(account.id()).stream()
                 .filter(SavingsGoal::isOpen)
                 .filter(g -> replacing == null || g.id() != replacing)
@@ -379,6 +381,9 @@ public class SavingsGoalService {
         }
         if (others.stream().anyMatch(g -> !g.hasShare())) {
             throw new SavingsGoalException(Reason.OTHER_GOAL_HAS_WHOLE_BALANCE);
+        }
+        if (heldBefore != null && share.cents() <= heldBefore.cents()) {
+            return;
         }
         long total;
         try {

@@ -59,18 +59,23 @@ public final class Saving {
         return total;
     }
 
-    /** The balance is below what is assigned: the shares are kept as they are and shown as under water. */
+    /** A balance below zero holds nothing for goals: the same limit a share is checked against when it is saved. */
+    private static long available(long balance) {
+        return Math.max(0, balance);
+    }
+
+    /** The balance is below what is assigned: the shares are kept as they are and shown as under water. Nothing assigned is never under water. */
     public static boolean underWater(long balance, long assigned) {
-        return balance < assigned;
+        return assigned > available(balance);
     }
 
     /** How much is missing for the assigned shares to be covered; zero when they are. */
     public static long shortfall(long balance, long assigned) {
-        return Math.max(0, Math.subtractExact(assigned, balance));
+        return Math.max(0, Math.subtractExact(assigned, available(balance)));
     }
 
     /** What is not assigned to any goal; never negative (see {@link #shortfall}). */
     public static long unassigned(long balance, long assigned) {
-        return Math.max(0, Math.subtractExact(balance, assigned));
+        return Math.max(0, Math.subtractExact(available(balance), assigned));
     }
 }

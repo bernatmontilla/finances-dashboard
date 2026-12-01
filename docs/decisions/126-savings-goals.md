@@ -26,6 +26,8 @@ behaviour is unchanged), because a goal mirrors a reservation: 500.00 of 1,000.0
   names the fix (give the first goal a share). For the account totals such a goal holds the whole balance, so nothing is "not assigned".
 - When a share is saved (create, edit, reopen) the shares of all open goals of the account (active and paused) may not add up to more than the newest
   balance (`SHARES_EXCEED_BALANCE`); with no balance only 0.00 or no share is accepted. Sums use `addExact`: an overflow is refused, never wrapped.
+- An edit of an open goal that does not raise its share is never refused for the balance (found in review): on an under-water account the owner can rename a goal or lower
+  its share, one goal at a time. Create and reopen keep the strict check.
 - Later drops of the balance never change a share. They flag the account and its goals with a share as **under water** and the account page shows the
   shortfall. A deposit that brings the balance back removes the flag.
 - A paused goal keeps its share and shows no monthly amount. A reached goal releases its share (it leaves the assigned total) and is history until

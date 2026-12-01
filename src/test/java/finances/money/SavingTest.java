@@ -76,6 +76,15 @@ class SavingTest {
     }
 
     @Test
+    void aNegativeBalanceHoldsNothingAndNothingAssignedIsNeverUnderWater() {
+        assertThat(Saving.underWater(-1_000, 0)).isFalse();
+        assertThat(Saving.shortfall(-1_000, 0)).isZero();
+        assertThat(Saving.unassigned(-1_000, 0)).isZero();
+        assertThat(Saving.underWater(-1_000, 50_000)).isTrue();
+        assertThat(Saving.shortfall(-1_000, 50_000)).isEqualTo(50_000);
+    }
+
+    @Test
     void theAssignedTotalIsRefusedNotWrappedWhenItDoesNotFit() {
         assertThatThrownBy(() -> Saving.assigned(Long.MAX_VALUE, 1)).isInstanceOf(ArithmeticException.class);
     }

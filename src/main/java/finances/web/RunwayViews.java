@@ -1,0 +1,186 @@
+package finances.web;
+
+import finances.accounts.AccountService;
+import finances.accounts.BalanceEntry;
+import finances.money.Money;
+import finances.money.MonthlyReview;
+import finances.money.Runway;
+import finances.sync.FreshnessService;
+import finances.sync.RunwayService;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.OptionalLong;
+
+/**
+ * What the runway page and the overview line show (issue #127): the figures come from {@code Runway} through {@code RunwayService}; this
+ * class only formats them and picks message keys. It adds no amounts, and nothing here logs.
+ */
+final class RunwayViews {
+
+    private RunwayViews() {
+    }
+
+    /**
+     * One runway figure: the months as "8.1", or the message key of why there is none ({@code hiddenNames} names the accounts without a
+     * balance). {@code stale} says that an account it counts or the spending it rests on is stale (hard rule 9).
+     */
+    record Figure(String months, String hiddenKey, String shortKey, String hiddenNames, boolean stale) {
+
+        public boolean shown() {
+            return months != null;
+        }
+
+        public boolean hasNames() {
+            return !hiddenNames.isEmpty();
+        }
+    }
+
+    /** A counted account: its newest balance with its age (null while it has none), and why it is stale. */
+    record AccountRow(String name, String kindKey, AccountViews.BalanceView balance, AccountViews.StaleView stale) {
+
+        public boolean hasBalance() {
+            return balance != null;
+        }
+    }
+
+    /** One month-end of the history: {@code savings} is null when it is not known; {@code average} and {@code months} are null without one. */
+    record HistoryRow(String month, String end, String savings, String average, int averageMonths, Figure figure) {
+
+        public boolean hasSavings() {
+            return savings != null;
+        }
+
+        public boolean hasAverage() {
+            return average != null;
+        }
+    }
+
+    /**
+     * The page. {@code oldest} is the age of the oldest counted balance, {@code basis} what the spending rests on, {@code staleRows} the
+     * counted accounts that are stale, each with its reason. {@code hasInputs} is false when the account figures are not known.
+     */
+    record Page(boolean hasSavings, boolean hasInvestments, Figure savings, Figure withInvestments, String savingsAmount,
+            String investmentsAmount, String average, int averageMonths, String assigned, String assignedInvestments,
+            List<AccountRow> accounts, AccountViews.BalanceView oldest, List<AccountRow> staleRows, IncomeViews.Basis basis,
+            List<HistoryRow> history, List<MonthlyReviewViews.GapView> gaps) {
+
+        public boolean hasAssigned() {
+            return assigned != null;
+        }
+
+        public boolean hasGaps() {
+            return !gaps.isEmpty();
+        }
+
+        public boolean hasAverage() {
+            return average != null;
+        }
+
+        public boolean hasSavingsAmount() {
+            return savingsAmount != null;
+        }
+
+        public boolean hasInvestmentsAmount() {
+            return investmentsAmount != null;
+        }
+
+        public boolean hasOldest() {
+            return oldest != null;
+        }
+
+        public boolean hasStale() {
+            return !staleRows.isEmpty();
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+
+        public boolean hasAssignedInvestments() {
+            return assignedInvestments != null;
+        }
+
+        public boolean basisStale() {
+            return basis != null && basis.stale() != null;
+        }
+    }
+
+    static Page page(RunwayService.Estimate estimate, IncomeViews.Basis basis, LocalDate today, ZoneId zone) {
+        boolean basisStale = basis != null && basis.stale() != null;
+        List<String> unknownBoth = new ArrayList<>(estimate.unknownSavings());
+        unknownBoth.addAll(estimate.unknownInvestments());
+        Figure savings = figure(estimate.savings(), estimate.unknownSavings(), estimate.savingsStale() || basisStale);
+        Figure both = figure(estimate.withInvestments(), unknownBoth, estimate.anyStale() || basisStale);
+        List<AccountRow> rows = estimate.lines().stream().map(line -> row(line, today)).toList();
+        Optional<LocalDate> oldest = RunwayService.Estimate.oldest(estimate.lines());
+        List<AccountRow> staleRows = rows.stream().filter(row -> row.stale() != null).toList();
+        boolean goalsOnInvestments = estimate.hasInvestments() && (estimate.assignedToInvestmentGoals() == null || !estimate.assignedToInvestmentGoals().isZero());
+        return new Page(estimate.hasSavings(), estimate.hasInvestments(), savings, both, amount(estimate.savingsCents()),
+                amount(estimate.investmentsCents()), averageText(estimate),
+                estimate.savings().months(), assignedText(estimate.assignedToGoals()),
+                goalsOnInvestments ? assignedText(estimate.assignedToInvestmentGoals()) : null, rows,
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows, basis,
+                estimate.history().stream().map(RunwayViews::historyRow).toList(),
+                estimate.gaps().stream().map(gap -> gap(gap, zone)).toList());
+    }
+
+    /** The average spending, shown whenever there is one to show (also while a balance is unknown), also when it is zero or below. */
+    private static String averageText(RunwayService.Estimate estimate) {
+        Runway.Result result = estimate.savings();
+        boolean known = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE;
+        return known ? Money.eur(result.averageCents()).format() : null;
+    }
+
+    /** Why the months of the average may be incomplete, in the words of the average (several months), not of one month. */
+    private static MonthlyReviewViews.GapView gap(MonthlyReview.Gap gap, ZoneId zone) {
+        return switch (gap.why()) {
+            case STALE -> new MonthlyReviewViews.GapView("runway.gap.stale", gap.accountName(), null, null);
+            case DELIVERED_BEFORE_END -> gap.delivered().isPresent()
+                    ? new MonthlyReviewViews.GapView("runway.gap.deliveredBefore", gap.accountName(),
+                            LocalDate.ofInstant(gap.delivered().get(), zone).toString(), null)
+                    : new MonthlyReviewViews.GapView("runway.gap.neverDelivered", gap.accountName(), null, null);
+            case STARTS_LATE -> new MonthlyReviewViews.GapView("runway.gap.startsLate", gap.accountName(), gap.firstBooked().orElseThrow().toString(),
+                    null);
+        };
+    }
+
+    private static String assignedText(Money assigned) {
+        return assigned == null ? null : assigned.format();
+    }
+
+    private static String amount(OptionalLong cents) {
+        return cents.isPresent() && cents.getAsLong() != Long.MIN_VALUE ? Money.eur(cents.getAsLong()).format() : null;
+    }
+
+    private static Figure figure(Runway.Result result, List<String> unknown, boolean stale) {
+        if (result.shown()) {
+            return new Figure(result.monthsText(), null, null, "", stale);
+        }
+        String status = result.status().name().toLowerCase(Locale.ROOT);
+        return new Figure(null, "runway.hidden." + status, "runway.short." + status, String.join(", ", unknown), stale);
+    }
+
+    private static AccountRow row(RunwayService.Line line, LocalDate today) {
+        AccountViews.BalanceView balance = line.hasBalance()
+                ? AccountViews.balance(new BalanceEntry(line.account().id(), line.account().id(), line.balance(), line.date(), null), today)
+                : null;
+        return new AccountRow(line.account().name(), AccountViews.kindKey(line.account().kind()), balance,
+                AccountViews.stale(line.stale().orElse(null)));
+    }
+
+    private static HistoryRow historyRow(RunwayService.HistoryRow row) {
+        Runway.Result result = row.result();
+        String average = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE ? Money.eur(result.averageCents()).format() : null;
+        return new HistoryRow(row.month().toString(), row.end().toString(), amount(row.savingsCents()), average, result.months(),
+                figure(result, List.of(), false));
+    }
+
+    /** The accounts' stale reasons the page and the overview need: what the controllers read once. */
+    static IncomeViews.Basis basis(RunwayService.Estimate estimate, AccountService accounts, FreshnessService freshness) {
+        return IncomeViews.basis(estimate.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness));
+    }
+}

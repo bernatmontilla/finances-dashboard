@@ -318,4 +318,26 @@ class YearlyReviewTest {
             assertThat(gap.accountName()).isEqualTo("Savings");
         });
     }
+
+    @Test
+    void anAccountThatStartsInsideTheYearBeforeMakesTheComparisonIncomplete() {
+        AccountFacts late = new AccountFacts(2, "Savings", Optional.empty(), Optional.of(AFTER), Optional.of(LocalDate.of(2025, 6, 1)));
+        Facts facts = new Facts(2026, ym(2026, 3), Optional.of(ym(2024, 1)), List.of(category(1, "Groceries", 2026, 100_00)), none(), Map.of(),
+                List.of(), Map.of(), List.of(current(), late), ZONE);
+
+        Result result = YearlyReview.review(facts);
+
+        assertThat(result.before()).isEqualTo(Before.COMPARED);
+        assertThat(result.beforeIncomplete()).isTrue();
+        assertThat(result.beforeGaps()).singleElement().satisfies(gap -> assertThat(gap.accountName()).isEqualTo("Savings"));
+        assertThat(result.gaps()).as("the reviewed year itself is complete").isEmpty();
+    }
+
+    @Test
+    void aCompleteYearBeforeHasNoGap() {
+        Result result = YearlyReview.review(facts(2026, ym(2026, 3), Optional.of(ym(2024, 1)), List.of(), Map.of()));
+
+        assertThat(result.before()).isEqualTo(Before.COMPARED);
+        assertThat(result.beforeIncomplete()).isFalse();
+    }
 }

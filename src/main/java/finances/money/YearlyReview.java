@@ -74,12 +74,14 @@ public final class YearlyReview {
     /**
      * The review of one year. {@code months} lists January to {@code lastMonth}; {@code countedMonths} is how many of them are counted.
      * {@code firstCounted} and {@code lastCounted} are empty when none is. {@code startsIn} is the history's month when it starts after
-     * January of the year. {@code averageSpentCents}, {@code above} and {@code below} need counted months (the last two at least two).
+     * January of the year. {@code beforeGaps} are the accounts that start after January of the year before, when the comparison is made (the
+     * history start is the earliest account's, so a later one may leave the year before without its first months). {@code averageSpentCents}, {@code above} and {@code below} need counted months (the last two at least two).
      */
     public record Result(int year, List<MonthRow> months, int countedMonths, Optional<YearMonth> firstCounted, Optional<YearMonth> lastCounted,
             boolean yearOver, Optional<YearMonth> startsIn, long incomeCents, long spentCents, long savingsCents, OptionalLong savingsPercent,
             OptionalLong averageSpentCents, Optional<Furthest> above, Optional<Furthest> below, Before before, Optional<YearMonth> beforeFrom,
-            List<Line> categories, Line noCategory, List<SourceLine> sources, long otherIncomeCents, List<MonthlyReview.Gap> gaps) {
+            List<Line> categories, Line noCategory, List<SourceLine> sources, long otherIncomeCents, List<MonthlyReview.Gap> gaps,
+            List<MonthlyReview.Gap> beforeGaps) {
 
         public boolean hasCounted() {
             return countedMonths > 0;
@@ -87,6 +89,11 @@ public final class YearlyReview {
 
         public boolean hasIncome() {
             return incomeCents > 0;
+        }
+
+        /** True when an account starts after the first day of the year before: the comparison may lack its first months. */
+        public boolean beforeIncomplete() {
+            return !beforeGaps.isEmpty();
         }
 
         public boolean compared() {
@@ -162,10 +169,16 @@ public final class YearlyReview {
             other = sum(facts.otherIncomeByMonth(), firstCounted, last);
         }
         List<MonthlyReview.Gap> gaps = any ? MonthlyReview.gaps(firstCounted, last, facts.accounts(), facts.zone()) : List.of();
+        List<MonthlyReview.Gap> beforeGaps = List.of();
+        if (before == Before.COMPARED) {
+            YearMonth start = january.minusYears(1);
+            beforeGaps = MonthlyReview.gaps(start, start, facts.accounts(), facts.zone()).stream()
+                    .filter(gap -> gap.why() == MonthlyReview.Why.STARTS_LATE).toList();
+        }
         Optional<YearMonth> startsIn = facts.historyStart().filter(start -> start.isAfter(january));
         return new Result(year, List.copyOf(rows), counted, any ? Optional.of(firstCounted) : Optional.empty(),
                 any ? Optional.of(last) : Optional.empty(), last.getMonth() == Month.DECEMBER, startsIn, income, spent, savings, percent, average,
-                above, below, before, beforeFrom, List.copyOf(lines), noCategory, List.copyOf(sources), other, gaps);
+                above, below, before, beforeFrom, List.copyOf(lines), noCategory, List.copyOf(sources), other, gaps, beforeGaps);
     }
 
     /** What the year before allows: history from its January on compares, history inside it does not, nothing earlier means no year. */

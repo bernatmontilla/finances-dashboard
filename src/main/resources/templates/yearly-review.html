@@ -104,6 +104,12 @@
         <p class="muted" th:text="#{yearlyReview.categories.intro}"></p>
         <p class="notice" th:if="${view.beforeKey != null and view.beforeFrom == null}" th:text="#{${view.beforeKey}}"></p>
         <p class="notice" th:if="${view.beforeKey != null and view.beforeFrom != null}" th:text="#{${view.beforeKey}(${view.beforeFrom})}"></p>
+        <div class="notice warning" th:if="${view.hasBeforeGaps()}">
+          <p th:text="#{yearlyReview.beforeGap.intro}"></p>
+          <ul>
+            <li th:each="gap : ${view.beforeGaps}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></li>
+          </ul>
+        </div>
         <ul class="list rows spending-lines">
           <li th:each="line : ${view.lines}">
             <a class="row-name" th:href="${line.href}" th:text="${line.name}"></a>

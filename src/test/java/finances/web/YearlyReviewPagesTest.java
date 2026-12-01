@@ -211,16 +211,28 @@ class YearlyReviewPagesTest {
     void withAFullYearBeforeEveryCategoryIsComparedWithTheSameMonths() throws Exception {
         notInJanuary();
         int before = thisYear() - 1;
-        book(LocalDate.of(before, 1, 5), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(LocalDate.of(before, 1, 1), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
         book(LocalDate.of(before, 12, 5), -90000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
         book(LocalDate.of(thisYear(), 1, 5), -25000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
         String page = get("/yearly-review").body();
 
-        assertThat(page).contains("Year before: €100.00").contains("€150.00 more than the year before").doesNotContain("No full year before");
+        assertThat(page).contains("Year before: €100.00").contains("€150.00 more than the year before").doesNotContain("No full year before")
+                .doesNotContain("The year before may be incomplete");
         String previousFilters = "scope=private&amp;from=" + before + "-01-01&amp;to=" + YearMonth.of(before, thisMonth().minusMonths(1).getMonth())
                 .atEndOfMonth();
         assertThat(page).contains("href=\"/transactions?" + previousFilters + "&amp;category=" + category("Groceries") + "\"");
+    }
+
+    @Test
+    void anAccountThatStartsAfterTheStartOfTheYearBeforeMakesTheComparisonIncomplete() throws Exception {
+        notInJanuary();
+        int before = thisYear() - 1;
+        book(LocalDate.of(before, 1, 5), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(LocalDate.of(thisYear(), 1, 5), -25000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        assertThat(get("/yearly-review").body()).contains("The year before may be incomplete")
+                .contains("Everyday: its first transaction is dated " + before + "-01-05, after the start of the year before");
     }
 
     @Test

@@ -71,11 +71,15 @@ final class YearlyReviewViews {
     record ReviewView(Nav nav, String year, boolean incomplete, List<MonthlyReviewViews.GapView> gaps, boolean hasCounted, int countedMonths,
             String firstCounted, String lastCounted, boolean yearOver, String startsIn, List<MonthView> months, String income, String spent,
             MonthlyReviewViews.SavingsView savings, String average, FurthestView above, FurthestView below, String beforeKey,
-            String beforeFrom, boolean compared, List<LineView> lines, LineView noCategory, List<SourceView> sources, String sourcesIncome,
+            String beforeFrom, boolean compared, List<MonthlyReviewViews.GapView> beforeGaps, List<LineView> lines, LineView noCategory, List<SourceView> sources, String sourcesIncome,
             String other, IncomeViews.Basis basis) {
 
         public boolean hasBasis() {
             return basis != null;
+        }
+
+        public boolean hasBeforeGaps() {
+            return !beforeGaps.isEmpty();
         }
 
         public boolean hasStartsIn() {
@@ -99,8 +103,13 @@ final class YearlyReviewViews {
         }
     }
 
+    /** A year as four digits, as the page reads it back: a year in a message must not get a thousands separator either. */
+    static String text(int year) {
+        return String.format("%04d", year);
+    }
+
     static Nav nav(int year, int last) {
-        return new Nav(String.valueOf(year), String.valueOf(year - 1), year < last ? String.valueOf(year + 1) : null, String.valueOf(last),
+        return new Nav(text(year), text(year - 1), year < last ? text(year + 1) : null, text(last),
                 year != last);
     }
 
@@ -119,7 +128,7 @@ final class YearlyReviewViews {
             case PARTLY -> "yearlyReview.before.partly";
             case NONE -> "yearlyReview.before.none";
         };
-        return new ReviewView(nav(review.year(), last), String.valueOf(review.year()), result.incomplete(),
+        return new ReviewView(nav(review.year(), last), text(review.year()), result.incomplete(),
                 result.gaps().stream().map(gap -> MonthlyReviewViews.gap(gap, zone)).toList(), result.hasCounted(), result.countedMonths(), first,
                 lastCounted, result.yearOver(), result.startsIn().map(YearMonth::toString).orElse(null), months,
                 Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
@@ -128,7 +137,8 @@ final class YearlyReviewViews {
                         result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null),
                 result.averageSpentCents().isPresent() ? Money.eur(result.averageSpentCents().getAsLong()).format() : null,
                 furthest(result.above()), furthest(result.below()), before, result.beforeFrom().map(YearMonth::toString).orElse(null),
-                result.compared(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
+                result.compared(), result.beforeGaps().stream().map(gap -> new MonthlyReviewViews.GapView("yearlyReview.beforeGap.startsLate", gap.accountName(),
+                        gap.firstBooked().orElseThrow().toString(), null)).toList(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
                 result.sources().stream().map(source -> new SourceView(source.name(),
                         source.expectedCents().isPresent() ? Money.eur(source.expectedCents().getAsLong()).format() : null,
                         Money.eur(source.receivedCents()).format())).toList(),

@@ -160,7 +160,7 @@ final class MonthlyReviewViews {
     static Nav nav(YearMonth month, YearMonth current) {
         YearMonth last = current.minusMonths(1);
         return new Nav(month.toString(), month.minusMonths(1).toString(), month.isBefore(last) ? month.plusMonths(1).toString() : null,
-                last.toString(), !month.equals(last), String.valueOf(month.getYear()));
+                last.toString(), !month.equals(last), String.format("%04d", month.getYear()));
     }
 
     static ReviewView review(MonthlyReviewService.Review review, YearMonth current, ZoneId zone, LocalDate today,

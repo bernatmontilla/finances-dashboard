@@ -35,3 +35,5 @@ A refused row is not counted in the return value and is not retried in the same 
 
 The other writers of `rules_checked = 1` have the same window: `apply()`/`walk()` (bound only to the old rule columns), `removeHand()`
 (bound to the id) and `rememberRule()` (bound to the inbox condition). Filed as #344; it should reuse this bound.
+
+Closed by [344](344-bind-other-rule-writes.md).

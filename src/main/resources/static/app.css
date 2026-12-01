@@ -331,3 +331,10 @@ ul.rows .received li { padding: 0.375rem 0; }
 .budget-state.near { color: var(--owed); border-color: var(--owed); }
 /* The links to the months before and after are tap targets. */
 .month-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.5rem; }
+
+/* Closing a yearly reservation (issue #60): two boxes with the same text, the one for a payment that already closes another
+   reservation is unticked. The page has no script, so the picked payment decides which one is shown (the selectors are as specific
+   as `label.check` above, which sets display). The server reads the box that matches the payment, whichever one is shown. */
+label.check.use-paid-shared { display: none; }
+form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-alone { display: none; }
+form:has(input[name="transaction"][data-shared]:checked) label.check.use-paid-shared { display: flex; }

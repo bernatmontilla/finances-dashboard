@@ -319,6 +319,61 @@ class ReservationsPagesTest {
     }
 
     @Test
+    void theClosePageOffersThePaidAmountForNextYearsRoundOnlyForAYearlyReservation() throws Exception {
+        long yearly = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), true, null).id();
+        long once = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(30_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        long shared = payment(everyday, today().minusDays(1), -123_456, TransactionStatus.BOOKED, "REF-A");
+        long alone = payment(everyday, today().minusDays(2), -5_000, TransactionStatus.BOOKED, "REF-B");
+        reservations.close(once, shared);
+
+        String page = get("/reservations/" + yearly + "/close").body();
+
+        assertThat(page).contains("Use the paid amount for next year").contains("name=\"usePaid\"").contains("name=\"usePaidShared\"")
+                .contains("Already closes another reservation");
+        assertThat(page).containsPattern("name=\"usePaid\"[^>]*checked");
+        assertThat(page).doesNotContainPattern("name=\"usePaidShared\"[^>]*checked");
+        assertThat(page).containsPattern("value=\"" + shared + "\"[^>]*data-shared|data-shared[^>]*value=\"" + shared + "\"");
+        assertThat(page).doesNotContainPattern("value=\"" + alone + "\"[^>]*data-shared|data-shared[^>]*value=\"" + alone + "\"");
+        long again = reservations.create("Example Gym", Scope.PRIVATE, Money.eur(30_000), today().plusDays(2), false, null).id();
+        assertThat(get("/reservations/" + again + "/close").body()).doesNotContain("name=\"usePaid\"").doesNotContain("name=\"usePaidShared\"");
+    }
+
+    @Test
+    void theServerChoosesWhichBoxCountsByWhetherThePaymentIsShared() throws Exception {
+        Account everyday = everyday();
+        long shared = payment(everyday, today().minusDays(1), -123_456, TransactionStatus.BOOKED, "REF-A");
+        long alone = payment(everyday, today().minusDays(2), -234_567, TransactionStatus.BOOKED, "REF-B");
+        reservations.close(reservations.create("Other", Scope.PRIVATE, Money.eur(100), today().plusDays(2), false, null).id(), shared);
+
+        long one = yearly("Yearly one");
+        assertThat(post("/reservations/" + one + "/close", Map.of("transaction", Long.toString(shared), "usePaid", "yes")).statusCode()).isEqualTo(302);
+        assertThat(nextAmount(one)).as("shared: usePaid is ignored").isEqualTo(120_000);
+
+        long two = yearly("Yearly two");
+        assertThat(post("/reservations/" + two + "/close", Map.of("transaction", Long.toString(shared), "usePaidShared", "yes")).statusCode()).isEqualTo(302);
+        assertThat(nextAmount(two)).isEqualTo(123_456);
+
+        long three = yearly("Yearly three");
+        post("/reservations/" + three + "/close", Map.of("transaction", Long.toString(alone)));
+        assertThat(nextAmount(three)).as("no box, no change").isEqualTo(120_000);
+
+        long four = yearly("Yearly four");
+        long other = payment(everyday, today().minusDays(3), -345_678, TransactionStatus.BOOKED, "REF-C");
+        post("/reservations/" + four + "/close", Map.of("transaction", Long.toString(other), "usePaid", "yes", "usePaidShared", ""));
+        assertThat(nextAmount(four)).isEqualTo(345_678);
+    }
+
+    private long yearly(String name) {
+        return reservations.create(name, Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), true, null).id();
+    }
+
+    private long nextAmount(long closedId) {
+        return reservations.open(Scope.PRIVATE).stream().filter(r -> Long.valueOf(closedId).equals(r.followsId())).findFirst().orElseThrow()
+                .amount().cents();
+    }
+
+    @Test
     void thePickerListsTheLikelyPaymentsFirstAndTheOwnerClosesAgainstOne() throws Exception {
         long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
         Account everyday = everyday();

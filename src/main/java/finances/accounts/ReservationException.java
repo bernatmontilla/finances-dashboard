@@ -9,6 +9,7 @@ public class ReservationException extends RuntimeException {
         INVALID_SCOPE,
         AMOUNT_NOT_POSITIVE,
         AMOUNT_TOO_LARGE,
+        PAID_TOO_LARGE,
         DUE_DATE_REQUIRED,
         DUE_DATE_INVALID,
         DUE_DATE_IN_PAST,

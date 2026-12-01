@@ -299,10 +299,10 @@ class FixedCostsPagesTest {
 
         assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + today()).contains("(today)");
         assertThat(get("/").body()).contains("Transactions delivered " + today()).contains("(today)");
-        // One short phrase (issue #110); the sentence and the date open on tap.
-        assertThat(get("/fixed-costs").body()).contains("<summary>Matched against transactions (today)</summary>")
+        // The label, then the age as a badge (issues #110, #304); the sentence, the long phrase and the date open on tap.
+        assertThat(get("/fixed-costs").body()).containsPattern("Matched against transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
                 .contains("only as current as the latest delivery");
-        assertThat(get("/").body()).contains("<summary>Matched against transactions (today)</summary>");
+        assertThat(get("/").body()).containsPattern("Matched against transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>");
     }
 
     @Test
@@ -316,8 +316,10 @@ class FixedCostsPagesTest {
         deliverEnergy(account, today().minusDays(30), -999, "REF-STALE");
         // The stale mark stays visible beside the phrase, not inside the details of the age (issue #110).
         String withDelivery = get("/fixed-costs").body();
-        int age = withDelivery.indexOf("<summary>Matched against transactions (today)</summary>");
-        assertThat(age).isPositive();
+        java.util.regex.Matcher badge = java.util.regex.Pattern.compile("Matched against transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
+                .matcher(withDelivery);
+        assertThat(badge.find()).isTrue();
+        int age = badge.start();
         assertThat(withDelivery.substring(age, withDelivery.indexOf("</details>", age))).doesNotContain("Stale");
         assertThat(withDelivery).contains("Stale").contains("not updated for 90 days");
         assertThat(get("/").body()).contains("not updated for 90 days");

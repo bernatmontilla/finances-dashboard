@@ -178,15 +178,31 @@ h3 { font-size: 1rem; margin: 1rem 0 0.25rem; color: var(--muted); }
 .amount.incoming { color: var(--in); }
 .transactions li { border-left: 3px solid transparent; padding-left: 0.5rem; }
 .transactions li.incoming { border-left-color: var(--in); }
-/* The age of a figure: one short phrase, the details open on tap or hover. */
+/* The age of a figure (issue #304): a small badge ("today", "3 d", "2 w"); the date and the notes open on tap and show on hover. The summary is
+   the 44 px tap target, the pill is drawn inside it. Explanations that reuse the class (monthly review) keep the plain look below. */
 details.age { display: inline-block; vertical-align: top; max-width: 100%; }
 details.age summary { cursor: pointer; display: inline-block; list-style: none; text-decoration: underline dotted; }
-/* An age the bank did not give (it is the fetch time): marked by a star next to the phrase, the note itself opens on tap or hover. */
-details.age.fetched summary::after { content: " * \25BE"; }
 details.age summary::-webkit-details-marker { display: none; }
 details.age[open] { display: block; }
 details.age[open] > span { display: block; margin-top: 0.125rem; font-size: 0.875rem; }
 details.age summary::after { content: " \25BE"; }
+details[data-badge] { vertical-align: middle; }
+details[data-badge] > summary, details.stale > summary, details.help > summary {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 2.75rem; min-width: 2.75rem; margin: -0.5rem 0; padding: 0 0.75rem; text-decoration: none; font-size: 0.8125rem; line-height: 1.2; white-space: nowrap;
+}
+details[data-badge] > summary::before, details.stale > summary::before, details.help > summary::before {
+  content: ""; position: absolute; inset: 0.5rem 0.125rem; border: 1px solid var(--line); border-radius: 999px; pointer-events: none;
+}
+details[data-badge] > summary:focus-visible, details.stale > summary:focus-visible, details.help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 999px; }
+details[data-badge] > summary::after { content: ""; }
+/* An age the bank did not give (it is the fetch time): marked by a star on the badge, the note itself opens on tap or hover. */
+details[data-badge].fetched > summary::after { content: "\00A0*"; }
+details[data-badge][open] { display: block; }
+details[data-badge][open] > span { display: block; padding: 0 0.125rem; }
+/* A label and its badge on one line; an opened badge takes the whole line. */
+.age-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.375rem; font-size: 0.875rem; }
+.age-line > details[open] { flex-basis: 100%; }
 
 label { display: block; font-weight: 600; margin-top: 0.75rem; }
 label.check { margin-top: 0.5rem; }
@@ -267,8 +283,10 @@ label.check input { width: auto; }
 .goal-mark { display: inline-block; border: 1px solid var(--over); border-radius: 0.25rem; padding: 0 0.375rem; color: var(--over); font-weight: 600; }
 
 /* A stale figure: a word and a sign (never colour alone); the reason opens on tap, with the keyboard or on hover. */
-details.stale { display: inline-block; vertical-align: top; max-width: 100%; }
-details.stale summary { display: inline-block; cursor: pointer; color: var(--over); border: 1px solid var(--over); border-radius: 0.25rem; padding: 0 0.375rem; font-weight: 600; }
+details.stale { display: inline-block; vertical-align: middle; max-width: 100%; }
+details.stale > summary { cursor: pointer; color: var(--over); font-weight: 600; }
+details.stale > summary::before { border-color: var(--over); background: var(--over-bg); z-index: -1; }
+details.stale > summary { z-index: 0; isolation: isolate; }
 details.stale[open] > span { display: block; margin-top: 0.25rem; }
 
 /* The accounts that need attention, as a comma separated run of links on the line at the top of the overview. */
@@ -290,7 +308,6 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .headline-negative { margin: 0; font-weight: 700; color: var(--over); }
 .headline-negative::before { content: "\26A0\FE0E "; }
 .headline-age { margin: 0 0 0.5rem; font-size: 0.875rem; }
-details.age.headline-age { display: block; }
 .headline-hidden { margin: 0 0 0.5rem; }
 .headline-stale .stale-parts { margin: 0.25rem 0 0; padding-left: 1.25rem; font-weight: 400; }
 #wealth-investments .wealth-age { margin-top: 0.5rem; }
@@ -479,3 +496,15 @@ ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; marg
 .line-chart path.put-in { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
 .line-chart .chart-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
 .line-chart figcaption { font-size: 0.875rem; margin-top: 0.25rem; }
+
+/* Folded text (issue #304): Details and the ? help share one look. The summary is a 44 px tap target. */
+details.details { margin: 0.5rem 0; }
+details.details > summary { cursor: pointer; display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; }
+details.details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.details > summary::marker { color: var(--accent); }
+details.help { display: inline-block; vertical-align: middle; max-width: 100%; }
+details.help > summary { cursor: pointer; list-style: none; color: var(--muted); font-weight: 700; }
+details.help > summary::-webkit-details-marker { display: none; }
+details.help > summary::before { border-radius: 50%; inset: 0.5rem; }
+details.help[open] { display: block; }
+details.help > p { margin: 0 0 0.5rem; font-size: 0.875rem; color: var(--muted); }

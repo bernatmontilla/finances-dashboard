@@ -25,7 +25,16 @@ final class PrivateExpensesViews {
     }
 
     /** When what is stored is as of: a day for the tooltip and one short phrase ({@code age.todayAt}, {@code age.yesterdayAt}, {@code age.days}). */
-    record AgeView(String date, String ageKey, Object ageArg) {
+    record AgeView(String date, String ageKey, long ageDays, Object ageArg) {
+
+        public ShortAge shortAge() {
+            return ShortAge.of(ageDays);
+        }
+
+        /** The list is as of the source's own moment: there is no note about where the age comes from. */
+        public boolean hasAgeNote() {
+            return false;
+        }
     }
 
     /** One fetch: how it was started and how it ended, with the counts of one that went well. */
@@ -132,9 +141,9 @@ final class PrivateExpensesViews {
         LocalDateTime moment = LocalDateTime.ofInstant(asOf, zone);
         long days = Math.max(0, ChronoUnit.DAYS.between(moment.toLocalDate(), today));
         if (days > 1) {
-            return new AgeView(moment.toLocalDate().toString(), "age.days", days);
+            return new AgeView(moment.toLocalDate().toString(), "age.days", days, days);
         }
-        return new AgeView(moment.toLocalDate().toString(), days == 0 ? "age.todayAt" : "age.yesterdayAt", BankViews.time(asOf, zone));
+        return new AgeView(moment.toLocalDate().toString(), days == 0 ? "age.todayAt" : "age.yesterdayAt", days, BankViews.time(asOf, zone));
     }
 
     private static FetchRow fetch(PrivateExpensesFetchRow row, ZoneId zone) {

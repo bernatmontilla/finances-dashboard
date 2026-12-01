@@ -134,7 +134,7 @@ class LayoutPagesTest {
     }
 
     @Test
-    void anAgeIsOnePhraseAndItsDateOpensOnTapOrHover() throws Exception {
+    void anAgeIsASmallBadgeAndItsDateAndLongPhraseOpenOnTapOrHover() throws Exception {
         post("/accounts", Map.of("name", "Phrase Account", "scope", "private", "kind", "current", "iban", "NL24XMPL0000000002"));
         Matcher id = Pattern.compile("href=\"/accounts/(\\d+)\">Phrase Account").matcher(get("/").body());
         assertThat(id.find()).isTrue();
@@ -142,10 +142,10 @@ class LayoutPagesTest {
         post("/accounts/" + id.group(1) + "/balances", Map.of("amount", "250.00", "date", today));
 
         String page = get("/").body();
-        Matcher age = Pattern.compile("<details class=\"age muted\" title=\"as of " + today + "\">\\s*<summary>\\(today\\)</summary>\\s*<span>as of " + today
-                + "</span>").matcher(page);
+        Pattern age = Pattern.compile("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of " + today + "\">\\s*<summary>today</summary>\\s*<span>\\(today\\)</span>\\s*<span>as of "
+                + today + "</span>");
 
-        assertThat(age.find()).as("the age as a summary with the date inside").isTrue();
+        assertThat(page).as("the age as a badge with the long phrase and the date inside").containsPattern(age);
     }
 
     // ----- the grouped menu (issue #303)

@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!-- Test scope only: renders the shared folding fragments (issue #304) the way a later page will call them. -->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div id="plain" th:replace="~{fragments :: fold(null, ~{::#body})}"></div>
+<div id="named" th:replace="~{fragments :: fold('transactions.delivered.label', ~{::#body})}"></div>
+<div id="helped" th:replace="~{fragments :: help('details.label', 'age.today')}"></div>
+<th:block th:remove="all"><p id="body">Folded body text</p></th:block>
+</body>
+</html>

@@ -304,7 +304,7 @@ class BudgetPagesTest {
 
         spend(1000, "Groceries");
         String withDelivery = get("/budgets").body();
-        assertThat(withDelivery).contains("<summary>Read from transactions (today)</summary>").contains("only as current as the latest delivery")
+        assertThat(withDelivery).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").contains("only as current as the latest delivery")
                 .contains("Stale");
 
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "10.00"));
@@ -314,7 +314,7 @@ class BudgetPagesTest {
     @Test
     void aFreshAccountIsNotMarkedStale() throws Exception {
         spend(1000, "Groceries");
-        assertThat(get("/budgets").body()).contains("<summary>Read from transactions (today)</summary>").doesNotContain("Stale");
+        assertThat(get("/budgets").body()).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").doesNotContain("Stale");
     }
 
     @Test

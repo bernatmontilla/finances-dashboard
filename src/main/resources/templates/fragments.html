@@ -144,15 +144,39 @@
       <strong th:if="${!debt}" class="amount" th:text="${view.amount}"></strong>
       <strong th:if="${debt}" class="amount owed" th:text="#{balance.owed(${view.amount})}"></strong>
       <span th:if="${view.hasTypeNote()}" class="muted" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
-      <!-- The age as one short phrase; the date and where the age comes from open on tap or hover. -->
-      <details class="age muted" th:classappend="${view.hasAgeNote()} ? 'fetched'"
-               th:title="${view.hasAgeNote()} ? #{balance.asOf(${view.date})} + ', ' + #{${view.noteKey}(${view.noteArg})} : #{balance.asOf(${view.date})}">
-        <summary th:text="#{${view.ageKey}(${view.ageArg})}"></summary>
-        <span th:text="#{balance.asOf(${view.date})}"></span>
-        <span th:if="${view.hasAgeNote()}" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
-      </details>
+      <th:block th:replace="~{fragments :: ageBadge(${view}, 'balance.asOf', null, null)}"></th:block>
     </span>
   </span>
+
+  <!--
+    The age of a figure as a small badge (issue #304, hard rule 9): "today", "3 d", "2 w". The date, the long phrase ("3 days ago", "today 07:10"),
+    an optional sentence saying what the age is of and the note about where it comes from (the bank gave none) open on tap and show on hover.
+    `view` is a BalanceView, a DeliveryView or an AgeView; `dateKey` takes the date; `explainKey` and `extraClass` may be null. A stale figure
+    has its own red badge beside this one (fragment `stale`), so a stale figure shows both its age and the word.
+  -->
+  <details th:fragment="ageBadge(view, dateKey, explainKey, extraClass)" data-badge="age"
+           th:class="'age muted' + (${extraClass} != null ? ' ' + ${extraClass} : '') + (${view.hasAgeNote()} ? ' fetched' : '')"
+           th:title="${view.hasAgeNote()} ? #{${dateKey}(${view.date})} + ', ' + #{${view.noteKey}(${view.noteArg})} : #{${dateKey}(${view.date})}">
+    <summary th:text="#{${view.shortAge().key}(${view.shortAge().arg})}"></summary>
+    <span th:text="#{${view.ageKey}(${view.ageArg})}"></span>
+    <span th:if="${explainKey != null}" th:text="#{${explainKey}}"></span>
+    <span th:text="#{${dateKey}(${view.date})}"></span>
+    <span th:if="${view.hasAgeNote()}" th:text="#{${view.noteKey}(${view.noteArg})}"></span>
+  </details>
+
+  <!--
+    Folded text (issue #304): the number first and the rest one tap away. `fold(labelKey, body)`: a summary (the key, "Details" when null) and a
+    fragment expression as the body, for example `~{::#my-id}` (never name a fragment like an element: `details` would select every `<details>`); `help(nameKey, textKey)`: a "?" that explains the thing named by `nameKey` with `textKey`.
+  -->
+  <details th:fragment="fold(labelKey, body)" class="details">
+    <summary th:text="${labelKey != null} ? #{${labelKey}} : #{details.label}"></summary>
+    <div th:replace="${body}"></div>
+  </details>
+
+  <details th:fragment="help(nameKey, textKey)" class="help">
+    <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{${nameKey}})}"></span></summary>
+    <p th:text="#{${textKey}}"></p>
+  </details>
 
   <!-- A stale figure is marked by a word and a sign, never by colour alone; the reason opens on tap or hover. -->
   <details th:fragment="stale(view)" th:if="${view != null}" class="stale"
@@ -177,10 +201,10 @@
         <span th:unless="${linked}" th:text="${headline.amount}"></span>
       </p>
       <p th:if="${headline.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
-      <details class="age muted headline-age" th:title="#{balance.asOf(${headline.oldest.date})}">
-        <summary><span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
-        <span th:text="#{balance.asOf(${headline.oldest.date})}"></span>
-      </details>
+      <div class="age-line muted">
+        <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span>
+        <th:block th:replace="~{fragments :: ageBadge(${headline.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
+      </div>
       <details th:if="${headline.hasStale()}" class="stale headline-stale">
         <summary th:text="#{stale.mark}"></summary>
         <div>
@@ -209,18 +233,16 @@
   <!-- When transactions were last delivered (issue #110): a short phrase that names what it dates; the date opens on tap or hover. -->
   <span th:fragment="delivered(view)" class="muted delivered">
     <span th:if="${view == null}" th:text="#{transactions.neverDelivered}"></span>
-    <details th:if="${view != null}" class="age muted" th:title="#{transactions.delivered(${view.date})}">
-      <summary th:text="#{transactions.delivered.short(#{${view.ageKey}(${view.ageDays})})}"></summary>
-      <span th:text="#{transactions.delivered(${view.date})}"></span>
-    </details>
+    <th:block th:if="${view != null}">
+      <span th:text="#{transactions.delivered.label}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${view}, 'transactions.delivered', null, null)}"></th:block>
+    </th:block>
   </span>
 
   <!-- How old the list of the private-expenses source is (issue #117, hard rule 9): one short phrase, the day on tap or hover. -->
   <span th:fragment="sourceAge(age)" class="muted source-age">
-    <details class="age muted" th:title="#{balance.asOf(${age.date})}">
-      <summary th:text="#{privateexpenses.asOf(#{${age.ageKey}(${age.ageArg})})}"></summary>
-      <span th:text="#{balance.asOf(${age.date})}"></span>
-    </details>
+    <span th:text="#{privateexpenses.asOf.label}"></span>
+    <th:block th:replace="~{fragments :: ageBadge(${age}, 'balance.asOf', null, null)}"></th:block>
   </span>
 
   <!--
@@ -232,11 +254,10 @@
       <span th:text="#{fixedcosts.basis}"></span>
       <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
     </th:block>
-    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
-      <summary th:text="#{fixedcosts.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
-      <span th:text="#{fixedcosts.basis}"></span>
-      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
-    </details>
+    <th:block th:if="${basis.delivery != null}">
+      <span th:text="#{fixedcosts.basis.label}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${basis.delivery}, 'transactions.delivered', 'fixedcosts.basis', null)}"></th:block>
+    </th:block>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
   </div>
 
@@ -249,11 +270,10 @@
       <span th:text="#{income.basis}"></span>
       <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
     </th:block>
-    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
-      <summary th:text="#{income.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
-      <span th:text="#{income.basis}"></span>
-      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
-    </details>
+    <th:block th:if="${basis.delivery != null}">
+      <span th:text="#{income.basis.label}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${basis.delivery}, 'transactions.delivered', 'income.basis', null)}"></th:block>
+    </th:block>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
   </div>
 
@@ -266,11 +286,10 @@
       <span th:text="#{budgets.basis}"></span>
       <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
     </th:block>
-    <details th:if="${basis.delivery != null}" class="age muted" th:title="#{transactions.delivered(${basis.delivery.date})}">
-      <summary th:text="#{budgets.basis.short(#{${basis.delivery.ageKey}(${basis.delivery.ageDays})})}"></summary>
-      <span th:text="#{budgets.basis}"></span>
-      <span th:text="#{transactions.delivered(${basis.delivery.date})}"></span>
-    </details>
+    <th:block th:if="${basis.delivery != null}">
+      <span th:text="#{budgets.basis.label}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${basis.delivery}, 'transactions.delivered', 'budgets.basis', null)}"></th:block>
+    </th:block>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
   </div>
 
@@ -279,11 +298,10 @@
     why, and the age of the transactions its spending and dates rest on, with their own stale mark.
   -->
   <div th:fragment="forecastAge(headline, basis)" class="muted forecast-age">
-    <details th:if="${headline.shown()}" class="age muted headline-age" th:title="#{balance.asOf(${headline.oldest.date})}">
-      <summary><span th:text="#{forecast.age.label}"></span> <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span> <span th:text="#{${headline.oldest.ageKey}(${headline.oldest.ageArg})}"></span></summary>
-      <span th:text="#{forecast.age.balances}"></span>
-      <span th:text="#{balance.asOf(${headline.oldest.date})}"></span>
-    </details>
+    <div th:if="${headline.shown()}" class="age-line">
+      <span th:text="#{forecast.age.label}"></span> <span th:if="${headline.severalParts}" th:text="#{headline.oldest}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${headline.oldest}, 'balance.asOf', 'forecast.age.balances', 'headline-age')}"></th:block>
+    </div>
     <details th:if="${headline.shown() and headline.hasStale()}" class="stale headline-stale">
       <summary th:text="#{stale.mark}"></summary>
       <div>
@@ -316,11 +334,10 @@
     spending rests on with its own stale mark. Used by the page and by the line on the overview and the wealth page.
   -->
   <div th:fragment="runwayAge(page)" class="muted runway-age">
-    <details th:if="${page.hasOldest()}" class="age muted" th:title="#{balance.asOf(${page.oldest.date})}">
-      <summary><span th:text="#{runway.age.label}"></span> <span th:text="#{${page.oldest.ageKey}(${page.oldest.ageArg})}"></span></summary>
-      <span th:text="#{runway.age.balances}"></span>
-      <span th:text="#{balance.asOf(${page.oldest.date})}"></span>
-    </details>
+    <div th:if="${page.hasOldest()}" class="age-line">
+      <span th:text="#{runway.age.label}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${page.oldest}, 'balance.asOf', 'runway.age.balances', null)}"></th:block>
+    </div>
     <details th:if="${page.hasStale()}" class="stale runway-stale">
       <summary th:text="#{stale.mark}"></summary>
       <div>

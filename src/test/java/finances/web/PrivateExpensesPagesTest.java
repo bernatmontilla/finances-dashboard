@@ -155,7 +155,7 @@ class PrivateExpensesPagesTest {
         String settings = press("test");
 
         assertThat(settings).contains("The source answered and the list was applied.").contains("fetched")
-                .contains("3 added, 0 updated, 0 marked removed, 0 restored").containsPattern("The list is as of \\((today|yesterday) \\d\\d:\\d\\d\\)")
+                .contains("3 added, 0 updated, 0 marked removed, 0 restored").containsPattern("The list is as of</span>\\s*<details[^>]*>\\s*<summary>(today|yesterday)</summary>\\s*<span>\\((today|yesterday) \\d\\d:\\d\\d\\)</span>")
                 .doesNotContain("Stale");
         assertNoSecretsIn(settings);
         assertThat(SOURCE.requests().getFirst().header("Authorization")).isEqualTo("Bearer " + TOKEN);

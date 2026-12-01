@@ -20,6 +20,8 @@ public class AccountException extends RuntimeException {
         ARCHIVED,
         DEBT_NEGATIVE,
         KIND_CHANGE_HAS_BALANCES,
+        /** An investment account with deposits or withdrawals entered (issue #124) cannot become another kind: the amount put in would stop counting. */
+        KIND_CHANGE_HAS_PUT_IN,
         ALREADY_BANK,
         /** The account of the private-expenses source: read-only, nothing about it is changed by hand. */
         BOOKKEEPING

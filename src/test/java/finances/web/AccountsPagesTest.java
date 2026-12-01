@@ -295,6 +295,145 @@ class AccountsPagesTest {
         assertThat(response.body()).contains("Page not found").contains("Back to the overview").doesNotContain("\"timestamp\"");
     }
 
+    private long investmentWithValues() throws Exception {
+        long fund = createAccount("Chart Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/balances", Map.of("amount", "1.100,00", "date", days(60)));
+        post("/accounts/" + fund + "/balances", Map.of("amount", "900,00", "date", days(5)));
+        return fund;
+    }
+
+    @Test
+    void anInvestmentAccountShowsThePutInTheGainOrLossAndTwoLinesOnItsChart() throws Exception {
+        long fund = investmentWithValues();
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "1.000,00", "direction", "deposit", "date", days(90))).statusCode())
+                .isEqualTo(302);
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "200,00", "direction", "withdrawal", "date", days(80))).statusCode())
+                .isEqualTo(302);
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "50,00", "direction", "deposit", "date", days(2))).statusCode())
+                .isEqualTo(302);
+
+        String page = get("/accounts/" + fund).body();
+
+        assertThat(page).contains("Put in: €850.00").contains("Put in up to " + days(5) + ": €800.00");
+        assertThat(page).doesNotContain("??").contains(">Deposit</option>").contains(">Withdrawal</option>");
+        assertThat(page).contains("Gain or loss at " + days(5) + ": €100.00");
+        assertThat(page).contains("Simple return: 12.5%").contains("not per year");
+        assertThat(page).contains("Since " + days(5) + ": €50.00 put in");
+        assertThat(page).contains("Deposit").contains("Withdrawal").contains("class=\"put-in\"").contains("Dashed line: amount put in.");
+        assertThat(page).doesNotContain("style=\"");
+    }
+
+    @Test
+    void aValueWithNoDepositsEnteredYetShowsNoGainNotTheWholeValue() throws Exception {
+        long fund = createAccount("Upgraded Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/balances", Map.of("amount", "5.000,00", "date", days(3)));
+
+        String page = get("/accounts/" + fund).body();
+
+        assertThat(page).contains("Nothing put in entered yet.").contains("No gain or loss yet")
+                .doesNotContain("Gain or loss at").doesNotContain("Simple return");
+
+        post("/accounts/" + fund + "/flows", Map.of("amount", "100,00", "direction", "deposit", "date", days(1)));
+        assertThat(get("/accounts/" + fund).body()).contains("No gain or loss yet").doesNotContain("Gain or loss at");
+    }
+
+    @Test
+    void aLossShowsAsNegativeAndAnOldValueIsMarkedStale() throws Exception {
+        long fund = createAccount("Loss Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/flows", Map.of("amount", "1000,00", "direction", "deposit", "date", days(300)));
+        post("/accounts/" + fund + "/balances", Map.of("amount", "900,00", "date", days(200)));
+
+        String page = get("/accounts/" + fund).body();
+
+        assertThat(page).contains("Gain or loss at " + days(200) + ": -€100.00").contains("Simple return: -10.0%");
+        assertThat(page).contains("class=\"stale\"");
+    }
+
+    @Test
+    void withoutAValueThePageSaysThereIsNoGainAndShowsNoZero() throws Exception {
+        long fund = createAccount("Valueless Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/flows", Map.of("amount", "100,00", "direction", "deposit", "date", days(3)));
+
+        String page = get("/accounts/" + fund).body();
+
+        assertThat(page).contains("Put in: €100.00").contains("there is no gain or loss until a value is entered")
+                .doesNotContain("Gain or loss at").doesNotContain("Simple return");
+    }
+
+    @Test
+    void aRefusedFlowIsShownAgainWithItsReason() throws Exception {
+        long fund = createAccount("Refusing Fund " + System.nanoTime(), "private", "investment", "");
+        long savings = createAccount("Not A Fund " + System.nanoTime(), "private", "savings", "");
+
+        HttpResponse<String> zero = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1)));
+        assertThat(zero.statusCode()).isEqualTo(400);
+        assertThat(zero.body()).contains("The amount cannot be zero.").doesNotContain("??");
+        assertThat(zero.body().indexOf("The amount cannot be zero.")).as("the reason sits in the deposit form").isGreaterThan(zero.body().indexOf("Deposits and withdrawals"));
+        HttpResponse<String> signed = post("/accounts/" + fund + "/flows", Map.of("amount", "-5", "direction", "deposit", "date", days(1)));
+        assertThat(signed.statusCode()).isEqualTo(400);
+        assertThat(signed.body()).contains("without a sign");
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "5", "direction", "deposit", "date", LocalDate.now().plusDays(1).toString()))
+                .statusCode()).isEqualTo(400);
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "5", "direction", "sideways", "date", days(1))).statusCode())
+                .isEqualTo(400);
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "abc", "direction", "deposit", "date", days(1))).statusCode())
+                .isEqualTo(400);
+        assertThat(post("/accounts/" + savings + "/flows", Map.of("amount", "5", "direction", "deposit", "date", days(1))).statusCode())
+                .isEqualTo(400);
+        assertThat(get("/accounts/" + savings).body()).doesNotContain("Deposits and withdrawals");
+
+        post("/accounts/" + fund + "/archive", Map.of());
+        assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "5", "direction", "deposit", "date", days(1))).statusCode())
+                .isEqualTo(400);
+    }
+
+    @Test
+    void aFlowIsCorrectedAndRemovedOnItsOwnPageAndAnotherAccountsFlowIsNotFound() throws Exception {
+        long fund = createAccount("Editing Fund " + System.nanoTime(), "private", "investment", "");
+        long other = createAccount("Other Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/flows", Map.of("amount", "100,00", "direction", "deposit", "date", days(10)));
+        String page = get("/accounts/" + fund).body();
+        Matcher flow = Pattern.compile("/accounts/" + fund + "/flows/(\\d+)/edit").matcher(page);
+        assertThat(flow.find()).isTrue();
+        String flowId = flow.group(1);
+
+        assertThat(get("/accounts/" + fund + "/flows/" + flowId + "/edit").body()).contains("Correct a deposit or withdrawal").contains("100.00")
+                .doesNotContain("??").contains(">Withdrawal</option>");
+        assertThat(get("/accounts/" + other + "/flows/" + flowId + "/edit").statusCode()).isEqualTo(404);
+        assertThat(post("/accounts/" + other + "/flows/" + flowId + "/remove", Map.of()).statusCode()).isEqualTo(404);
+        assertThat(post("/accounts/" + other + "/flows/" + flowId, Map.of("amount", "1", "direction", "deposit", "date", days(1))).statusCode())
+                .isEqualTo(404);
+
+        assertThat(post("/accounts/" + fund + "/flows/" + flowId, Map.of("amount", "40,00", "direction", "withdrawal", "date", days(9))).statusCode())
+                .isEqualTo(302);
+        assertThat(get("/accounts/" + fund).body()).contains("Put in: -€40.00");
+        assertThat(post("/accounts/" + fund + "/flows/" + flowId, Map.of("amount", "0", "direction", "deposit", "date", days(9))).statusCode())
+                .isEqualTo(400);
+
+        assertThat(post("/accounts/" + fund + "/flows/" + flowId + "/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/accounts/" + fund).body()).contains("No deposits or withdrawals entered yet.");
+    }
+
+    @Test
+    void anInvestmentAccountWithFlowsCannotChangeItsKind() throws Exception {
+        long fund = createAccount("Fixed Kind Fund " + System.nanoTime(), "private", "investment", "");
+        post("/accounts/" + fund + "/flows", Map.of("amount", "100,00", "direction", "deposit", "date", days(10)));
+
+        HttpResponse<String> response = post("/accounts/" + fund, Map.of("name", "Fixed Kind Fund", "scope", "private", "kind", "savings", "iban", ""));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("deposits or withdrawals entered");
+    }
+
+    @Test
+    void anAccountThatIsNotAnInvestmentHasNoSecondLine() throws Exception {
+        long saving = createAccount("Plain Savings " + System.nanoTime(), "private", "savings", "");
+        post("/accounts/" + saving + "/balances", Map.of("amount", "1.000,00", "date", days(20)));
+        post("/accounts/" + saving + "/balances", Map.of("amount", "1.100,00", "date", days(5)));
+
+        assertThat(get("/accounts/" + saving).body()).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("amount put in");
+    }
+
     @Test
     void everyReasonTheDomainCanRefuseWithHasAMessage() throws IOException {
         Properties messages = new Properties();
@@ -306,6 +445,9 @@ class AccountsPagesTest {
         }
         for (AmountFormatException.Reason reason : AmountFormatException.Reason.values()) {
             assertThat(messages).containsKey(AccountsController.errorKey(new AmountFormatException(reason)));
+        }
+        for (finances.accounts.InvestmentException.Reason reason : finances.accounts.InvestmentException.Reason.values()) {
+            assertThat(messages).containsKey(AccountsController.errorKey(new finances.accounts.InvestmentException(reason)));
         }
     }
 

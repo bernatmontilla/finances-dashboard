@@ -836,6 +836,53 @@ class BackupServiceTest {
         assertThat(restored.count("transfer_rejection")).isEqualTo(1);
     }
 
+    /**
+     * A backup made before the amount put in (database version 26, issue #124) still restores, is migrated to the newest version, keeps
+     * its rows and gets an empty {@code investment_flow} table; a flow entered afterwards is accepted.
+     */
+    @Test
+    void aBackupAtDatabaseVersion26RestoresAndGetsAnEmptyInvestmentFlowTable() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures old = BackupFixtures.openOlder(folder, "26");
+        old.fill();
+        Path file = backup(folder, temp.resolve("v26.zip"));
+        BackupFixtures.wipe(folder);
+
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("26");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("investment_flow")).as("an old backup holds no deposits or withdrawals").isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+        restored.jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, entered_at) values (1, '2026-06-01', 10000, '2026-06-01T10:00:00Z')")
+                .update();
+        assertThat(restored.count("investment_flow")).isEqualTo(1);
+    }
+
+    @Test
+    void depositsAndWithdrawalsSurviveABackupAndRestoreOfTheSameData() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures original = BackupFixtures.open(folder).fill();
+        original.jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, entered_at) values (1, '2026-05-01', 100000, '2026-05-02T10:00:00Z')")
+                .update();
+        original.jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, entered_at) values (1, '2026-06-01', -20000, '2026-06-02T10:00:00Z')")
+                .update();
+        Path file = backup(folder, temp.resolve("flows.zip"));
+
+        BackupFixtures.wipe(folder);
+        BackupService service = service(folder);
+        RestorePlan plan = service.stage(file);
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select flow_date || ':' || amount_cents from investment_flow order by id").query(String.class).list())
+                .containsExactly("2026-05-01:100000", "2026-06-01:-20000");
+    }
+
     @Test
     void budgetsSurviveABackupAndRestoreOfTheSameData() throws Exception {
         Path folder = folder("data");

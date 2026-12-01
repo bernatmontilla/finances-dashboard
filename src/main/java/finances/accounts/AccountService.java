@@ -130,6 +130,10 @@ public class AccountService {
         if ((kind == Kind.DEBT) != (current.kind() == Kind.DEBT) && hasBalance(id)) {
             throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_BALANCES);
         }
+        // The amount put in (issue #124) only means something on an investment account: its entries would silently stop counting.
+        if (current.kind() == Kind.INVESTMENT && kind != Kind.INVESTMENT && hasFlows(id)) {
+            throw new AccountException(AccountException.Reason.KIND_CHANGE_HAS_PUT_IN);
+        }
         try {
             jdbc.sql("update account set name = ?, scope = ?, kind = ?, iban = ? where id = ?")
                     .params(cleanName, scope.code(), kind.code(), cleanIban, id)
@@ -502,6 +506,13 @@ public class AccountService {
 
     private boolean hasBalance(long accountId) {
         return jdbc.sql("select count(*) from balance where account_id = ?")
+                .param(accountId)
+                .query(Integer.class)
+                .single() > 0;
+    }
+
+    private boolean hasFlows(long accountId) {
+        return jdbc.sql("select count(*) from investment_flow where account_id = ?")
                 .param(accountId)
                 .query(Integer.class)
                 .single() > 0;

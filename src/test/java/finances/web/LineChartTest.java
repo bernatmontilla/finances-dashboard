@@ -108,4 +108,32 @@ class LineChartTest {
     void nothingToDrawGivesNoChart() {
         assertThat(LineChart.of(List.of(), false)).isEmpty();
     }
+
+    @Test
+    void aSecondLineIsDrawnOnTheSameScaleAndItsExtremesCountForTheScale() {
+        List<DayValue> values = List.of(new DayValue(START.plusDays(10), 10_000), new DayValue(START.plusDays(20), 20_000));
+        var valueSegments = BalanceSeries.of(values, START.plusDays(30), 14);
+        var putIn = finances.money.PutInSeries.of(List.of(new finances.money.InvestmentResult.Flow(START, 40_000)), START.plusDays(30)).stream()
+                .toList();
+
+        LineChart chart = LineChart.of(valueSegments, putIn, false).orElseThrow();
+
+        assertThat(chart.hasPutIn()).isTrue();
+        assertThat(chart.putInPaths()).hasSize(1);
+        assertThat(chart.first()).isEqualTo("2025-01-01"); // the put-in line starts before the first value
+        assertThat(chart.width()).isEqualTo(30);
+        assertThat(chart.highest()).isEqualTo("€400.00");
+        assertThat(chart.lowest()).isEqualTo("€100.00");
+        assertThat(chart.putInPaths().get(0)).isEqualTo("M0 0H30"); // the highest figure is at the top
+        assertThat(chart.paths().get(0)).startsWith("M10 100");
+    }
+
+    @Test
+    void withoutASecondLineTheChartIsTheOneItWas() {
+        List<DayValue> values = List.of(new DayValue(START, 10_000), new DayValue(START.plusDays(10), 20_000));
+        var segments = BalanceSeries.of(values, START.plusDays(15), 14);
+
+        assertThat(LineChart.of(segments, false).orElseThrow()).isEqualTo(LineChart.of(segments, List.of(), false).orElseThrow());
+        assertThat(LineChart.of(segments, false).orElseThrow().hasPutIn()).isFalse();
+    }
 }

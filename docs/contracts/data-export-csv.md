@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -444,3 +444,21 @@ transaction.
 |---|---|
 | `transaction_id` | the transaction, in `transactions.csv` |
 | `set_at` | when the owner left it (UTC) |
+
+## investment_flows.csv
+
+What the owner put into an investment account and took out of it (issue #124), one row per entry,
+as entered. The amount is signed: positive for a deposit, negative for a withdrawal. The amount put
+in of an account is the sum of its rows. Ordered by `id`.
+
+| Column | Content |
+|---|---|
+| `id` | the entry's number |
+| `account_id` | the account, in `accounts.csv` |
+| `account` | the account's name |
+| `flow_date` | the day the money moved |
+| `direction` | `deposit` or `withdrawal` |
+| `amount` | decimal euros, negative for a withdrawal |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `entered_at` | when it was typed in (UTC) |

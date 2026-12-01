@@ -190,6 +190,7 @@ ul.attention li:not(:last-child)::after { content: ","; }
 details.age.headline-age { display: block; }
 .headline-hidden { margin: 0 0 0.5rem; }
 .headline-stale .stale-parts { margin: 0.25rem 0 0; padding-left: 1.25rem; font-weight: 400; }
+#wealth-investments .wealth-age { margin-top: 0.5rem; }
 .headline-stale > div { margin-top: 0.25rem; font-size: 0.875rem; }
 .headline-stale > div > p { margin: 0; }
 @media (max-width: 30rem) {

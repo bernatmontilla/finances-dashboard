@@ -41,3 +41,11 @@ three paths. Their rule columns may be out of date underneath the choice; that i
 - #113's side effect (a repaired row that already showed a category by rule was not looked at again) is replaced by this.
 - Not done (filed as separate issues): a change of an account's scope, a report of changed categories in the messages, refreshing rule columns
   under a hand choice.
+
+## Known limit
+
+`categoriseNew()` reads a batch outside its write transaction and writes `rules_checked = 1` bound only to `rules_checked = 0`. A delivery that changes a
+field in the gap between that read and write finds the row already at 0, so its reset does nothing, and the pass then writes the result of the old values.
+The window is small and only derived columns are affected; fixing it means binding the `categoriseNew` write to the values it read, a change in
+`CategoryService` that this issue left alone: #273.
+The delivery's log line is written inside the delivery's transaction, so if later work of the same delivery rolls it back, the count was too high (only a count).

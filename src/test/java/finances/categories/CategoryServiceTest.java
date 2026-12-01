@@ -1970,4 +1970,110 @@ class CategoryServiceTest {
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
         assertThat(everything).doesNotContain("SecretShop", "secretwords", "NL80SHOP", "Groceries", "987", "G1");
     }
+
+    // ----- the write of categoriseNew is bound to the values it read (issue #273, docs/decisions/273-bind-categorise-write.md)
+
+    /** Runs one {@code categoriseNew()} pass; {@code delivery} runs just before its write transaction begins, as a delivery that changes the row would. */
+    private int passWithDeliveryInBetween(String update, Object... params) {
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = () -> jdbc.sql(update).params(params).update();
+        return categories.categoriseNew();
+    }
+
+    private String ruleColumns(String reference) {
+        return jdbc.sql("select rules_checked || '|' || coalesce(rule_category_id, '-') || '|' || coalesce(rule_id, '-') from transactions where id = ?")
+                .param(txId(reference)).query(String.class).single();
+    }
+
+    @Test
+    void aChangedCounterpartyInTheGapStopsTheWriteAndTheNextPassGivesTheCurrentRulesResult() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        long energyRule = categories.addRule(byCounterparty("example energy", energy)).id();
+
+        int written = passWithDeliveryInBetween("update transactions set clean_counterparty = 'Example Energy', counterparty_name = 'Example Energy'");
+
+        assertThat(written).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("Energy|RULE");
+        assertThat(categories.assignment(txId("G1")).ruleId()).isEqualTo(energyRule);
+    }
+
+    @Test
+    void aChangedDescriptionInTheGapStopsTheWrite() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(new CategoryService.RuleInput(null, null, "weekly", null, null, null, groceries));
+        categories.addRule(new CategoryService.RuleInput(null, null, "monthly", null, null, null, energy));
+
+        int written = passWithDeliveryInBetween("update transactions set clean_description = 'Monthly bill', description = 'Monthly bill'");
+
+        assertThat(written).isZero();
+        assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("Energy|RULE");
+    }
+
+    @Test
+    void aChangedIbanInTheGapStopsTheWriteAndSoDoesAnIbanThatBecomesNull() {
+        deliver(everyday, bookedFrom(ENERGY_IBAN, -1234, "Shop", "one", "I1"));
+        categories.addRule(new CategoryService.RuleInput(null, ENERGY_IBAN, null, null, null, null, energy));
+        categories.addRule(new CategoryService.RuleInput(null, OTHER_IBAN, null, null, null, null, groceries));
+
+        assertThat(passWithDeliveryInBetween("update transactions set clean_counterparty_iban = ?, counterparty_iban = ?", OTHER_IBAN, OTHER_IBAN)).isZero();
+        assertThat(ruleColumns("I1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("I1")).isEqualTo("Groceries|RULE");
+
+        jdbc.sql("update transactions set rules_checked = 0").update();
+        assertThat(passWithDeliveryInBetween("update transactions set clean_counterparty_iban = null, counterparty_iban = null")).isZero();
+        assertThat(ruleColumns("I1")).startsWith("0|");
+    }
+
+    @Test
+    void aChangedDirectionInTheGapStopsTheWrite() {
+        deliver(everyday, bookedFrom(null, -10000, "Example Client BV", "Invoice 12", "D1"));
+        categories.addRule(new CategoryService.RuleInput("example client", null, null, null, null, TransactionFilter.Direction.IN, income));
+
+        int written = passWithDeliveryInBetween("update transactions set amount_cents = 10000");
+
+        assertThat(written).isZero();
+        assertThat(ruleColumns("D1")).isEqualTo("0|-|-");
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(shown("D1")).isEqualTo("Income|RULE");
+    }
+
+    @Test
+    void aChangeOfAFieldTheRulesDoNotReadInTheGapDoesNotStopTheWrite() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "G1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+
+        int written = passWithDeliveryInBetween("update transactions set amount_cents = -1200, booking_date = '2026-10-11'");
+
+        assertThat(written).isEqualTo(1);
+        assertThat(shown("G1")).isEqualTo("Groceries|RULE");
+        assertThat(ruleColumns("G1")).startsWith("1|");
+    }
+
+    @Test
+    void aRowWithNullFieldsAndAZeroAmountThatDoesNotChangeIsStillWritten() {
+        deliver(everyday, bookedFrom(null, 0, null, null, "Z1"));
+        jdbc.sql("update transactions set clean_counterparty = null, clean_description = null where reference = 'Z1'").update();
+        categories.addRule(byCounterparty("corner grocery", groceries));
+
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(ruleColumns("Z1")).isEqualTo("1|-|-");
+    }
+
+    @Test
+    void aRowMarkedNoCategoryIsStillMarkedCheckedWithEmptyRuleColumns() {
+        deliver(everyday, bookedFrom(null, -1234, "Corner Grocery", "Weekly shop", "N1"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.categoriseNew();
+        categories.setNone(txId("N1"));
+        jdbc.sql("update transactions set rules_checked = 0").update();
+
+        assertThat(categories.categoriseNew()).isEqualTo(1);
+        assertThat(ruleColumns("N1")).isEqualTo("1|-|-");
+    }
 }

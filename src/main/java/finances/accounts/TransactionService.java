@@ -520,10 +520,10 @@ public class TransactionService {
               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)""";
 
     /** What the category rules read as the counterparty of a row ({@code CategoryService.ROW_SELECT}), on the alias {@code t}. */
-    static final String SHOWN_NOW = "(case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end)";
+    public static final String SHOWN_NOW = "(case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end)";
 
     /** The direction the category rules read: below zero, zero, above zero; on the alias {@code t}. */
-    static final String DIRECTION_NOW = "(case when t.amount_cents < 0 then -1 when t.amount_cents > 0 then 1 else 0 end)";
+    public static final String DIRECTION_NOW = "(case when t.amount_cents < 0 then -1 when t.amount_cents > 0 then 1 else 0 end)";
 
     /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */
     public TransactionPage reviewInbox(int page) {

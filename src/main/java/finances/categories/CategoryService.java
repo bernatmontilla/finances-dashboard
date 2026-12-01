@@ -45,7 +45,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@code CleaningService} sets {@code rules_checked = 0} on a row that has no category chosen by hand, no "no category" mark and no split, so that
  * {@link #categoriseNew} looks at it again; it never writes a category, a rule id or anything the owner entered. A rule changes the transactions it set only through {@link #apply}, after {@link #preview}; new
  * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
- * in its own short one, so a small machine never holds a long writer. Methods that write rules or run a pass share one lock, so a pass sees
+ * in its own short one, so a small machine never holds a long writer; the write of {@link #categoriseNew} is bound to the values it read, so a row a
+ * delivery changed in between stays unchecked (issue #273). Methods that write rules or run a pass share one lock, so a pass sees
  * one set of rules. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).
  */
 @Service
@@ -1089,6 +1090,28 @@ public class CategoryService {
             from transactions t join account a on a.id = t.account_id
             """;
 
+    /**
+     * Marks one row as looked at and gives it the result of the rules (issue #273): bound to the id, to {@code rules_checked = 0} and to the four
+     * values the rules read, as the batch read them (compared with {@code is}, so null equals null). A delivery that changed one of them in
+     * between has found the row at 0, so its reset did nothing; this write then touches nothing and the row stays at 0 for the next pass.
+     * A row the owner marked "no category" (issue #144) is only marked as looked at, with empty rule columns.
+     */
+    private static final String WRITE_CHECKED = """
+            update transactions as t set
+                rule_category_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
+                                        then null else ? end,
+                rule_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
+                               then null else ? end,
+                rules_checked = 1
+            where t.id = ? and t.rules_checked = 0
+              and """ + TransactionService.SHOWN_NOW + """
+             is ?
+              and coalesce(t.clean_description, t.description) is ?
+              and coalesce(t.clean_counterparty_iban, t.counterparty_iban) is ?
+              and """ + TransactionService.DIRECTION_NOW + """
+             = ?
+            """;
+
     private static Row row(ResultSet rs, int n) throws SQLException {
         long categoryId = rs.getLong("rule_category_id");
         Long ruleCategory = rs.wasNull() ? null : categoryId;
@@ -1102,7 +1125,8 @@ public class CategoryService {
     /**
      * Looks at every transaction the rules have not looked at yet (and that has its clean fields), in id order, in batches, each batch
      * written in its own short transaction whose first statement is a write. Rows with a hand choice are marked too: the hand choice wins
-     * when the category is shown. Safe to run again and again; returns how many rows it wrote.
+     * when the category is shown. A row whose counterparty, description, IBAN or direction changed since the batch was read is not written
+     * and not counted: it stays unchecked for the next pass (issue #273). Safe to run again and again; returns how many rows it wrote.
      */
     public synchronized int categoriseNew() {
         List<CategoryRule> rules = rules();
@@ -1126,16 +1150,10 @@ public class CategoryService {
                 for (Row row : batch) {
                     Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
                     // A row the owner marked "no category" (issue #144) is only marked as looked at, and keeps its rule columns empty.
-                    count += jdbc.sql("""
-                                    update transactions set
-                                        rule_category_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
-                                                                then null else ? end,
-                                        rule_id = case when exists (select 1 from transaction_no_category m where m.transaction_id = transactions.id)
-                                                       then null else ? end,
-                                        rules_checked = 1
-                                    where id = ? and rules_checked = 0
-                                    """)
-                            .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id())
+                    RuleMatcher.Subject read = row.subject();
+                    count += jdbc.sql(WRITE_CHECKED)
+                            .params(match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id(),
+                                    read.counterparty(), read.description(), read.iban(), Long.signum(read.amountCents()))
                             .update();
                 }
                 return count;

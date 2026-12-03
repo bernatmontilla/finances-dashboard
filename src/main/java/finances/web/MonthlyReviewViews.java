@@ -1,6 +1,7 @@
 package finances.web;
 
 import finances.accounts.IncomeMonth;
+import finances.categories.CategoryColour;
 import finances.categories.SpendingService;
 import finances.money.Freshness;
 import finances.money.Money;
@@ -12,6 +13,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * What the monthly review page shows (issue #120): the figures come from {@code MonthlyReviewService} and {@code MonthlyReview}; this class
@@ -79,9 +81,21 @@ final class MonthlyReviewViews {
         }
     }
 
-    /** One line of the spending table; {@code average}, {@code difference} are null without months to compare with. */
+    /**
+     * One line of the spending bars; {@code average}, {@code difference} are null without months to compare with. {@code colourClass} is the
+     * category's colour class ({@code cat-N}), null for "no category", which is drawn grey. {@code bar} and {@code averageMark} are whole
+     * numbers from 0 to 100 on the one scale of the page; {@code averageMark} is 0 when there is no average to mark.
+     */
     record LineView(String name, boolean archived, String spent, String average, String difference, String differenceCode, String href,
-            String leftOutAmount, List<RowView> leftOut) {
+            String leftOutAmount, List<RowView> leftOut, String colourClass, int bar, int averageMark) {
+
+        public boolean hasBar() {
+            return bar > 0;
+        }
+
+        public boolean hasAverageMark() {
+            return averageMark > 0;
+        }
 
         public boolean hasAverage() {
             return average != null;
@@ -119,7 +133,8 @@ final class MonthlyReviewViews {
     record ChangeView(String key, String name, String amount) {
     }
 
-    record SavingsView(String income, String spending, String amount, Long percent) {
+    /** The figures of the month or year; {@code negative} is true when more went out than came in (the amount keeps its minus sign too). */
+    record SavingsView(String income, String spending, String amount, Long percent, boolean negative) {
 
         public boolean hasPercent() {
             return percent != null;
@@ -196,12 +211,25 @@ final class MonthlyReviewViews {
     }
 
     private static SpendingView spending(MonthlyReviewService.Review review, MonthlyReview.Result result) {
-        List<LineView> lines = result.lines().stream().map(line -> line(line, review, review.month())).toList();
-        return new SpendingView(result.averageMonths(), lines, line(result.noCategory(), review, review.month()),
+        long scale = scale(result.lines(), result.noCategory());
+        List<LineView> lines = result.lines().stream().map(line -> line(line, review, review.month(), scale)).toList();
+        return new SpendingView(result.averageMonths(), lines, line(result.noCategory(), review, review.month(), scale),
                 Money.eur(result.totalSpentCents()).format());
     }
 
-    private static LineView line(MonthlyReview.Line line, MonthlyReviewService.Review review, YearMonth month) {
+    /**
+     * The one scale of the page: the largest amount of any bar or average mark, "no category" included, so bars compare between categories.
+     * Zero when nothing was spent and there is no average above zero.
+     */
+    static long scale(List<MonthlyReview.Line> lines, MonthlyReview.Line noCategory) {
+        long max = 0;
+        for (MonthlyReview.Line line : Stream.concat(lines.stream(), Stream.of(noCategory)).toList()) {
+            max = Math.max(max, Math.max(line.spentCents(), line.averageCents().orElse(0)));
+        }
+        return max;
+    }
+
+    private static LineView line(MonthlyReview.Line line, MonthlyReviewService.Review review, YearMonth month, long scale) {
         List<SpendingService.LeftOut> left = review.leftOut(line.categoryId());
         long leftTotal = left.stream().mapToLong(SpendingService.LeftOut::cents).reduce(0L, Math::addExact);
         long difference = line.differenceCents().orElse(0);
@@ -211,7 +239,9 @@ final class MonthlyReviewViews {
                 difference > 0 ? "above" : difference < 0 ? "below" : "even",
                 transactionsHref(month, line.categoryId() == null ? "none" : String.valueOf(line.categoryId())),
                 Money.eur(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), row.booked().toString(),
-                        row.counterparty(), null, Money.eur(row.cents()).format(), null)).toList());
+                        row.counterparty(), null, Money.eur(row.cents()).format(), null)).toList(),
+                line.categoryId() == null ? null : CategoryColour.cssClass(line.categoryId()), YearlyReviewViews.bar(line.spentCents(), scale),
+                YearlyReviewViews.bar(line.averageCents().orElse(0), scale));
     }
 
     private static ChangeView change(MonthlyReview.Change change) {
@@ -222,7 +252,7 @@ final class MonthlyReviewViews {
     private static SavingsView savings(MonthlyReview.Result result) {
         return new SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.totalSpentCents()).format(),
                 Money.eur(result.savingsCents()).format(),
-                result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null);
+                result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null, result.savingsCents() < 0);
     }
 
     static GapView gap(MonthlyReview.Gap gap, ZoneId zone) {

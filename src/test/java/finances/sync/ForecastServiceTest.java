@@ -398,6 +398,31 @@ class ForecastServiceTest {
     }
 
     @Test
+    void aChargeThatArrivedWithoutBeingMatchedIsNeitherALateFixedCostNorLostFromTheBudgetSpread() {
+        long sport = sport();
+        today("2027-03-25");
+        h.fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("50.00"), Rhythm.MONTHLY, day("2027-03-15"), "Example Telecom",
+                "NL53SHOP0000000103", null, sport);
+        book(everyday, "2027-03-16", -3_000, sport);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(h.fixedCosts.links()).as("never matched: it is more than a tenth off").isEmpty();
+        assertThat(fixedCents(estimate, YearMonth.of(2027, 3))).as("no late fixed cost event for the paid month").isZero();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("the budget keeps 100.00 - 30.00, nothing is committed").isEqualTo(-7_000);
+    }
+
+    @Test
+    void nextMonthsChargeThatAlreadyArrivedProducesNoFixedCostEvent() {
+        today("2027-06-28");
+        h.fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("50.00"), Rhythm.MONTHLY, day("2027-01-02"), "Example Telecom",
+                "NL53SHOP0000000103", null);
+        book(everyday, "2027-06-27", -6_000, 0);
+
+        assertThat(events(estimate(), Forecast.Kind.FIXED_COST)).extracting(Forecast.Event::date).doesNotContain(day("2027-07-02"));
+    }
+
+    @Test
     void aFixedCostInABudgetsCategoryIsTakenOutOfThatBudgetsSpreadAndStillLeavesInFull() {
         long sport = sport();
         fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-15", null);
@@ -411,6 +436,25 @@ class ForecastServiceTest {
         assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("this month, nothing spent yet").isEqualTo(-5_000);
         assertThat(points(estimate)).as("100.00 lower each month, not 150.00").containsExactly("2027-03-17 €931.82", "2027-03-24 €915.91",
                 "2027-03-31 €900.00", "2027-04-30 €800.00", "2027-05-31 €700.00", "2027-06-30 €600.00");
+    }
+
+    @Test
+    void aFixedCostThatIsATransferToAnOwnIbanStillLeavesInFullButTakesNothingOutOfTheBudgetsSpread() {
+        long sport = sport();
+        h.jdbc.sql("insert into own_iban (iban, name, scope, created_at) values ('NL24XMPL0000000002', 'Own savings', 'private', '2027-01-01T10:00:00Z')")
+                .update();
+        h.fixedCosts.create("Monthly saving", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own savings", "NL24 XMPL 0000 0000 02",
+                null, sport);
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-16", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        for (int month = 3; month <= 6; month++) {
+            assertThat(fixedCents(estimate, YearMonth.of(2027, month))).as("both leave in full in month " + month).isEqualTo(-7_500);
+            assertThat(budgetCents(estimate, YearMonth.of(2027, month))).as("only the gym is taken out of the spread in month " + month)
+                    .isEqualTo(-5_000);
+        }
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).extracting(e -> e.label() + " " + e.amount().format()).contains("Monthly saving -€25.00");
     }
 
     @Test

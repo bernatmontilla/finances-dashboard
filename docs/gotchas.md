@@ -115,6 +115,9 @@ mention the test here.
   by the month of the *expected* date, and never moved by matching (only `update` drops the earlier-month links that no longer fit a changed counterparty, account or scope, #184); a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
   again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`). Matching covers every occurrence from
   `first_due` up to next month (#69), with one transactions read per fixed cost (`chargesBetween`); keep it one read, it runs after every sync.
+  A booked, unlinked charge of the counterparty in an occurrence's window (any amount, window begun, newest wins) marks the month paid on read, in
+  `standing` only (#384): never store it as a link, and the owner's untick of such a month writes `fixed_cost_unpaid` so it stays to come
+  (`docs/decisions/384-arrived-charge-counts-as-paid.md`).
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
@@ -197,7 +200,7 @@ mention the test here.
   applies rule 1 below). Near, over and pace are `BudgetProgress` only, never decided in a view or
   a template. A category with a limit this month cannot be archived and one with any budget row cannot be deleted (`docs/decisions/119-budgets.md`).
 - Committed (#194): a fixed cost's `category_id` is written only by the owner's save in `FixedCostService.create/update` (never by matching or a sync); a budget's committed amount is
-  `FixedCostService.committed()` (private, categorised, `STILL_TO_COME` this month) and enters `BudgetProgress` as left, near and over but not as pace or percent. A new place that
+  `FixedCostService.committed()` (private, categorised, `STILL_TO_COME` this month) and enters `BudgetProgress` as left, near and over but not as pace or percent. A fixed cost whose counterparty IBAN is an own one (`FixedCostService.transferCosts()`, #422) is a transfer: not committed, and not taken out of a budget's forecast spread. A new place that
   deletes or moves a category must handle `fixed_cost.category_id` (merge moves it, delete is refused while it is used). `BudgetService` builds its own `FixedCostService`
   (`docs/decisions/194-fixed-costs-committed.md`).
 - Rule 1 (#120, lead): an incoming private transaction counts exactly once. Counted for an income source (`IncomeAttribution`: hand link or payer) it is income and is left out of
@@ -247,6 +250,8 @@ mention the test here.
   opening thread's lines plus every `finances.*` logger, never a `ListAppender` on the root logger. The test JVM also runs
   threads left over from earlier classes (cached Spring contexts, fake servers, fetch threads) that log at DEBUG at the same
   time. `LogCaptureTest` refuses a test that uses the root logger.
+  Library lines (outside `finances.*`) are kept only at INFO and above: at DEBUG they carry random hashes and temp-folder
+  digits that a short forbidden token such as `987` matches by chance (#449, `docs/decisions/449-log-capture-library-debug.md`).
 
 ## Pull requests and labels
 

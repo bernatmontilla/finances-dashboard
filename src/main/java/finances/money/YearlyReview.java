@@ -51,10 +51,11 @@ public final class YearlyReview {
 
     /**
      * One category for the year. {@code previousCents} and {@code differenceCents} (this year minus the year before) are empty without a
-     * comparison.
+     * comparison. {@code monthsCents} has one entry per month of {@link Result#months()}, in the same order: empty for a month that is not
+     * counted, otherwise what the category spent in it (0 when nothing). The counted entries add up to {@code spentCents}.
      */
     public record Line(Long categoryId, String name, boolean archived, long spentCents, OptionalLong previousCents,
-            OptionalLong differenceCents) {
+            OptionalLong differenceCents, List<OptionalLong> monthsCents) {
     }
 
     /** What one income source brought in over the counted months: {@code expectedCents} is empty when no month had an expected amount. */
@@ -208,20 +209,26 @@ public final class YearlyReview {
      */
     private static Line line(MonthlyReview.CategoryFacts category, Facts facts, YearMonth firstCounted, Before before) {
         long spent = 0;
-        if (firstCounted != null) {
-            for (YearMonth month = firstCounted; !month.isAfter(facts.lastMonth()); month = month.plusMonths(1)) {
-                spent = Math.addExact(spent, category.spentByMonth().getOrDefault(month, 0L));
+        List<OptionalLong> months = new ArrayList<>();
+        for (YearMonth month = YearMonth.of(facts.year(), Month.JANUARY); !month.isAfter(facts.lastMonth()); month = month.plusMonths(1)) {
+            if (firstCounted == null || month.isBefore(firstCounted)) {
+                months.add(OptionalLong.empty());
+                continue;
             }
+            long inMonth = category.spentByMonth().getOrDefault(month, 0L);
+            spent = Math.addExact(spent, inMonth);
+            months.add(OptionalLong.of(inMonth));
         }
         if (before != Before.COMPARED) {
-            return new Line(category.id(), category.name(), category.archived(), spent, OptionalLong.empty(), OptionalLong.empty());
+            return new Line(category.id(), category.name(), category.archived(), spent, OptionalLong.empty(), OptionalLong.empty(),
+                    List.copyOf(months));
         }
         long previous = 0;
         for (int month = 1; month <= facts.lastMonth().getMonthValue(); month++) {
             previous = Math.addExact(previous, category.spentByMonth().getOrDefault(YearMonth.of(facts.year() - 1, month), 0L));
         }
         return new Line(category.id(), category.name(), category.archived(), spent, OptionalLong.of(previous),
-                OptionalLong.of(Math.subtractExact(spent, previous)));
+                OptionalLong.of(Math.subtractExact(spent, previous)), List.copyOf(months));
     }
 
     private static SourceLine sourceLine(SourceFacts source, YearMonth from, YearMonth to) {

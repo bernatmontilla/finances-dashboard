@@ -4,6 +4,7 @@ import finances.accounts.AccountService;
 import finances.categories.BudgetProgress;
 import finances.categories.BudgetService;
 import finances.categories.Category;
+import finances.categories.CategoryColour;
 import finances.money.Freshness;
 import finances.money.Money;
 import finances.sync.FreshnessService;
@@ -30,7 +31,12 @@ final class BudgetViews {
      */
     record RowView(long id, String name, boolean archived, String spent, String limit, String limitPlain, int percent, String amountKey,
             String amount, String stateKey, String paceKey, boolean over, boolean near, String committed,
-            List<CommittedView> committedCosts) {
+            List<CommittedView> committedCosts, String colourClass, int monthMark, String wordKey, String wordClass) {
+
+        /** Where the month stands on the bar, as a whole percent; -1 for a month that is not the current one (no line is drawn). */
+        public boolean hasMonthMark() {
+            return monthMark >= 0;
+        }
 
         /** Fixed costs still to come this month are counted against it (issue #194). */
         public boolean hasCommitted() {
@@ -87,16 +93,16 @@ final class BudgetViews {
     static MonthView month(BudgetService.BudgetMonth month, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         boolean current = month.isCurrent();
         return new MonthView(month.month().toString(), month.month().minusMonths(1).toString(), month.month().plusMonths(1).toString(),
-                month.current().toString(), current, month.isFuture(), month.rows().stream().map(row -> row(row, current)).toList(),
+                month.current().toString(), current, month.isFuture(), month.rows().stream().map(row -> row(row, current, BudgetProgress.monthElapsedPercent(month.month(), today))).toList(),
                 month.available().stream().map(BudgetViews::option).toList(), IncomeViews.basis(month.basis(), zone, today, stale));
     }
 
     /** The budgets of the current month that are near or over, as the overview lists them. */
     static List<RowView> attention(BudgetService.BudgetMonth month) {
-        return month.attention().stream().map(row -> row(row, true)).toList();
+        return month.attention().stream().map(row -> row(row, true, -1)).toList();
     }
 
-    static RowView row(BudgetService.BudgetRow row, boolean current) {
+    static RowView row(BudgetService.BudgetRow row, boolean current, int monthMark) {
         BudgetProgress progress = row.progress();
         Category category = row.category();
         long left = progress.leftCents();
@@ -107,12 +113,21 @@ final class BudgetViews {
             case ON_TRACK -> "budgets.pace.on_track";
             case AHEAD -> "budgets.pace.ahead";
         };
+        // The one word of a row on the budgets page (issue #312): over and near as before; otherwise on track, unless spending runs ahead of the month.
+        String wordKey = stateKey;
+        String wordClass = progress.over() ? "over" : progress.near() ? "near" : null;
+        if (current && !progress.over() && !progress.near()) {
+            boolean ahead = progress.pace() == BudgetProgress.Pace.AHEAD;
+            wordKey = ahead ? "budgets.pace.ahead" : "budgets.state.onTrack";
+            wordClass = ahead ? "ahead" : "on-track";
+        }
         return new RowView(category.id(), category.name(), category.archived(), Money.eur(progress.spentCents()).format(),
                 Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(),
                 left >= 0 ? "budgets.left" : "budgets.overBy", Money.eur(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
                 progress.near(), Money.eur(progress.committedCents()).format(),
                 row.committed().stream().map(cost -> new CommittedView(cost.cost().name(), cost.amount().format(),
-                        cost.expected().map(Object::toString).orElse(null), cost.overdue())).toList());
+                        cost.expected().map(Object::toString).orElse(null), cost.overdue())).toList(),
+                CategoryColour.cssClass(category.id()), monthMark, wordKey, wordClass);
     }
 
     private static Option option(Category category) {

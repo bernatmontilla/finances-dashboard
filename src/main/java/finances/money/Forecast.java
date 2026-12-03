@@ -61,10 +61,39 @@ public final class Forecast {
         OK, TOO_LARGE
     }
 
-    /** The periods, and the lowest balance of any day from the start on (the start balance included); both empty on {@code TOO_LARGE}. */
-    public record Result(Status status, List<Period> periods, Point lowest) {
+    /**
+     * The periods, and the lowest balance of any day from the start on (the start balance included); both empty on {@code TOO_LARGE}.
+     * {@code days} is the end-of-day balance of every day from the start to the last period end (issue #312), empty on {@code TOO_LARGE}.
+     */
+    public record Result(Status status, List<Period> periods, Point lowest, List<Point> days) {
         public Result {
             periods = List.copyOf(periods);
+            days = List.copyOf(days);
+        }
+
+        /**
+         * The days as a step line for a chart: first a step of no width that stands for the start balance (so the start is inside the
+         * drawn range even when an event on the first day changes it at once), then one step for each run of equal end-of-day balances.
+         * Null when there are no days. Its lowest value is always {@link #lowest()}.
+         */
+        public BalanceSeries.Segment segment() {
+            if (days.isEmpty()) {
+                return null;
+            }
+            List<BalanceSeries.Step> steps = new ArrayList<>();
+            steps.add(new BalanceSeries.Step(days.getFirst().date(), days.getFirst().date(), periods.getFirst().start().cents()));
+            int i = 0;
+            while (i < days.size()) {
+                int j = i;
+                while (j + 1 < days.size() && days.get(j + 1).amount().cents() == days.get(i).amount().cents()) {
+                    j++;
+                }
+                // A step ends on the day the next one starts, as in BalanceSeries.of: the new balance replaces the old on its day.
+                LocalDate end = days.get(Math.min(j + 1, days.size() - 1)).date();
+                steps.add(new BalanceSeries.Step(days.get(i).date(), end, days.get(i).amount().cents()));
+                i = j + 1;
+            }
+            return new BalanceSeries.Segment(steps);
         }
 
         public boolean shown() {
@@ -88,7 +117,7 @@ public final class Forecast {
         try {
             return walk(from, start, events, ends);
         } catch (ArithmeticException | AmountFormatException e) {
-            return new Result(Status.TOO_LARGE, List.of(), null);
+            return new Result(Status.TOO_LARGE, List.of(), null, List.of());
         }
     }
 
@@ -104,6 +133,7 @@ public final class Forecast {
         long balance = start.cents();
         Point lowest = new Point(from, start);
         List<Period> periods = new ArrayList<>();
+        List<Point> days = new ArrayList<>();
         long periodStart = balance;
         List<Event> inPeriod = new ArrayList<>();
         int next = 0;
@@ -115,6 +145,7 @@ public final class Forecast {
             if (balance < lowest.amount().cents()) {
                 lowest = new Point(day, Money.eur(balance));
             }
+            days.add(new Point(day, Money.eur(balance)));
             if (day.equals(ends.get(next))) {
                 periods.add(new Period(day, Money.eur(periodStart), Money.eur(balance), inPeriod, lines(inPeriod)));
                 periodStart = balance;
@@ -124,7 +155,7 @@ public final class Forecast {
                 }
             }
         }
-        return new Result(Status.OK, periods, lowest);
+        return new Result(Status.OK, periods, lowest, days);
     }
 
     /** One line per event, but the everyday spending of one category is one line for the period, dated by its first day. */

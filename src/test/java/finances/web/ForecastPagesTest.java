@@ -209,4 +209,38 @@ class ForecastPagesTest {
         assertThat(page.body()).contains("Not shown: an amount is too large to add up exactly.").doesNotContain("Lowest expected balance");
         assertThat(get("/").statusCode()).isEqualTo(200);
     }
+
+    // ----- the chart and the order of the page (issue #312)
+
+    @Test
+    void theLowestFigureComesFirstThenTheChartMarkedOnThatDayThenThePeriodsAndTheAssumptionsFolded() throws Exception {
+        everyday(100_000, today());
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
+
+        String page = get("/forecast").body();
+
+        assertThat(page.indexOf("id=\"forecast-lowest\"")).isLessThan(page.indexOf("id=\"forecast-chart\""));
+        assertThat(page.indexOf("id=\"forecast-chart\"")).isLessThan(page.indexOf("id=\"forecast-periods\""));
+        assertThat(page.split("class=\"chart-mark", -1).length - 1).as("one marked day").isEqualTo(1);
+        assertThat(page).as("the same shape as every chart: no inline style, no script but the app's").doesNotContain("style=\"")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        java.util.regex.Matcher lowest = java.util.regex.Pattern.compile("Lowest expected balance: (\\S+) on (\\d{4}-\\d{2}-\\d{2})").matcher(page);
+        assertThat(lowest.find()).isTrue();
+        assertThat(page).as("the caption names the same amount and day").contains("lowest " + lowest.group(1) + " on " + lowest.group(2))
+                .contains("An estimate, not a recorded balance.").doesNotContain("A break in the line means");
+        int assumed = page.indexOf("id=\"forecast-assumed\"");
+        assertThat(page.indexOf("<details", assumed)).as("the assumptions sit behind Details").isLessThan(page.indexOf("A budget stands in for everyday spending"));
+        assertThat(page.indexOf("Every open reservation is paid in full")).isGreaterThan(page.indexOf("<details", assumed));
+    }
+
+    @Test
+    void thereIsNoChartWithoutAForecastAndNoMarkOnTheOtherCharts() throws Exception {
+        assertThat(get("/forecast").body()).doesNotContain("forecast-chart").doesNotContain("chart-mark");
+
+        everyday(Long.MAX_VALUE - 5, today());
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(100), Rhythm.MONTHLY, today().plusDays(1), null, null, null);
+        long other = accounts.addManual("Second", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002").id();
+        accounts.addBalance(other, Money.eur(10_000), today());
+        assertThat(get("/forecast").body()).doesNotContain("forecast-chart").doesNotContain("chart-mark");
+    }
 }

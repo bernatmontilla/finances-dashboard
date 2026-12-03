@@ -130,6 +130,7 @@
       <line class="chart-zero" th:if="${chart.hasZeroLine()}" x1="0" th:attr="x2=${chart.width},y1=${chart.zeroY},y2=${chart.zeroY}" vector-effect="non-scaling-stroke"></line>
       <path th:each="d : ${chart.paths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
       <path class="put-in" th:each="d : ${chart.putInPaths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
+      <line class="chart-mark" th:if="${chart.hasMark()}" th:classappend="${chart.mark.negative} ? 'negative'" th:attr="x1=${chart.mark.x},x2=${chart.mark.x},y1=0,y2=100" vector-effect="non-scaling-stroke"></line>
     </svg>
     <p class="chart-readout" aria-live="polite" hidden></p>
     <details class="details">
@@ -157,10 +158,11 @@
       </table>
     </details>
     <figcaption class="muted">
-      <th:block th:if="${!chart.owed}" th:text="#{chart.caption(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
+      <th:block th:if="${chart.hasMark()}" th:text="#{chart.caption.forecast(${chart.first}, ${chart.last}, ${chart.mark.amount}, ${chart.mark.date}, ${chart.highest})}"></th:block>
+      <th:block th:if="${!chart.owed and !chart.hasMark()}" th:text="#{chart.caption(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
       <th:block th:if="${chart.owed}" th:text="#{chart.caption.owed(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
       <th:block th:if="${chart.hasPutIn()}" th:text="#{chart.putInNote}"></th:block>
-      <th:block th:text="#{chart.gapNote}"></th:block>
+      <th:block th:if="${!chart.hasMark()}" th:text="#{chart.gapNote}"></th:block>
     </figcaption>
   </figure>
 

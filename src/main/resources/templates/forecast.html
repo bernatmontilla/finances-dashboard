@@ -7,8 +7,7 @@
   <nav th:replace="~{fragments :: nav('forecast')}"></nav>
   <main id="content">
     <h1 th:text="#{forecast.title}"></h1>
-    <p class="muted" th:text="#{forecast.intro}"></p>
-
+    <div class="page-help"><th:block th:replace="~{fragments :: help('forecast.intro.name', 'forecast.intro')}"></th:block></div>
     <th:block th:unless="${page.shown()}">
       <th:block th:if="${page.hasHidden()}">
         <p class="headline-hidden" id="forecast-hidden" th:text="#{${page.hidden.textKey}}"></p>
@@ -22,14 +21,16 @@
     </th:block>
 
     <th:block th:if="${page.shown()}">
-      <p id="forecast-start" th:text="#{forecast.start(${page.today}, ${page.start})}"></p>
-      <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>
-
-      <p id="forecast-lowest" class="notice" th:classappend="${page.warns} ? 'warning'">
-        <strong th:text="#{forecast.lowest(${page.lowest.amount}, ${page.lowest.date})}"></strong>
+      <p id="forecast-lowest" class="notice forecast-lowest" th:classappend="${page.warns} ? 'warning'">
+        <strong class="forecast-lowest-amount" th:classappend="${page.lowest.negative} ? 'negative'" th:text="#{forecast.lowest(${page.lowest.amount}, ${page.lowest.date})}"></strong>
         <a th:href="${'#' + page.lowest.periodId}" th:text="#{forecast.lowest.link}"></a>
         <span th:if="${page.warns}" class="pending" th:text="${page.lowest.negative} ? #{forecast.lowest.negative} : #{forecast.lowest.threshold(${page.threshold})}"></span>
       </p>
+      <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>
+
+      <div id="forecast-chart" th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></div>
+
+      <p id="forecast-start" class="muted" th:text="#{forecast.start(${page.today}, ${page.start})}"></p>
 
       <section id="forecast-periods">
         <h2 th:text="#{forecast.periods}"></h2>
@@ -56,15 +57,18 @@
 
     <section id="forecast-assumed">
       <h2 th:text="#{forecast.assumed}"></h2>
-      <ul>
-        <li th:text="#{forecast.assumed.reservations}"></li>
-        <li th:text="#{forecast.assumed.income}"></li>
-        <li th:text="#{forecast.assumed.fixedCosts}"></li>
-        <li th:text="#{forecast.assumed.budgets}"></li>
-        <li th:text="#{forecast.assumed.day}"></li>
-      </ul>
-      <p class="muted" th:unless="${page.hasThreshold()}" th:text="#{forecast.basis.zero}"></p>
-      <p class="muted" th:if="${page.hasThreshold()}" th:text="#{forecast.basis.threshold(${page.threshold})}"></p>
+      <details class="details">
+        <summary th:text="#{details.label}"></summary>
+        <ul>
+          <li th:text="#{forecast.assumed.reservations}"></li>
+          <li th:text="#{forecast.assumed.income}"></li>
+          <li th:text="#{forecast.assumed.fixedCosts}"></li>
+          <li th:text="#{forecast.assumed.budgets}"></li>
+          <li th:text="#{forecast.assumed.day}"></li>
+        </ul>
+        <p class="muted" th:unless="${page.hasThreshold()}" th:text="#{forecast.basis.zero}"></p>
+        <p class="muted" th:if="${page.hasThreshold()}" th:text="#{forecast.basis.threshold(${page.threshold})}"></p>
+      </details>
     </section>
     <footer th:replace="~{fragments :: footer}"></footer>
   </main>

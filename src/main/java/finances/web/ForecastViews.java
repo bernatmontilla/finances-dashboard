@@ -40,7 +40,12 @@ final class ForecastViews {
      * same parts as the headline number); {@code basis} what the spending and the dates rest on. {@code stale} says that either is stale.
      */
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
-            List<PeriodView> periods, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold) {
+            List<PeriodView> periods, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold) {
+
+        /** The line of the expected balance with its lowest day marked; false when nothing could be drawn. */
+        public boolean hasChart() {
+            return chart != null;
+        }
 
         /** The overview also warns below a threshold above zero; null when it only warns below zero. */
         public boolean hasThreshold() {
@@ -71,7 +76,7 @@ final class ForecastViews {
         String threshold = service.warnBelow().isZero() ? null : service.warnBelow().format();
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
-            return new Page(today.toString(), null, headline, basis, null, List.of(), tooLarge ? null : headline.hidden(), tooLarge, false,
+            return new Page(today.toString(), null, headline, basis, null, List.of(), null, tooLarge ? null : headline.hidden(), tooLarge, false,
                     threshold);
         }
         Forecast.Result result = estimate.result();
@@ -80,7 +85,7 @@ final class ForecastViews {
         List<PeriodView> periods = result.periods().stream().map(p -> period(p, p == holding)).toList();
         return new Page(today.toString(), estimate.start().format(), headline, basis,
                 new LowestView(lowest.amount().format(), lowest.date().toString(), lowest.amount().isNegative(), periodId(holding)), periods,
-                null, false, service.warns(estimate), threshold);
+                LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold);
     }
 
     private static PeriodView period(Forecast.Period period, boolean lowest) {

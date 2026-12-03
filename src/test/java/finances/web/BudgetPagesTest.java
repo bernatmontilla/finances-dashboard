@@ -400,4 +400,53 @@ class BudgetPagesTest {
 
         assertThat(page).contains("€5.00 over").contains("Over the limit").doesNotContain("left</span>");
     }
+
+    // ----- the new style (issue #312)
+
+    @Test
+    void aBudgetIsABarInItsCategoryColourWithTheMonthMarkAndOneWord() throws Exception {
+        spend(100, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("class=\"budget-bar\"").contains("width=\"0%\"").contains("class=\"month-mark\"")
+                .contains("class=\"" + finances.categories.CategoryColour.cssClass(category("Groceries")) + "\"")
+                .contains("pending budget-state on-track\">On track").doesNotContain("On track for this day of the month")
+                .doesNotContain("style=\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+
+        spend(45000, "Groceries");
+        String over = get("/budgets").body();
+        assertThat(over).contains("width=\"100%\"").contains("pending budget-state over\">Over the limit").doesNotContain("On track");
+    }
+
+    @Test
+    void aPastMonthHasNoMonthMarkAndNeverSaysOnTrack() throws Exception {
+        long groceries = category("Groceries");
+        YearMonth last = thisMonth().minusMonths(1);
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', '2026-01-01T10:00:00Z')")
+                .params(groceries, last.toString()).update();
+
+        String page = get("/budgets?month=" + last).body();
+
+        assertThat(page).contains("class=\"budget-bar\"").doesNotContain("month-mark").contains("Within the limit").doesNotContain("On track");
+    }
+
+    @Test
+    void theFormsAreFoldedAndTheAddFormOpensOnAnErrorWithWhatWasTyped() throws Exception {
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+
+        String page = get("/budgets").body();
+        int change = page.indexOf("class=\"details budget-change\"");
+        assertThat(change).isPositive();
+        assertThat(page.indexOf("action=\"/budgets/" + category("Groceries") + "/limit\"")).isGreaterThan(change);
+        assertThat(page.indexOf("Remove budget")).isGreaterThan(change);
+        int add = page.indexOf("id=\"budget-add\"");
+        assertThat(page.indexOf("<details", add)).isLessThan(page.indexOf("action=\"/budgets\"", add));
+        assertThat(page).as("closed when nothing was typed").doesNotContain("<details class=\"details\" open");
+
+        HttpResponse<String> refused = post("/budgets", Map.of("category", Long.toString(category("Shopping")), "amount", "0.00"));
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("<details class=\"details\" open").contains("value=\"0.00\"");
+    }
 }

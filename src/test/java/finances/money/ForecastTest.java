@@ -142,4 +142,42 @@ class ForecastTest {
         Forecast.Result result = Forecast.of(day("2027-03-10"), eur("1.00"), List.of(), ends("2027-03-10", "2027-03-10", "2027-03-31"));
         assertThat(result.periods()).extracting(Forecast.Period::end).containsExactly(day("2027-03-10"), day("2027-03-31"));
     }
+
+    @Test
+    void theDaysHaveOnePointForEveryDayAndTheLastOneIsTheLastBalance() {
+        Forecast.Result result = Forecast.of(day("2027-03-10"), eur("100.00"), List.of(out("2027-03-12", Kind.FIXED_COST, "Example Gym", "30.00")),
+                ends("2027-03-13", "2027-03-17"));
+
+        assertThat(result.days()).hasSize(8);
+        assertThat(result.days().getFirst().date()).isEqualTo(day("2027-03-10"));
+        assertThat(result.days().getLast().date()).isEqualTo(day("2027-03-17"));
+        assertThat(result.days().getLast().amount()).isEqualTo(result.periods().getLast().balance());
+    }
+
+    @Test
+    void theSegmentStartsWithTheStartBalanceAndItsLowestValueIsTheLowestPoint() {
+        Forecast.Result lowLater = Forecast.of(day("2027-03-10"), eur("100.00"), List.of(out("2027-03-12", Kind.FIXED_COST, "Example Gym", "30.00")),
+                ends("2027-03-17"));
+        List<BalanceSeries.Step> steps = lowLater.segment().steps();
+        assertThat(steps.getFirst()).isEqualTo(new BalanceSeries.Step(day("2027-03-10"), day("2027-03-10"), 10_000));
+        assertThat(steps.stream().mapToLong(BalanceSeries.Step::cents).min().orElseThrow()).isEqualTo(lowLater.lowest().amount().cents());
+        assertThat(steps.getLast().to()).isEqualTo(day("2027-03-17"));
+        for (int i = 1; i < steps.size(); i++) {
+            assertThat(steps.get(i).from()).as("a step starts on the day the one before ends").isEqualTo(steps.get(i - 1).to());
+        }
+
+        Forecast.Result startIsLowest = Forecast.of(day("2027-03-10"), eur("10.00"), List.of(in("2027-03-10", "Monthly allowance", "90.00")),
+                ends("2027-03-17"));
+        assertThat(startIsLowest.segment().steps().stream().mapToLong(BalanceSeries.Step::cents).min().orElseThrow())
+                .as("the start balance is inside the drawn range").isEqualTo(startIsLowest.lowest().amount().cents()).isEqualTo(1_000);
+    }
+
+    @Test
+    void anAmountThatDoesNotFitGivesNoDaysAndNoSegment() {
+        Forecast.Result result = Forecast.of(day("2027-03-10"), Money.eur(Long.MAX_VALUE),
+                List.of(new Event(day("2027-03-11"), Kind.INCOME, "Example Client BV", Money.eur(1), false)), ends("2027-03-17"));
+        assertThat(result.shown()).isFalse();
+        assertThat(result.days()).isEmpty();
+        assertThat(result.segment()).isNull();
+    }
 }

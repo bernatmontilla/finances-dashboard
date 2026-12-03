@@ -10,9 +10,13 @@ import finances.accounts.AccountService;
 import finances.accounts.BookkeepingDeliveryReport;
 import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCost;
+import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
 import finances.accounts.IncomeService;
 import finances.accounts.Kind;
+import finances.money.Money;
+import finances.money.Rhythm;
 import finances.accounts.Removal;
 import finances.accounts.Scope;
 import finances.accounts.Source;
@@ -102,6 +106,7 @@ class BudgetServiceTest {
     private CategoryService categories;
     private BudgetService budgets;
     private IncomeService income;
+    private FixedCostService fixedCosts;
     private Account everyday;
     private Account savings;
     private Account company;
@@ -126,6 +131,7 @@ class BudgetServiceTest {
         categories = new CategoryService(jdbc, clock, manager, new CleaningService(jdbc, manager), transfers, 500);
         budgets = new BudgetService(jdbc, clock, manager, accounts, transactions, 80);
         income = new IncomeService(jdbc, clock, accounts, transactions);
+        fixedCosts = new FixedCostService(jdbc, clock, accounts, transactions);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
         company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
@@ -744,5 +750,147 @@ class BudgetServiceTest {
 
     private long storedId(Account account, String reference) {
         return jdbc.sql("select id from transactions where account_id = ? and reference = ?").params(account.id(), reference).query(Long.class).single();
+    }
+
+    // ----- issue #194: fixed costs still to come are committed in their category's budget
+
+    /** A monthly fixed cost of the private scope called Example Telecom, in {@code category}, first charged on {@code firstDue}. */
+    private FixedCost telecom(long category, String firstDue, String amount) {
+        return fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse(amount), Rhythm.MONTHLY, LocalDate.parse(firstDue),
+                "Example Telecom", "NL53SHOP0000000103", null, category);
+    }
+
+    private long committed(long category, String month) {
+        return row(category, month).committedCents();
+    }
+
+    @Test
+    void aPrivateFixedCostStillToComeInABudgetedCategoryIsCommittedAndLowersWhatIsLeft() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        telecom(groceries, "2026-10-20", "25.00");
+
+        BudgetRow row = row(groceries, "2026-10");
+
+        assertThat(row.committedCents()).isEqualTo(2500);
+        assertThat(row.spentCents()).isZero();
+        assertThat(row.progress().leftCents()).isEqualTo(7500);
+        assertThat(row.committed()).extracting(m -> m.cost().name()).containsExactly("Example Telecom");
+    }
+
+    @Test
+    void oncePaidSkippedPausedOrEndedAFixedCostCommitsNothing() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        FixedCost ticked = telecom(groceries, "2026-10-20", "25.00");
+        assertThat(committed(groceries, "2026-10")).isEqualTo(2500);
+
+        fixedCosts.tick(ticked.id());
+        assertThat(committed(groceries, "2026-10")).as("ticked").isZero();
+        fixedCosts.untick(ticked.id());
+        assertThat(committed(groceries, "2026-10")).as("unticked again").isEqualTo(2500);
+
+        fixedCosts.skip(ticked.id(), month("2026-10"));
+        assertThat(committed(groceries, "2026-10")).as("skipped").isZero();
+
+        FixedCost paused = telecom(groceries, "2026-10-21", "10.00");
+        fixedCosts.pause(paused.id());
+        assertThat(row(groceries, "2026-10").committed()).as("paused: not counted").extracting(m -> m.cost().id()).doesNotContain(paused.id());
+
+        FixedCost ended = telecom(groceries, "2026-10-22", "10.00");
+        clock.set("2026-10-23");
+        fixedCosts.end(ended.id(), LocalDate.parse("2026-10-22"));
+        clock.set("2026-10-25");
+        assertThat(row(groceries, "2026-10").committed()).as("ended: not counted").extracting(m -> m.cost().id()).doesNotContain(ended.id());
+    }
+
+    @Test
+    void aFixedCostPaidByAMatchedTransactionCommitsNothingAndAnUntickedMatchCommitsAgain() {
+        clock.set("2026-10-25");
+        budgets.set(groceries, 10000, "EUR");
+        FixedCost cost = telecom(groceries, "2026-10-20", "25.00");
+        assertThat(committed(groceries, "2026-10")).as("overdue still counts").isEqualTo(2500);
+
+        deliver(everyday, "2026-10-21", -2500, TransactionStatus.BOOKED, "Example Telecom", "NL53SHOP0000000103");
+        fixedCosts.matchPayments();
+        assertThat(committed(groceries, "2026-10")).as("matched: its transaction is spent, not committed").isZero();
+
+        fixedCosts.untick(cost.id());
+        assertThat(committed(groceries, "2026-10")).as("a match the owner reversed commits again").isEqualTo(2500);
+    }
+
+    @Test
+    void aBusinessFixedCostAndOneInAnUnbudgetedCategoryCommitNothing() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        fixedCosts.create("Example Insurance", Scope.BUSINESS, Money.parse("40.00"), Rhythm.MONTHLY, LocalDate.parse("2026-10-20"), null, null, null,
+                businessCosts);
+        telecom(shopping, "2026-10-20", "25.00");
+
+        assertThat(committed(groceries, "2026-10")).isZero();
+        assertThat(budgeted(shopping, "2026-10")).isFalse();
+    }
+
+    @Test
+    void aFixedCostChargedInAnotherMonthOfItsRhythmCommitsNothingThisMonth() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        fixedCosts.create("Example Insurance", Scope.PRIVATE, Money.parse("90.00"), Rhythm.YEARLY, LocalDate.parse("2026-11-20"), null, null, null,
+                groceries);
+
+        assertThat(committed(groceries, "2026-10")).isZero();
+    }
+
+    @Test
+    void twoFixedCostsOfOneCategoryAddUp() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        telecom(groceries, "2026-10-20", "25.00");
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("12.34"), Rhythm.MONTHLY, LocalDate.parse("2026-10-10"), null, null, null,
+                groceries);
+
+        BudgetRow row = row(groceries, "2026-10");
+
+        assertThat(row.committedCents()).isEqualTo(3734);
+        assertThat(row.committed()).extracting(m -> m.cost().name()).containsExactly("Example Gym", "Example Telecom");
+    }
+
+    @Test
+    void aPastMonthShowsNothingCommitted() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        telecom(groceries, "2026-10-20", "25.00");
+        clock.set("2026-11-05");
+
+        assertThat(committed(groceries, "2026-10")).isZero();
+        assertThat(row(groceries, "2026-10").committed()).isEmpty();
+        assertThat(committed(groceries, "2026-11")).as("this month it is still to come again").isEqualTo(2500);
+    }
+
+    @Test
+    void theOverviewListsABudgetWhoseSpentPlusCommittedIsNearEvenWhenSpentAloneIsNot() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        book(everyday, "2026-10-03", -5000, groceries);
+        assertThat(budgets.month(month("2026-10")).attention()).isEmpty();
+
+        telecom(groceries, "2026-10-20", "35.00");
+
+        BudgetMonth month = budgets.month(month("2026-10"));
+        assertThat(month.attention()).hasSize(1);
+        assertThat(month.attention().get(0).progress().near()).isTrue();
+        assertThat(month.attention().get(0).progress().percent()).as("the percent stays on what was spent").isEqualTo(50);
+    }
+
+    @Test
+    void whatIsCommittedRestsOnTheAccountTheFixedCostLeavesFromEvenWhenItWasArchivedSince() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        Account old = accounts.addManual("Old account", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
+        fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse("25.00"), Rhythm.MONTHLY, LocalDate.parse("2026-10-20"), null, null,
+                old.id(), groceries);
+        accounts.archive(old.id());
+
+        assertThat(budgets.basis().orElseThrow().accountIds()).contains(old.id());
     }
 }

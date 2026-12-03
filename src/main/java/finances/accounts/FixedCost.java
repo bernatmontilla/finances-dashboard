@@ -9,10 +9,11 @@ import java.time.LocalDate;
 /**
  * A fixed cost as stored (issue #21): kept by hand, never changed by a sync, an import or a restore. {@code firstDue} is the first
  * charge and sets the day and the months; {@code pausedAt} is null while it runs; {@code endedOn} is null until the owner ends it
- * (the last day it may be charged). The counterparty, its IBAN and {@code accountId} (the account it leaves from) are optional.
+ * (the last day it may be charged). The counterparty, its IBAN and {@code accountId} (the account it leaves from) are optional, and so is
+ * {@code categoryId} (issue #194): the category the owner chose by hand, which a budget of that category counts as committed.
  */
 public record FixedCost(long id, String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
-        String counterpartyIban, Long accountId, Instant pausedAt, LocalDate endedOn, Instant createdAt, Instant changedAt) {
+        String counterpartyIban, Long accountId, Instant pausedAt, LocalDate endedOn, Instant createdAt, Instant changedAt, Long categoryId) {
 
     public boolean isPaused() {
         return pausedAt != null;

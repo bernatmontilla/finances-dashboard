@@ -46,7 +46,7 @@ public class FixedCostService {
 
     private static final String COLUMNS = """
             id, name, scope, amount_cents, currency, rhythm, first_due, counterparty_name, counterparty_iban, account_id, paused_at,
-            ended_on, created_at, changed_at""";
+            ended_on, created_at, changed_at, category_id""";
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -129,6 +129,46 @@ public class FixedCostService {
                     links.get(cost.id())));
         }
         return result;
+    }
+
+    /**
+     * The private fixed costs with a category that are still to come this month, by category (issue #194): what a budget of that category
+     * counts as committed. Paid, skipped, paused, ended and not-this-month ones are left out (a paid one is already in what was spent
+     * through its categorised transaction); an overdue one stays in. The status is {@link #months(Scope)}'s, not a second rule.
+     */
+    public Map<Long, List<FixedCostMonth>> committed() {
+        Map<Long, List<FixedCostMonth>> committed = new HashMap<>();
+        for (FixedCostMonth month : months(Scope.PRIVATE)) {
+            if (month.isStillToCome() && month.cost().categoryId() != null) {
+                committed.computeIfAbsent(month.cost().categoryId(), key -> new ArrayList<>()).add(month);
+            }
+        }
+        return committed;
+    }
+
+    /**
+     * The category to offer for a fixed cost that has none (issue #194): that of its newest matched transaction. Only an offer for the
+     * form, never stored (hard rule 10). Empty when it has no match, or when the offer would not be accepted: see
+     * {@link #offeredCategoryOf(long, Scope)}.
+     */
+    public Optional<Long> offeredCategory(long id) {
+        FixedCost cost = get(id);
+        return jdbc.sql("select transaction_id from fixed_cost_match where fixed_cost_id = ? order by month desc limit 1").param(id)
+                .query(Long.class).optional().flatMap(transactionId -> offeredCategoryOf(transactionId, cost.scope()));
+    }
+
+    /**
+     * The category of one transaction as the owner would see it (the one chosen by hand, else the one a rule gave), offered only when the
+     * transaction is not split and the category is active and of {@code scope} or of both scopes.
+     */
+    public Optional<Long> offeredCategoryOf(long transactionId, Scope scope) {
+        return jdbc.sql("""
+                select coalesce(h.category_id, t.rule_category_id) from transactions t
+                left join transaction_category h on h.transaction_id = t.id
+                join category c on c.id = coalesce(h.category_id, t.rule_category_id)
+                where t.id = ? and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                  and c.archived = 0 and (c.scope is null or c.scope = ?)""")
+                .params(transactionId, scope.code()).query(Long.class).optional();
     }
 
     /** One fixed cost as it stands this month. */
@@ -312,6 +352,13 @@ public class FixedCostService {
     @Transactional
     public FixedCost create(String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
             String counterpartyIban, Long accountId) {
+        return create(name, scope, amount, rhythm, firstDue, counterpartyName, counterpartyIban, accountId, null);
+    }
+
+    /** As above, with the category the owner chose by hand (issue #194); null for none. */
+    @Transactional
+    public FixedCost create(String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
+            String counterpartyIban, Long accountId, Long categoryId) {
         String cleanName = cleanName(name);
         requireScope(scope);
         requireRhythm(rhythm);
@@ -320,22 +367,34 @@ public class FixedCostService {
         String cleanCounterparty = cleanCounterparty(counterpartyName);
         String cleanIban = AccountService.cleanIban(counterpartyIban);
         checkAccount(accountId, scope);
+        checkCategory(categoryId, scope);
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
                 insert into fixed_cost (name, scope, amount_cents, rhythm, first_due, counterparty_name, counterparty_iban, account_id,
-                    created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    created_at, category_id)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(cleanName, scope.code(), amount.cents(), rhythm.code(), firstDue.toString(), cleanCounterparty, cleanIban,
-                        accountId, now())
+                        accountId, now(), categoryId)
                 .update(key);
         matchPayments();
         return get(key.getKey().longValue());
     }
 
-    /** Changes a fixed cost; the ticks stay. An ended fixed cost is not edited. */
+    /** Changes a fixed cost and keeps the category it has; the ticks stay. An ended fixed cost is not edited. */
     @Transactional
     public FixedCost update(long id, String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
             String counterpartyIban, Long accountId) {
+        return update(id, name, scope, amount, rhythm, firstDue, counterpartyName, counterpartyIban, accountId, get(id).categoryId());
+    }
+
+    /**
+     * Changes a fixed cost and sets its category (issue #194); null takes the category away. The ticks stay. An ended fixed cost is not
+     * edited. Keeping the stored category passes even when it has been archived since; a new or changed one, and the stored one after a
+     * change of scope, must be active and fit the scope.
+     */
+    @Transactional
+    public FixedCost update(long id, String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
+            String counterpartyIban, Long accountId, Long categoryId) {
         FixedCost current = get(id);
         requireNotEnded(current);
         String cleanName = cleanName(name);
@@ -358,11 +417,14 @@ public class FixedCostService {
         if (!java.util.Objects.equals(accountId, current.accountId()) || scope != current.scope()) {
             checkAccount(accountId, scope);
         }
+        if (!java.util.Objects.equals(categoryId, current.categoryId()) || scope != current.scope()) {
+            checkCategory(categoryId, scope);
+        }
         jdbc.sql("""
                 update fixed_cost set name = ?, scope = ?, amount_cents = ?, rhythm = ?, first_due = ?, counterparty_name = ?,
-                    counterparty_iban = ?, account_id = ?, changed_at = ? where id = ?""")
+                    counterparty_iban = ?, account_id = ?, category_id = ?, changed_at = ? where id = ?""")
                 .params(cleanName, scope.code(), amount.cents(), rhythm.code(), firstDue.toString(), cleanCounterparty, cleanIban,
-                        accountId, now(), id)
+                        accountId, categoryId, now(), id)
                 .update();
         // What was matched under the old terms may no longer fit, but only when a field that matching uses changed (a new name or
         // nothing at all leaves every link): then the links of this month and later go and are worked out again. The owner's ticks and
@@ -986,6 +1048,24 @@ public class FixedCostService {
         }
     }
 
+    /** The category of a fixed cost must exist, be in use and be of the fixed cost's scope or of both (issue #194); null is no category. */
+    private void checkCategory(Long categoryId, Scope scope) {
+        if (categoryId == null) {
+            return;
+        }
+        Optional<Map.Entry<String, Boolean>> category = jdbc.sql("select scope, archived from category where id = ?").param(categoryId)
+                .query((rs, row) -> Map.entry(rs.getString(1) == null ? "" : rs.getString(1), rs.getInt(2) == 1)).optional();
+        if (category.isEmpty()) {
+            throw new FixedCostException(Reason.CATEGORY_NOT_FOUND);
+        }
+        if (category.get().getValue()) {
+            throw new FixedCostException(Reason.CATEGORY_ARCHIVED);
+        }
+        if (!category.get().getKey().isEmpty() && !category.get().getKey().equals(scope.code())) {
+            throw new FixedCostException(Reason.CATEGORY_OUT_OF_SCOPE);
+        }
+    }
+
     private static FixedCost map(ResultSet rs, int row) throws SQLException {
         String accountText = rs.getString("account_id");
         String ended = rs.getString("ended_on");
@@ -993,7 +1073,8 @@ public class FixedCostService {
                 Money.of(rs.getLong("amount_cents"), rs.getString("currency")), Rhythm.parse(rs.getString("rhythm")),
                 LocalDate.parse(rs.getString("first_due")), rs.getString("counterparty_name"), rs.getString("counterparty_iban"),
                 accountText == null ? null : Long.valueOf(accountText), instant(rs.getString("paused_at")),
-                ended == null ? null : LocalDate.parse(ended), Instant.parse(rs.getString("created_at")), instant(rs.getString("changed_at")));
+                ended == null ? null : LocalDate.parse(ended), Instant.parse(rs.getString("created_at")), instant(rs.getString("changed_at")),
+                rs.getObject("category_id") == null ? null : rs.getLong("category_id"));
     }
 
     private static Instant instant(String text) {

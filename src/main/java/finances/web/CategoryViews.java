@@ -148,7 +148,7 @@ final class CategoryViews {
     // ----- the categories page
 
     record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, long bySplit,
-            boolean canDelete, boolean canArchive) {
+            long fixedCosts, boolean canDelete, boolean canArchive) {
 
         public boolean hasRules() {
             return rules > 0;
@@ -157,13 +157,17 @@ final class CategoryViews {
         public boolean hasSplits() {
             return bySplit > 0;
         }
+
+        public boolean hasFixedCosts() {
+            return fixedCosts > 0;
+        }
     }
 
     static List<CategoryRow> categoryRows(List<Category> categories, CategoryService service) {
         return categories.stream().map(c -> {
             CategoryService.Usage usage = service.usage(c.id());
             return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
-                    usage.bySplit(), usage.unused() && service.budgetRows(c.id()) == 0, usage.rules() == 0 && !service.hasBudgetNow(c.id()));
+                    usage.bySplit(), usage.fixedCosts(), usage.unused() && service.budgetRows(c.id()) == 0, usage.rules() == 0 && !service.hasBudgetNow(c.id()));
         }).toList();
     }
 

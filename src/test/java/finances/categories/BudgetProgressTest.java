@@ -115,4 +115,51 @@ class BudgetProgressTest {
     void hugeAmountsFailLoudlyInsteadOfWrappingAround() {
         assertThatThrownBy(() -> BudgetProgress.of(Long.MAX_VALUE / 2, LIMIT, 80, NOVEMBER, THE_25TH)).isInstanceOf(ArithmeticException.class);
     }
+
+    // ----- issue #194: fixed costs still to come this month are committed
+
+    private static BudgetProgress committed(long spent, long committed, long limit, LocalDate today) {
+        return BudgetProgress.of(spent, committed, limit, 80, NOVEMBER, today);
+    }
+
+    @Test
+    void committedLowersWhatIsLeft() {
+        BudgetProgress progress = committed(5000, 2500, 10000, THE_10TH);
+        assertThat(progress.leftCents()).isEqualTo(2500);
+        assertThat(progress.committedCents()).isEqualTo(2500);
+        assertThat(progress.spentCents()).isEqualTo(5000);
+        assertThat(progress.near()).isFalse();
+        assertThat(progress.over()).isFalse();
+    }
+
+    @Test
+    void committedCountsTowardsNearAndOverAtTheExactCent() {
+        assertThat(committed(5000, 5000, 10000, THE_10TH).leftCents()).isZero();
+        assertThat(committed(5000, 5000, 10000, THE_10TH).near()).as("spent plus committed at the limit is near").isTrue();
+        assertThat(committed(5000, 5000, 10000, THE_10TH).over()).isFalse();
+        BudgetProgress over = committed(5000, 5001, 10000, THE_10TH);
+        assertThat(over.over()).isTrue();
+        assertThat(over.near()).isFalse();
+        assertThat(over.leftCents()).isEqualTo(-1);
+        assertThat(committed(5000, 3000, 10000, THE_10TH).near()).as("80 percent exactly").isTrue();
+        assertThat(committed(5000, 2999, 10000, THE_10TH).near()).isFalse();
+    }
+
+    @Test
+    void paceAndPercentStayOnWhatWasSpentOnly() {
+        BudgetProgress with = committed(3000, 6000, 10000, THE_10TH);
+        BudgetProgress without = BudgetProgress.of(3000, 10000, 80, NOVEMBER, THE_10TH);
+        assertThat(with.pace()).isEqualTo(without.pace());
+        assertThat(with.percent()).isEqualTo(without.percent()).isEqualTo(30);
+    }
+
+    @Test
+    void theFiveArgumentFormIsTheOneWithNothingCommitted() {
+        assertThat(BudgetProgress.of(5000, 10000, 80, NOVEMBER, THE_10TH)).isEqualTo(committed(5000, 0, 10000, THE_10TH));
+    }
+
+    @Test
+    void whatIsCommittedIsNeverNegative() {
+        assertThatThrownBy(() -> committed(5000, -1, 10000, THE_10TH)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

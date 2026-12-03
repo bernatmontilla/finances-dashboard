@@ -1640,6 +1640,45 @@ class CategoryServiceTest {
         assertThat(categories.categories()).extracting(Category::name).doesNotContain("Shopping");
     }
 
+    // ----- issue #194: a fixed cost may carry a category
+
+    private void fixedCostIn(long category) {
+        jdbc.sql("insert into fixed_cost (name, scope, amount_cents, rhythm, first_due, created_at, category_id) values "
+                + "('Example Telecom', 'private', 2500, 'monthly', '2026-01-05', '2026-01-01T10:00:00Z', ?)").param(category).update();
+    }
+
+    @Test
+    void aCategoryUsedOnlyByAFixedCostIsInUseCannotBeDeletedAndCountsInTheUsage() {
+        long phone = categories.add("Phone", Scope.PRIVATE).id();
+        fixedCostIn(phone);
+
+        assertThat(categories.usage(phone).fixedCosts()).isEqualTo(1);
+        assertThat(categories.usage(phone).unused()).isFalse();
+        assertThat(categories.usage(phone).total()).isEqualTo(1);
+        assertThatThrownBy(() -> categories.delete(phone)).isInstanceOfSatisfying(CategoryException.class, e -> {
+            assertThat(e.reason()).isEqualTo(Reason.IN_USE);
+            assertThat(e.count()).isEqualTo(1);
+        });
+        assertThat(categories.categories()).extracting(Category::name).contains("Phone");
+    }
+
+    @Test
+    void mergingMovesTheFixedCostsOfTheCategoryAndArchivingIsNotBlockedByOne() {
+        long phone = categories.add("Phone", Scope.PRIVATE).id();
+        long internet = categories.add("Internet", Scope.PRIVATE).id();
+        fixedCostIn(phone);
+
+        categories.archive(phone);
+        assertThat(categories.category(phone).archived()).as("a fixed cost does not block archiving").isTrue();
+        categories.unarchive(phone);
+
+        categories.merge(phone, internet);
+
+        assertThat(jdbc.sql("select category_id from fixed_cost").query(Long.class).single()).isEqualTo(internet);
+        assertThat(categories.usage(internet).fixedCosts()).isEqualTo(1);
+        assertThat(categories.categories()).extracting(Category::name).doesNotContain("Phone");
+    }
+
     @Test
     void archivingACategoryOfASplitPartIsAllowedAndThePartKeepsShowingIt() {
         long id = splitGrocery();

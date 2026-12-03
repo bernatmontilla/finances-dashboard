@@ -13,6 +13,8 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.FixedCostSummary;
 import finances.accounts.Scope;
+import finances.categories.Category;
+import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.money.Freshness;
 import finances.money.Money;
@@ -51,9 +53,11 @@ class FixedCostsController {
     private final AccountService accounts;
     private final FreshnessService freshness;
     private final FixedCostProposalService proposals;
+    private final CategoryService categories;
 
     FixedCostsController(FixedCostService fixedCosts, FixedCostProposalService proposals, AccountService accounts,
-            FreshnessService freshness) {
+            FreshnessService freshness, CategoryService categories) {
+        this.categories = categories;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.accounts = accounts;
@@ -73,7 +77,7 @@ class FixedCostsController {
         Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
         for (Scope scope : Scope.values()) {
             FixedCostSummary summary = fixedCosts.summary(scope);
-            FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName,
+            FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
                     FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags);
             if (!group.isEmpty()) {
                 groups.add(group);
@@ -96,53 +100,64 @@ class FixedCostsController {
             Optional<FixedCostProposal> open = proposals.open(proposal);
             if (open.isPresent()) {
                 FixedCostProposal p = open.get();
-                return form(model, null, p.name(), p.scope().code(), AccountsController.plainAmount(p.amount()), p.rhythm().code(),
+                // Issue #194: the category of the proposal's newest charge is offered, never stored before the owner saves.
+                Optional<Long> offered = proposals.charges().getOrDefault(p.id(), List.of()).stream().findFirst()
+                        .flatMap(charge -> fixedCosts.offeredCategoryOf(charge.transactionId(), p.scope()));
+                String view = form(model, null, p.name(), p.scope().code(), AccountsController.plainAmount(p.amount()), p.rhythm().code(),
                         p.firstDue().toString(), p.counterpartyName() == null ? "" : p.counterpartyName(),
                         p.counterpartyIban() == null ? "" : p.counterpartyIban(),
-                        proposals.proposedAccount(proposal).map(Object::toString).orElse(""));
+                        proposals.proposedAccount(proposal).map(Object::toString).orElse(""), offered.map(Object::toString).orElse(""));
+                model.addAttribute("categoryOffered", offered.isPresent());
+                return view;
             }
             return refused(response, model, new FixedCostException(FixedCostException.Reason.PROPOSAL_NOT_OPEN),
-                    form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", ""));
+                    form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", "", ""));
         }
-        return form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", "");
+        return form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", "", "");
     }
 
     @PostMapping("/fixed-costs")
     String create(@RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String scope,
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String counterparty,
-            @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account, Model model,
-            HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String category, Model model, HttpServletResponse response) {
         try {
             fixedCosts.create(name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty, iban,
-                    parseAccount(account));
+                    parseAccount(account), parseCategory(category));
             return "redirect:/fixed-costs";
         } catch (FixedCostException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account));
+            return refused(response, model, e, form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category));
         }
     }
 
     @GetMapping("/fixed-costs/{id}/edit")
     String editForm(@PathVariable long id, Model model) {
         FixedCost cost = editable(id);
-        return form(model, cost, cost.name(), cost.scope().code(), AccountsController.plainAmount(cost.amount()), cost.rhythm().code(),
+        // Issue #194: one that has no category is offered the category of its newest matched payment; the owner's own choice wins.
+        Optional<Long> offered = cost.categoryId() == null ? fixedCosts.offeredCategory(id) : Optional.empty();
+        Long selected = cost.categoryId() != null ? cost.categoryId() : offered.orElse(null);
+        String view = form(model, cost, cost.name(), cost.scope().code(), AccountsController.plainAmount(cost.amount()), cost.rhythm().code(),
                 cost.firstDue().toString(), cost.counterpartyName() == null ? "" : cost.counterpartyName(),
-                cost.counterpartyIban() == null ? "" : cost.counterpartyIban(), cost.accountId() == null ? "" : cost.accountId().toString());
+                cost.counterpartyIban() == null ? "" : cost.counterpartyIban(), cost.accountId() == null ? "" : cost.accountId().toString(),
+                selected == null ? "" : selected.toString());
+        model.addAttribute("categoryOffered", offered.isPresent());
+        return view;
     }
 
     @PostMapping("/fixed-costs/{id}")
     String update(@PathVariable long id, @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String scope,
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String counterparty,
-            @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account, Model model,
-            HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String category, Model model, HttpServletResponse response) {
         FixedCost cost = editable(id);
         try {
             fixedCosts.update(id, name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty,
-                    iban, parseAccount(account));
+                    iban, parseAccount(account), parseCategory(category));
             return "redirect:/fixed-costs";
         } catch (FixedCostException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, cost, name, scope, amount, rhythm, firstDue, counterparty, iban, account));
+            return refused(response, model, e, form(model, cost, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category));
         }
     }
 
@@ -245,7 +260,7 @@ class FixedCostsController {
     }
 
     private String form(Model model, FixedCost cost, String name, String scope, String amount, String rhythm, String firstDue,
-            String counterparty, String iban, String account) {
+            String counterparty, String iban, String account, String category) {
         model.addAttribute("cost", cost);
         model.addAttribute("name", name);
         model.addAttribute("scope", scope);
@@ -258,7 +273,31 @@ class FixedCostsController {
         model.addAttribute("scopes", SCOPE_CODES);
         model.addAttribute("rhythms", java.util.Arrays.stream(Rhythm.values()).map(Rhythm::code).toList());
         model.addAttribute("accountOptions", accountOptions(account));
+        model.addAttribute("category", category);
+        model.addAttribute("categoryOptions", categoryOptions(category));
+        model.addAttribute("categoryOffered", false);
         return "fixed-cost-form";
+    }
+
+    /**
+     * The categories a fixed cost can get (issue #194): the active ones, with their scope so that the owner sees which one fits. An archived
+     * category that is the one selected (still set, or posted back) is listed too, marked archived, so saving the form keeps it.
+     */
+    private List<AccountOption> categoryOptions(String selected) {
+        List<AccountOption> options = new ArrayList<>();
+        for (Category category : categories.active()) {
+            options.add(new AccountOption(Long.toString(category.id()), category.name(), CategoryViews.scopeKey(category.scope()), false));
+        }
+        Long selectedId = selectedId(selected);
+        if (selectedId != null && options.stream().noneMatch(option -> option.value().equals(selectedId.toString()))) {
+            try {
+                Category category = categories.category(selectedId);
+                options.add(new AccountOption(Long.toString(category.id()), category.name(), CategoryViews.scopeKey(category.scope()), true));
+            } catch (finances.categories.CategoryException e) {
+                // A category that does not exist is not listed; the service refuses it when the form is saved.
+            }
+        }
+        return options;
     }
 
     /**
@@ -288,6 +327,14 @@ class FixedCostsController {
     }
 
     record AccountOption(String value, String name, String scopeKey, boolean archived) {
+    }
+
+    private String categoryName(long id) {
+        try {
+            return categories.category(id).name();
+        } catch (finances.categories.CategoryException e) {
+            return null;
+        }
     }
 
     private String accountName(long id) {
@@ -336,6 +383,17 @@ class FixedCostsController {
             return Long.valueOf(account.strip());
         } catch (NumberFormatException e) {
             throw new FixedCostException(FixedCostException.Reason.ACCOUNT_NOT_FOUND);
+        }
+    }
+
+    private static Long parseCategory(String category) {
+        if (category.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(category.strip());
+        } catch (NumberFormatException e) {
+            throw new FixedCostException(FixedCostException.Reason.CATEGORY_NOT_FOUND);
         }
     }
 

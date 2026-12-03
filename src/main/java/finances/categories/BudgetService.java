@@ -3,6 +3,8 @@ package finances.categories;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCostBasis;
+import finances.accounts.FixedCostMonth;
+import finances.accounts.FixedCostService;
 import finances.accounts.IncomeService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionService;
@@ -55,9 +57,10 @@ public class BudgetService {
      * One budgeted category in one month.
      *
      * @param category the category (archived ones keep the months they had)
-     * @param progress what was spent against the limit that applied in the month
+     * @param progress what was spent and what is committed against the limit that applied in the month
+     * @param committed the fixed costs behind {@code progress.committedCents()}, by name; empty for any month but the current one (issue #194)
      */
-    public record BudgetRow(Category category, BudgetProgress progress) {
+    public record BudgetRow(Category category, BudgetProgress progress, List<FixedCostMonth> committed) {
 
         public long limitCents() {
             return progress.limitCents();
@@ -65,6 +68,10 @@ public class BudgetService {
 
         public long spentCents() {
             return progress.spentCents();
+        }
+
+        public long committedCents() {
+            return progress.committedCents();
         }
 
         /** Near or over its limit: what the overview lists. */
@@ -103,6 +110,7 @@ public class BudgetService {
     private final AccountService accounts;
     private final TransactionService transactions;
     private final SpendingService spending;
+    private final FixedCostService fixedCosts;
     private final int nearPercent;
 
     /** The constructor the tests use: it builds the {@link SpendingService} the application gets injected. */
@@ -125,6 +133,7 @@ public class BudgetService {
         this.accounts = accounts;
         this.transactions = transactions;
         this.spending = spending;
+        this.fixedCosts = new FixedCostService(jdbc, clock, accounts, transactions);
         this.nearPercent = nearPercent;
     }
 
@@ -188,10 +197,22 @@ public class BudgetService {
         List<BudgetRow> rows = new ArrayList<>();
         if (!limits.isEmpty()) {
             Map<Long, Long> spent = spent(month);
+            // Issue #194: only the current month has fixed costs still to come; a past month is history and shows none.
+            Map<Long, List<FixedCostMonth>> committed = month.equals(current) ? fixedCosts.committed() : Map.of();
             LocalDate today = today();
             for (Map.Entry<Long, Long> limit : limits.entrySet()) {
+                List<FixedCostMonth> costs = committed.getOrDefault(limit.getKey(), List.of()).stream()
+                        .sorted(Comparator.comparing((FixedCostMonth cost) -> cost.cost().name().toLowerCase(Locale.ROOT))
+                                .thenComparingLong(cost -> cost.cost().id()))
+                        .toList();
+                long committedCents = 0;
+                for (FixedCostMonth cost : costs) {
+                    committedCents = Math.addExact(committedCents, cost.amount().cents());
+                }
                 rows.add(new BudgetRow(categories.get(limit.getKey()),
-                        BudgetProgress.of(spent.getOrDefault(limit.getKey(), 0L), limit.getValue(), nearPercent, month, today)));
+                        BudgetProgress.of(spent.getOrDefault(limit.getKey(), 0L), committedCents, limit.getValue(), nearPercent, month,
+                                today),
+                        costs));
             }
             rows.sort(Comparator.comparing((BudgetRow row) -> row.category().name().toLowerCase(Locale.ROOT)).thenComparingLong(
                     row -> row.category().id()));
@@ -223,13 +244,16 @@ public class BudgetService {
 
     /**
      * What the spent figures rest on (hard rule 9): the private accounts in use and the account of the private-expenses source when it
-     * exists, and the oldest of their latest deliveries; empty when there is no such account; the oldest is empty when one of them never
+     * exists (and the account of a committed fixed cost, issue #194), and the oldest of their latest deliveries; empty when there is no such account; the oldest is empty when one of them never
      * had a delivery. Whether one of them is stale is {@code FreshnessService}'s to say.
      */
     public Optional<FixedCostBasis> basis() {
         TreeSet<Long> involved = new TreeSet<>();
         accounts.list(false).stream().filter(s -> s.account().scope() == Scope.PRIVATE).forEach(s -> involved.add(s.account().id()));
         accounts.bookkeepingAccount().map(Account::id).ifPresent(involved::add);
+        // Issue #194: what is committed rests on the account a fixed cost leaves from, even when it was archived since.
+        fixedCosts.committed().values().stream().flatMap(List::stream).map(month -> month.cost().accountId()).filter(java.util.Objects::nonNull)
+                .forEach(involved::add);
         if (involved.isEmpty()) {
             return Optional.empty();
         }

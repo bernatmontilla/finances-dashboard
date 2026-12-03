@@ -430,6 +430,7 @@
     <span class="row-detail">
       <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
       <span th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
+      <span th:if="${row.hasCategory()}" th:text="#{fixedcosts.category(${row.category})}"></span>
       <span class="fc-status">
         <strong th:text="#{'fixedcosts.status.' + ${row.status}}"></strong>
         <span class="nowrap" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>

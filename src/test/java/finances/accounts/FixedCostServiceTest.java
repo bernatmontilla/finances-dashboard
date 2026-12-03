@@ -1729,4 +1729,152 @@ class FixedCostServiceTest {
             return now;
         }
     }
+
+    // ----- issue #194: the category of a fixed cost
+
+    private static final long PRIVATE_CATEGORY = 900;
+    private static final long BUSINESS_CATEGORY = 901;
+    private static final long BOTH_CATEGORY = 902;
+
+    private void categories() {
+        jdbc.sql("insert into category (id, name, scope, created_at) values (900, 'Test phone', 'private', '2026-01-01T10:00:00Z'), "
+                + "(901, 'Test office', 'business', '2026-01-01T10:00:00Z'), (902, 'Test shared', null, '2026-01-01T10:00:00Z')").update();
+    }
+
+    private Long storedCategory(FixedCost cost) {
+        return jdbc.sql("select category_id from fixed_cost where id = ?").param(cost.id()).query(Long.class).optional().orElse(null);
+    }
+
+    private FixedCost withCategory(Scope scope, Long category) {
+        return fixedCosts.create("Example Telecom", scope, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null, category);
+    }
+
+    private long fixedCostRows() {
+        return jdbc.sql("select count(*) from fixed_cost").query(Long.class).single();
+    }
+
+    @Test
+    void createAndUpdateStoreTheCategoryAndTheOldSignaturesKeepIt() {
+        categories();
+        FixedCost created = withCategory(Scope.PRIVATE, PRIVATE_CATEGORY);
+        assertThat(created.categoryId()).isEqualTo(PRIVATE_CATEGORY);
+        assertThat(storedCategory(created)).isEqualTo(PRIVATE_CATEGORY);
+
+        FixedCost renamed = fixedCosts.update(created.id(), "Example Telecom 2", Scope.PRIVATE, eur("26.00"), Rhythm.MONTHLY, date("2026-06-15"),
+                null, null, null);
+        assertThat(renamed.categoryId()).as("the old signature keeps the category").isEqualTo(PRIVATE_CATEGORY);
+
+        FixedCost shared = fixedCosts.update(created.id(), "Example Telecom 2", Scope.PRIVATE, eur("26.00"), Rhythm.MONTHLY, date("2026-06-15"),
+                null, null, null, BOTH_CATEGORY);
+        assertThat(shared.categoryId()).isEqualTo(BOTH_CATEGORY);
+
+        FixedCost cleared = fixedCosts.update(created.id(), "Example Telecom 2", Scope.PRIVATE, eur("26.00"), Rhythm.MONTHLY, date("2026-06-15"),
+                null, null, null, null);
+        assertThat(cleared.categoryId()).as("no category is always allowed").isNull();
+
+        assertThat(add("Example Gym", Scope.PRIVATE, "12.34", Rhythm.MONTHLY, "2026-06-10").categoryId()).as("the old create has none").isNull();
+    }
+
+    @Test
+    void anArchivedWrongScopeOrUnknownCategoryIsRefusedAndNothingIsStored() {
+        categories();
+        jdbc.sql("insert into category (id, name, scope, archived, created_at) values (903, 'Test old', 'private', 1, '2026-01-01T10:00:00Z')")
+                .update();
+        long before = fixedCostRows();
+
+        refuse(Reason.CATEGORY_ARCHIVED, () -> withCategory(Scope.PRIVATE, 903L));
+        refuse(Reason.CATEGORY_OUT_OF_SCOPE, () -> withCategory(Scope.PRIVATE, BUSINESS_CATEGORY));
+        refuse(Reason.CATEGORY_NOT_FOUND, () -> withCategory(Scope.PRIVATE, 99999L));
+        assertThat(fixedCostRows()).isEqualTo(before);
+
+        FixedCost cost = withCategory(Scope.PRIVATE, PRIVATE_CATEGORY);
+        refuse(Reason.CATEGORY_ARCHIVED, () -> fixedCosts.update(cost.id(), "Example Telecom", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY,
+                date("2026-06-15"), null, null, null, 903L));
+        refuse(Reason.CATEGORY_OUT_OF_SCOPE, () -> fixedCosts.update(cost.id(), "Example Telecom", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY,
+                date("2026-06-15"), null, null, null, BUSINESS_CATEGORY));
+        assertThat(storedCategory(cost)).isEqualTo(PRIVATE_CATEGORY);
+    }
+
+    @Test
+    void keepingAStoredCategoryThatWasArchivedSinceSucceedsButChangingTheScopeToOneItDoesNotFitDoesNot() {
+        categories();
+        FixedCost cost = withCategory(Scope.PRIVATE, PRIVATE_CATEGORY);
+        jdbc.sql("update category set archived = 1 where id = ?").param(PRIVATE_CATEGORY).update();
+
+        FixedCost edited = fixedCosts.update(cost.id(), "Example Telecom", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null,
+                null, PRIVATE_CATEGORY);
+        assertThat(edited.categoryId()).isEqualTo(PRIVATE_CATEGORY);
+        assertThat(fixedCosts.update(cost.id(), "Example Telecom", Scope.PRIVATE, eur("31.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null)
+                .categoryId()).as("the old signature").isEqualTo(PRIVATE_CATEGORY);
+
+        jdbc.sql("update category set archived = 0 where id = ?").param(PRIVATE_CATEGORY).update();
+        refuse(Reason.CATEGORY_OUT_OF_SCOPE, () -> fixedCosts.update(cost.id(), "Example Telecom", Scope.BUSINESS, eur("31.00"), Rhythm.MONTHLY,
+                date("2026-06-15"), null, null, null, PRIVATE_CATEGORY));
+        assertThat(fixedCosts.get(cost.id()).scope()).isEqualTo(Scope.PRIVATE);
+    }
+
+    private FixedCost telecomMatched(Long category) {
+        Account account = everyday();
+        FixedCost cost = fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Example Telecom",
+                "NL53SHOP0000000103", null, category);
+        clock.set(date("2026-06-20"));
+        pay(account, "2026-06-15", -2500, TransactionStatus.BOOKED, "Example Telecom", "NL53SHOP0000000103", "REF-TEL");
+        fixedCosts.matchPayments();
+        assertThat(fixedCosts.month(cost.id()).payment()).isPresent();
+        return cost;
+    }
+
+    private long telecomPayment() {
+        return jdbc.sql("select id from transactions where reference = 'REF-TEL'").query(Long.class).single();
+    }
+
+    @Test
+    void theOfferedCategoryIsThatOfTheNewestMatchedTransactionTheHandChoiceBeforeTheRule() {
+        categories();
+        FixedCost cost = telecomMatched(null);
+        assertThat(fixedCosts.offeredCategory(cost.id())).as("no category on the payment").isEmpty();
+
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(BOTH_CATEGORY, telecomPayment()).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).contains(BOTH_CATEGORY);
+
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-06-16T10:00:00Z')")
+                .params(telecomPayment(), PRIVATE_CATEGORY).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).as("the owner's choice beats the rule").contains(PRIVATE_CATEGORY);
+        assertThat(storedCategory(cost)).as("an offer is never stored").isNull();
+    }
+
+    @Test
+    void nothingIsOfferedForASplitAnArchivedOrOutOfScopeCategoryOrAFixedCostWithoutAMatch() {
+        categories();
+        FixedCost unmatched = withCategory(Scope.PRIVATE, null);
+        assertThat(fixedCosts.offeredCategory(unmatched.id())).isEmpty();
+
+        FixedCost cost = telecomMatched(null);
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-06-16T10:00:00Z')")
+                .params(telecomPayment(), BUSINESS_CATEGORY).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).as("a business category does not fit a private fixed cost").isEmpty();
+
+        jdbc.sql("update transaction_category set category_id = ?").param(PRIVATE_CATEGORY).update();
+        jdbc.sql("update category set archived = 1 where id = ?").param(PRIVATE_CATEGORY).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).as("archived").isEmpty();
+
+        jdbc.sql("update category set archived = 0 where id = ?").param(PRIVATE_CATEGORY).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).contains(PRIVATE_CATEGORY);
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -2500, '2026-06-16T10:00:00Z')")
+                .param(telecomPayment()).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).as("a split transaction has no single category").isEmpty();
+    }
+
+    @Test
+    void matchingNeverWritesACategoryToAFixedCost() {
+        categories();
+        FixedCost cost = telecomMatched(null);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(PRIVATE_CATEGORY, telecomPayment()).update();
+
+        fixedCosts.matchPayments();
+        fixedCosts.matchPayments();
+
+        assertThat(storedCategory(cost)).isNull();
+        assertThat(fixedCosts.offeredCategory(cost.id())).contains(PRIVATE_CATEGORY);
+    }
 }

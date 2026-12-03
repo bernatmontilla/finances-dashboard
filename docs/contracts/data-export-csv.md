@@ -171,6 +171,8 @@ Running, paused and ended fixed costs.
 | `ended_on` | the last day it may be charged; empty until ended |
 | `created_at` | when it was created (UTC) |
 | `changed_at` | when the owner last edited it (UTC); empty until then |
+| `category_id` | the category the owner gave it by hand (issue #194); may be empty |
+| `category` | that category's name |
 
 ## after_tax_values.csv
 

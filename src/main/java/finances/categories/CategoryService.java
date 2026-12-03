@@ -112,16 +112,17 @@ public class CategoryService {
      * @param byHand transactions where the owner chose it
      * @param byRule transactions a rule gave it
      * @param bySplit parts of a split (issue #99) that have it
+     * @param fixedCosts fixed costs (issue #194) the owner gave it
      */
-    public record Usage(long rules, long byHand, long byRule, long bySplit) {
+    public record Usage(long rules, long byHand, long byRule, long bySplit, long fixedCosts) {
 
         public boolean unused() {
-            return rules == 0 && byHand == 0 && byRule == 0 && bySplit == 0;
+            return rules == 0 && byHand == 0 && byRule == 0 && bySplit == 0 && fixedCosts == 0;
         }
 
         /** Everything that stands on the category. */
         public long total() {
-            return rules + byHand + byRule + bySplit;
+            return rules + byHand + byRule + bySplit + fixedCosts;
         }
     }
 
@@ -130,10 +131,12 @@ public class CategoryService {
                         select (select count(*) from category_rule where category_id = :id) as rules,
                                (select count(*) from transaction_category where category_id = :id) as hand,
                                (select count(*) from transactions where rule_category_id = :id) as byrule,
-                               (select count(*) from transaction_split_part where category_id = :id) as bysplit
+                               (select count(*) from transaction_split_part where category_id = :id) as bysplit,
+                               (select count(*) from fixed_cost where category_id = :id) as fixedcosts
                         """)
                 .param("id", id)
-                .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule"), rs.getLong("bysplit")))
+                .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule"), rs.getLong("bysplit"),
+                        rs.getLong("fixedcosts")))
                 .single();
     }
 
@@ -215,8 +218,9 @@ public class CategoryService {
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
                             + " and not exists (select 1 from transactions where rule_category_id = ?)"
                             + " and not exists (select 1 from transaction_split_part where category_id = ?)"
-                            + " and not exists (select 1 from budget where category_id = ?)")
-                    .params(id, id, id, id, id, id)
+                            + " and not exists (select 1 from budget where category_id = ?)"
+                            + " and not exists (select 1 from fixed_cost where category_id = ?)")
+                    .params(id, id, id, id, id, id, id)
                     .update();
             if (gone == 0) {
                 throw new CategoryException(CategoryException.Reason.IN_USE, "category");
@@ -240,7 +244,7 @@ public class CategoryService {
     }
 
     /**
-     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave, the parts of splits and its budget limits, which are
+     * Moves everything of {@code from} (its rules, the owner's choices, what rules gave, the parts of splits, the fixed costs that have it (issue #194) and its budget limits, which are
      * added to the target's month by month: {@link BudgetHistory#combine}) to {@code to} and removes {@code from},
      * in one short transaction. After that nothing uses the removed category, so a category in use is still never deleted.
      */
@@ -252,6 +256,7 @@ public class CategoryService {
             jdbc.sql("update transaction_category set category_id = ? where category_id = ?").params(to, from).update();
             jdbc.sql("update transactions set rule_category_id = ? where rule_category_id = ?").params(to, from).update();
             jdbc.sql("update transaction_split_part set category_id = ? where category_id = ?").params(to, from).update();
+            jdbc.sql("update fixed_cost set category_id = ? where category_id = ?").params(to, from).update();
             // The budgets (issue #119): the target's spending now includes the merged category's, so its limits do too.
             BudgetRows.merge(jdbc, from, to, now);
             jdbc.sql("delete from category where id = ?").param(from).update();

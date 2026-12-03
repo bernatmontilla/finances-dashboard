@@ -105,7 +105,11 @@ ends it from this month on. Only booked money on your private accounts counts (t
 category, a refund takes away from it, a split payment counts each part in its own category, and a move between your own accounts counts
 for nothing. A budget that is *near* (see `finances.budgets.near-percent`) or over its limit is listed on the overview. A category with a
 limit this month cannot be archived until the budget is removed, and a category that has budget rows cannot be deleted; merging a category
-adds its limits to the target's, month by month. The figures say how old the transactions behind them are, and are marked stale when an
+adds its limits to the target's, month by month. A **fixed cost** can be given a category by hand (the form offers the category of its latest
+matched payment, and saves nothing until you do): for the current month, each private fixed cost of a budgeted category that is still to come is
+shown as **committed** and is taken off what is left, so a budget does not look emptier than it is before the rent or the subscription is
+charged; once it is paid, the payment counts as spent instead. Committed money counts towards *near* and *over*, but not towards the pace; past
+months show no committed amount. The figures say how old the transactions behind them are, and are marked stale when an
 account is.
 
 ### Monthly review

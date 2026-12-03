@@ -8,13 +8,18 @@ import java.time.YearMonth;
  * the month. Pure and in whole cents with {@code Math.*Exact} (hard rule 8): a percentage is worked out only to show it and decides
  * nothing; every comparison multiplies instead of dividing. Spent may be below zero (a refund) and is taken as it is.
  *
- * @param left the limit minus what was spent; negative when over
- * @param over what was spent is more than the limit
- * @param near not over, and what was spent is at least the near percent of the limit
+ * <p>Issue #194: {@code committedCents} is what the private fixed costs of the category that are still to come this month will take (0 for
+ * any other month). It lowers what is left and counts towards near and over, as money that is already spoken for; pace and percent
+ * stay on what was spent, because they say how fast money goes and committed money has not gone yet.
+ *
+ * @param committedCents the fixed costs still to come this month, in this category; 0 when none
+ * @param left the limit minus what was spent and what is committed; negative when over
+ * @param over what was spent and what is committed together are more than the limit
+ * @param near not over, and what was spent and what is committed together are at least the near percent of the limit
  * @param pace {@link Pace#NONE} for any month but the current one
  * @param percent what was spent as a whole percent of the limit, rounded down; 0 when nothing (or less) was spent
  */
-public record BudgetProgress(long spentCents, long limitCents, long leftCents, boolean over, boolean near, Pace pace, int percent) {
+public record BudgetProgress(long spentCents, long committedCents, long limitCents, long leftCents, boolean over, boolean near, Pace pace, int percent) {
 
     /** Spending against the line a limit spread evenly over the days of the month draws. */
     public enum Pace {
@@ -25,12 +30,21 @@ public record BudgetProgress(long spentCents, long limitCents, long leftCents, b
     }
 
     public static BudgetProgress of(long spentCents, long limitCents, int nearPercent, YearMonth month, LocalDate today) {
+        return of(spentCents, 0L, limitCents, nearPercent, month, today);
+    }
+
+    public static BudgetProgress of(long spentCents, long committedCents, long limitCents, int nearPercent, YearMonth month,
+            LocalDate today) {
         if (limitCents <= 0) {
             throw new IllegalArgumentException("A limit is more than zero.");
         }
-        long left = Math.subtractExact(limitCents, spentCents);
-        boolean over = spentCents > limitCents;
-        boolean near = !over && Math.multiplyExact(spentCents, 100L) >= Math.multiplyExact(limitCents, (long) nearPercent);
+        if (committedCents < 0) {
+            throw new IllegalArgumentException("What is committed is not below zero.");
+        }
+        long taken = Math.addExact(spentCents, committedCents);
+        long left = Math.subtractExact(limitCents, taken);
+        boolean over = taken > limitCents;
+        boolean near = !over && Math.multiplyExact(taken, 100L) >= Math.multiplyExact(limitCents, (long) nearPercent);
         Pace pace = Pace.NONE;
         if (YearMonth.from(today).equals(month)) {
             boolean onTrack = Math.multiplyExact(spentCents, (long) month.lengthOfMonth())
@@ -38,6 +52,6 @@ public record BudgetProgress(long spentCents, long limitCents, long leftCents, b
             pace = onTrack ? Pace.ON_TRACK : Pace.AHEAD;
         }
         int percent = spentCents <= 0 ? 0 : (int) Math.min(Integer.MAX_VALUE, Math.floorDiv(Math.multiplyExact(spentCents, 100L), limitCents));
-        return new BudgetProgress(spentCents, limitCents, left, over, near, pace, percent);
+        return new BudgetProgress(spentCents, committedCents, limitCents, left, over, near, pace, percent);
     }
 }

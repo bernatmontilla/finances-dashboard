@@ -127,7 +127,10 @@ class OverviewController {
         var budgetMonth = budgets.month(budgets.thisMonth());
         var budgetAttention = BudgetViews.attention(budgetMonth);
         model.addAttribute("budgetAttention", budgetAttention);
-        model.addAttribute("budgetBasis", budgetAttention.isEmpty() ? null
+        // The on-track sentence is a claim about the same spending, so it carries the age too; with no budget there is no claim and no basis.
+        boolean hasBudgets = !budgetMonth.rows().isEmpty();
+        model.addAttribute("hasBudgets", hasBudgets);
+        model.addAttribute("budgetBasis", !hasBudgets ? null
                 : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness)));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         model.addAttribute("attention", active.stream().filter(s -> stale.containsKey(s.account().id()))

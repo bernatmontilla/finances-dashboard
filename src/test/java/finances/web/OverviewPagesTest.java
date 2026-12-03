@@ -14,6 +14,7 @@ import finances.accounts.TransactionStatus;
 import finances.categories.CategoryService;
 import finances.money.Money;
 import finances.money.Rhythm;
+import finances.sync.FakeAfterTaxSource;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Comparator;
@@ -46,11 +48,13 @@ import org.springframework.test.context.DynamicPropertySource;
 class OverviewPagesTest {
 
     private static final Path DATA = createTempDataFolder();
+    private static final FakeAfterTaxSource SOURCE = startSource();
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.outbound.after-tax.url", SOURCE::url);
         registry.add("finances.sync.enabled", () -> "false");
     }
 
@@ -62,8 +66,17 @@ class OverviewPagesTest {
         }
     }
 
+    private static FakeAfterTaxSource startSource() {
+        try {
+            return new FakeAfterTaxSource();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @AfterAll
     static void removeDataFolder() throws IOException {
+        SOURCE.close();
         try (Stream<Path> paths = Files.walk(DATA)) {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
         }
@@ -96,7 +109,7 @@ class OverviewPagesTest {
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
-        for (String table : new String[] {"transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
+        for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
                 "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept", "fixed_cost", "reservation", "budget",
                 "income_choice", "income_expected", "income_source", "transaction_split_part", "transaction_split", "transaction_category",
                 "transactions", "balance", "account"}) {
@@ -160,7 +173,8 @@ class OverviewPagesTest {
                 .doesNotContain("id=\"forecast-warning\"").doesNotContain("id=\"transfer-proposals\"").doesNotContain("id=\"fixed-cost-flags\"");
         assertThat(card(page, "still-to-come")).contains("No fixed costs or reservations are open.").contains("href=\"/fixed-costs\"")
                 .contains("href=\"/reservations\"");
-        assertThat(card(page, "budgets-card")).contains("All budgets are on track.").contains("href=\"/budgets\"");
+        assertThat(card(page, "budgets-card")).doesNotContain("All budgets are on track.").doesNotContain("Read from transactions")
+                .contains("href=\"/budgets\"");
         assertThat(card(page, "wealth-card")).contains("No accounts in use yet.").doesNotContain("Net worth today").doesNotContain("id=\"runway-line\"");
         assertThat(card(page, "accounts-card")).contains("No accounts yet").contains("href=\"/accounts/new\"").doesNotContain("Sync now");
         assertThat(page).doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
@@ -281,5 +295,108 @@ class OverviewPagesTest {
 
         assertThat(accountsCard).contains(">Example Bank current</a>").contains("€1,234.56").contains("data-badge=\"age\"").contains("A very long account name")
                 .doesNotContain("Sync now").doesNotContain("No accounts yet");
+    }
+
+    // ----- issue #385: ages outside folds, the never-summed test, the names of the accounts without a balance
+
+    private void budget(long category) {
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', '2026-01-01T10:00:00Z')")
+                .params(category, YearMonth.from(today()).toString()).update();
+    }
+
+    private long privateCategory() {
+        return categories.categories().stream().filter(c -> c.scope() == Scope.PRIVATE).findFirst().orElseThrow().id();
+    }
+
+    @Test
+    void budgetsOnTrackShowTheAgeOfWhatTheyRestOnAndNoStaleMarkWhenItIsFresh() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
+        budget(privateCategory());
+        deliver(current, -1_000, "B-FRESH", today());
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("All budgets are on track.").contains("Read from transactions").contains("href=\"/budgets\"").doesNotContain("Stale")
+                .doesNotContain("id=\"budget-attention\"");
+    }
+
+    @Test
+    void budgetsOnTrackAreMarkedStaleWhenThePrivateAccountIsOldAndTheAgeIsNotBehindDetails() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today().minusDays(90));
+        budget(privateCategory());
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("All budgets are on track.").contains("Stale").contains("Spending is read from transactions")
+                .doesNotContain("<details class=\"details\"");
+    }
+
+    @Test
+    void budgetsOnTrackWithNoPrivateAccountShowTheLineAndTheLinkAndNoBasis() throws Exception {
+        budget(privateCategory());
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("All budgets are on track.").contains("href=\"/budgets\"").doesNotContain("Read from transactions")
+                .doesNotContain("Spending is read from transactions");
+    }
+
+    @Test
+    void aBudgetNearItsLimitShowsTheAttentionListAndTheBasisExactlyOnce() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        long category = privateCategory();
+        budget(category);
+        spend(current, 34_000, category, "B-ONCE");
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).containsOnlyOnce("id=\"budget-attention\"").containsOnlyOnce("Read from transactions").doesNotContain("All budgets are on track.");
+    }
+
+    @Test
+    void theAgeAndStaleMarkOfTheFixedCostsStillToComeAreOutsideTheFold() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today().minusDays(400));
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, "NL10SHOP0000000101", current);
+        deliver(current, -1_000, "F-STALE", today().minusDays(400));
+
+        String still = card(overview(), "still-to-come");
+
+        String group = still.substring(still.indexOf("id=\"fixed-costs-private\""));
+        int fold = group.indexOf("</details>", group.indexOf("All fixed costs")); // the fold closes right after its last link
+        String after = group.substring(fold);
+        assertThat(after).as("the age and the stale mark come after the fold").contains("Matched against transactions").contains("Stale");
+        assertThat(group.substring(0, fold)).doesNotContain("Matched against transactions");
+    }
+
+    @Test
+    void thePrivateAndBusinessNumbersAreNeverSummedAnywhereOnThePage() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
+        SOURCE.answer(FakeAfterTaxSource.available(Instant.now(clock).minusSeconds(600), 10_000));
+        HttpResponse<String> fetched = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/test"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(fetched.statusCode()).isEqualTo(302);
+
+        String page = overview();
+
+        String headlines = page.substring(page.indexOf("id=\"headlines\""), page.indexOf("</section>", page.indexOf("id=\"headlines\"")));
+        assertThat(headlines).contains("€1,234.56").contains("€100.00");
+        assertThat(page).as("private plus business after tax appears nowhere").doesNotContain("1,334.56");
+        assertThat(card(page, "wealth-card")).contains("€1,384.56");
+    }
+
+    @Test
+    void theWealthCardNamesTheAccountsWithoutABalanceWhenNetWorthCannotBeShown() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
+        accounts.addManual("Sample Savings Bank savings", Scope.PRIVATE, Kind.SAVINGS, "");
+
+        String wealth = card(overview(), "wealth-card");
+
+        assertThat(wealth).contains("There is no net worth yet, because no balance is known for:").contains("Sample Savings Bank savings")
+                .contains("href=\"/wealth\"");
+
+        accounts.addManual("Example Bank spare", Scope.PRIVATE, Kind.SAVINGS, "");
+
+        assertThat(card(overview(), "wealth-card")).containsPattern("(Sample Savings Bank savings, Example Bank spare|Example Bank spare, Sample Savings Bank savings)");
     }
 }

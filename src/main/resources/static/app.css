@@ -601,8 +601,9 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table td.col-description { grid-column: 1 / -1; grid-row: 3; }
 .transactions-table td.col-category { grid-column: 1 / -1; grid-row: 4; }
 .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: none; }
-.transactions-table td a { display: inline-block; padding: 0.5rem 0; }
+.transactions-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .transactions-table .note { display: block; font-style: italic; }
+.transactions-table .cat-name { display: inline-flex; gap: 0.375rem; align-items: center; min-width: 0; }
 .transactions-table .category { display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: center; }
 .transactions-table details.as-delivered { font-size: 0.875rem; color: var(--muted); }
 .transactions-table details.as-delivered summary { cursor: pointer; padding: 0.5rem 0; }
@@ -637,15 +638,14 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
   .transactions-table tr { display: table-row; padding: 0; border: 0; }
   .transactions-table th { padding: 0.5rem 0.75rem; text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
   .transactions-table th.col-amount { text-align: right; }
-  .transactions-table td { display: table-cell; padding: 0.25rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .transactions-table td { display: table-cell; padding: 0.5rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
   .transactions-table td:first-child { border-left: 3px solid transparent; }
   .transactions-table tr.incoming td:first-child { border-left-color: var(--in); }
   .transactions-table td.col-who, .transactions-table td.col-amount { font-size: 0.9375rem; }
   .transactions-table td.col-date { color: inherit; white-space: nowrap; }
-  .transactions-table td.col-account { color: inherit; min-width: 9rem; }
-  .transactions-table td.col-category { min-width: 12rem; }
+  .transactions-table td.col-account { color: inherit; }
   .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: table-cell; }
-  .transactions-table td a { padding: 0.375rem 0; }
+  .transactions-table td a { display: inline; min-height: 0; padding: 0; }
   .transactions-table td.col-amount { white-space: nowrap; }
   .transactions-table .category { align-items: center; }
 }

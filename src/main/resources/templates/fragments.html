@@ -604,9 +604,10 @@
                 <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
               </th:block>
               <th:block th:unless="${row.category.bySplit()}">
-                <span th:if="${row.category.hasCategory()}" class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
-                <a th:if="${row.category.hasCategory()}" th:href="@{/transactions(category=${row.category.categoryId})}"
-                   th:text="${row.category.name}"></a>
+                <span th:if="${row.category.hasCategory()}" class="cat-name">
+                  <span class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
+                  <a th:href="@{/transactions(category=${row.category.categoryId})}" th:text="${row.category.name}"></a>
+                </span>
                 <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
                 <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
                 <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>

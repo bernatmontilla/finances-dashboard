@@ -107,7 +107,7 @@
         <div th:if="${!budgetAttention.empty}" id="budget-attention">
           <p><a th:href="@{/budgets}" th:text="#{overview.budgets(${budgetAttention.size()})}"></a></p>
           <ul class="list budget-rows">
-            <li th:each="row : ${budgetAttention}" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')">
+            <li th:each="row : ${budgetAttention}" th:class="${row.colourClass}" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')">
               <span th:text="#{overview.budgets.row(${row.name}, ${row.spent}, ${row.limit})}"></span>
               <span class="budget-percent" th:text="#{budgets.percent(${row.percent})}"></span>
               <span th:if="${row.hasState()}" class="pending budget-state" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')" th:text="#{${row.stateKey}}"></span>

@@ -133,7 +133,7 @@ class WealthPagesTest {
 
         assertThat(page).contains("Net worth today").contains("€1,246.90").contains("Owes €100.00").contains("id=\"wealth-kinds\"")
                 .contains("id=\"wealth-scopes\"").contains("Company current").contains("href=\"/build-up/business\"").contains("Business available")
-                .contains("class=\"line-chart\"").contains("Oldest balance:").contains("href=\"/accounts/").doesNotContain("<script");
+                .contains("class=\"line-chart\"").contains("Oldest balance:").contains("href=\"/accounts/").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page).contains("href=\"/wealth\" aria-current=\"page\"");
         assertThat(get("/").body()).contains("href=\"/wealth\"").doesNotContain("href=\"/wealth\" aria-current=\"page\"");
         assertThat(page).as("fresh figures carry no stale mark").doesNotContain("may be out of date");
@@ -188,7 +188,7 @@ class WealthPagesTest {
 
         String payoff = YearMonth.from(balanceDay).plusMonths(10).toString();
         assertThat(page).contains("id=\"wealth-debts\"").contains("Debt-free in:").contains(">" + payoff + "</strong>").contains("paid off in " + payoff)
-                .contains("Example loan").contains("not read from payments").doesNotContain("<script");
+                .contains("Example loan").contains("not read from payments").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
     @Test
@@ -280,7 +280,8 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        assertThat(page).contains("class=\"line-chart\"").contains("The line stops on " + today().minusDays(60 - 45) + ":");
+        assertThat(page).contains("class=\"line-chart\"").contains("The line stops on " + today().minusDays(60 - 45) + ":")
+                .contains("<table class=\"chart-details\">").doesNotContain(": €0.00\"");
     }
 
     private void deposit(long account, long cents, int daysAgo) {

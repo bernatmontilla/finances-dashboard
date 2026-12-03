@@ -180,7 +180,7 @@ class TransfersPagesTest {
         assertThat(page).contains("€100.00").contains("From Pair Current, 2026-10-10").contains("To Pair Savings, 2026-10-11")
                 .contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
                 .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains("Not a pair")
-                .doesNotContain("€50.00").doesNotContain("<script");
+                .doesNotContain("€50.00").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(get("/transactions?category=transfers").body()).contains("href=\"/transfers/proposals\"");
 
         HttpResponse<String> rejected = post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in)));

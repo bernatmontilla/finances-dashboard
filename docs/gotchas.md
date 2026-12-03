@@ -216,6 +216,11 @@ mention the test here.
   against the newest balance; a later drop flags the goals as under water and never changes a share. A goal without a share is the one open goal of its account. A new place that
   shows a goal's progress must show the date of the balance and the `stale` fragment (`docs/decisions/126-savings-goals.md`).
 
+- The local script (#306): `static/app.js` is the only script; a template holds no inline script, no `on…=` attribute and no `javascript:` (`GuardTest.scriptProblems`), and a
+  page test checks script with `PageAssertions.ONLY_THE_APP_SCRIPT`, never `doesNotContain("<script")`. The script holds no text a user reads and does no arithmetic: a new use
+  has the server write the text (a `data-label` from `messages.properties`) and the script only shows it. Every response carries `script-src 'self'`
+  (`ContentSecurityPolicyFilter`), so a new inline script or a script from another host is refused by the browser too (`docs/decisions/306-local-script.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

@@ -157,6 +157,6 @@ class ThemePagesTest {
 
     @Test
     void theSettingsPageWorksWithoutScript() throws Exception {
-        assertThat(get("/settings").body()).doesNotContain("<script");
+        assertThat(get("/settings").body()).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 }

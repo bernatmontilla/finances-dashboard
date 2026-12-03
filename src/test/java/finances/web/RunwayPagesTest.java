@@ -163,7 +163,7 @@ class RunwayPagesTest {
         assertThat(page).contains("8.1 months").contains("(estimate, rounded down to a tenth)").contains("Savings: €10,000.00.")
                 .contains("Average monthly spending €1,234.56, over 12 months.").contains("Rainy day").contains("Of which €0.00 is assigned to goals")
                 .contains("Money assigned to a savings goal counts as available").contains("Reservations are not subtracted")
-                .contains("How it moved").contains("class=\"age muted\"").doesNotContain("<script");
+                .contains("How it moved").contains("class=\"age muted\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page.split("runway-history-row", -1).length - 1).as("one row per month-end").isEqualTo(12);
         assertThat(overview).contains("id=\"runway-line\"").contains("Runway: 8.1 months (estimate)").contains("href=\"/runway\"");
         assertThat(overview.indexOf("id=\"runway-line\"")).as("outside the headlines").isGreaterThan(overview.indexOf("</section>"));
@@ -258,7 +258,7 @@ class RunwayPagesTest {
         String wealth = get("/wealth").body();
 
         assertThat(wealth).contains("id=\"wealth-runway\"").contains("Runway: 8.1 months (estimate)").contains("href=\"/runway\"")
-                .doesNotContain("<script");
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(wealth.indexOf("id=\"wealth-runway\"")).isGreaterThan(wealth.indexOf("id=\"wealth-total\""));
         assertThat(wealth.indexOf("id=\"wealth-runway\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
     }

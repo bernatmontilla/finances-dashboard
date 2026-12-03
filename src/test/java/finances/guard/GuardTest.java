@@ -61,7 +61,7 @@ class GuardTest {
             if (!text.isEmpty()) {
                 found.add(file + ": text outside a message key: " + text.lines().findFirst().orElse(""));
             }
-            Matcher attribute = Pattern.compile("\\s(title|alt|placeholder|aria-label|label|value)=\"[^\"]+\"").matcher(html);
+            Matcher attribute = Pattern.compile("\\s(title|alt|placeholder|aria-label|label|value|data-label)=\"[^\"]+\"").matcher(html);
             while (attribute.find()) {
                 found.add(file + ": literal attribute" + attribute.group().strip());
             }
@@ -108,19 +108,82 @@ class GuardTest {
         assertThat(found).as("pages that break the layout shell").isEmpty();
     }
 
+    /** The one script tag a page may hold (issue #306): in the head fragment only, from the app itself. */
+    private static final String THE_TAG = "<script th:src=\"@{/app.js}\" defer></script>";
+
+    /**
+     * What a template may hold about script (issue #306): the one local script tag in {@code fragments.html} and nothing else: no inline
+     * script, no event-handler attribute ({@code onclick}, {@code th:onclick}), no {@code javascript:} address. Comments are not looked at.
+     */
+    static List<String> scriptProblems(String file, String template) {
+        String html = template.replaceAll("(?s)<!--.*?-->", "");
+        List<String> found = new ArrayList<>();
+        String rest = html;
+        if (file.equals("fragments.html")) {
+            if (!html.contains(THE_TAG)) {
+                found.add(file + ": the local script tag is missing: " + THE_TAG);
+            }
+            rest = html.replaceFirst(Pattern.quote(THE_TAG), "");
+        }
+        if (rest.toLowerCase().contains("<script")) {
+            found.add(file + ": holds a script (only " + THE_TAG + " in fragments.html is allowed)");
+        }
+        if (Pattern.compile("(?i)\\s(th:)?on[a-z]+\\s*=|th:attr=\"[^\"]*\\bon[a-z]+\\s*=").matcher(rest).find()) {
+            found.add(file + ": holds an event-handler attribute (on...=)");
+        }
+        if (rest.toLowerCase().contains("javascript:")) {
+            found.add(file + ": holds a javascript: address");
+        }
+        return found;
+    }
+
+    /** The local script may not reach out: hard rule 7 applied to {@code app.js}. */
+    static List<String> scriptReachesOut(String file, String script) {
+        List<String> found = new ArrayList<>();
+        for (String call : List.of("fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "import(", "eval(", "new Function")) {
+            if (script.contains(call)) {
+                found.add(file + ": the script holds " + call);
+            }
+        }
+        return found;
+    }
+
     @Test
-    void noTemplateHoldsAScriptAndFragmentsHoldExactlyOneNav() throws IOException {
-        // Issue #78: no JavaScript at all. Thymeleaf's "nav" selector also picks every other <nav>, so there must be only one.
+    void noTemplateHoldsAScriptExceptTheOneLocalTagAndFragmentsHoldExactlyOneNav() throws IOException {
         List<String> found = new ArrayList<>();
         for (Path file : files(TEMPLATES)) {
-            String html = Files.readString(file);
-            if (html.toLowerCase().contains("<script")) {
-                found.add(file + ": holds a script");
-            }
+            found.addAll(scriptProblems(file.getFileName().toString(), Files.readString(file)));
         }
         assertThat(found).as("scripts in templates").isEmpty();
         String fragments = Files.readString(TEMPLATES.resolve("fragments.html"));
         assertThat(fragments.split("<nav\\b", -1).length - 1).as("<nav> elements in fragments.html").isEqualTo(1);
+    }
+
+    @Test
+    void theScriptGuardRefusesWhatItIsMeantToRefuse() {
+        assertThat(scriptProblems("page.html", "<script>alert(1)</script>")).isNotEmpty();
+        assertThat(scriptProblems("page.html", THE_TAG)).as("the tag outside fragments.html").isNotEmpty();
+        assertThat(scriptProblems("fragments.html", THE_TAG + THE_TAG)).as("a second tag").isNotEmpty();
+        assertThat(scriptProblems("fragments.html", "<p>none</p>")).as("the tag is missing").isNotEmpty();
+        assertThat(scriptProblems("page.html", "<button onclick=\"go()\">x</button>")).isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a th:onclick=\"x\">x</a>")).isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a th:if=\"${n > 1}\" onclick=\"x\">x</a>")).as("a > inside an attribute").isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a th:attr=\"onclick='x'\">x</a>")).isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a href=\"javascript:void(0)\">x</a>")).isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a href=\"javascript:void(0)\">x</a>").getFirst()).startsWith("page.html");
+    }
+
+    @Test
+    void theScriptGuardAcceptsTheTagAndIgnoresCommentsAndLookAlikes() {
+        assertThat(scriptProblems("fragments.html", "<head>" + THE_TAG + "</head>")).isEmpty();
+        assertThat(scriptProblems("page.html", "<!-- <a onclick=\"x\"> --><p data-online=\"1\" th:text=\"x\"></p>")).isEmpty();
+    }
+
+    @Test
+    void theLocalScriptIsOneFileThatReachesNothing() throws IOException {
+        String script = Files.readString(STATIC.resolve("app.js"));
+        assertThat(scriptReachesOut("app.js", script)).isEmpty();
+        assertThat(scriptReachesOut("app.js", "fetch('/x')")).as("the guard itself").isNotEmpty();
     }
 
     /** Every page writes the owner's theme on its html element (issue #305), so the stylesheet can apply it without script. */

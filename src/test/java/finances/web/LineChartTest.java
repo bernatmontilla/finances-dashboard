@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.money.BalanceSeries;
 import finances.money.BalanceSeries.DayValue;
+import finances.money.BalanceSeries.Segment;
+import finances.money.BalanceSeries.Step;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -135,5 +137,62 @@ class LineChartTest {
 
         assertThat(LineChart.of(segments, false).orElseThrow()).isEqualTo(LineChart.of(segments, List.of(), false).orElseThrow());
         assertThat(LineChart.of(segments, false).orElseThrow().hasPutIn()).isFalse();
+    }
+
+    private static Segment segment(int from, int to, long cents) {
+        return new Segment(List.of(new Step(START.plusDays(from), START.plusDays(to), cents)));
+    }
+
+    private static Segment steps(int a, int b, int c, long first, long second) {
+        return new Segment(List.of(new Step(START.plusDays(a), START.plusDays(b), first), new Step(START.plusDays(b), START.plusDays(c), second)));
+    }
+
+    @Test
+    void everyChangeOfTheValueIsARowOfTheDetailsTable() {
+        LineChart chart = chart(10_000, 30_000, 20_000);
+
+        assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 10, 20);
+        assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", "€300.00", "€200.00");
+        assertThat(chart.points()).extracting(LineChart.Point::date).containsExactly("2025-01-01", "2025-01-11", "2025-01-21");
+        assertThat(chart.points()).extracting(LineChart.Point::putIn).containsOnlyNulls();
+    }
+
+    @Test
+    void aBreakIsARowWithoutAValueNeverZero() {
+        LineChart chart = LineChart.of(List.of(segment(0, 5, 10_000), segment(20, 30, 20_000)), false).orElseThrow();
+
+        assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 6, 20);
+        assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", null, "€200.00");
+    }
+
+    @Test
+    void theAmountPutInHasItsOwnRowsAndIsEmptyBeforeItStarts() {
+        LineChart chart = LineChart.of(List.of(steps(0, 10, 30, 10_000, 15_000)), List.of(segment(10, 30, 8_000)), false).orElseThrow();
+
+        assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 10);
+        assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", "€150.00");
+        assertThat(chart.points()).extracting(LineChart.Point::putIn).containsExactly(null, "€80.00");
+    }
+
+    @Test
+    void aValueThatNeverChangesIsOneRow() {
+        LineChart chart = LineChart.of(List.of(segment(0, 30, 12_345)), false).orElseThrow();
+
+        assertThat(chart.points()).hasSize(1);
+    }
+
+    @Test
+    void withoutAPutInLineTheTwoWaysToBuildAChartAgree() {
+        List<Segment> segments = List.of(steps(0, 10, 30, 10_000, 15_000));
+
+        assertThat(LineChart.of(segments, false)).isEqualTo(LineChart.of(segments, List.of(), false));
+    }
+
+    @Test
+    void aValueLineThatStoppedTheDayBeforeThePutInLineEndsHasABreakRowOnThatDay() {
+        LineChart chart = LineChart.of(List.of(segment(0, 29, 10_000)), List.of(segment(0, 30, 8_000)), false).orElseThrow();
+
+        assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 30);
+        assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", null);
     }
 }

@@ -93,6 +93,26 @@ class ErrorPagesAndOriginTest {
     }
 
     @Test
+    void everyAnswerAllowsScriptsOnlyFromTheAppItself() throws Exception {
+        for (String path : new String[] {"/", "/app.css", "/app.js", "/accounts/99999"}) {
+            assertThat(page(path).headers().firstValue("Content-Security-Policy")).as(path).contains("script-src 'self'");
+        }
+        HttpResponse<String> refused = post("Sec-Fetch-Site", "cross-site");
+        assertThat(refused.statusCode()).isEqualTo(403);
+        assertThat(refused.headers().firstValue("Content-Security-Policy")).as("the refusal of a cross-site post").contains("script-src 'self'");
+    }
+
+    @Test
+    void theLocalScriptIsServedAndEveryPageLoadsItOnce() throws Exception {
+        HttpResponse<String> script = page("/app.js");
+
+        assertThat(script.statusCode()).isEqualTo(200);
+        assertThat(script.headers().firstValue("Content-Type").orElse("")).containsIgnoringCase("javascript");
+        PageAssertions.assertScriptOnlyFromTheApp(page("/").body());
+        PageAssertions.assertScriptOnlyFromTheApp(page("/accounts/99999").body());
+    }
+
+    @Test
     void aRefusedChangeSaysNotAllowedWithAWayBack() throws Exception {
         HttpResponse<String> response = post("Sec-Fetch-Site", "cross-site");
 

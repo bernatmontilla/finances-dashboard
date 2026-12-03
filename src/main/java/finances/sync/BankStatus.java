@@ -60,6 +60,11 @@ public class BankStatus {
         return store.lastRunOf(accountId);
     }
 
+    /** The runs of the account after its newest successful one, newest first (issue #319). */
+    List<DataProblemNotifier.Attempt> runsSinceLastOk(long accountId, int limit) {
+        return store.runsSinceLastOk(accountId, limit);
+    }
+
     /** When the newest successful sync run of the account started; empty when none ever ended well. */
     public Optional<Instant> lastSuccessfulSync(long accountId) {
         return store.lastOkStartOf(accountId);

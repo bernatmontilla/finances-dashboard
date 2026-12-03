@@ -104,7 +104,7 @@ public class FreshnessService {
     }
 
     /** Ended, past its date, or without its session file (a restore on another machine): found without a call to the bank. */
-    private boolean ended(Consent consent, Instant now) {
+    boolean ended(Consent consent, Instant now) {
         return consent.ended() || !consent.validUntil().isAfter(now) || !sessions.exists(consent.id());
     }
 
@@ -120,11 +120,16 @@ public class FreshnessService {
 
     /** Authorised consents that end within {@value #CONSENT_WARNING_DAYS} days and still feed an account that is not archived. */
     public List<ExpiringConsent> expiringConsents() {
+        return expiringConsents(CONSENT_WARNING_DAYS);
+    }
+
+    /** The same for any number of days (the notification of issue #319 uses 7). */
+    public List<ExpiringConsent> expiringConsents(int days) {
         Instant now = Instant.now(clock);
         LocalDate today = LocalDate.now(clock);
         List<ExpiringConsent> expiring = new ArrayList<>();
         for (Consent consent : bank.consents()) {
-            if (ended(consent, now) || consent.validUntil().isAfter(now.plus(Duration.ofDays(CONSENT_WARNING_DAYS)))) {
+            if (ended(consent, now) || consent.validUntil().isAfter(now.plus(Duration.ofDays(days)))) {
                 continue;
             }
             boolean inUse = bank.links(consent.id()).stream()

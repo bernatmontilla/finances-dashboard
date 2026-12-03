@@ -39,9 +39,12 @@ class NotificationPrivacyTest {
     static {
         // TEST has no facts: nothing can leak, and the same message is built either way.
         FIXTURES.put(NotificationKind.TEST, include -> NotificationMessages.test());
+        // Issue #319: what the events know is the account name, the holder, the IBAN and the bank (Example Bank); the switch only adds the account name.
+        FIXTURES.put(NotificationKind.CONSENT_ENDING, include -> NotificationMessages.consentEnding(5, List.of(ACCOUNT_NAME), include));
+        FIXTURES.put(NotificationKind.SOURCE_FAILED, include -> NotificationMessages.sourceFailed(NotificationMessages.Source.BANK, ACCOUNT_NAME, include));
     }
 
-    private static final List<String> MUST_NOT_HOLD_WHEN_OFF = List.of("1,234.56", "1234.56", "123456", COUNTERPARTY, OTHER_COUNTERPARTY,
+    private static final List<String> MUST_NOT_HOLD_WHEN_OFF = List.of("Example Bank", "1,234.56", "1234.56", "123456", COUNTERPARTY, OTHER_COUNTERPARTY,
             ACCOUNT_NAME, FIXED_COST_NAME, PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
     private static final List<String> MUST_NEVER_HOLD = List.of(PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
     private static final Pattern IBAN_SHAPE = Pattern.compile("\\b[A-Z]{2}\\d{2}[A-Z0-9]{4}\\d{7,}[A-Z0-9]{0,16}\\b");

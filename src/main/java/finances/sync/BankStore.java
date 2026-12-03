@@ -193,6 +193,21 @@ class BankStore {
                 .map(Instant::parse);
     }
 
+    /**
+     * The runs of the account after its newest successful one (all of them when none ever was), newest first, as (start, ok) pairs; at most
+     * {@code limit}. Ordered by id: ids only grow, and the text of a start moment does not sort when its fractions differ.
+     */
+    List<DataProblemNotifier.Attempt> runsSinceLastOk(long accountId, int limit) {
+        return jdbc.sql("""
+                        select started_at, outcome from sync_run
+                        where account_id = ? and id > coalesce((select max(id) from sync_run where account_id = ? and outcome = 'ok'), 0)
+                        order by id desc limit ?
+                        """)
+                .params(accountId, accountId, limit)
+                .query((rs, row) -> new DataProblemNotifier.Attempt(Instant.parse(rs.getString("started_at")), "ok".equals(rs.getString("outcome"))))
+                .list();
+    }
+
     // ----- rows
 
     private static Consent consent(ResultSet rs, int row) throws SQLException {

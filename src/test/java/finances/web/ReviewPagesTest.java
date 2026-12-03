@@ -187,7 +187,7 @@ class ReviewPagesTest {
         String page = get("/review").body();
 
         assertThat(page).contains("Inbox Recent").doesNotContain("Inbox Ancient").contains("from 2026-10-01 on")
-                .contains("2 older rows are not categorised").contains("href=\"/transactions?to=2026-09-30&amp;category=none\"")
+                .contains("2 older rows are not categorised").contains("href=\"/history-cleanup\"")
                 .contains("href=\"/categories#inbox-start\"");
         assertThat(get("/").body()).contains("1 transaction to categorise");
         assertThat(get("/review/counterparty/" + idOf("S1")).statusCode()).as("a row before the date is not in the inbox").isEqualTo(404);

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{history.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content">
+    <h1 th:text="#{history.title}"></h1>
+    <p class="muted" th:text="#{history.intro(${inboxStartDate})}"></p>
+    <p th:if="${progress.total gt 0}" id="progress" class="progress-line">
+      <strong th:text="#{history.progress(${progress.categorised}, ${progress.total})}"></strong>
+      <span th:if="${progress.hasLeft()}" class="muted" th:text="#{history.progress.left(${progress.left})}"></span>
+    </p>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${handSet != null}" id="set" class="notice" role="status" th:text="#{review.set.done(${handSet})}"></p>
+    <p th:if="${leftCount != null}" id="left" class="notice" role="status" th:text="#{history.left.done(${leftCount})}"></p>
+    <p th:if="${caught != null}" id="caught" class="notice" role="status" th:text="#{review.caught(${caught})}"></p>
+    <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer}, ${ruleAction})}"></div></th:block>
+
+    <p th:if="${groups.empty and !hasPrevious}" th:text="#{history.empty}"></p>
+    <p th:if="${groups.empty and hasPrevious}" th:text="#{transactions.noMore}"></p>
+    <p th:unless="${groups.empty and !hasPrevious}" class="sorting">
+      <span class="muted" th:text="#{history.sort}"></span>
+      <a th:href="${sortCountHref}" th:attr="aria-current=${sort == 'count'} ? 'true'" th:text="#{history.sort.count}"></a>
+      <a th:href="${sortAmountHref}" th:attr="aria-current=${sort == 'amount'} ? 'true'" th:text="#{history.sort.amount}"></a>
+    </p>
+    <ul th:unless="${groups.empty}" class="list history-groups">
+      <li th:each="group : ${groups}" th:classappend="${group.incoming} ? 'incoming'">
+        <span class="who">
+          <strong th:text="${group.name}"></strong>
+          <span class="chip" th:text="#{'scope.' + ${group.scopeCode}}"></span>
+        </span>
+        <span class="amount" th:classappend="${group.incoming} ? 'incoming'" th:text="${group.sum}"></span>
+        <span class="meta muted">
+          <span th:text="#{history.rows(${group.count})}"></span>
+          <span th:if="${group.singleDay()}" th:text="${group.first}"></span>
+          <span th:unless="${group.singleDay()}" th:text="#{history.range(${group.first}, ${group.last})}"></span>
+        </span>
+        <form th:if="${group.hasSuggestion()}" method="post" th:action="@{/history-cleanup/category}" class="suggest">
+          <input type="hidden" name="scope" th:value="${group.scopeCode}">
+          <input type="hidden" name="counterparty" th:value="${group.key}">
+          <input type="hidden" name="category" th:value="${group.suggestion.categoryId}">
+          <input type="hidden" name="sort" th:value="${sort}">
+          <input type="hidden" name="page" th:value="${page}">
+          <button type="submit" class="suggestion secondary" th:classappend="${group.suggestion.colour}" th:attr="aria-label=#{history.suggestion.accept(${group.suggestion.name}, ${group.count})}">
+            <span class="dot" aria-hidden="true"></span>
+            <span th:text="${group.suggestion.name}"></span>
+          </button>
+          <span th:if="${group.suggestion.hasAlso()}" class="muted" th:text="#{review.suggestion.also(${group.suggestion.alsoName})}"></span>
+        </form>
+        <form method="post" th:action="@{/history-cleanup/category}" class="pick">
+          <input type="hidden" name="scope" th:value="${group.scopeCode}">
+          <input type="hidden" name="counterparty" th:value="${group.key}">
+          <input type="hidden" name="sort" th:value="${sort}">
+          <input type="hidden" name="page" th:value="${page}">
+          <select name="category" required th:aria-label="#{history.choose(${group.name})}">
+            <option value="" th:text="#{transaction.category.placeholder}"></option>
+            <option th:each="o : ${group.options}" th:value="${o.id}" th:text="${o.name}"></option>
+          </select>
+          <button type="submit" th:text="#{history.set(${group.count})}"></button>
+        </form>
+        <form method="post" th:action="@{/history-cleanup/leave}" class="skip">
+          <input type="hidden" name="scope" th:value="${group.scopeCode}">
+          <input type="hidden" name="counterparty" th:value="${group.key}">
+          <input type="hidden" name="sort" th:value="${sort}">
+          <input type="hidden" name="page" th:value="${page}">
+          <button type="submit" class="secondary" th:attr="aria-label=#{history.leave.label(${group.name})}" th:text="#{history.leave}"></button>
+        </form>
+      </li>
+    </ul>
+    <p th:if="${hasPrevious or hasNext}" class="pager">
+      <a th:if="${hasPrevious}" th:href="${newerHref}" th:text="#{history.previous}"></a>
+      <a th:if="${hasNext}" th:href="${pageOlderHref}" th:text="#{history.next}"></a>
+    </p>
+    <p th:if="${withoutCount gt 0}" class="muted" id="without">
+      <a th:href="${withoutHref}" th:text="#{history.without(${withoutCount})}"></a>
+    </p>
+    <p><a th:href="@{/review}" th:text="#{history.back}"></a></p>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

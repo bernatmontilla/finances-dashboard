@@ -78,6 +78,7 @@ mention the test here.
 - The Enable Banking `state` of a link attempt is kept in memory only: a restart in the middle of a link
   abandons it (nothing was stored). The callback is the one GET that stores something.
 - Inbox start date (#309): the inbox and its counts use `TransactionService.INBOX_LISTED_WHERE`; the remembered-rule writes and "would also catch N" keep `REVIEW_INBOX_WHERE` (rules apply to old rows). The migration default follows the **real** clock (first day of the previous month), not a test `Clock`: a test with fixed past booking dates must set `review_inbox_start.start_date` in its setup, or it starts failing as time passes (`docs/decisions/309-inbox-start-date.md`).
+- History clean-up (#311): the old-row where is `TransactionService.OLDER_UNCATEGORISED_WHERE` (+ `is_transfer = 0`); the group key is computed in SQL (`CategoryService.OLDER_KEY`) and posted back, so a group write and the list always agree. A write over a group must stay one `insert ... select` over that where, never a list of ids from the page (`docs/decisions/311-history-clean-up.md`).
 - A migration changes "database version" in two existing tests (`SettingsBackupPagesTest`, `BackupServiceTest`);
   update the number there when you add one.
 

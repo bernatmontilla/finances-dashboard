@@ -517,6 +517,13 @@ public class TransactionService {
             + " and t.booking_date >= (select start_date from review_inbox_start where id = 1)";
 
     /**
+     * The older rows the inbox does not list (issue #309, #311): {@link #REVIEW_INBOX_WHERE} for a row booked before the inbox start date, on the
+     * alias {@code t}. The count of the inbox line and the history clean-up read it, so they never disagree about which rows are meant.
+     */
+    public static final String OLDER_UNCATEGORISED_WHERE = REVIEW_INBOX_WHERE
+            + " and t.booking_date < (select start_date from review_inbox_start where id = 1)";
+
+    /**
      * Which rows the category rules may look at again when a field they read changes (issue #143, widened by #271), on the alias {@code t}:
      * every row except one with a "no category" mark (issue #144), which keeps its rule columns empty and its check flag. A row with a rule
      * category, with no category at all, with a category chosen by hand or with a split qualifies: the rule columns are derived data, also
@@ -547,8 +554,7 @@ public class TransactionService {
      * (issue #309). They are not touched; the inbox shows this count in one line.
      */
     public long olderUncategorisedCount() {
-        return jdbc.sql("select count(*) from transactions t where " + REVIEW_INBOX_WHERE
-                        + " and t.booking_date < (select start_date from review_inbox_start where id = 1)")
+        return jdbc.sql("select count(*) from transactions t where " + OLDER_UNCATEGORISED_WHERE)
                 .query(Long.class)
                 .single();
     }

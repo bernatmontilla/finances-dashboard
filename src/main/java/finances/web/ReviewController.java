@@ -250,9 +250,7 @@ class ReviewController {
         model.addAttribute("inboxStartDate", start.toString());
         model.addAttribute("olderCount", older);
         if (older > 0) {
-            // Until the history clean-up (#311) exists: the transactions page, rows without a category, up to the day before the start date.
-            model.addAttribute("olderHref", TransactionViews.href("/transactions",
-                    new TransactionViews.FilterForm("", "", "", "", start.minusDays(1).toString(), "", "", "", "none"), 0));
+            model.addAttribute("olderHref", "/history-cleanup");
         }
         model.addAttribute("offer", offer);
         model.addAttribute("caught", caught);

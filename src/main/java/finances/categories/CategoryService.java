@@ -883,6 +883,172 @@ public class CategoryService {
         return done;
     }
 
+    // ----- the history clean-up (issue #311, docs/decisions/311-history-clean-up.md)
+
+    /** How the groups of old rows are ordered: by how many rows they hold, or by how much money they cover (the sum of absolute amounts). */
+    public enum OlderSort {
+        COUNT, AMOUNT;
+
+        /** The sort of a query value; anything unknown is {@link #COUNT}. */
+        public static OlderSort parse(String value) {
+            return "amount".equals(value) ? AMOUNT : COUNT;
+        }
+
+        public String code() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /**
+     * One counterparty of old uncategorised rows within one scope.
+     *
+     * @param key the group key as the writes read it: the shown counterparty, trimmed and lower-cased
+     * @param name the counterparty as its newest row shows it
+     * @param newestId the newest row (highest id) of the group: the suggestion and the rule offer are made from it
+     * @param sumCents the signed sum, integer cents
+     */
+    public record OlderGroup(Scope scope, String key, String name, long newestId, long count, long sumCents, LocalDate first, LocalDate last) {
+    }
+
+    /** One page of groups; {@code page} counts from 0. */
+    public record OlderGroups(List<OlderGroup> groups, int page, boolean more) {
+    }
+
+    /**
+     * How far the clean-up is.
+     *
+     * @param total the old rows a clean-up is about: booked, still reported, not a transfer, booked before the inbox start date
+     * @param categorised those with a category (by hand, a split or a rule)
+     * @param left those without one that the owner left uncategorised or marked "no category"
+     */
+    public record OlderProgress(long total, long categorised, long left) {
+    }
+
+    /** What setting a category on a group did: how many rows, and the newest of them (0 when none). */
+    public record OlderSet(int count, long newestId) {
+    }
+
+    /** The group key of a row on the alias {@code t}: the shown counterparty, trimmed and lower-cased, empty when it has none. */
+    private static final String OLDER_KEY = "lower(trim(coalesce(" + TransactionService.SHOWN_NOW + ", '')))";
+
+    /** The rows of the clean-up: old, uncategorised, not a transfer (it has no category, issue #96), on the alias {@code t} joined with {@code a}. */
+    private static final String OLDER_ROWS = TransactionService.OLDER_UNCATEGORISED_WHERE + " and t.is_transfer = 0";
+
+    /**
+     * The old uncategorised rows grouped by counterparty within a scope, one query, {@link TransactionService#PAGE_SIZE} groups a page
+     * ({@code page} counts from 0). Biggest first: by count, or by the sum of absolute amounts, ties broken the same way every time so paging is
+     * stable. A row without a counterparty is in no group ({@link #olderWithoutCounterparty()}). Writes nothing.
+     */
+    public OlderGroups olderGroups(OlderSort sort, int page) {
+        int number = Math.max(0, page);
+        String order = sort == OlderSort.AMOUNT ? "absolute desc, n desc" : "n desc, absolute desc";
+        List<OlderGroup> rows = jdbc.sql("select a.scope as scope, " + OLDER_KEY + " as k, count(*) as n, sum(t.amount_cents) as total, sum(abs(t.amount_cents)) as absolute, "
+                        + "min(t.booking_date) as first_date, max(t.booking_date) as last_date, max(t.id) as newest "
+                        + "from transactions t join account a on a.id = t.account_id where " + OLDER_ROWS + " and " + OLDER_KEY + " <> '' "
+                        + "group by a.scope, k order by " + order + ", k, a.scope limit ? offset ?")
+                .params(TransactionService.PAGE_SIZE + 1, (long) number * TransactionService.PAGE_SIZE)
+                .query((rs, i) -> new OlderGroup(Scope.parse(rs.getString("scope")), rs.getString("k"), "", rs.getLong("newest"), rs.getLong("n"),
+                        rs.getLong("total"), LocalDate.parse(rs.getString("first_date")), LocalDate.parse(rs.getString("last_date"))))
+                .list();
+        boolean more = rows.size() > TransactionService.PAGE_SIZE;
+        List<OlderGroup> shown = more ? rows.subList(0, TransactionService.PAGE_SIZE) : rows;
+        if (shown.isEmpty()) {
+            return new OlderGroups(List.of(), number, false);
+        }
+        Map<Long, String> names = new HashMap<>();
+        jdbc.sql("select t.id, " + SHOWN_COUNTERPARTY + " as counterparty from transactions t where t.id in (:ids)")
+                .param("ids", shown.stream().map(OlderGroup::newestId).toList())
+                .query((RowCallbackHandler) rs -> names.put(rs.getLong("id"), rs.getString("counterparty")));
+        List<OlderGroup> named = shown.stream()
+                .map(g -> new OlderGroup(g.scope(), g.key(), names.getOrDefault(g.newestId(), g.key()).strip(), g.newestId(), g.count(), g.sumCents(), g.first(), g.last()))
+                .toList();
+        return new OlderGroups(named, number, more);
+    }
+
+    /** How many old uncategorised rows have no counterparty, so the page cannot group them. */
+    public long olderWithoutCounterparty() {
+        return jdbc.sql("select count(*) from transactions t where " + OLDER_ROWS + " and " + OLDER_KEY + " = ''").query(Long.class).single();
+    }
+
+    /** The progress of the clean-up, from one query over the old rows ({@link OlderProgress}). */
+    public OlderProgress olderProgress() {
+        return jdbc.sql("""
+                        select count(*) as total,
+                               coalesce(sum(case when c.cat = 1 then 1 else 0 end), 0) as categorised,
+                               coalesce(sum(case when c.cat = 0 and c.parked = 1 then 1 else 0 end), 0) as parked
+                        from (select case when exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                                            or exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                                            or (t.rule_category_id is not null and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id))
+                                          then 1 else 0 end as cat,
+                                     case when exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)
+                                            or exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
+                                          then 1 else 0 end as parked
+                              from transactions t
+                              where t.status = 'booked' and t.no_longer_reported_at is null and t.is_transfer = 0
+                                and t.booking_date < (select start_date from review_inbox_start where id = 1)) c
+                        """)
+                .query((rs, i) -> new OlderProgress(rs.getLong("total"), rs.getLong("categorised"), rs.getLong("parked")))
+                .single();
+    }
+
+    /**
+     * Gives every old uncategorised row of one group (a scope and a group key, as {@link #olderGroups} shows them) the same category by hand,
+     * without a rule. The category is checked as {@link #setHand} checks it ({@code UNKNOWN_CATEGORY}, {@code ARCHIVED}, {@code SCOPE_CONFLICT}
+     * against the group's scope); a blank key is {@code NOT_FOUND}. A row that has a category, a split, a rule category or a mark, a transfer and a
+     * row booked on or after the start date are not in the where and so are never touched (hard rule 10). Returns how many rows were set and the
+     * newest of them; 0 when the group was already dealt with. Logs the count only.
+     */
+    public synchronized OlderSet setHandForOlderGroup(Scope scope, String key, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        if (key == null || key.isBlank()) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+        }
+        if (!category.appliesTo(scope)) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+        String now = Instant.now(clock).toString();
+        String where = " from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS;
+        OlderSet done = inTransaction.execute(status -> {
+            Long newest = jdbc.sql("select max(t.id)" + where).params(scope.code(), key).query(Long.class).optional().orElse(null);
+            if (newest == null) {
+                return new OlderSet(0, 0);
+            }
+            int count = jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ?" + where)
+                    .params(categoryId, now, scope.code(), key)
+                    .update();
+            return new OlderSet(count, count == 0 ? 0 : newest);
+        });
+        OlderSet result = done == null ? new OlderSet(0, 0) : done;
+        LOG.info("Set a category by hand on {} old transactions of one counterparty", result.count());
+        return result;
+    }
+
+    /**
+     * Leaves every old uncategorised row of one group out of the lists: the skip mark of the inbox's "leave uncategorised" ({@link #skip}), which
+     * each row can undo on its own page. Only the rows of {@link #olderGroups} for this scope and key are marked. Returns how many.
+     */
+    public synchronized int leaveOlderGroup(Scope scope, String key) {
+        if (key == null || key.isBlank()) {
+            throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+        }
+        String now = Instant.now(clock).toString();
+        Integer count = inTransaction.execute(status -> jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select t.id, ? "
+                        + "from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS
+                        + " on conflict (transaction_id) do nothing")
+                .params(now, scope.code(), key)
+                .update());
+        int done = count == null ? 0 : count;
+        LOG.info("Left {} old transactions of one counterparty uncategorised", done);
+        return done;
+    }
+
     // ----- suggestions (issue #310, docs/decisions/310-inbox-suggestions.md)
 
     /**

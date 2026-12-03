@@ -16,7 +16,7 @@ transaction without a category; sorting them by hand never ends.
   `inboxOfCounterparty`) and the insert guard of `setHandForCounterparty`: a posted id from before the date is skipped, not set and not counted.
 - **Older rows.** `TransactionService.olderUncategorisedCount()` uses the inbox's own definition with `booking_date < start`. The inbox shows
   "N older rows are not categorised" only when N > 0, linking to `/transactions?to=<start - 1>&category=none` until the history clean-up (#311)
-  exists. The transactions page's "No category" filter also lists rows the owner skipped or marked "no category", so its list can be a little longer
+  exists (it now links to `/history-cleanup`, decision 311). The transactions page's "No category" filter also lists rows the owner skipped or marked "no category", so its list can be a little longer
   than N (not changed: `TransactionFilter` is left alone).
 - **The setting.** A section `#inbox-start` on `/categories` (the Settings hub links there under categories and rules): `POST /categories/inbox-start`.
   A missing, unreadable or future date (after today in the app's zone) answers 400 and stores nothing: a future date would silently empty the inbox,

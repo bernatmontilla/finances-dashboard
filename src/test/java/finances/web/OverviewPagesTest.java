@@ -95,6 +95,7 @@ class OverviewPagesTest {
 
     @BeforeEach
     void emptyDatabase() {
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
                 "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept", "fixed_cost", "reservation", "budget",
                 "income_choice", "income_expected", "income_source", "transaction_split_part", "transaction_split", "transaction_category",

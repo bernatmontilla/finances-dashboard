@@ -89,6 +89,7 @@ class MonthlyReviewServiceTest {
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         Clock clock = Clock.fixed(Instant.parse("2027-01-15T12:00:00Z"), ZoneOffset.UTC);
         DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
         accounts = new AccountService(jdbc, clock);
@@ -336,6 +337,23 @@ class MonthlyReviewServiceTest {
         assertThat(december.budgets().rows()).as("a budget is set from the current month on, so December has none").isEmpty();
         assertThat(december.reviewInbox()).as("the uncategorised telecom payment, and the uncategorised rows of the month")
                 .isEqualTo(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31))).isPositive();
+    }
+
+    @Test
+    void aMonthBeforeTheInboxStartDateKeepsItsNoCategorySumAndHasNothingLeftInTheInbox() {
+        Review december = review("2026-12");
+        long spent = december.result().noCategory().spentCents();
+        assertThat(december.reviewInbox()).isPositive();
+        try {
+            jdbc.sql("update review_inbox_start set start_date = '2027-01-01' where id = 1").update();
+
+            Review after = review("2026-12");
+
+            assertThat(after.reviewInbox()).as("nothing of that month is asked about any more").isZero();
+            assertThat(after.result().noCategory().spentCents()).as("the reviews keep summing the uncategorised rows").isEqualTo(spent);
+        } finally {
+            jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update();
+        }
     }
 
     @Test

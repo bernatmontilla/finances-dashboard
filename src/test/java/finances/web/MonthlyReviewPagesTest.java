@@ -91,6 +91,7 @@ class MonthlyReviewPagesTest {
 
     @BeforeEach
     void emptyDatabase() {
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
                 "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();

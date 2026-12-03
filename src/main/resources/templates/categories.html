@@ -51,6 +51,21 @@
       </li>
     </ul>
 
+    <section id="inbox-start">
+      <h2 th:text="#{categories.inboxStart.title}"></h2>
+      <p class="muted" th:text="#{categories.inboxStart.intro}"></p>
+      <p th:if="${inboxStartSaved}" class="notice" role="status" th:text="#{categories.inboxStart.saved}"></p>
+      <form method="post" th:action="@{/categories/inbox-start}">
+        <p>
+          <label for="inbox-start-date" th:text="#{categories.inboxStart.label}"></label>
+          <input id="inbox-start-date" name="date" type="date" required th:max="${today}" th:value="${typedInboxStart != null} ? ${typedInboxStart} : ${inboxStartDate}">
+        </p>
+        <p class="actions">
+          <button type="submit" th:text="#{categories.inboxStart.save}"></button>
+        </p>
+      </form>
+    </section>
+
     <h2 th:text="#{categories.add}"></h2>
     <form method="post" th:action="@{/categories}">
       <p>

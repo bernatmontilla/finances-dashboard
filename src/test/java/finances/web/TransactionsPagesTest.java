@@ -32,6 +32,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -109,6 +110,11 @@ class TransactionsPagesTest {
     private static DeliveredTransaction booked(LocalDate date, long cents, String counterparty, String description, String reference) {
         return new DeliveredTransaction(date, null, cents, "EUR", counterparty, "NL10SHOP0000000101", description,
                 TransactionStatus.BOOKED, reference, "raw");
+    }
+
+    @BeforeEach
+    void inboxStartsEarly() {
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
     }
 
     @Test

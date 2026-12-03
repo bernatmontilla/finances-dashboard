@@ -66,6 +66,7 @@ final class BankHarness implements AutoCloseable {
         dataSource.setUrl("jdbc:sqlite:" + dataFolder.databaseFile());
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         this.jdbc = JdbcClient.create(dataSource);
+        this.jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         this.manager = new DataSourceTransactionManager(dataSource);
         this.accounts = new AccountService(jdbc, clock);
         this.transactions = new TransactionService(jdbc, clock, manager);

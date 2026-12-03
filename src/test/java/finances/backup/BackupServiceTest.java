@@ -104,6 +104,42 @@ class BackupServiceTest {
         assertThat(new finances.settings.ThemeService(restored.jdbc, BackupFixtures.CLOCK).current()).isEqualTo(finances.settings.Theme.DARK);
     }
 
+    /** The inbox start date (issue #309) is owner-entered data: a backup keeps it, a restore brings it back over a later change. */
+    @Test
+    void theInboxStartDateTravelsInABackupAndARestoreBringsItBack() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        new finances.categories.InboxStartService(live.jdbc, BackupFixtures.CLOCK).set(java.time.LocalDate.of(2026, 1, 1));
+        Path file = backup(folder, temp.resolve("inbox-start.zip"));
+        new finances.categories.InboxStartService(live.jdbc, BackupFixtures.CLOCK).set(java.time.LocalDate.of(2026, 5, 1));
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(new finances.categories.InboxStartService(restored.jdbc, BackupFixtures.CLOCK).start()).isEqualTo(java.time.LocalDate.of(2026, 1, 1));
+    }
+
+    /** A backup made before the inbox start date existed (database version 32) still restores and gets a start date. */
+    @Test
+    void aBackupFromBeforeTheInboxStartDateRestoresAndGetsTheDefault() throws Exception {
+        Path old = folder("old32");
+        BackupFixtures older = BackupFixtures.openOlder(old, "32");
+        older.accounts.addManual("Everyday", finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT, "NL51XMPL0000000001");
+        Path file = backup(old, temp.resolve("v32.zip"));
+
+        Path fresh = folder("fresh32");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("32");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.count("account")).isEqualTo(1);
+        assertThat(new finances.categories.InboxStartService(restored.jdbc, BackupFixtures.CLOCK).stored().changedAt()).isNull();
+        assertThat(restored.count("review_inbox_start")).isEqualTo(1);
+    }
+
     /** A backup made before the theme existed (database version 30) still restores and the pages follow the system. */
     @Test
     void aBackupFromBeforeTheThemeRestoresAndFollowsTheSystem() throws Exception {

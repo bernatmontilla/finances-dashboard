@@ -10,7 +10,9 @@ import finances.accounts.TransactionService;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
+import finances.categories.InboxStartService;
 import finances.categories.RuleOffer;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,11 +41,13 @@ class ReviewController {
     private final TransactionService transactions;
     private final CategoryService categories;
     private final AccountService accounts;
+    private final InboxStartService inboxStart;
 
-    ReviewController(TransactionService transactions, CategoryService categories, AccountService accounts) {
+    ReviewController(TransactionService transactions, CategoryService categories, AccountService accounts, InboxStartService inboxStart) {
         this.transactions = transactions;
         this.categories = categories;
         this.accounts = accounts;
+        this.inboxStart = inboxStart;
     }
 
     @GetMapping(PATH)
@@ -174,7 +178,16 @@ class ReviewController {
         model.addAttribute("hasPrevious", found.hasPrevious());
         model.addAttribute("hasNext", found.hasNext());
         model.addAttribute("newerHref", PATH + "?page=" + (found.page() - 1));
-        model.addAttribute("olderHref", PATH + "?page=" + (found.page() + 1));
+        model.addAttribute("pageOlderHref", PATH + "?page=" + (found.page() + 1));
+        LocalDate start = inboxStart.start();
+        long older = transactions.olderUncategorisedCount();
+        model.addAttribute("inboxStartDate", start.toString());
+        model.addAttribute("olderCount", older);
+        if (older > 0) {
+            // Until the history clean-up (#311) exists: the transactions page, rows without a category, up to the day before the start date.
+            model.addAttribute("olderHref", TransactionViews.href("/transactions",
+                    new TransactionViews.FilterForm("", "", "", "", start.minusDays(1).toString(), "", "", "", "none"), 0));
+        }
         model.addAttribute("offer", offer);
         model.addAttribute("caught", caught);
         model.addAttribute("handSet", set);

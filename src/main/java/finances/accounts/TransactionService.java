@@ -509,6 +509,14 @@ public class TransactionService {
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
 
     /**
+     * What the review inbox lists and counts (issue #309): {@link #REVIEW_INBOX_WHERE} for a row booked on or after the inbox start date. The
+     * date is read inside the query, so nothing is cached across a restore. The remembered-rule writes and "would also catch N" keep
+     * {@link #REVIEW_INBOX_WHERE}: the rules apply to older rows too.
+     */
+    public static final String INBOX_LISTED_WHERE = REVIEW_INBOX_WHERE
+            + " and t.booking_date >= (select start_date from review_inbox_start where id = 1)";
+
+    /**
      * Which rows the category rules may look at again when a field they read changes (issue #143, widened by #271), on the alias {@code t}:
      * every row except one with a "no category" mark (issue #144), which keeps its rule columns empty and its check flag. A row with a rule
      * category, with no category at all, with a category chosen by hand or with a split qualifies: the rule columns are derived data, also
@@ -526,21 +534,32 @@ public class TransactionService {
 
     /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */
     public TransactionPage reviewInbox(int page) {
-        return page(" where " + REVIEW_INBOX_WHERE, List.of(), page);
+        return page(" where " + INBOX_LISTED_WHERE, List.of(), page);
     }
 
     /** How many transactions wait in the review inbox: the same {@code where} as the page, worked out by the database. */
     public long reviewInboxCount() {
-        return jdbc.sql("select count(*) from transactions t where " + REVIEW_INBOX_WHERE).query(Long.class).single();
+        return jdbc.sql("select count(*) from transactions t where " + INBOX_LISTED_WHERE).query(Long.class).single();
+    }
+
+    /**
+     * How many rows the inbox's own definition would hold but for the date: booked before the inbox start date and still without a category
+     * (issue #309). They are not touched; the inbox shows this count in one line.
+     */
+    public long olderUncategorisedCount() {
+        return jdbc.sql("select count(*) from transactions t where " + REVIEW_INBOX_WHERE
+                        + " and t.booking_date < (select start_date from review_inbox_start where id = 1)")
+                .query(Long.class)
+                .single();
     }
 
     /**
      * How many transactions of the accounts of a scope wait in the review inbox among those booked from {@code from} to {@code to} (both
-     * days included): {@link #REVIEW_INBOX_WHERE} plus the scope of the account and the booking-date range, every value bound.
+     * days included): {@link #INBOX_LISTED_WHERE} plus the scope of the account and the booking-date range, every value bound.
      */
     public long reviewInboxCount(Scope scope, LocalDate from, LocalDate to) {
         return jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.scope = ?"
-                        + " and t.booking_date >= ? and t.booking_date <= ? and " + REVIEW_INBOX_WHERE)
+                        + " and t.booking_date >= ? and t.booking_date <= ? and " + INBOX_LISTED_WHERE)
                 .params(scope.code(), from.toString(), to.toString())
                 .query(Long.class)
                 .single();

@@ -218,6 +218,8 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
+        // both kinds shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed").statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
         assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isZero();

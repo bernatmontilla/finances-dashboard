@@ -18,4 +18,6 @@ Settings page opened before an upgrade that adds a kind, then saved after it, sw
   `kind` changes no switch.
 - `NotificationService.save` already writes only the kinds it is given (an upsert per given kind), so it did not change.
 
-No migration, no new configuration, nothing logged. Every existing `NotificationSettingsPagesTest` assertion passes unchanged.
+No migration, no new configuration, nothing logged. Every existing `NotificationSettingsPagesTest` assertion is kept. One test needed a changed input:
+`savingWithoutTheBoxTurnsTheSwitchOff` asserts the section has no `checked`. That held only because the earlier post (`include=yes`, no `kind`)
+used to store every kind as off, which is the bug. The test now first posts both kinds as shown and unticked, then runs the same steps and the same assertion.

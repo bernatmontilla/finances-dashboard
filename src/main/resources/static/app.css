@@ -853,3 +853,9 @@ table.balance-history { border-collapse: collapse; font-size: 0.875rem; width: 1
 table.balance-history th, table.balance-history td { border-bottom: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; }
 table.balance-history thead th { font-weight: 600; }
 details#archived-accounts, details#balance-new, details#balance-history { margin: 0.75rem 0; }
+/* The folds of the accounts pages (issue #315): the summary is a flex box, which hides the browser's triangle, so a chevron says it opens. */
+#archived-accounts > summary::after, #balance-new > summary::after, #balance-history > summary::after, .account-cards details.details > summary::after { content: "\25BE"; margin-left: 0.5rem; color: var(--accent); }
+#archived-accounts[open] > summary::after, #balance-new[open] > summary::after, #balance-history[open] > summary::after, .account-cards details.details[open] > summary::after { content: "\25B4"; }
+table.balance-history td:last-child a { white-space: nowrap; }
+/* Fewer cards than columns: the cards share the whole width instead of leaving empty columns. */
+.cards.account-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }

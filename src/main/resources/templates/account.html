@@ -36,7 +36,7 @@
     </div>
     <p th:if="${csv and !account.archived}"><a class="button" th:href="@{/accounts/{id}/import(id=${account.id})}" th:text="#{import.start}"></a></p>
 
-    <div class="cards" th:if="${bank != null or investment != null or debtTerms != null or goals != null}">
+    <div class="cards account-cards" th:if="${bank != null or investment != null or debtTerms != null or goals != null}">
     <section id="account-bank" class="card" th:if="${bank != null}">
       <h2 th:text="#{bank.account.title}"></h2>
       <p class="bank-row">

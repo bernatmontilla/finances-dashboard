@@ -73,8 +73,8 @@
               <rect class="bar-income" th:if="${month.hasIncomeBar()}" x="1" width="8" th:attr="y=${100 - month.incomeBar},height=${month.incomeBar}"></rect>
               <rect class="bar-spent" th:if="${month.hasSpentBar()}" x="11" width="8" th:attr="y=${100 - month.spentBar},height=${month.spentBar}"></rect>
             </svg>
-            <a th:if="${month.counted}" th:href="${month.href}"><span aria-hidden="true" th:text="#{${month.shortKey}}"></span><span class="visually-hidden" th:text="${month.month}"></span></a>
-            <span th:unless="${month.counted}" class="muted"><span aria-hidden="true" th:text="#{${month.shortKey}}"></span><span class="visually-hidden" th:text="#{yearlyReview.month.noData}"></span></span>
+            <a th:if="${month.counted}" th:href="${month.href}"><span aria-hidden="true" th:text="#{${month.shortKey}}"></span><span class="visually-hidden" th:text="#{yearlyReview.month.link(${month.month})}"></span></a>
+            <span th:unless="${month.counted}" class="muted"><span aria-hidden="true" th:text="#{${month.shortKey}}"></span><span class="visually-hidden" th:text="#{yearlyReview.month.noDataFor(${month.month})}"></span></span>
           </li>
         </ol>
         <p class="muted"><span class="legend-income" th:text="#{yearlyReview.legend.income}"></span> <span class="legend-spent" th:text="#{yearlyReview.legend.spent}"></span></p>

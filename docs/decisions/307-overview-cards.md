@@ -35,3 +35,6 @@ no migration, no dependency, no script.
   `overview.budgets.all`, `overview.wealthCard`, `overview.wealth.*`, `overview.fixedCostsNote.name`, `overview.syncNow.name`.
 - Not here: the combined age badge (#364), monthly review folds (#362), folding explanations on other pages (#361), new "needs you" signals
   (#379), a net-worth chart on the overview (#380).
+- **After the own review** (ui-checker): the runway line in the Wealth card keeps its link and stale mark, and what it rests on (`runwayAge`,
+  which repeats the oldest balance and the caveats) is behind *Details*; at 90rem the accounts card spans two columns so the third
+  column of the second row is not empty; links in the cards have a 44 px-ish target through padding.

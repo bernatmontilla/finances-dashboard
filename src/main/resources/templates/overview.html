@@ -141,7 +141,15 @@
         </th:block>
         <p th:unless="${wealth.hasAccounts}"><span th:text="#{wealth.none}"></span> <a th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
         <div th:if="${runway != null}" id="runway-line">
-          <th:block th:replace="~{fragments :: runwayLine(${runway})}"></th:block>
+          <p>
+            <a th:href="@{/runway}" th:if="${runway.savings.shown()}" th:text="#{overview.runway(${runway.savings.months})}"></a>
+            <a th:href="@{/runway}" th:unless="${runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${runway.savings.shortKey}})}"></a>
+            <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
+          </p>
+          <details class="details">
+            <summary th:text="#{details.label}"></summary>
+            <div th:replace="~{fragments :: runwayAge(${runway})}"></div>
+          </details>
         </div>
       </section>
 

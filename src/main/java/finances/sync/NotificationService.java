@@ -349,6 +349,37 @@ public class NotificationService {
         jdbc.sql("delete from notification_episodes where kind = :kind").param("kind", kind.code()).update();
     }
 
+    // ----- goal episodes (issue #321)
+
+    /**
+     * Starts the episode of a savings goal when none is open and returns when the open one started: a goal that stays under water is one
+     * episode, so one event. The moment is the subject's, never shown.
+     */
+    public Instant openGoalEpisode(long goalId) {
+        String now = Instant.now(clock).toString();
+        return inTransaction.execute(tx -> {
+            jdbc.sql("insert or ignore into notification_goal_episodes (goal_id, started_at) values (:goal, :at)").param("goal", goalId).param("at", now).update();
+            return Instant.parse(jdbc.sql("select started_at from notification_goal_episodes where goal_id = :goal").param("goal", goalId)
+                    .query(String.class).single());
+        });
+    }
+
+    /** Ends the episode of a goal (it is back above); a later drop is a new episode. */
+    public void closeGoalEpisode(long goalId) {
+        jdbc.sql("delete from notification_goal_episodes where goal_id = :goal").param("goal", goalId).update();
+    }
+
+    /** Ends every goal episode whose goal is not in {@code keep} (a goal that was reached or removed). */
+    public void closeGoalEpisodesExcept(java.util.Set<Long> keep) {
+        inTransaction.executeWithoutResult(tx -> {
+            for (Long goalId : jdbc.sql("select goal_id from notification_goal_episodes").query(Long.class).list()) {
+                if (!keep.contains(goalId)) {
+                    closeGoalEpisode(goalId);
+                }
+            }
+        });
+    }
+
     /** Every stored switch, by kind (for the export). */
     public List<StoredSwitch> storedSwitches() {
         return jdbc.sql("select kind, enabled, changed_at from notification_switches order by kind")

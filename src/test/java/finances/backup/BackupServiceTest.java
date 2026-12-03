@@ -196,6 +196,25 @@ class BackupServiceTest {
         assertThat(restored.count("notification_episodes")).isZero();
     }
 
+    /** A backup made before the fixed-cost and goal notifications existed (database version 35) still restores, with no goal episodes (issue #321). */
+    @Test
+    void aBackupFromBeforeTheGoalNotificationsRestoresWithNoGoalEpisodes() throws Exception {
+        Path old = folder("old35");
+        BackupFixtures older = BackupFixtures.openOlder(old, "35");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(old, temp.resolve("v35.zip"));
+
+        Path fresh = folder("fresh35");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("35");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.count("notification_goal_episodes")).isZero();
+    }
+
     /** A backup made before the inbox start date existed (database version 32) still restores and gets a start date. */
     @Test
     void aBackupFromBeforeTheInboxStartDateRestoresAndGetsTheDefault() throws Exception {

@@ -217,6 +217,47 @@ class SyncSchedulerDataProblemsTest {
         assertThat(events).containsExactly("data", "money");
     }
 
+    // ----- the fixed-cost and goal check (issue #321)
+
+    private FixedCostGoalNotifier goalCheck(boolean throwing) {
+        return new FixedCostGoalNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("goals");
+                if (throwing) {
+                    throw new IllegalStateException("Example Gym NL51XMPL0000000001");
+                }
+            }
+        };
+    }
+
+    @Test
+    void theFixedCostAndGoalCheckRunsLastAndAThrowingOneStillQueuesTheNextRun() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(false), goalCheck(true), h.clock, true,
+                "04:30", Duration.ofSeconds(5), Duration.ofMillis(20));
+        scheduler.start();
+        try {
+            scheduler.runOnce();
+
+            assertThat(events).containsExactly("data", "money", "goals");
+            assertThat(scheduler.queuedRuns()).isEqualTo(2);
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void aMoneyCheckThatThrowsDoesNotStopTheFixedCostAndGoalCheck() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(true), goalCheck(false), h.clock, true,
+                "04:30", Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        scheduler.runOnce();
+
+        assertThat(events).containsExactly("data", "money", "goals");
+    }
+
     @Test
     void aSchedulerWithoutANotifierChecksNothingAndDoesNotWait() {
         AfterTaxService service = afterTax(Duration.ofSeconds(3));

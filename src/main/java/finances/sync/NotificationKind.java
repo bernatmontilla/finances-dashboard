@@ -28,7 +28,16 @@ public enum NotificationKind {
     FREE_TO_SPEND_LOW("free_to_spend_low", true, true),
 
     /** The forecast's lowest point went below the overview's warning line (issue #320); once until it is back above. */
-    FORECAST_LOW("forecast_low", true, true);
+    FORECAST_LOW("forecast_low", true, true),
+
+    /** A confirmed fixed cost's latest charge is outside the matching tolerance and not kept (issue #321); once per charge. */
+    FIXED_COST_PRICE_CHANGED("fixed_cost_price_changed", true, true),
+
+    /** A fixed cost's expected charge did not arrive within its window (issue #321); once per occurrence. */
+    FIXED_COST_MISSING("fixed_cost_missing", true, true),
+
+    /** The balance of a savings account is below what is assigned to its goals (issue #321); once per goal until it is back above. */
+    GOAL_UNDER_WATER("goal_under_water", true, true);
 
     private final String code;
     private final boolean switchable;

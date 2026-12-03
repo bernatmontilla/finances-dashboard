@@ -409,7 +409,8 @@ class NotificationServiceTest {
         assertThat(NotificationKind.TEST.switchable()).isFalse();
         assertThat(NotificationKind.TEST.oncePerEvent()).isFalse();
         assertThat(NotificationKind.switchableKinds()).containsExactly(NotificationKind.CONSENT_ENDING, NotificationKind.SOURCE_FAILED,
-                NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW, NotificationKind.FORECAST_LOW);
+                NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW, NotificationKind.FORECAST_LOW,
+                NotificationKind.FIXED_COST_PRICE_CHANGED, NotificationKind.FIXED_COST_MISSING, NotificationKind.GOAL_UNDER_WATER);
     }
 
     @Test

@@ -645,7 +645,7 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
   .transactions-table td.col-date { color: inherit; white-space: nowrap; }
   .transactions-table td.col-account { color: inherit; }
   .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: table-cell; }
-  .transactions-table td a { display: inline; min-height: 0; padding: 0; }
+  .transactions-table td a { display: inline-block; min-height: 0; padding: 0.25rem 0; }
   .transactions-table td.col-amount { white-space: nowrap; }
   .transactions-table .category { align-items: center; }
 }

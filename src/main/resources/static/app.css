@@ -551,7 +551,7 @@ ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; marg
 .bar-spent { fill: var(--accent); }
 .legend-income { color: var(--in); }
 .legend-spent { color: var(--accent); }
-.year-months .row-amount > span, .year-months .row-amount > strong { display: inline-block; margin-left: 0.5rem; }
+.no-category { --cat: var(--muted); }
 
 /* A line over time drawn on the server (issue #123): a step line in the accent colour, an amount owed in the attention colour. */
 .line-chart { margin: 0.75rem 0; }
@@ -788,3 +788,63 @@ details.income-menu .actions a, details.income-menu .actions button, details.inc
   display: inline-flex; align-items: center; min-height: 2.75rem;
 }
 details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }
+
+/* The monthly and yearly review in the new style (issue #314). The three figures come first, large. Spending per category is a bar in its category
+   colour (the class on the row sets --cat; "no category" is grey) with a thin line at the average of the months before; the words beside each bar say
+   the same, so no colour or shape carries meaning alone. */
+.review-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin: 1rem 0; }
+.review-figure { margin: 0; padding: 0.75rem var(--card-padding); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; overflow-wrap: anywhere; }
+.review-number { display: block; font-size: 1.5rem; line-height: 1.3; }
+.review-detail { display: block; }
+.review-figure.negative .review-number, .review-figure.negative .review-detail.amount { color: var(--over); }
+@media (min-width: 40rem) { .review-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+ul.review-bars > li > svg.review-bar { grid-column: 1 / -1; display: block; width: 100%; height: 0.75rem; margin: 0.375rem 0; }
+.review-bar .track { fill: var(--line); }
+.review-bar .fill { fill: var(--cat, var(--accent)); }
+.review-bar .average-halo { stroke: var(--surface); stroke-width: 5; }
+.review-bar .average-mark { stroke: var(--text); stroke-width: 2; }
+.no-category .review-bar .fill { fill: var(--muted); }
+.review-cards > .card { min-width: 0; }
+@media (min-width: 90rem) { .review-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The months of the yearly review as columns: income on the left and spending on the right, both against the largest amount of the year. Six a row on a
+   phone, twelve from 40rem. The month is a link to its monthly review; the figures are in the folded table under the chart. */
+.month-chart { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem 0.25rem; }
+.month-chart > li { display: flex; flex-direction: column; align-items: stretch; text-align: center; min-width: 0; min-height: calc(6rem + 2.75rem + 1px); }
+.month-chart > li > svg.bars { display: block; width: 100%; height: 6rem; border-bottom: 1px solid var(--line); }
+.month-chart > li > a, .month-chart > li > span { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; margin-top: auto; }
+@media (min-width: 40rem) { .month-chart { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
+table.month-figures th[scope="row"] { font-weight: 400; }
+
+/* The categories of the yearly review as a table, as the transactions page (issue #308): below 64rem each row is a small grid (name and amount, the
+   small columns of the months, the year before), from 64rem it is a real table. The roles in the markup keep the table semantics. */
+.review-table { display: block; width: 100%; margin: 0.5rem 0; }
+.review-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.review-table tbody { display: block; }
+.review-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline; padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
+.review-table td { display: block; min-width: 0; overflow-wrap: anywhere; }
+.review-table td.col-name { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: center; font-weight: 600; }
+.review-table td.col-spent { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; }
+.review-table td.col-months { grid-column: 1 / -1; grid-row: 2; }
+.review-table td.col-before { grid-column: 1 / -1; grid-row: 3; font-size: 0.875rem; color: var(--muted); }
+.review-table td.col-months:empty, .review-table td.col-before:not(:has(*)) { display: none; }
+.review-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.review-table svg.month-bars { display: block; width: 100%; height: 2rem; margin: 0.25rem 0; border-bottom: 1px solid var(--line); }
+.review-table svg.month-bars rect { fill: var(--cat, var(--accent)); }
+.review-table tr.no-category svg.month-bars rect { fill: var(--muted); }
+@media (min-width: 64rem) {
+  .review-table { display: table; border-collapse: collapse; }
+  .review-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
+  .review-table tbody { display: table-row-group; }
+  .review-table tr { display: table-row; padding: 0; }
+  .review-table th { padding: 0.5rem 0.75rem; text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
+  .review-table th.col-spent { text-align: right; }
+  .review-table td { display: table-cell; padding: 0.5rem 0.75rem; vertical-align: middle; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .review-table td.col-name { display: table-cell; font-weight: 400; }
+  .review-table td.col-name > * { display: inline-flex; vertical-align: middle; }
+  .review-table td.col-months:empty, .review-table td.col-before:not(:has(*)) { display: table-cell; }
+  .review-table td.col-months { width: 14rem; }
+  .review-table td.col-before { font-size: 0.9375rem; color: inherit; }
+  .review-table td a { display: inline-block; min-height: 0; padding: 0.25rem 0; }
+  .review-table svg.month-bars { margin: 0; }
+}

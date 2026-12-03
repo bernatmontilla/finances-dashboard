@@ -11,6 +11,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.categories.CategoryColour;
 import finances.categories.CategoryService;
 import finances.money.Money;
 import java.io.IOException;
@@ -25,6 +26,8 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -154,6 +157,102 @@ class MonthlyReviewPagesTest {
         assertThat(page).contains("id=\"income\"").contains("id=\"spending\"").contains("id=\"budgets\"").contains("id=\"savings\"")
                 .contains("id=\"changes\"").contains("id=\"todo\"");
         assertThat(page).as("no script").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    /** The markup of the one list item that starts with {@code opening}, up to its closing tag (the spending lines have no list inside unless something was left out). */
+    private static String item(String page, String opening) {
+        Matcher matcher = Pattern.compile(Pattern.quote(opening) + "(.*?)</li>", Pattern.DOTALL).matcher(page);
+        assertThat(matcher.find()).as("a list item " + opening).isTrue();
+        return matcher.group(1);
+    }
+
+    @Test
+    void theThreeFiguresComeFirstThenTheBarsThenTheCardsThenTheDetails() throws Exception {
+        history();
+        book(lastFullMonth().atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("<section id=\"summary\"").contains("Income €").contains("Spending €100.00").contains("Savings rate");
+        assertThat(page.indexOf("id=\"summary\"")).isLessThan(page.indexOf("id=\"spending\""));
+        assertThat(page.indexOf("id=\"spending\"")).isLessThan(page.indexOf("id=\"changes\""));
+        assertThat(page.indexOf("id=\"changes\"")).isLessThan(page.indexOf("id=\"income\""));
+        assertThat(page.indexOf("id=\"todo\"")).isLessThan(page.indexOf("id=\"budgets\""));
+        assertThat(page).as("the changes and the to-do are cards in one grid").contains("<div class=\"cards review-cards\">")
+                .contains("<section id=\"changes\" class=\"card\">").contains("<section id=\"todo\" class=\"card\">");
+        assertThat(page).as("the intros are behind a ? and keep their text").contains("<details class=\"help\">")
+                .contains("A refund lowers its category").contains("What was spent against the limit that applied in this month.")
+                .contains("The thin line marks the average of the months before");
+        assertThat(page).doesNotContain("style=").doesNotContain("http://").doesNotContain("https://").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void aMonthWithMoreSpendingThanIncomeShowsTheNegativeSavingsWithItsSign() throws Exception {
+        history();
+        book(lastFullMonth().atDay(6), -7500, "Example Landlord", null, "Housing");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("<div id=\"savings\" class=\"review-figure negative\"").contains("Saved -€75.00")
+                .contains("There was no income this month, so there is no share to show.");
+        assertThat(page).as("no share, so the label stands alone").contains(">Savings rate</strong>");
+    }
+
+    @Test
+    void anIncompleteMonthShowsItsNoticeBeforeTheFiguresAndMarksEachOfThem() throws Exception {
+        history();
+        jdbc.sql("delete from balance").update();
+        accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
+
+        String page = get("/monthly-review").body();
+        String summary = page.substring(page.indexOf("<section id=\"summary\""), page.indexOf("id=\"spending\""));
+
+        assertThat(page.indexOf("id=\"incomplete\"")).isLessThan(page.indexOf("id=\"summary\""));
+        assertThat(page).contains("class=\"notice warning\"");
+        assertThat(summary.split("class=\"pending\">incomplete", -1)).as("one mark on each of the three figures").hasSize(4);
+    }
+
+    @Test
+    void eachCategoryIsABarInItsColourWithAMarkAtItsAverageAndNoCategoryIsGrey() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(last.atDay(4), -2000, "Example Energy", null, "Housing");
+        book(last.atDay(5), -500, "Example Telecom", null, null);
+
+        String page = get("/monthly-review").body();
+        String groceries = item(page, "<li class=\"" + CategoryColour.cssClass(category("Groceries")) + "\">");
+        String housing = item(page, "<li class=\"" + CategoryColour.cssClass(category("Housing")) + "\">");
+        String none = item(page, "<li id=\"spending-no-category\" class=\"no-category\">");
+
+        assertThat(groceries).contains("Spent €100.00").contains("<svg class=\"review-bar\"").contains("aria-hidden=\"true\"")
+                .containsPattern("<rect class=\"fill\"[^>]*width=\"100%\"").containsPattern("<line class=\"average-mark\"[^>]*x1=\"30\"");
+        assertThat(housing).containsPattern("<rect class=\"fill\"[^>]*width=\"20%\"").doesNotContain("average-mark");
+        assertThat(none).as("grey, no category colour").doesNotContain("cat-").contains("Spent €5.00").containsPattern("<rect class=\"fill\"[^>]*width=\"5%\"")
+                .doesNotContain("average-mark");
+        assertThat(page).contains("Average of 2 months: €30.00").contains("€70.00 above the average");
+    }
+
+    @Test
+    void withNoEarlierMonthsThereIsNoMarkAtAnAverage() throws Exception {
+        book(lastFullMonth().atDay(1), -12000, "Example Gym", null, "Eating out");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("class=\"fill\"").doesNotContain("average-mark");
+    }
+
+    @Test
+    void aCategoryWhoseRefundIsLargerThanItsSpendingDrawsNoFillButKeepsItsWords() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -1000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        book(last.atDay(9), 3000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        String page = get("/monthly-review").body();
+        String groceries = item(page, "<li class=\"" + CategoryColour.cssClass(category("Groceries")) + "\">");
+
+        assertThat(groceries).contains("Spent -€20.00").contains("class=\"track\"").doesNotContain("class=\"fill\"").contains("average-mark");
     }
 
     @Test

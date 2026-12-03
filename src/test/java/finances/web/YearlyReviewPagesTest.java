@@ -343,6 +343,24 @@ class YearlyReviewPagesTest {
     }
 
     @Test
+    void theCategoriesCarryTheIncompleteMarkWithABalanceGapAndNotWithout() throws Exception {
+        notInJanuary();
+        yearSoFar();
+        assertThat(categoriesSection(get("/yearly-review").body())).doesNotContain("class=\"pending\"");
+
+        jdbc.sql("delete from balance").update();
+        accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
+
+        assertThat(categoriesSection(get("/yearly-review").body()))
+                .contains("<span class=\"pending\">incomplete</span>");
+    }
+
+    private static String categoriesSection(String page) {
+        int from = page.indexOf("<section id=\"categories\"");
+        return page.substring(from, page.indexOf("</section>", from));
+    }
+
+    @Test
     void theSavingsRateAndTheIncomeOfTheYearAreShown() throws Exception {
         notInJanuary();
         yearSoFar();

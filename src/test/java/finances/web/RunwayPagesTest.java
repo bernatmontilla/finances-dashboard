@@ -195,7 +195,11 @@ class RunwayPagesTest {
 
         assertThat(page).contains("8.1 months").contains("This figure may be out of date").contains("Rainy day").contains("400 days ago");
         assertThat(overview).contains("id=\"runway-line\"").contains("Runway: 8.1 months (estimate)").contains("400 days ago");
-        assertThat(overview.substring(overview.indexOf("id=\"runway-line\""))).contains("Stale");
+        String line = overview.substring(overview.indexOf("id=\"runway-line\""));
+        assertThat(line).contains("Stale");
+        int folded = line.indexOf("<details class=\"details\"");
+        assertThat(folded).isPositive();
+        assertThat(line.indexOf("400 days ago")).as("the age of the oldest balance is not behind Details (hard rule 9)").isPositive().isLessThan(folded);
     }
 
     @Test

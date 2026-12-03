@@ -360,10 +360,24 @@
     spending rests on with its own stale mark. Used by the page and by the line on the overview and the wealth page.
   -->
   <div th:fragment="runwayAge(page)" class="muted runway-age">
+    <th:block th:replace="~{fragments :: runwayAgeLineOnly(${page})}"></th:block>
+    <th:block th:replace="~{fragments :: runwayAgeMoreOnly(${page})}"></th:block>
+  </div>
+
+  <!-- The overview shows the age line open and folds the rest (#307): the age of a figure is never behind Details (hard rule 9). -->
+  <div th:fragment="runwayAgeLine(page)" class="muted runway-age">
+    <th:block th:replace="~{fragments :: runwayAgeLineOnly(${page})}"></th:block>
+  </div>
+  <div th:fragment="runwayAgeMore(page)" class="muted runway-age">
+    <th:block th:replace="~{fragments :: runwayAgeMoreOnly(${page})}"></th:block>
+  </div>
+  <th:block th:fragment="runwayAgeLineOnly(page)">
     <div th:if="${page.hasOldest()}" class="age-line">
       <span th:text="#{runway.age.label}"></span>
       <th:block th:replace="~{fragments :: ageBadge(${page.oldest}, 'balance.asOf', 'runway.age.balances', null)}"></th:block>
     </div>
+  </th:block>
+  <th:block th:fragment="runwayAgeMoreOnly(page)">
     <details th:if="${page.hasStale()}" class="stale runway-stale">
       <summary th:text="#{stale.mark}"></summary>
       <div>
@@ -387,7 +401,7 @@
         </li>
       </ul>
     </div>
-  </div>
+  </th:block>
 
   <!-- An open reservation (issue #20): its name, due date and what is reserved so far; the overdue flag is a word, not a colour. -->
   <!-- In a list row (issue #108) it is the name, the amount and the first line of details; `withSchedule` adds the amount to set aside per month (the reservations page). -->

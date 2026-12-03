@@ -17,6 +17,7 @@ import finances.sync.BankStatus;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
+import finances.sync.NetWorthService;
 import finances.sync.RunwayService;
 import java.util.List;
 import java.util.Map;
@@ -51,11 +52,12 @@ class OverviewController {
     private final TransferService transfers;
     private final AfterTaxService afterTax;
     private final RunwayService runway;
+    private final NetWorthService netWorth;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
-            TransferService transfers, AfterTaxService afterTax, RunwayService runway) {
+            TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth) {
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -69,6 +71,7 @@ class OverviewController {
         this.transfers = transfers;
         this.afterTax = afterTax;
         this.runway = runway;
+        this.netWorth = netWorth;
     }
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
@@ -108,6 +111,8 @@ class OverviewController {
         // Runway of the private savings (issue #127): one line with its age, only when a private savings account is in use.
         RunwayService.Estimate runwayEstimate = runway.estimate(false);
         model.addAttribute("runway", RunwayViews.line(runwayEstimate, accounts, freshness));
+        // Net worth today (issue #307): the light read, without the history of the wealth page; its age and stale mark come with it.
+        model.addAttribute("wealth", WealthViews.glance(netWorth.today()));
         model.addAttribute("reservationGroups", reservationGroups());
         // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top
         // below counts accounts in use only.

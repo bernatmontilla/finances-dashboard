@@ -78,22 +78,31 @@ public class NetWorthService {
         }
     }
 
+    /**
+     * Today's net worth only (issue #307): what the overview shows, without the daily history and the debt schedules the wealth page also
+     * loads. It counts the same lines and calls the same {@link NetWorth#today}, so the two figures cannot differ.
+     */
+    public record Glance(LocalDate today, List<Line> lines, NetWorth.Today figures) {
+
+        /** The oldest balance date of the counted accounts, empty when none has a balance. */
+        public Optional<LocalDate> oldest() {
+            return lines.stream().filter(Line::hasBalance).map(Line::date).min(Comparator.naturalOrder());
+        }
+
+        public boolean anyStale() {
+            return lines.stream().anyMatch(line -> line.stale().isPresent());
+        }
+    }
+
+    public Glance today() {
+        List<Line> lines = countedLines();
+        return new Glance(accounts.today(), List.copyOf(lines), NetWorth.today(items(lines)));
+    }
+
     public Wealth wealth() {
         LocalDate today = accounts.today();
-        List<Line> lines = new ArrayList<>();
-        for (AccountSummary summary : accounts.list(false)) {
-            Account account = summary.account();
-            if (account.source() == Source.BOOKKEEPING) {
-                continue; // it holds no balance
-            }
-            BalanceEntry latest = summary.latest().orElse(null);
-            lines.add(new Line(account, latest == null ? null : latest.amount(), latest == null ? null : latest.date(),
-                    freshness.standing(account, latest)));
-        }
-        lines.sort(Comparator.comparing((Line line) -> line.account().name().toLowerCase(Locale.ROOT)).thenComparingLong(line -> line.account().id()));
-        List<NetWorth.Item> items = lines.stream().map(line -> new NetWorth.Item(line.account().id(), line.account().name(),
-                line.account().kind().code(), line.account().scope().code(), line.debt(),
-                line.hasBalance() ? OptionalLong.of(line.balance().cents()) : OptionalLong.empty())).toList();
+        List<Line> lines = countedLines();
+        List<NetWorth.Item> items = items(lines);
         List<NetWorth.Line> series = new ArrayList<>();
         List<DebtTotal.Item> debtItems = new ArrayList<>();
         for (Line line : lines) {
@@ -105,6 +114,28 @@ public class NetWorthService {
             }
         }
         return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines), DebtTotal.of(debtItems));
+    }
+
+    /** The counted accounts with their newest balance and standing, sorted by name. */
+    private List<Line> countedLines() {
+        List<Line> lines = new ArrayList<>();
+        for (AccountSummary summary : accounts.list(false)) {
+            Account account = summary.account();
+            if (account.source() == Source.BOOKKEEPING) {
+                continue; // it holds no balance
+            }
+            BalanceEntry latest = summary.latest().orElse(null);
+            lines.add(new Line(account, latest == null ? null : latest.amount(), latest == null ? null : latest.date(),
+                    freshness.standing(account, latest)));
+        }
+        lines.sort(Comparator.comparing((Line line) -> line.account().name().toLowerCase(Locale.ROOT)).thenComparingLong(line -> line.account().id()));
+        return lines;
+    }
+
+    private static List<NetWorth.Item> items(List<Line> lines) {
+        return lines.stream().map(line -> new NetWorth.Item(line.account().id(), line.account().name(),
+                line.account().kind().code(), line.account().scope().code(), line.debt(),
+                line.hasBalance() ? OptionalLong.of(line.balance().cents()) : OptionalLong.empty())).toList();
     }
 
     /**

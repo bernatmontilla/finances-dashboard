@@ -120,6 +120,46 @@ class BackupServiceTest {
         assertThat(new finances.categories.InboxStartService(restored.jdbc, BackupFixtures.CLOCK).start()).isEqualTo(java.time.LocalDate.of(2026, 1, 1));
     }
 
+    /** The notification switches and the include flag (issue #318) are owner-entered data: a backup keeps them, a restore brings them back over a later change. */
+    @Test
+    void theNotificationSwitchesAndTheIncludeFlagTravelInABackupAndARestoreBringsThemBack() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        live.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        live.jdbc.sql("insert into notification_switches (kind, enabled, changed_at) values ('budget_passed', 0, '2026-06-02T10:00:00Z')").update();
+        Path file = backup(folder, temp.resolve("notifications.zip"));
+        live.jdbc.sql("update notification_settings set include_amounts_and_names = 0, changed_at = '2026-06-10T10:00:00Z' where id = 1").update();
+        live.jdbc.sql("delete from notification_switches").update();
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.jdbc.sql("select kind || ':' || enabled from notification_switches").query(String.class).list()).containsExactly("budget_passed:0");
+    }
+
+    /** A backup made before the notification channel existed (database version 33) still restores and gets the settings row with the switch off. */
+    @Test
+    void aBackupFromBeforeTheNotificationChannelRestoresWithTheSwitchOff() throws Exception {
+        Path old = folder("old33");
+        BackupFixtures older = BackupFixtures.openOlder(old, "33");
+        older.accounts.addManual("Everyday", finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT, "NL51XMPL0000000001");
+        Path file = backup(old, temp.resolve("v33.zip"));
+
+        Path fresh = folder("fresh33");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("33");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.count("account")).isEqualTo(1);
+        assertThat(restored.count("notification_settings")).isEqualTo(1);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isZero();
+        assertThat(restored.count("notification_switches")).isZero();
+    }
+
     /** A backup made before the inbox start date existed (database version 32) still restores and gets a start date. */
     @Test
     void aBackupFromBeforeTheInboxStartDateRestoresAndGetsTheDefault() throws Exception {

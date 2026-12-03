@@ -16,6 +16,7 @@
       <li><a href="#bank" th:text="#{settings.hub.bank}"></a></li>
       <li><a href="#after-tax" th:text="#{settings.hub.afterTax}"></a></li>
       <li><a href="#private-expenses" th:text="#{settings.hub.privateExpenses}"></a></li>
+      <li><a href="#notifications" th:text="#{settings.hub.notifications}"></a></li>
       <li><a href="#backup" th:text="#{settings.hub.backup}"></a></li>
     </ul>
     <p th:replace="~{fragments :: error}"></p>
@@ -201,6 +202,71 @@
             <button type="submit" class="danger" th:text="#{privateexpenses.confirm(${privateExpenses.wouldRemove})}"></button>
           </p>
         </form>
+      </th:block>
+    </section>
+
+    <section id="notifications">
+      <h2 th:text="#{notifications.title}"></h2>
+      <p th:text="#{notifications.intro}"></p>
+      <p th:if="${notification.hasNotice()}" class="notice" role="status" th:text="#{${notification.noticeKey}}"></p>
+      <p th:unless="${notification.configured}" class="muted" th:text="#{notifications.notConfigured}"></p>
+      <th:block th:if="${notification.configured}">
+        <p th:text="${notification.https} ? #{notifications.configured.https} : #{notifications.configured.http}"></p>
+        <p th:text="${notification.tokenPresent} ? #{notifications.token.present} : #{notifications.token.absent}"></p>
+        <p th:if="${notification.tokenOverPlainHttp}" class="notice" th:text="#{notifications.token.plainHttp}"></p>
+
+        <h3 th:text="#{notifications.state}"></h3>
+        <p th:if="${notification.nothingYet()}" class="muted" th:text="#{notifications.nothingSent}"></p>
+        <p th:if="${notification.hasLastSent()}">
+          <span class="muted" th:text="#{notifications.lastSent}"></span>
+          <th:block th:replace="~{fragments :: ageBadge(${notification.lastSentAge}, 'balance.asOf', null, null)}"></th:block>
+        </p>
+        <p th:if="${notification.hasFailure()}">
+          <span class="muted" th:text="${notification.failure.when}"></span>
+          <strong class="error source-status" th:text="#{notifications.attempt.failed(#{${notification.failure.reasonKey}})}"></strong>
+          <span th:if="${notification.failure.hasStatus()}" class="muted" th:text="#{notifications.attempt.status(${notification.failure.status})}"></span>
+          <th:block th:replace="~{fragments :: stale(${notification.stale})}"></th:block>
+        </p>
+
+        <form method="post" th:action="@{/settings/notifications/test}">
+          <p class="actions">
+            <button type="submit" class="secondary" th:text="#{notifications.test}"></button>
+          </p>
+        </form>
+
+        <h3 th:text="#{notifications.settings}"></h3>
+        <form method="post" th:action="@{/settings/notifications}">
+          <p>
+            <label class="check">
+              <input type="checkbox" name="include" th:checked="${notification.include}">
+              <span th:text="#{notifications.include}"></span>
+            </label>
+          </p>
+          <p class="muted" th:text="#{notifications.include.help}"></p>
+          <p class="muted" th:text="#{notifications.labels.note}"></p>
+          <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
+          <fieldset th:if="${notification.hasSwitches()}">
+            <legend th:text="#{notifications.kinds}"></legend>
+            <p th:each="row : ${notification.switches}">
+              <label class="check">
+                <input type="checkbox" name="kind" th:value="${row.code}" th:checked="${row.enabled}">
+                <span th:text="#{${row.labelKey}}"></span>
+              </label>
+            </p>
+          </fieldset>
+          <p class="actions">
+            <button type="submit" th:text="#{notifications.save}"></button>
+          </p>
+        </form>
+
+        <h3 th:text="#{notifications.sent}"></h3>
+        <p th:unless="${notification.hasSent()}" class="muted" th:text="#{notifications.noneSent}"></p>
+        <ul class="list runs" th:if="${notification.hasSent()}">
+          <li th:each="row : ${notification.sent}" class="bank-row">
+            <span class="muted" th:text="${row.when}"></span>
+            <span th:text="#{${row.kindKey}}"></span>
+          </li>
+        </ul>
       </th:block>
     </section>
 

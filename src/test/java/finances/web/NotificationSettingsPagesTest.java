@@ -1,0 +1,245 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.sync.FakeNtfy;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The Notifications section of the settings page (issue #318), through the real application on a temporary data folder and a fake ntfy on this
+ * machine: every state of the section, the test button, the switch, a kind that is refused, and that neither the address nor the token reaches the
+ * page. The steps build on each other, so they run in order. Fictional data only.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class NotificationSettingsPagesTest {
+
+    private static final String TOKEN = "fictional-token-0123456789";
+    private static final Path DATA = createTempDataFolder();
+    private static final FakeNtfy NTFY = startNtfy();
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.outbound.ntfy.url", NTFY::url);
+        registry.add("finances.outbound.ntfy.click-base-url", () -> NTFY.base() + "/");
+        registry.add("finances.sync.enabled", () -> "false");
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            Path folder = Files.createTempDirectory("finances-test-notifications");
+            Files.createDirectories(folder.resolve("secrets"));
+            Files.writeString(folder.resolve("secrets").resolve("ntfy-token"), TOKEN + "\n");
+            return folder;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static FakeNtfy startNtfy() {
+        try {
+            return new FakeNtfy();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void cleanUp() throws IOException {
+        NTFY.close();
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    private URI uri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(uri(path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(String path, String form) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String location(HttpResponse<?> response) {
+        URI target = URI.create(response.headers().firstValue("Location").orElseThrow());
+        return target.getRawPath() + (target.getRawQuery() == null ? "" : "?" + target.getRawQuery());
+    }
+
+    /** The Notifications section of a settings page. */
+    private static String section(String page) {
+        int from = page.indexOf("<section id=\"notifications\">");
+        assertThat(from).as("the section is on the page").isPositive();
+        return page.substring(from, page.indexOf("</section>", from));
+    }
+
+    private String pressTest() throws Exception {
+        HttpResponse<String> response = post("/settings/notifications/test", "");
+        assertThat(response.statusCode()).isEqualTo(302);
+        return get(location(response)).body();
+    }
+
+    private static void assertNoSecretsIn(String page) {
+        assertThat(page).doesNotContain(TOKEN).doesNotContain(NTFY.url()).doesNotContain(FakeNtfy.PATH).doesNotContain("127.0.0.1");
+    }
+
+    @Test
+    @Order(1)
+    void beforeAnythingIsSentTheSectionSaysSoAndOffersTheTestAndTheSwitch() throws Exception {
+        String page = get("/settings").body();
+        String section = section(page);
+
+        assertThat(page).contains("href=\"#notifications\"");
+        assertThat(section).contains("Notifications").contains("A notification channel is configured (plain http).")
+                .contains("A token file is in the data folder.").contains("Nothing sent yet.").contains("No message has been sent yet.")
+                .contains("Send a test").contains("Include amounts and names").contains("sent as you typed them").contains("Save notification settings")
+                .doesNotContain("Stale").doesNotContain("Last try failed").doesNotContain("not on your private network")
+                .doesNotContain("Kinds of message");
+        assertThat(section).as("the switch is off by default").doesNotContain("checked");
+        assertNoSecretsIn(page);
+        assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(NTFY.requests()).as("a page never sends anything").isEmpty();
+    }
+
+    @Test
+    @Order(2)
+    void theTestButtonSendsOneMessageAndThePageShowsItWasSentAndWhen() throws Exception {
+        HttpResponse<String> response = post("/settings/notifications/test", "");
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(location(response)).isEqualTo("/settings?notification=sent");
+        String page = get(location(response)).body();
+        String section = section(page);
+
+        assertThat(NTFY.requests()).hasSize(1);
+        FakeNtfy.Request request = NTFY.requests().getFirst();
+        assertThat(request.method()).isEqualTo("POST");
+        assertThat(request.header("Priority")).isEqualTo("3");
+        assertThat(request.header("Authorization")).isEqualTo("Bearer " + TOKEN);
+        assertThat(request.header("Click")).isEqualTo(NTFY.base() + "/settings#notifications");
+        assertThat(request.body()).isEqualTo("Notifications reach this device.");
+        assertThat(section).contains("The test message was sent.").contains("Last message sent").contains("class=\"age muted")
+                .contains("Test").doesNotContain("Nothing sent yet.").doesNotContain("No message has been sent yet.").doesNotContain("Stale");
+        assertThat(section).as("the list shows the kind and the time, not the message").doesNotContain("Notifications reach this device.")
+                .doesNotContain("Test from the finances dashboard");
+        assertNoSecretsIn(page);
+        assertThat(jdbc.sql("select count(*) from notification_sent where kind = 'test'").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    @Order(3)
+    void aFailingChannelIsShownAsStaleWithItsReasonAndKeepsTheLastGoodMessage() throws Exception {
+        NTFY.answer(500);
+
+        String page = pressTest();
+        String section = section(page);
+
+        assertThat(section).contains("The test message could not be sent.").contains("Last try failed: the server refused the message")
+                .contains("(status 500)").contains("Stale").contains("the last message could not be sent: the server refused the message")
+                .contains("Last message sent");
+        assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).as("a failed send stores no sent event").isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from notification_attempts where outcome = 'failed' and status = 500").query(Long.class).single()).isEqualTo(1);
+        assertNoSecretsIn(page);
+
+        NTFY.answer(200);
+        assertThat(section(pressTest())).doesNotContain("Stale").doesNotContain("Last try failed");
+        assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    @Order(4)
+    void theSwitchIsSavedAndShownCheckedAndAPrivateHostGivesNoWarning() throws Exception {
+        HttpResponse<String> response = post("/settings/notifications", "include=yes");
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(location(response)).isEqualTo("/settings?notification=saved");
+        String section = section(get(location(response)).body());
+
+        assertThat(section).contains("Notification settings saved.").contains("checked").doesNotContain("not on your private network");
+        assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select changed_at from notification_settings").query(String.class).single()).isNotNull();
+    }
+
+    @Test
+    @Order(5)
+    void aKindThatIsUnknownOrCannotBeSwitchedAnswers400AndStoresNothing() throws Exception {
+        String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
+
+        for (String form : new String[] {"kind=nonsense", "kind=test", "include=yes&kind=budget_passed", "kind=%3Cb%3E"}) {
+            HttpResponse<String> response = post("/settings/notifications", form);
+
+            assertThat(response.statusCode()).as(form).isEqualTo(400);
+            assertThat(response.body()).as(form).contains("That kind of message cannot be switched.");
+        }
+        post("/settings/notifications", "kind=nonsense");
+
+        assertThat(jdbc.sql("select count(*) from notification_switches").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select changed_at from notification_settings").query(String.class).single()).isEqualTo(changedAt);
+    }
+
+    @Test
+    @Order(6)
+    void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
+        assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
+
+        assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isZero();
+        assertThat(section(get("/settings").body())).doesNotContain("checked");
+    }
+
+    @Test
+    @Order(7)
+    void theExportHasThe35EntriesWithTheTwoNotificationFilesLast() throws Exception {
+        HttpResponse<byte[]> response = CLIENT.send(HttpRequest.newBuilder(uri("/settings/export")).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        List<String> names = new ArrayList<>();
+        String settings = null;
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(response.body()))) {
+            for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                names.add(entry.getName());
+                if (entry.getName().equals("notification_settings.csv")) {
+                    settings = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+
+        assertThat(names).hasSize(35);
+        assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
+        assertThat(settings).contains("include_amounts_and_names,changed_at").contains("no,");
+    }
+}

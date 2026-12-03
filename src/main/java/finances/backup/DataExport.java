@@ -42,6 +42,7 @@ import finances.categories.InboxStartService;
 import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
 import finances.sync.AfterTaxValue;
+import finances.sync.NotificationService;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -102,6 +103,8 @@ public class DataExport {
     public static final String DEBT_TERMS_ENTRY = "debt_terms.csv";
     public static final String APPEARANCE_ENTRY = "appearance.csv";
     public static final String INBOX_START_ENTRY = "inbox_start.csv";
+    public static final String NOTIFICATION_SETTINGS_ENTRY = "notification_settings.csv";
+    public static final String NOTIFICATION_SWITCHES_ENTRY = "notification_switches.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -109,7 +112,8 @@ public class DataExport {
             FIXED_COST_UNPAID_ENTRY, FIXED_COST_SKIPPED_ENTRY, FIXED_COST_MATCHES_ENTRY, FIXED_COST_PRICES_KEPT_ENTRY,
             FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
-            SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY);
+            SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
+            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -161,6 +165,8 @@ public class DataExport {
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
     public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
+    public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at");
+    public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -198,7 +204,9 @@ public class DataExport {
             Map.entry(DEBTS_ENTRY, DEBT_COLUMNS),
             Map.entry(DEBT_TERMS_ENTRY, DEBT_TERMS_COLUMNS),
             Map.entry(APPEARANCE_ENTRY, APPEARANCE_COLUMNS),
-            Map.entry(INBOX_START_ENTRY, INBOX_START_COLUMNS));
+            Map.entry(INBOX_START_ENTRY, INBOX_START_COLUMNS),
+            Map.entry(NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SETTINGS_COLUMNS),
+            Map.entry(NOTIFICATION_SWITCHES_ENTRY, NOTIFICATION_SWITCHES_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -217,6 +225,7 @@ public class DataExport {
     private final DebtService debts;
     private final ThemeService themes;
     private final InboxStartService inboxStart;
+    private final NotificationService notifications;
     private final CategoryService categories;
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
@@ -228,7 +237,7 @@ public class DataExport {
     private final TransactionExport transactions;
     private final Clock clock;
 
-    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
+    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
             TransferService transfers, TransactionExport transactions, Clock clock) {
         this.accounts = accounts;
@@ -237,6 +246,7 @@ public class DataExport {
         this.debts = debts;
         this.themes = themes;
         this.inboxStart = inboxStart;
+        this.notifications = notifications;
         this.categories = categories;
         this.reservations = reservations;
         this.fixedCosts = fixedCosts;
@@ -507,6 +517,17 @@ public class DataExport {
         table(zip, INBOX_START_ENTRY, now, csv -> {
             InboxStartService.Stored stored = inboxStart.stored();
             csv.row(List.of(stored.startDate().toString(), moment(stored.changedAt())));
+        });
+
+        table(zip, NOTIFICATION_SETTINGS_ENTRY, now, csv -> {
+            NotificationService.StoredSettings stored = notifications.storedSettings();
+            csv.row(List.of(yesNo(stored.includeAmountsAndNames()), moment(stored.changedAt())));
+        });
+
+        table(zip, NOTIFICATION_SWITCHES_ENTRY, now, csv -> {
+            for (NotificationService.StoredSwitch s : notifications.storedSwitches()) {
+                csv.row(List.of(s.kind(), yesNo(s.enabled()), moment(s.changedAt())));
+            }
         });
 
         zip.finish();

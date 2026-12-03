@@ -226,6 +226,8 @@ mention the test here.
   has the server write the text (a `data-label` from `messages.properties`) and the script only shows it. Every response carries `script-src 'self'`
   (`ContentSecurityPolicyFilter`), so a new inline script or a script from another host is refused by the browser too (`docs/decisions/306-local-script.md`).
 
+- Notifications (#318): a message leaves only through `finances.outbound.NtfyClient`, built by `NotificationMessages` and sent by `NotificationService.send`, which never throws and logs only the kind and a status or reason code. A new kind of notification adds a value to `NotificationKind`, a builder to `NotificationMessages` and a fixture to `NotificationPrivacyTest` (it fails for a kind without one); its subject is ids and periods only, never a name or an amount. A kind that is not once per event is sent every time; the sent event is stored only after a 2xx, so a failed one is tried again. The classes live in `finances.sync`, not a new package, so they stay under the `risk:high` globs (`docs/decisions/318-notification-channel.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

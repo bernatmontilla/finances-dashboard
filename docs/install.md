@@ -169,6 +169,7 @@ you may read it (`chmod 700`), and updates never touch it.
 | `secrets/enable-banking-session-<n>` | the session id of bank consent `<n>`, written by the app | **no, on purpose** |
 | `secrets/after-tax-token` | the token of the after-tax source, optional (you put it there) | **no, on purpose** |
 | `secrets/private-expenses-token` | the token of the private-expenses source, optional (you put it there) | **no, on purpose** |
+| `secrets/ntfy-token` | the access token of the notification channel (ntfy), optional (you put it there) | **no, on purpose** |
 | `secrets/enable-banking-session-<n>.tag` | a random tag next to that file; it must equal the tag stored on the consent, else the file is not used (a leftover of another consent after a restore) | **no, on purpose** |
 
 The secret files are plain files in the data folder, readable by the service user only, never in a
@@ -348,6 +349,44 @@ python3 -m http.server 8098 --bind 127.0.0.1
 
 Press *Test the source*: the two expenses are on the *Transactions* page, in the review inbox, and *Private free to spend* and
 *Business available* are exactly as before.
+
+## Notifications through ntfy
+
+The dashboard can push a short message to your phone through ntfy when something needs you. This section sets up the
+**channel**: the address it posts to, an optional token and the address that a message links back to. The kinds of message (a budget passed, a
+bank consent ending, and so on) come with later releases and can each be switched off in *Settings*, *Notifications*. Without a channel
+nothing is sent and the section says so.
+
+1. **The topic address.** Set `finances.outbound.ntfy.url` (environment variable `FINANCES_OUTBOUND_NTFY_URL`) to the topic you
+   subscribe to in the ntfy app, for example `https://example.com/finances-<long random topic>`. It must be an `http` or `https` address of a
+   host, with no user name, query or fragment; anything else stops the application at start with a message that names the property and not
+   its value. Nothing is ever sent to any other host. On a **public** ntfy server the topic name is the only secret: anyone who knows it can read
+   what is sent and write to it, so make it long and random and do not share it. A ntfy server of your own on the private network is better.
+2. **The token** (only when the server wants one). Put it in `secrets/ntfy-token` in the data folder, one line, readable by the service
+   user only, exactly as for the after-tax token (`install -m 600 /dev/null ...`). It is sent as `Authorization: Bearer <token>`, read again on
+   every message, never shown, never logged and never in a backup.
+3. **The click address** (optional). Set `finances.outbound.ntfy.click-base-url` (environment variable
+   `FINANCES_OUTBOUND_NTFY_CLICK_BASE_URL`) to the address the dashboard is reached at on your private network, for example
+   `https://example.com`; a trailing `/` is removed. A message then links to the page it is about, and tapping it opens that page. Without it a
+   message has no link. **The ntfy server sees this address** in every message, so it tells the server the name of a host on your private
+   network: leave it out when the server is not yours. The same rules as the topic address apply.
+4. **Try it.** *Settings*, *Notifications*, **Send a test** posts one message and waits for the answer (at most 10 seconds). The section then
+   shows when the last message was sent, and, when the last try failed, a *Stale* mark with the reason (the server did not answer, refused the
+   message, or could not be reached; the token file cannot be used). A failing channel never breaks a sync or a page.
+5. **What a message holds.** By default only the kind of event and the labels you typed yourself for a category, a budget or a savings goal:
+   no amount, counterparty, fixed-cost or account name, and never the name of a person or an IBAN. Your labels are sent as you typed them, so
+   keep amounts and names out of them. The switch *include amounts and names* adds amounts and the names of fixed costs, accounts and
+   counterparties; it is meant for a ntfy server of your own, and Settings warns when it is on and the server is not on a private network. A
+   message is never sent twice for the same event.
+
+**Trying it without a phone.** Any server that accepts a `POST` works. Listening on this machine with `nc` shows the one request:
+
+```bash
+nc -l 127.0.0.1 8097
+# then: finances.outbound.ntfy.url=http://127.0.0.1:8097/test-topic
+```
+
+Press *Send a test*: the request shows the `Title`, `Priority` and `Click` headers and the text.
 
 ## Backup and restore
 

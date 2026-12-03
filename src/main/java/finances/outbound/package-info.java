@@ -1,6 +1,7 @@
 /**
  * The only package that may open a network connection, and only to hosts the installer
- * configured (AGENTS.md hard rule 7): the Enable Banking API host and the after-tax source (the one URL
- * under {@code finances.outbound.after-tax.url}). A guard test keeps the rest of the code from opening connections.
+ * configured (AGENTS.md hard rule 7): the Enable Banking API host, the after-tax source (the one URL
+ * under {@code finances.outbound.after-tax.url}), the private-expenses source and the notification channel (the one topic URL under
+ * {@code finances.outbound.ntfy.url}). A guard test keeps the rest of the code from opening connections.
  */
 package finances.outbound;

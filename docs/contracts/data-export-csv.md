@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -50,7 +50,7 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`). `split_parts.csv` is ordered by `transaction_id` then `position`, not
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`). `split_parts.csv` is ordered by `transaction_id` then `position`, not
   by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
@@ -540,3 +540,25 @@ first 32 entries are unchanged and the contract stays at version 1.
 |---|---|
 | `start_date` | the first booking day the inbox asks about (ISO date); by default the first day of the previous month at the time the database was migrated |
 | `changed_at` | when the owner last saved the date (UTC); empty until the first save |
+
+## notification_settings.csv
+
+The owner's switch for notifications (issue #318): exactly one row, always present. `include_amounts_and_names` is `no` until the owner turns it on,
+so a database from before this file existed exports `no` with an empty `changed_at`. Added at the end of the zip, so the first 33 entries are
+unchanged and the contract stays at version 1.
+
+| Column | Content |
+|---|---|
+| `include_amounts_and_names` | `yes` when a notification may carry amounts and the names of fixed costs, accounts and counterparties, else `no` |
+| `changed_at` | when the owner last saved the notification settings (UTC); empty until the first save |
+
+## notification_switches.csv
+
+The kinds of notification the owner switched on or off (issue #318), one row per kind that was ever saved; a kind with no row is on. Ordered by
+`kind`. A file with no rows is still there, holding the header line only. Added at the end of the zip, after `notification_settings.csv`.
+
+| Column | Content |
+|---|---|
+| `kind` | the kind of notification, as a lower-case code (`budget_passed`, for example) |
+| `enabled` | `yes` when the kind is on, `no` when the owner switched it off |
+| `changed_at` | when the owner last changed this kind (UTC) |

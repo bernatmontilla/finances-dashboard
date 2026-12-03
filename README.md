@@ -38,6 +38,8 @@ a private network is the installer's job.
 | `finances.forecast.warn-below-euros` | The overview warns when the lowest balance the forecast expects is below zero or below this many whole euros, default `0` (only below zero). A whole number from 0 to 1000000; any other value stops the application at start with a message. |
 | `finances.outbound.after-tax.url` (or `FINANCES_OUTBOUND_AFTER_TAX_URL`) | The address of the after-tax source: an `http` or `https` address of a host, without credentials, query or fragment. Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
 | `finances.outbound.private-expenses.url` (or `FINANCES_OUTBOUND_PRIVATE_EXPENSES_URL`) | The address of the private-expenses source: an `http` or `https` address of a host, without credentials, query or fragment (the dashboard adds the `from` query). Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
+| `finances.outbound.ntfy.url` (or `FINANCES_OUTBOUND_NTFY_URL`) | The topic address of the notification channel (ntfy): an `http` or `https` address of a host, without credentials, query or fragment. Empty (the default) means no channel and nothing is sent. The token is a file in the data folder, see `docs/install.md`. |
+| `finances.outbound.ntfy.click-base-url` (or `FINANCES_OUTBOUND_NTFY_CLICK_BASE_URL`) | The address the dashboard is reached at on your private network, with the same checks and without a trailing `/`: a notification links to its page there. Empty (the default) means no link. The ntfy server sees this address, see `docs/install.md`. |
 
 Every limit is a whole number of 1 or more; a smaller one stops the application at start with a message.
 

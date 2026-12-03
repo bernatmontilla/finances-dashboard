@@ -75,6 +75,7 @@ class DataExportTest {
     private BudgetService budgets;
     private TransferService transfers;
     private DataExport export;
+    private finances.sync.NotificationService notifications;
     private TransactionExport transactionExport;
     private JdbcClient jdbc;
     private Account everyday;
@@ -100,7 +101,8 @@ class DataExportTest {
         transactionExport = new TransactionExport(transactions, categories, transfers, accounts);
         income = new IncomeService(jdbc, CLOCK, accounts, transactions);
         budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
-        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+        notifications = new finances.sync.NotificationService(jdbc, new finances.outbound.NtfyClient(null, "", ""), CLOCK, manager);
+        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
                 transactionExport, CLOCK);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
@@ -151,7 +153,7 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheThirtyTwoEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheThirtyFiveEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
@@ -159,7 +161,8 @@ class DataExportTest {
                 "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
                 "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv", "income_sources.csv",
                 "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
-                "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv", "appearance.csv", "inbox_start.csv");
+                "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv", "appearance.csv", "inbox_start.csv",
+                "notification_settings.csv", "notification_switches.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -269,14 +272,14 @@ class DataExportTest {
     }
 
     @Test
-    void debtKindsAndTermsAreTheLastTwoFilesWithTheRateInPercentAndThousandthsAndAPauseFlag() throws IOException {
+    void debtKindsAndTermsAreTheFilesBeforeThemeAndInboxStartWithTheRateInPercentAndThousandthsAndAPauseFlag() throws IOException {
         Account loan = accounts.addManual("Student loan", Scope.PRIVATE, Kind.DEBT, "");
         DebtService debts = new DebtService(jdbc, CLOCK, accounts);
         debts.addTerms(loan.id(), finances.accounts.DebtKind.STUDENT, DAY, 2_565, Money.parse("100,00"));
         debts.addTerms(loan.id(), null, DAY.plusMonths(3), 3_000, Money.eur(0));
 
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 3)).isEqualTo("debt_terms.csv");
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 4)).isEqualTo("debts.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 5)).isEqualTo("debt_terms.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 6)).isEqualTo("debts.csv");
         assertThat(rows("debts.csv")).hasSize(1);
         assertThat(rows("debts.csv").getFirst()).containsEntry("account", "Student loan").containsEntry("debt_kind", "student")
                 .containsEntry("entered_at", "2026-11-15T10:00:00Z");
@@ -290,8 +293,8 @@ class DataExportTest {
     }
 
     @Test
-    void theThemeIsTheSecondToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 2)).isEqualTo("appearance.csv");
+    void theThemeIsTheFourthToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 4)).isEqualTo("appearance.csv");
         assertThat(rows("appearance.csv")).hasSize(1);
         assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "");
 
@@ -302,8 +305,8 @@ class DataExportTest {
     }
 
     @Test
-    void theInboxStartIsTheLastFileWithOneRowAndNoMomentUntilTheOwnerSaves() throws IOException {
-        assertThat(DataExport.ENTRIES.getLast()).isEqualTo("inbox_start.csv");
+    void theInboxStartIsTheThirdToLastFileWithOneRowAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 3)).isEqualTo("inbox_start.csv");
         assertThat(rows("inbox_start.csv")).hasSize(1);
         assertThat(rows("inbox_start.csv").getFirst()).containsEntry("start_date", jdbc.sql("select start_date from review_inbox_start").query(String.class).single())
                 .containsEntry("changed_at", "");
@@ -312,6 +315,39 @@ class DataExportTest {
 
         assertThat(rows("inbox_start.csv")).hasSize(1);
         assertThat(rows("inbox_start.csv").getFirst()).containsEntry("start_date", "2026-01-01").containsEntry("changed_at", "2026-11-15T10:00:00Z");
+    }
+
+    @Test
+    void theNotificationFilesAreTheLastTwoOfThe35EntriesAndTheFirst33AreUnchanged() throws IOException {
+        assertThat(DataExport.ENTRIES).hasSize(35);
+        assertThat(DataExport.ENTRIES.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
+        assertThat(DataExport.ENTRIES.get(32)).isEqualTo("inbox_start.csv");
+        assertThat(entries().keySet()).containsExactlyElementsOf(DataExport.ENTRIES);
+    }
+
+    @Test
+    void theNotificationSwitchIsOneRowNoAndNoMomentUntilTheOwnerSavesAndThenYesWithTheMoment() throws IOException {
+        assertThat(rows("notification_settings.csv")).hasSize(1);
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("include_amounts_and_names", "no").containsEntry("changed_at", "");
+
+        notifications.save(true, Map.of());
+
+        assertThat(rows("notification_settings.csv")).hasSize(1);
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("include_amounts_and_names", "yes")
+                .containsEntry("changed_at", "2026-11-15T10:00:00Z");
+    }
+
+    @Test
+    void theKindSwitchesAreOneRowPerSavedKindOrderedByKindAndTheFileIsThereWithTheHeaderOnlyWhenThereAreNone() throws IOException {
+        assertThat(rows("notification_switches.csv")).isEmpty();
+        assertThat(new String(entries().get("notification_switches.csv"), StandardCharsets.UTF_8)).contains("kind,enabled,changed_at");
+
+        jdbc.sql("insert into notification_switches (kind, enabled, changed_at) values ('weekly_digest', 0, '2026-11-14T08:00:00Z')").update();
+        jdbc.sql("insert into notification_switches (kind, enabled, changed_at) values ('budget_passed', 1, '2026-11-13T08:00:00Z')").update();
+
+        assertThat(rows("notification_switches.csv")).extracting(row -> row.get("kind")).containsExactly("budget_passed", "weekly_digest");
+        assertThat(rows("notification_switches.csv").get(0)).containsEntry("enabled", "yes").containsEntry("changed_at", "2026-11-13T08:00:00Z");
+        assertThat(rows("notification_switches.csv").get(1)).containsEntry("enabled", "no").containsEntry("changed_at", "2026-11-14T08:00:00Z");
     }
 
     @Test

@@ -75,7 +75,7 @@
         <section id="budget-add" th:if="${view.isCurrent}">
           <h2 th:text="#{budgets.add}"></h2>
           <p th:unless="${view.hasAvailable()}" th:text="#{budgets.add.none}"></p>
-          <details class="details" th:if="${view.hasAvailable()}" th:open="${typedAmount != null or typedCategory != null}">
+          <details class="details" th:if="${view.hasAvailable()}" th:open="${!#strings.isEmpty(typedAmount) or !#strings.isEmpty(typedCategory)}">
           <summary th:text="#{budgets.add.fold}"></summary>
           <form method="post" th:action="@{/budgets}" class="link-form">
             <p>

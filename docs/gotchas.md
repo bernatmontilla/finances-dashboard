@@ -250,6 +250,8 @@ mention the test here.
   opening thread's lines plus every `finances.*` logger, never a `ListAppender` on the root logger. The test JVM also runs
   threads left over from earlier classes (cached Spring contexts, fake servers, fetch threads) that log at DEBUG at the same
   time. `LogCaptureTest` refuses a test that uses the root logger.
+  Library lines (outside `finances.*`) are kept only at INFO and above: at DEBUG they carry random hashes and temp-folder
+  digits that a short forbidden token such as `987` matches by chance (#449, `docs/decisions/449-log-capture-library-debug.md`).
 
 ## Pull requests and labels
 

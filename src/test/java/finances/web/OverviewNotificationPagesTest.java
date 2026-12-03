@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -145,7 +146,7 @@ class OverviewNotificationPagesTest {
     @Order(4)
     void anUnknownReasonCodeShowsTheUnexpectedText() throws Exception {
         jdbc.sql("insert into notification_attempts (at, kind, outcome, reason, status) values (:at, 'test', 'failed', 'something-new', null)")
-                .param("at", java.time.Instant.now().toString()).update();
+                .param("at", Instant.now().toString()).update();
 
         assertThat(needsYou()).contains("The last notification could not be sent (something unexpected went wrong, ")
                 .doesNotContain("something-new");

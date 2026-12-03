@@ -177,6 +177,23 @@ public class TransferService {
         return changed.size();
     }
 
+    /**
+     * Every IBAN that is the owner's, compact and upper case (issue #422): the IBAN of every account (archived and bookkeeping ones
+     * included, either scope) and every entry of the list of own IBANs. The same set {@link #recognise()} builds as {@code ownIbans}.
+     */
+    public static Set<String> ownIbans(JdbcClient jdbc) {
+        Set<String> ibans = new HashSet<>();
+        for (String column : List.of("select iban from account", "select iban from own_iban")) {
+            for (String iban : jdbc.sql(column).query(String.class).list()) {
+                String compact = FixedCostService.compactIban(iban);
+                if (compact != null && !compact.isEmpty()) {
+                    ibans.add(compact);
+                }
+            }
+        }
+        return ibans;
+    }
+
     private static final String BOOKED = """
             select t.id, t.account_id, t.booking_date, t.amount_cents, t.is_transfer, t.transfer_with, a.source,
                    coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban

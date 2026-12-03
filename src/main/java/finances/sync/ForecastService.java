@@ -240,7 +240,10 @@ public class ForecastService {
      * category that the forecast counts as an event ({@code counted}) is taken out of the budget's spread of the month it falls in, so
      * the money leaves once (issue #208): the event itself keeps its full amount, and the spread never goes below zero.
      */
-    private void budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, List<FixedCostMonth> counted) {
+    private void budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, List<FixedCostMonth> allCounted) {
+        // A transfer between own accounts is not spending (issue #422): its event stays, but it takes nothing out of a budget's spread.
+        Set<Long> transfers = fixedCosts.transferCosts();
+        List<FixedCostMonth> counted = allCounted.stream().filter(charge -> !transfers.contains(charge.cost().id())).toList();
         for (BudgetService.BudgetRow row : budgets.month(thisMonth).rows()) {
             long id = row.category().id();
             long left = Math.max(0, Math.subtractExact(Math.subtractExact(row.limitCents(), row.spentCents()),

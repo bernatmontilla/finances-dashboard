@@ -752,6 +752,99 @@ class BudgetServiceTest {
         return jdbc.sql("select id from transactions where account_id = ? and reference = ?").params(account.id(), reference).query(Long.class).single();
     }
 
+    // ----- issue #422: a transfer between own accounts is not committed
+
+    /** A monthly private fixed cost of 25.00 in {@code groceries} (the budget under test) that pays {@code iban}, from no account. */
+    private FixedCost payingTo(String iban, String name) {
+        return fixedCosts.create("Monthly saving", Scope.PRIVATE, Money.parse("25.00"), Rhythm.MONTHLY, LocalDate.parse("2026-10-20"), name, iban,
+                null, groceries);
+    }
+
+    private void listOwnIban(String iban) {
+        jdbc.sql("insert into own_iban (iban, name, scope, created_at) values (?, 'Old savings', 'private', '2026-03-12T10:00:00Z')")
+                .param(iban).update();
+    }
+
+    @Test
+    void aFixedCostThatPaysAnOwnAccountIsNotCommittedAndTheBudgetKeepsItsLeft() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        payingTo(SAVINGS_IBAN, "Own savings");
+
+        BudgetRow row = row(groceries, "2026-10");
+
+        assertThat(row.committedCents()).isZero();
+        assertThat(row.committed()).isEmpty();
+        assertThat(row.progress().leftCents()).isEqualTo(10000);
+    }
+
+    @Test
+    void anIbanThatIsOnlyOnTheOwnListAnArchivedAccountOrABusinessAccountIsAlsoATransfer() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+
+        payingTo("NL67XMPL0000000004", "Old savings");
+        assertThat(committed(groceries, "2026-10")).as("not yet known as own").isEqualTo(2500);
+        listOwnIban("NL67XMPL0000000004");
+        assertThat(committed(groceries, "2026-10")).as("own-IBAN entry").isZero();
+
+        Account closed = accounts.addManual("Closed", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000009");
+        payingTo("NL24XMPL0000000009", "Closed savings");
+        assertThat(committed(groceries, "2026-10")).as("account that is still open").isZero();
+        accounts.archive(closed.id());
+        assertThat(committed(groceries, "2026-10")).as("archived account").isZero();
+
+        jdbc.sql("delete from fixed_cost").update();
+        payingTo("NL94XMPL0000000003", "Company");
+        assertThat(committed(groceries, "2026-10")).as("business account").isZero();
+    }
+
+    @Test
+    void theIbanIsComparedCompactAndUpperCaseOnBothSides() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+
+        payingTo("nl24 xmpl 0000 0000 02", "Own savings");
+        assertThat(committed(groceries, "2026-10")).as("spaces and lower case in the fixed cost").isZero();
+
+        jdbc.sql("delete from fixed_cost").update();
+        jdbc.sql("update account set iban = 'nl24 xmpl 0000 0000 02' where id = ?").param(savings.id()).update();
+        payingTo("NL24XMPL0000000002", "Own savings");
+        assertThat(committed(groceries, "2026-10")).as("spaces and lower case in the account").isZero();
+    }
+
+    @Test
+    void anOrdinaryCounterpartyANameOnlyAndTheOwnAccountOfTheFixedCostStayCommitted() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+
+        payingTo("NL10SHOP0000000101", "Example Landlord");
+        assertThat(committed(groceries, "2026-10")).as("another party").isEqualTo(2500);
+
+        fixedCosts.create("Name only", Scope.PRIVATE, Money.parse("10.00"), Rhythm.MONTHLY, LocalDate.parse("2026-10-21"), "Own savings", null, null,
+                groceries);
+        assertThat(committed(groceries, "2026-10")).as("a name says nothing").isEqualTo(3500);
+
+        fixedCosts.create("Leaves from its own account", Scope.PRIVATE, Money.parse("5.00"), Rhythm.MONTHLY, LocalDate.parse("2026-10-22"),
+                "Own account", "NL51XMPL0000000001", everyday.id(), groceries);
+        assertThat(committed(groceries, "2026-10")).as("the IBAN of its own account is no move between accounts").isEqualTo(4000);
+    }
+
+    @Test
+    void addingAndRemovingAnOwnIbanChangesTheFigureOnTheNextReadWithNothingStored() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        payingTo("NL67XMPL0000000004", "Old savings");
+        assertThat(committed(groceries, "2026-10")).isEqualTo(2500);
+
+        listOwnIban("NL67XMPL0000000004");
+        assertThat(committed(groceries, "2026-10")).isZero();
+
+        jdbc.sql("delete from own_iban").update();
+        assertThat(committed(groceries, "2026-10")).isEqualTo(2500);
+        assertThat(fixedCosts.get(fixedCosts.months(Scope.PRIVATE).get(0).cost().id()).categoryId()).as("the owner's category stays").isEqualTo(groceries);
+    }
+
     // ----- issue #194: fixed costs still to come are committed in their category's budget
 
     /** A monthly fixed cost of the private scope called Example Telecom, in {@code category}, first charged on {@code firstDue}. */

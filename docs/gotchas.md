@@ -200,7 +200,7 @@ mention the test here.
   applies rule 1 below). Near, over and pace are `BudgetProgress` only, never decided in a view or
   a template. A category with a limit this month cannot be archived and one with any budget row cannot be deleted (`docs/decisions/119-budgets.md`).
 - Committed (#194): a fixed cost's `category_id` is written only by the owner's save in `FixedCostService.create/update` (never by matching or a sync); a budget's committed amount is
-  `FixedCostService.committed()` (private, categorised, `STILL_TO_COME` this month) and enters `BudgetProgress` as left, near and over but not as pace or percent. A new place that
+  `FixedCostService.committed()` (private, categorised, `STILL_TO_COME` this month) and enters `BudgetProgress` as left, near and over but not as pace or percent. A fixed cost whose counterparty IBAN is an own one (`FixedCostService.transferCosts()`, #422) is a transfer: not committed, and not taken out of a budget's forecast spread. A new place that
   deletes or moves a category must handle `fixed_cost.category_id` (merge moves it, delete is refused while it is used). `BudgetService` builds its own `FixedCostService`
   (`docs/decisions/194-fixed-costs-committed.md`).
 - Rule 1 (#120, lead): an incoming private transaction counts exactly once. Counted for an income source (`IncomeAttribution`: hand link or payer) it is income and is left out of

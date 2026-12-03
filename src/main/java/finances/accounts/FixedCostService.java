@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -136,16 +137,44 @@ public class FixedCostService {
      * The private fixed costs with a category that are still to come this month, by category (issue #194): what a budget of that category
      * counts as committed. Paid, skipped, paused, ended and not-this-month ones are left out (a paid one is already in what was spent
      * through its categorised transaction, and so is one whose charge has arrived without being matched, issue #384); an overdue one
-     * stays in. The status is {@link #months(Scope)}'s, not a second rule.
+     * stays in. The status is {@link #months(Scope)}'s, not a second rule. A transfer to an own account ({@link #transferCosts()}) is
+     * not spending and is left out (issue #422).
      */
     public Map<Long, List<FixedCostMonth>> committed() {
         Map<Long, List<FixedCostMonth>> committed = new HashMap<>();
+        Set<Long> transfers = transferCosts();
         for (FixedCostMonth month : months(Scope.PRIVATE)) {
-            if (month.isStillToCome() && month.cost().categoryId() != null) {
+            if (month.isStillToCome() && month.cost().categoryId() != null && !transfers.contains(month.cost().id())) {
                 committed.computeIfAbsent(month.cost().categoryId(), key -> new ArrayList<>()).add(month);
             }
         }
         return committed;
+    }
+
+    /**
+     * The ids of the fixed costs that are a transfer between own accounts (issue #422): the counterparty IBAN is that of any account or an
+     * entry of the list of own IBANs (compared compact and upper case, as decision 96 does), and not the IBAN of the fixed cost's own
+     * account. The IBAN is the only evidence. Worked out on read, nothing is stored; the stored category stays (hard rule 10).
+     */
+    public Set<Long> transferCosts() {
+        Set<String> own = TransferService.ownIbans(jdbc);
+        Set<Long> ids = new HashSet<>();
+        if (own.isEmpty()) {
+            return ids;
+        }
+        Map<Long, String> accountIbans = new HashMap<>();
+        jdbc.sql("select id, iban from account").query((RowCallbackHandler) rs ->
+                accountIbans.put(rs.getLong("id"), compactIban(rs.getString("iban"))));
+        jdbc.sql("select id, counterparty_iban, account_id from fixed_cost where counterparty_iban is not null")
+                .query((RowCallbackHandler) rs -> {
+                    String iban = compactIban(rs.getString("counterparty_iban"));
+                    long account = rs.getLong("account_id");
+                    String leavesFrom = rs.wasNull() ? null : accountIbans.get(account);
+                    if (iban != null && own.contains(iban) && !iban.equals(leavesFrom)) {
+                        ids.add(rs.getLong("id"));
+                    }
+                });
+        return ids;
     }
 
     /**
@@ -161,14 +190,14 @@ public class FixedCostService {
 
     /**
      * The category of one transaction as the owner would see it (the one chosen by hand, else the one a rule gave), offered only when the
-     * transaction is not split and the category is active and of {@code scope} or of both scopes.
+     * transaction is not split and is not a transfer (issue #422) and the category is active and of {@code scope} or of both scopes.
      */
     public Optional<Long> offeredCategoryOf(long transactionId, Scope scope) {
         return jdbc.sql("""
                 select coalesce(h.category_id, t.rule_category_id) from transactions t
                 left join transaction_category h on h.transaction_id = t.id
                 join category c on c.id = coalesce(h.category_id, t.rule_category_id)
-                where t.id = ? and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                where t.id = ? and t.is_transfer = 0 and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                   and c.archived = 0 and (c.scope is null or c.scope = ?)""")
                 .params(transactionId, scope.code()).query(Long.class).optional();
     }

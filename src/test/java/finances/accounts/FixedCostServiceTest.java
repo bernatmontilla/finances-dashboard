@@ -2078,6 +2078,39 @@ class FixedCostServiceTest {
     }
 
     @Test
+    void nothingIsOfferedFromATransferAndTheStoredCategoryOfATransferCostStays() {
+        categories();
+        FixedCost cost = telecomMatched(null);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(PRIVATE_CATEGORY, telecomPayment()).update();
+        assertThat(fixedCosts.offeredCategory(cost.id())).contains(PRIVATE_CATEGORY);
+
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(telecomPayment()).update();
+
+        assertThat(fixedCosts.offeredCategory(cost.id())).as("a transfer is not spending").isEmpty();
+    }
+
+    @Test
+    void transferCostsAreTheFixedCostsWhoseCounterpartyIbanIsOwnAndNotTheirOwnAccounts() {
+        Account current = everyday();
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        FixedCost toSavings = fixedCosts.create("Monthly saving", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own savings",
+                "nl24 xmpl 0000 0000 02", null);
+        FixedCost toLandlord = fixedCosts.create("Example Landlord", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"),
+                "Example Landlord", "NL10SHOP0000000101", null);
+        FixedCost nameOnly = fixedCosts.create("Name only", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own savings", null,
+                null);
+        FixedCost toItself = fixedCosts.create("To itself", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own account",
+                "NL51XMPL0000000001", current.id());
+
+        assertThat(fixedCosts.transferCosts()).containsExactly(toSavings.id());
+
+        jdbc.sql("insert into own_iban (iban, name, scope, created_at) values ('NL10SHOP0000000101', 'Listed', 'private', '2026-03-12T10:00:00Z')")
+                .update();
+        assertThat(fixedCosts.transferCosts()).containsExactlyInAnyOrder(toSavings.id(), toLandlord.id());
+        assertThat(fixedCosts.transferCosts()).doesNotContain(nameOnly.id(), toItself.id());
+    }
+
+    @Test
     void matchingNeverWritesACategoryToAFixedCost() {
         categories();
         FixedCost cost = telecomMatched(null);

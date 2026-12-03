@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.accounts.FixedCostCatchUp;
 import finances.backup.BackupException;
 import finances.backup.BackupService;
 import finances.backup.DataExport;
@@ -48,10 +49,11 @@ class SettingsController {
     private final PrivateExpensesService privateExpenses;
     private final Clock clock;
     private final CategoryService categories;
+    private final FixedCostCatchUp fixedCosts;
     private final ThemeService themes;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock,
-            CategoryService categories, ThemeService themes) {
+            CategoryService categories, FixedCostCatchUp fixedCosts, ThemeService themes) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -59,6 +61,7 @@ class SettingsController {
         this.privateExpenses = privateExpenses;
         this.clock = clock;
         this.categories = categories;
+        this.fixedCosts = fixedCosts;
         this.themes = themes;
     }
 
@@ -242,6 +245,7 @@ class SettingsController {
         try {
             backups.restore(token, confirm);
             categories.catchUpAfterChange();
+            fixedCosts.afterChange();
             return "redirect:/settings?done=restored";
         } catch (BackupException e) {
             if (e.reason() == BackupException.Reason.NOT_CONFIRMED) {
@@ -278,6 +282,7 @@ class SettingsController {
         try {
             backups.undoRestore(confirm);
             categories.catchUpAfterChange();
+            fixedCosts.afterChange();
             return "redirect:/settings?done=undone";
         } catch (BackupException e) {
             return refused(model, response, e);

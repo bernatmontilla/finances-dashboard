@@ -38,6 +38,11 @@ final class BudgetViews {
         public boolean hasPace() {
             return paceKey != null;
         }
+
+        /** How much of the bar is filled, as a whole percent from 0 to 100: a budget over its limit shows a full bar and the word, never a longer one (issue #307). */
+        public int bar() {
+            return Math.max(0, Math.min(100, percent));
+        }
     }
 
     record Option(long id, String name) {

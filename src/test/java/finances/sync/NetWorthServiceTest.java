@@ -62,6 +62,23 @@ class NetWorthServiceTest {
     }
 
     @Test
+    void theLightTodayGivesTheSameFiguresAsTheWealthPage() {
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "1234.56", "2027-03-10");
+        balance(account("Sample Savings Bank savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002"), "100.00", "2027-01-20");
+        balance(account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004"), "100.00", "2027-03-10");
+
+        NetWorthService.Glance glance = netWorth.today();
+        NetWorthService.Wealth wealth = netWorth.wealth();
+
+        assertThat(glance.today()).isEqualTo(wealth.today());
+        assertThat(glance.figures()).isEqualTo(wealth.figures());
+        assertThat(glance.figures().total().cents()).isEqualTo(123_456);
+        assertThat(glance.lines()).isEqualTo(wealth.lines());
+        assertThat(glance.oldest()).isEqualTo(wealth.oldest()).contains(LocalDate.parse("2027-01-20"));
+        assertThat(glance.anyStale()).isEqualTo(wealth.anyStale());
+    }
+
+    @Test
     void everyActiveAccountOfBothScopesCountsAndDebtIsSubtracted() {
         balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "1234.56", "2027-03-10");
         balance(account("Sample Savings Bank savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002"), "100.00", "2027-03-10");

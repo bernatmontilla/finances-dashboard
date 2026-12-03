@@ -1,0 +1,284 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostService;
+import finances.accounts.Kind;
+import finances.accounts.ReservationService;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
+import finances.money.Money;
+import finances.money.Rhythm;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The overview as a card grid (issue #307) through the real application on a temporary data folder: every card, what is in it and what is
+ * left out of it when it is empty. The older page tests keep the ids and texts of the single items. Dates are built from the clock.
+ * Fictional data only.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class OverviewPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.sync.enabled", () -> "false");
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-overview");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    FixedCostService fixedCosts;
+
+    @Autowired
+    ReservationService reservations;
+
+    @Autowired
+    CategoryService categories;
+
+    @Autowired
+    Clock clock;
+
+    @BeforeEach
+    void emptyDatabase() {
+        for (String table : new String[] {"transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
+                "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept", "fixed_cost", "reservation", "budget",
+                "income_choice", "income_expected", "income_source", "transaction_split_part", "transaction_split", "transaction_category",
+                "transactions", "balance", "account"}) {
+            jdbc.sql("delete from " + table).update();
+        }
+    }
+
+    // ----- helpers
+
+    private String overview() throws Exception {
+        HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.body();
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    /** The html of one card: from its id to the start of the next card (or the end of the grid). */
+    private static String card(String page, String id) {
+        int from = page.indexOf("id=\"" + id + "\"");
+        assertThat(from).as("card " + id).isGreaterThanOrEqualTo(0);
+        int next = page.indexOf("<section class=\"card\"", from);
+        return page.substring(from, next < 0 ? page.indexOf("</main>", from) : next);
+    }
+
+    private long account(String name, Scope scope, Kind kind, long cents, LocalDate balanceDate) {
+        long id = accounts.addManual(name, scope, kind, "").id();
+        accounts.addBalance(id, Money.eur(cents), balanceDate);
+        return id;
+    }
+
+    private void deliver(long to, long cents, String reference, LocalDate date) {
+        transactions.deliver(to, Source.CSV, List.of(new DeliveredTransaction(date, null, cents, "EUR", "Sam Voorbeeld", null, "Move " + reference,
+                TransactionStatus.BOOKED, reference, "raw " + reference)));
+    }
+
+    // ----- the grid
+
+    @Test
+    void theFiveCardsComeInOrderAfterTheHeadlinesAndAnEmptyInstallationSaysSoInEach() throws Exception {
+        String page = overview();
+
+        int headlines = page.indexOf("id=\"headlines\"");
+        int needs = page.indexOf("id=\"needs-you\"");
+        int still = page.indexOf("id=\"still-to-come\"");
+        int budgets = page.indexOf("id=\"budgets-card\"");
+        int wealth = page.indexOf("id=\"wealth-card\"");
+        int accountsCard = page.indexOf("id=\"accounts-card\"");
+        assertThat(headlines).isPositive();
+        assertThat(needs).isGreaterThan(headlines);
+        assertThat(still).isGreaterThan(needs);
+        assertThat(budgets).isGreaterThan(still);
+        assertThat(wealth).isGreaterThan(budgets);
+        assertThat(accountsCard).isGreaterThan(wealth);
+        assertThat(page).contains(">Needs you</h2>").contains(">Still to come this month</h2>").contains(">Budgets</h2>")
+                .contains(">Wealth</h2>").contains(">Accounts</h2>");
+        assertThat(card(page, "needs-you")).contains("Nothing needs you").doesNotContain("id=\"review-inbox\"").doesNotContain("id=\"attention\"")
+                .doesNotContain("id=\"forecast-warning\"").doesNotContain("id=\"transfer-proposals\"").doesNotContain("id=\"fixed-cost-flags\"");
+        assertThat(card(page, "still-to-come")).contains("No fixed costs or reservations are open.").contains("href=\"/fixed-costs\"")
+                .contains("href=\"/reservations\"");
+        assertThat(card(page, "budgets-card")).contains("All budgets are on track.").contains("href=\"/budgets\"");
+        assertThat(card(page, "wealth-card")).contains("No accounts in use yet.").doesNotContain("Net worth today").doesNotContain("id=\"runway-line\"");
+        assertThat(card(page, "accounts-card")).contains("No accounts yet").contains("href=\"/accounts/new\"").doesNotContain("Sync now");
+        assertThat(page).doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void theHeadlinesStaySideBySideLinkToTheirBuildUpAndNetWorthIsASeparateFigureOutsideThem() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 10_000, today());
+
+        String page = overview();
+
+        String headlines = page.substring(page.indexOf("id=\"headlines\""), page.indexOf("</section>", page.indexOf("id=\"headlines\"")));
+        assertThat(headlines).contains("Private free to spend").contains("Business available").contains("href=\"/build-up/private\"")
+                .contains("href=\"/build-up/business\"").contains("€1,234.56").contains("data-badge=\"age\"");
+        assertThat(headlines).as("the two numbers are never added up").doesNotContain("1,334.56");
+        assertThat(card(page, "wealth-card")).as("net worth is its own figure, with its own link").contains("Net worth today").contains("€1,334.56")
+                .contains("href=\"/wealth\"").contains("data-badge=\"age\"");
+    }
+
+    @Test
+    void whatNeedsYouListsEachItemOnceWithItsLinkAndASign() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
+        long savings = account("Sample Savings Bank savings", Scope.PRIVATE, Kind.SAVINGS, 50_000, today());
+        long old = account("Old Manual Account", Scope.PRIVATE, Kind.CURRENT, 1_000, today().minusDays(400));
+        deliver(current, -10_000, "N-OUT", today().minusDays(3));
+        deliver(savings, 10_000, "N-IN", today().minusDays(3));
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
+
+        String needs = card(overview(), "needs-you");
+
+        assertThat(needs).doesNotContain("Nothing needs you");
+        assertThat(needs).containsOnlyOnce("id=\"review-inbox\"").contains("href=\"/review\"").contains("to categorise");
+        assertThat(needs).containsOnlyOnce("id=\"transfer-proposals\"").contains("href=\"/transfers/proposals\"");
+        assertThat(needs).containsOnlyOnce("id=\"attention\"").contains("href=\"/accounts/" + old + "\"").contains(">Old Manual Account</a>");
+        assertThat(needs).containsOnlyOnce("id=\"forecast-warning\"").contains("href=\"/forecast\"");
+        assertThat(needs).as("a sign beside every item, for a screen reader hidden").contains("<span class=\"sign\" aria-hidden=\"true\">!</span>");
+    }
+
+    @Test
+    void fixedCostsAndReservationsStillToComeSitInTheirCardAndTheNoteIsAHelp() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
+        reservations.create("Holiday", Scope.PRIVATE, Money.eur(60_000), today().plusMonths(1).plusDays(5), false, Money.zero());
+
+        String still = card(overview(), "still-to-come");
+
+        assertThat(still).contains("Fixed costs still to come this month, Private: €1,200.00").contains("Example Landlord").contains("href=\"/fixed-costs\"")
+                .contains("Reservations, Private").contains("Reserved: ").contains("Holiday").doesNotContain("No fixed costs or reservations are open.");
+        int note = still.indexOf("Shown beside the numbers above and not subtracted from them.");
+        assertThat(note).isPositive();
+        assertThat(still.lastIndexOf("<details class=\"help\"", note)).as("the note is behind a ?").isPositive();
+    }
+
+    @Test
+    void onlyReservationsOfTheBusinessShowNoFixedCostsLine() throws Exception {
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 900_000, today());
+        reservations.create("Example Insurance", Scope.BUSINESS, Money.eur(60_000), today().plusMonths(2), false, Money.zero());
+
+        String still = card(overview(), "still-to-come");
+
+        assertThat(still).contains("Reservations, Business").contains("Example Insurance").doesNotContain("Fixed costs still to come")
+                .doesNotContain("No fixed costs or reservations are open.");
+    }
+
+    @Test
+    void aBudgetOverItsLimitHasAFullBarAndTheWordAndOneNearItHasPartOfTheBar() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        var names = categories.categories().stream().filter(c -> c.scope() == Scope.PRIVATE).toList();
+        long over = names.get(0).id();
+        long near = names.get(1).id();
+        for (long category : new long[] {over, near}) {
+            jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', '2026-01-01T10:00:00Z')")
+                    .params(category, YearMonth.from(today()).toString()).update();
+        }
+        spend(current, 41_600, over, "B-OVER");
+        spend(current, 34_000, near, "B-NEAR");
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("2 budgets are near or over the limit").contains("104%").contains("Over the limit").contains("85%")
+                .contains("Near the limit").contains("width=\"100%\" height=\"4\"").contains("width=\"85%\"").doesNotContain("All budgets are on track.");
+        assertThat(budgets).as("the bars are drawn, not read out").contains("class=\"budget-bar\"").contains("aria-hidden=\"true\"");
+        int basis = budgets.indexOf("Spending is read from transactions");
+        assertThat(basis).isPositive();
+        assertThat(budgets.lastIndexOf("<details class=\"details\"", basis)).as("what it rests on is behind Details").isPositive();
+    }
+
+    private void spend(long account, long cents, long category, String reference) {
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(YearMonth.from(today()).atDay(1), null, -cents, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        long id = jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+        categories.setHand(id, category);
+    }
+
+    @Test
+    void wealthShowsADebtLargerThanTheAssetsAsANegativeFigureAndAStaleAccountMarksIt() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 10_000, today());
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, 50_000, today());
+
+        String wealth = card(overview(), "wealth-card");
+
+        assertThat(wealth).contains("-€400.00").contains("amount wealth-amount negative")
+                .contains("Below zero: you owe more than you have.").contains("href=\"/wealth\"").doesNotContain("Stale");
+
+        account("Old Manual Account", Scope.PRIVATE, Kind.CURRENT, 1_000, today().minusDays(400));
+
+        assertThat(card(overview(), "wealth-card")).contains("Stale").contains("href=\"/wealth\"");
+    }
+
+    @Test
+    void theAccountsCardGroupsThemWithTheirBalanceAndAgeAndOffersNoSyncWithoutALinkedBank() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        account("A very long account name that goes on and on without a break so a narrow phone must wrap it", Scope.PRIVATE, Kind.SAVINGS,
+                1_000, today());
+
+        String accountsCard = card(overview(), "accounts-card");
+
+        assertThat(accountsCard).contains(">Example Bank current</a>").contains("€1,234.56").contains("data-badge=\"age\"").contains("A very long account name")
+                .doesNotContain("Sync now").doesNotContain("No accounts yet");
+    }
+}

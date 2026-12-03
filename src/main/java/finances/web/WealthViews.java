@@ -185,6 +185,24 @@ final class WealthViews {
         }
     }
 
+    /**
+     * Net worth as the overview shows it (issue #307): the figure, the age of the oldest balance counted and whether any counted account is
+     * stale. The details (which account, why) are on the wealth page. {@code oldest} is null while no counted account has a balance.
+     */
+    record Glance(Figure total, AccountViews.BalanceView oldest, boolean stale, boolean hasAccounts) {
+
+        public boolean hasOldest() {
+            return oldest != null;
+        }
+    }
+
+    static Glance glance(NetWorthService.Glance glance) {
+        LocalDate today = glance.today();
+        return new Glance(figure(glance.figures().total(), false),
+                glance.oldest().map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null),
+                glance.anyStale(), !glance.lines().isEmpty());
+    }
+
     static Page page(NetWorthService.Wealth wealth) {
         LocalDate today = wealth.today();
         List<Row> rows = wealth.lines().stream().map(line -> row(line, today)).toList();

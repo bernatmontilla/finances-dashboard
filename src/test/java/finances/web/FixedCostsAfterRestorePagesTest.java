@@ -209,9 +209,10 @@ class FixedCostsAfterRestorePagesTest {
     @Test
     void anUntickedMonthAndASkippedMonthGetNoLinkAfterARestore() throws Exception {
         FixedCost unticked = energy();
-        FixedCost skipped = fixedCosts.create("Example Energy second", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, monthBefore15,
-                "Example Energy", ENERGY_IBAN, null);
+        FixedCost skipped = fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, monthBefore15,
+                "Example Telecom", "NL80SHOP0000000102", null);
         payEnergy(lastMonth15, "U1");
+        pay(lastMonth15, "U2", -10000, "Example Telecom", "NL80SHOP0000000102");
         String month = YearMonth.from(lastMonth15).toString();
         jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, ?, '2026-06-16T10:00:00Z')")
                 .params(unticked.id(), month).update();
@@ -282,7 +283,7 @@ class FixedCostsAfterRestorePagesTest {
     @Test
     void aFailingMatchNeverFailsARestoreAndTheCategorisationOfIssue145StillHappens() throws Exception {
         energy();
-        long paid = payEnergy(lastMonth15, "F1");
+        payEnergy(lastMonth15, "F1");
         long groceries = categories.categories().stream().filter(c -> c.name().equals("Groceries")).findFirst().orElseThrow().id();
         categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, groceries));
         long shop = pay(lastMonth15, "F2", -1234, "Corner Grocery", null);
@@ -303,7 +304,6 @@ class FixedCostsAfterRestorePagesTest {
                     .query(String.class).optional()).contains("Groceries");
             assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Matching fixed costs failed: IllegalStateException");
             assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);
-            assertThat(paid).isPositive();
         } finally {
             logger.detachAppender(appender);
             reset(fixedCosts);

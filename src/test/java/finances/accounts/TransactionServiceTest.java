@@ -438,6 +438,9 @@ class TransactionServiceTest {
                     booked(DAY, -999, "Example Gym", "Gym", null),
                     new DeliveredTransaction(DAY, null, -777, "USD", "Corner Grocery", SHOP_IBAN, "Souvenir", TransactionStatus.BOOKED, "REF-USD", "raw")));
             transactions.deliver(everyday.id(), Source.BANK, List.of(booked(DAY, -999, "Example Gym", "Gym", null)));
+            // A changed field the category rules read sets rows back, which the application logs as a count (finances.* INFO).
+            jdbc.sql("update transactions set rules_checked = 1").update();
+            transactions.deliver(everyday.id(), Source.BANK, List.of(booked(DAY, -123456, "Example Landlord", "Rent for July", "REF-RENT")));
             assertThatThrownBy(() -> transactions.deliver(9999, Source.BANK, List.of(booked(DAY, -999, "Example Gym", "Gym", null))))
                     .isInstanceOf(TransactionException.class);
             // The clean layer (issue #81): a card payment is derived on delivery, and the background pass derives an older row.

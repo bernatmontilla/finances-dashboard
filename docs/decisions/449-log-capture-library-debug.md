@@ -37,8 +37,11 @@ lines at INFO so it still tests the time window.
 
 ## Accepted difference
 
-The transaction manager's DEBUG rollback line on the test's own thread is no longer captured. `TransactionServiceTest`'s
-"the log was captured" check still has the application's own INFO lines to look at. A library WARN or ERROR (for example a
-logged exception) is still captured and checked.
+The transaction manager's DEBUG rollback line on the test's own thread is no longer captured. The own review found that
+`TransactionServiceTest.noAmountIbanOrCounterpartyIsWrittenToTheLogDuringABatch` then had nothing left to capture: it builds
+its services by hand, so no `finances.*` line fired and its "the log was captured" check failed. The test now sets
+`rules_checked = 1` and re-delivers a row with a changed description, so `TransactionService` logs its own INFO count line
+("Set N transactions back for the category rules"). Only those lines were added; every assertion is unchanged. A library
+WARN or ERROR (for example a logged exception) is still captured and checked.
 
 No `src/main` change, no new dependency.

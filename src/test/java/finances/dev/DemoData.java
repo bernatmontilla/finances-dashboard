@@ -25,6 +25,7 @@ import finances.categories.Category;
 import finances.categories.CategoryService;
 import finances.money.Money;
 import finances.money.Rhythm;
+import finances.sync.NotificationService;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -76,6 +77,7 @@ public final class DemoData {
     private final IncomeService income;
     private final BudgetService budgets;
     private final TransferService transfers;
+    private final NotificationService notifications;
     private final LocalDate today;
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
     private final List<DeliveredTransaction> savings = new ArrayList<>();
@@ -96,6 +98,7 @@ public final class DemoData {
         this.income = context.getBean(IncomeService.class);
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
+        this.notifications = context.getBean(NotificationService.class);
         this.today = LocalDate.now(context.getBean(Clock.class));
     }
 
@@ -160,6 +163,9 @@ public final class DemoData {
         categories.apply(categories.preview().fingerprint());
         suggestionHistory();
         budget();
+        // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
+        // message has no facts in it. Without a channel configured nothing is sent and nothing is stored.
+        notifications.sendTest();
     }
 
     /**

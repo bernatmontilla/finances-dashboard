@@ -3,6 +3,7 @@ package finances.dev;
 import finances.FinancesApplication;
 import finances.sync.AfterTaxService;
 import finances.sync.FakeAfterTaxSource;
+import finances.sync.FakeNtfy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,7 +19,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  * <p>Arguments: the data folder (it must exist and be empty: this refuses any folder that holds anything, so it can never fill or open
  * an installation) and the port. Everything the application is told is a command-line argument, which beats the environment, so a
  * {@code FINANCES_DATA_DIR} of the caller never reaches it. Nothing is reached outside this machine (AGENTS.md hard rule 7): the sync
- * is off, the bank address is a closed local port, and the after-tax source is a fake on this machine.
+ * is off, the bank address is a closed local port, and the after-tax source is a fake on this machine, and so is the notification server.
  */
 public final class DemoApplication {
 
@@ -44,9 +45,17 @@ public final class DemoApplication {
         Files.createDirectories(folder.resolve("secrets"));
         Files.writeString(folder.resolve("secrets").resolve("after-tax-token"), TOKEN + "\n");
         FakeAfterTaxSource source = new FakeAfterTaxSource();
+        FakeNtfy ntfy = new FakeNtfy();
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
-        ConfigurableApplicationContext context = SpringApplication.run(FinancesApplication.class,
-                arguments(folder, args[1], source.url()).toArray(String[]::new));
+        ConfigurableApplicationContext context;
+        try {
+            context = SpringApplication.run(FinancesApplication.class,
+                    arguments(folder, args[1], source.url(), ntfy.url()).toArray(String[]::new));
+        } catch (RuntimeException e) {
+            source.close();
+            ntfy.close();
+            throw e;
+        }
         try {
             DemoData.fill(context);
             AfterTaxService afterTax = context.getBean(AfterTaxService.class);
@@ -66,11 +75,15 @@ public final class DemoApplication {
             System.err.println("The demo data could not be filled: " + e);
             context.close();
             source.close();
+            ntfy.close();
             System.exit(REFUSED);
         }
         String port = context.getEnvironment().getProperty("local.server.port", args[1]);
         System.out.println("Demo ready: http://127.0.0.1:" + port + " (data folder " + folder + ")");
-        Runtime.getRuntime().addShutdownHook(new Thread(source::close));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            source.close();
+            ntfy.close();
+        }));
     }
 
     /** The folder must exist and hold nothing at all. */
@@ -89,7 +102,7 @@ public final class DemoApplication {
     }
 
     /** What the application is told: only this machine, no sync, the new folder. */
-    static List<String> arguments(Path folder, String port, String afterTaxUrl) {
+    static List<String> arguments(Path folder, String port, String afterTaxUrl, String ntfyUrl) {
         return List.of(
                 "--finances.data-dir=" + folder,
                 // Only the bundled settings: a ./application.properties or ./config/ of the checkout is not read.
@@ -98,6 +111,7 @@ public final class DemoApplication {
                 "--server.address=127.0.0.1",
                 "--finances.sync.enabled=false",
                 "--finances.outbound.enable-banking.base-url=http://127.0.0.1:9",
-                "--finances.outbound.after-tax.url=" + afterTaxUrl);
+                "--finances.outbound.after-tax.url=" + afterTaxUrl,
+                "--finances.outbound.ntfy.url=" + ntfyUrl);
     }
 }

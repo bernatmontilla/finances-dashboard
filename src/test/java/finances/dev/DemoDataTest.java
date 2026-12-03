@@ -7,6 +7,7 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.TransferService;
 import finances.sync.AfterTaxService;
 import finances.sync.FakeAfterTaxSource;
+import finances.sync.FakeNtfy;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -39,6 +40,7 @@ class DemoDataTest {
 
     private static final Path DATA = createTempDataFolder();
     private static FakeAfterTaxSource source;
+    private static FakeNtfy ntfy;
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
@@ -47,10 +49,12 @@ class DemoDataTest {
         Files.writeString(DATA.resolve("secrets").resolve("after-tax-token"), DemoApplication.TOKEN + "\n");
         source = new FakeAfterTaxSource();
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
+        ntfy = new FakeNtfy();
         registry.add("finances.data-dir", DATA::toString);
         registry.add("finances.sync.enabled", () -> "false");
         registry.add("finances.outbound.enable-banking.base-url", () -> "http://127.0.0.1:9");
         registry.add("finances.outbound.after-tax.url", source::url);
+        registry.add("finances.outbound.ntfy.url", ntfy::url);
     }
 
     private static Path createTempDataFolder() {
@@ -64,6 +68,7 @@ class DemoDataTest {
     @AfterAll
     static void cleanUp() throws IOException {
         source.close();
+        ntfy.close();
         delete(DATA);
     }
 
@@ -161,6 +166,16 @@ class DemoDataTest {
     }
 
     @Test
+    void theDemoHasOneSentNotificationAndTheFakeReceivedExactlyOne() throws Exception {
+        fillOnce();
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(1);
+        String settings = page("/settings");
+        assertThat(settings).contains("A notification channel is configured (plain http).").contains("Last message sent").contains("Last ten sent")
+                .contains(">Test<").doesNotContain("No message has been sent yet.").doesNotContain("Last try failed");
+    }
+
+    @Test
     void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
         fillOnce();
         List<Long> ids = jdbc.sql("select id from account where source <> 'bookkeeping'").query(Long.class).list();
@@ -205,8 +220,10 @@ class DemoDataTest {
 
     @Test
     void theApplicationIsOnlyToldAddressesOnThisMachine() {
-        List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json");
+        List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json",
+                "http://127.0.0.1:12346/topic");
         assertThat(arguments).contains("--finances.sync.enabled=false", "--server.address=127.0.0.1");
+        assertThat(arguments).contains("--finances.outbound.ntfy.url=http://127.0.0.1:12346/topic");
         assertThat(arguments).filteredOn(argument -> argument.contains("http")).isNotEmpty()
                 .allMatch(argument -> argument.contains("=http://127.0.0.1:"));
     }

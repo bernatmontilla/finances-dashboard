@@ -477,4 +477,66 @@ class ReservationsPagesTest {
         assertThat(get("/reservations/" + coming + "/edit").body()).contains("name=\"reserved\"")
                 .doesNotContain("its full amount counts as reserved");
     }
+
+    // ----- the new style (issue #313)
+
+    /** The list item of one open reservation, by its id. */
+    private static String card(String page, long id) {
+        Matcher matcher = Pattern.compile("<li id=\"reservation-" + id + "\".*?</li>", Pattern.DOTALL).matcher(page);
+        assertThat(matcher.find()).as("a card for reservation " + id).isTrue();
+        return matcher.group();
+    }
+
+    @Test
+    void anOpenReservationShowsItsBarWithTheWordsBesideItAndKeepsItsActionsInAFoldedMenu() throws Exception {
+        String due = today().plusDays(100).toString();
+        assertThat(post("/reservations", form("Example Insurance premium", "private", "100,00", due, null, "50,00")).statusCode()).isEqualTo(302);
+        long id = idOf("Example Insurance premium");
+
+        String page = get("/reservations").body();
+        String card = card(page, id);
+
+        assertThat(card).contains("class=\"progress-bar reserved\"").contains("aria-hidden=\"true\"").contains("width=\"50%\"")
+                .contains("Reserved €50.00 of €100.00").contains("Set aside").contains("per month").contains("Due " + due);
+        assertThat(card).containsPattern("(?s)<details class=\"details reservation-menu\">.*href=\"/reservations/" + id + "/edit\".*href=\"/reservations/" + id
+                + "/close\".*action=\"/reservations/" + id + "/close\"");
+        assertThat(page).doesNotContain("style=");
+    }
+
+    @Test
+    void aReservationBeyondItsAmountStillShowsAFullBarNeverALongerOne() throws Exception {
+        String due = today().plusDays(100).toString();
+        assertThat(post("/reservations", form("Example Insurance premium", "private", "100,00", due, null, "100,00")).statusCode()).isEqualTo(302);
+
+        assertThat(card(get("/reservations").body(), idOf("Example Insurance premium"))).contains("width=\"100%\"").contains("Reserved €100.00 of €100.00");
+    }
+
+    @Test
+    void closedReservationsSitInAFoldedListWithTheirCountAndReopenKeepsItsRoute() throws Exception {
+        String due = today().plusDays(100).toString();
+        assertThat(get("/reservations").body()).doesNotContain("reservations-closed");
+        assertThat(post("/reservations", form("Example Insurance premium", "private", "100,00", due, null, null)).statusCode()).isEqualTo(302);
+        long id = idOf("Example Insurance premium");
+        assertThat(get("/reservations").body()).as("nothing closed yet").doesNotContain("reservations-closed");
+
+        assertThat(post("/reservations/" + id + "/close", Map.of()).statusCode()).isEqualTo(302);
+
+        String page = get("/reservations").body();
+        assertThat(page).containsPattern("<details class=\"details reservations-closed\">\\s*<summary>Closed \\(1\\)</summary>");
+        assertThat(page.substring(page.indexOf("reservations-closed"))).contains("class=\"list reservations closed rows\"")
+                .contains("action=\"/reservations/" + id + "/reopen\"");
+    }
+
+    @Test
+    void theIntroIsBehindAHelpAndTheTotalReservedComesBeforeTheFirstCard() throws Exception {
+        String due = today().plusDays(100).toString();
+        assertThat(post("/reservations", form("Example Insurance premium", "private", "100,00", due, null, "50,00")).statusCode()).isEqualTo(302);
+
+        String page = get("/reservations").body();
+
+        assertThat(page).containsPattern("<details class=\"help\">\\s*<summary>.*?</summary>\\s*<p>Money that is already meant for something")
+                .contains("href=\"/fixed-costs\"");
+        assertThat(page).doesNotContain("<p class=\"muted\">Money that is already meant for something");
+        assertThat(page.indexOf("class=\"scope-total\"")).isPositive().isLessThan(page.indexOf("class=\"list reservations rows\""));
+    }
 }

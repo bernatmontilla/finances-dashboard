@@ -823,4 +823,136 @@ class FixedCostsPagesTest {
         assertThat(page).contains("<option value=\"" + category("Shopping") + "\" selected=\"selected\"").contains("id=\"category-offered\"");
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isZero();
     }
+
+    // ----- the new style (issue #313)
+
+    /** The table row of one running fixed cost, by its id. */
+    private static String tableRow(String page, long id) {
+        Matcher matcher = Pattern.compile("<tr[^>]*id=\"fixed-cost-" + id + "\"[^>]*>.*?</tr>", Pattern.DOTALL).matcher(page);
+        assertThat(matcher.find()).as("a table row for fixed cost " + id).isTrue();
+        return matcher.group();
+    }
+
+    @Test
+    void aPaidCostShowsItsWordWithASignAndAColourClassAndOneStillToComeShowsItsOwn() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        assertThat(post("/fixed-costs", form("Example Landlord rent", "private", "100,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        long rent = idOf("Example Landlord rent");
+        long gym = idOf("Example Gym");
+        assertThat(post("/fixed-costs/" + rent + "/tick", Map.of()).statusCode()).isEqualTo(302);
+
+        String page = get("/fixed-costs").body();
+
+        assertThat(tableRow(page, rent)).contains("class=\"fc-word paid\"").contains("class=\"fc-sign\" aria-hidden=\"true\">✓<").contains("Paid this month");
+        assertThat(tableRow(page, gym)).contains("class=\"fc-word planned\"").contains("Still to come this month");
+        assertThat(page).contains("class=\"fixed-costs-table\"").contains("role=\"columnheader\"").doesNotContain("style=");
+    }
+
+    @Test
+    void theTotalPerMonthAndTheAgeLineComeBeforeTheTableAndTheAgeIsNeverFolded() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        addEnergy();
+
+        String page = get("/fixed-costs").body();
+        String scope = page.substring(page.indexOf("id=\"scope-private\""));
+
+        int total = scope.indexOf("class=\"scope-total\"");
+        int basis = scope.indexOf("class=\"muted fixed-basis\"");
+        int table = scope.indexOf("<table");
+        assertThat(total).isPositive();
+        assertThat(basis).isGreaterThan(total);
+        assertThat(table).isGreaterThan(basis);
+        String beforeBasis = scope.substring(0, basis);
+        assertThat(beforeBasis.split("<details", -1).length).as("no fold opens before the age line").isEqualTo(beforeBasis.split("</details>", -1).length);
+    }
+
+    @Test
+    void aMissingChargeShowsTheWordMissingAndItsMenuIsOpenWithMarkPaidSkipAndEnd() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        Map<String, String> gym = form("Example Gym", "private", "10.00", "monthly", today().minusDays(10).toString());
+        gym.put("counterparty", "Example Gym");
+        assertThat(post("/fixed-costs", gym).statusCode()).isEqualTo(302);
+        long id = idOf("Example Gym");
+        jdbc.sql("update fixed_cost set created_at = ? where id = ?").params(today().minusDays(60) + "T10:00:00Z", id).update();
+        deliverEnergy(account, today(), -999, "REF-OTHER");
+
+        String row = tableRow(get("/fixed-costs").body(), id);
+
+        assertThat(row).contains("class=\"fc-word attention\"").contains(">Missing<").containsPattern("class=\"details fixed-cost-menu\" open");
+        assertThat(row).contains("action=\"/fixed-costs/" + id + "/mark-paid\"").contains("action=\"/fixed-costs/" + id + "/skip\"")
+                .contains("action=\"/fixed-costs/" + id + "/end\"").containsPattern("name=\"month\" value=\"\\d{4}-\\d{2}\"");
+    }
+
+    @Test
+    void aPriceChangeShowsTheWordPriceChangedAndItsMenuIsOpenWithTakeOverAndKeep() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        addEnergy();
+        long id = idOf("Example Energy");
+        deliverEnergy(account, today(), -15000, "REF-1");
+
+        String row = tableRow(get("/fixed-costs").body(), id);
+
+        assertThat(row).contains("class=\"fc-word attention\"").contains(">Price changed<").containsPattern("class=\"details fixed-cost-menu\" open");
+        assertThat(row).contains("action=\"/fixed-costs/" + id + "/take-over-amount\"").contains("action=\"/fixed-costs/" + id + "/keep-amount\"")
+                .contains("name=\"transaction\"");
+    }
+
+    @Test
+    void aCostWithNoFlagHasAFoldedMenuHoldingTickSkipEditPauseAndEnd() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        long id = idOf("Example Gym");
+
+        String row = tableRow(get("/fixed-costs").body(), id);
+
+        assertThat(row).doesNotContain("fixed-cost-menu\" open").contains("<summary>Change this fixed cost</summary>");
+        assertThat(row).contains("action=\"/fixed-costs/" + id + "/tick\"").contains("action=\"/fixed-costs/" + id + "/skip\"")
+                .contains("href=\"/fixed-costs/" + id + "/edit\"").contains("action=\"/fixed-costs/" + id + "/pause\"").contains("action=\"/fixed-costs/" + id + "/end\"");
+    }
+
+    @Test
+    void proposalsAreInAFoldedSectionAfterTheScopesAndNoProposalMeansNoSection() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        assertThat(get("/fixed-costs").body()).doesNotContain("id=\"proposals\"");
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+
+        String page = get("/fixed-costs").body();
+
+        assertThat(page).containsPattern("<details id=\"proposals\" class=\"details\">\\s*<summary>Found in your transactions \\(1\\)</summary>");
+        assertThat(page.indexOf("id=\"proposals\"")).isGreaterThan(page.lastIndexOf("id=\"scope-"));
+        String section = page.substring(page.indexOf("id=\"proposals\""));
+        assertThat(section).contains("href=\"/fixed-costs/new?proposal=" + proposalId() + "\"")
+                .contains("action=\"/fixed-costs/proposals/" + proposalId() + "/reject\"");
+    }
+
+    @Test
+    void pausedAndEndedCostsAreEachInTheirOwnFoldAndResumeKeepsItsRoute() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().minusMonths(2).toString())).statusCode()).isEqualTo(302);
+        assertThat(post("/fixed-costs", form("Example Telecom", "private", "20,00", "monthly", today().minusMonths(2).toString())).statusCode()).isEqualTo(302);
+        long gym = idOf("Example Gym");
+        long telecom = idOf("Example Telecom");
+        assertThat(get("/fixed-costs").body()).doesNotContain("fixed-costs-paused").doesNotContain("fixed-costs-ended");
+        assertThat(post("/fixed-costs/" + gym + "/pause", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(post("/fixed-costs/" + telecom + "/end", Map.of("endedOn", today().minusDays(1).toString())).statusCode()).isEqualTo(302);
+
+        String page = get("/fixed-costs").body();
+
+        assertThat(page).containsPattern("<details class=\"details fixed-costs-paused\">\\s*<summary>Paused \\(1\\)</summary>")
+                .containsPattern("<details class=\"details fixed-costs-ended\">\\s*<summary>Ended \\(1\\)</summary>");
+        assertThat(page.substring(page.indexOf("fixed-costs-paused"))).contains("action=\"/fixed-costs/" + gym + "/resume\"");
+        assertThat(page.substring(page.indexOf("fixed-costs-ended"))).contains("action=\"/fixed-costs/" + telecom + "/resume\"");
+    }
+
+    @Test
+    void theIntroAndTheHintAreBehindAHelpAndAddingStaysAVisibleButton() throws Exception {
+        String page = get("/fixed-costs").body();
+
+        assertThat(page).containsPattern("<details class=\"help\">\\s*<summary>.*?</summary>\\s*<p>What leaves your accounts again and again")
+                .contains("href=\"/reservations\"").contains("<a class=\"button\" href=\"/fixed-costs/new\">");
+        assertThat(page).doesNotContain("<p class=\"muted\">What leaves your accounts");
+    }
 }

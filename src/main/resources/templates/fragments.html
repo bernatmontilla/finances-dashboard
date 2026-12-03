@@ -422,26 +422,14 @@
     </span>
   </th:block>
 
-  <!-- One fixed cost: what it is, where it stands this month (a word, never a colour alone) and what can be done with it. -->
-  <li th:fragment="fixedCost(row)" th:id="${'fixed-cost-' + row.id}">
-    <span class="row-name" th:text="${row.name}"></span>
-    <span class="row-amount">
-      <span class="amount" th:text="${row.amount}"></span>
-      <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
-    </span>
-    <span class="row-detail">
-      <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
-      <span th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
-      <span th:if="${row.hasCategory()}" th:text="#{fixedcosts.category(${row.category})}"></span>
-      <span class="fc-status">
-        <strong th:text="#{'fixedcosts.status.' + ${row.status}}"></strong>
-        <span class="nowrap" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
-        <span th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOn}, ${row.paidAmount})}"></span>
-        <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
-        <span class="nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
-        <span class="nowrap" th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOn})}"></span>
-      </span>
-    </span>
+  <!-- The word that says where a fixed cost stands this month, with its sign (never a colour alone): missing, price changed, else its status (issue #313). -->
+  <strong th:fragment="fixedCostWord(row)" class="fc-word" th:classappend="${row.wordClass}">
+    <span class="fc-sign" aria-hidden="true" th:text="#{${row.signKey}}"></span>
+    <span th:text="#{${row.wordKey}}"></span>
+  </strong>
+
+  <!-- What can be done with a fixed cost: the question of a flag and its buttons, then tick, skip, edit, pause, resume and end. Every route and field is as before (issue #313). -->
+  <th:block th:fragment="fixedCostMenu(row)">
     <div class="notice fixed-cost-flag" th:each="flag : ${row.flags}">
       <p th:if="${flag.priceChange()}" th:text="#{fixedcosts.flag.priceChange(${flag.charged}, ${row.amount}, ${flag.booked})}"></p>
       <p th:if="${flag.missing()}" th:text="#{fixedcosts.flag.missing(${flag.expected})}"></p>
@@ -493,7 +481,59 @@
         <button type="submit" class="link" th:text="#{fixedcosts.end}"></button>
       </form>
     </span>
+  </th:block>
+
+  <!-- One fixed cost of the paused and the ended lists: what it is and, in a folded menu, what can be done with it. -->
+  <li th:fragment="fixedCost(row)" th:id="${'fixed-cost-' + row.id}">
+    <span class="row-name" th:text="${row.name}"></span>
+    <span class="row-amount">
+      <span class="amount" th:text="${row.amount}"></span>
+      <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+    </span>
+    <span class="row-detail">
+      <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+      <span th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
+      <span th:if="${row.hasCategory()}" th:text="#{fixedcosts.category(${row.category})}"></span>
+      <span class="fc-status">
+        <th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block>
+        <span class="nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
+        <span class="nowrap" th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOn})}"></span>
+      </span>
+    </span>
+    <details class="details fixed-cost-menu">
+      <summary th:text="#{fixedcosts.menu}"></summary>
+      <th:block th:replace="~{fragments :: fixedCostMenu(${row})}"></th:block>
+    </details>
   </li>
+
+  <!-- One running fixed cost as a row of the table of its scope (issue #313): below 64rem a small grid, from 64rem a real table. -->
+  <tr th:fragment="fixedCostRow(row)" role="row" th:id="${'fixed-cost-' + row.id}" class="fixed-cost" th:classappend="${row.wordClass}">
+    <td role="cell" class="col-name">
+      <strong class="fc-name" th:text="${row.name}"></strong>
+      <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+      <span class="muted" th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
+      <span class="muted" th:if="${row.hasCategory()}" th:text="#{fixedcosts.category(${row.category})}"></span>
+    </td>
+    <td role="cell" class="col-amount">
+      <span class="amount" th:text="${row.amount}"></span>
+      <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+    </td>
+    <td role="cell" class="col-state">
+      <th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block>
+      <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+    </td>
+    <td role="cell" class="col-date">
+      <span class="nowrap" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
+      <span th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOn}, ${row.paidAmount})}"></span>
+      <span class="nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
+    </td>
+    <td role="cell" class="col-actions">
+      <details class="details fixed-cost-menu" th:open="${row.hasFlags()}">
+        <summary th:text="#{fixedcosts.menu}"></summary>
+        <th:block th:replace="~{fragments :: fixedCostMenu(${row})}"></th:block>
+      </details>
+    </td>
+  </tr>
 
   <th:block th:fragment="transactions(view, showAccount)">
     <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>

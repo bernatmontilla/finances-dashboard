@@ -7,12 +7,54 @@
   <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
   <main id="content">
     <h1 th:text="#{fixedcosts.title}"></h1>
-    <p class="muted" th:text="#{fixedcosts.intro}"></p>
-    <p class="muted"><span th:text="#{fixedcosts.hint}"></span> <a th:href="@{/reservations}" th:text="#{fixedcosts.toReservations}"></a></p>
+    <div class="page-help">
+      <details class="help">
+        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{fixedcosts.intro.name})}"></span></summary>
+        <p th:text="#{fixedcosts.intro}"></p>
+        <p><span th:text="#{fixedcosts.hint}"></span> <a th:href="@{/reservations}" th:text="#{fixedcosts.toReservations}"></a></p>
+      </details>
+    </div>
     <p th:replace="~{fragments :: error}"></p>
     <p><a class="button" th:href="@{/fixed-costs/new}" th:text="#{fixedcosts.add}"></a></p>
-    <section th:if="${!proposals.empty}" id="proposals">
-      <h2 th:text="#{fixedcosts.proposals.title}"></h2>
+    <p th:if="${groups.empty}" th:text="#{fixedcosts.none}"></p>
+    <section th:each="group : ${groups}" th:id="${'scope-' + group.slug}">
+      <h2 th:text="#{${group.labelKey}}"></h2>
+      <p th:if="${group.hasRunning()}" class="scope-total">
+        <strong class="amount" th:text="#{fixedcosts.perMonth(${group.perMonth})}"></strong>
+        <span class="muted" th:text="#{fixedcosts.perYear(${group.perYear})}"></span>
+      </p>
+      <p th:unless="${group.hasRunning()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
+      <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
+      <table th:if="${group.hasRunning()}" class="fixed-costs-table" role="table" th:attr="aria-label=#{${group.labelKey}}">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" class="col-name" th:text="#{fixedcosts.column.name}"></th>
+            <th role="columnheader" scope="col" class="col-amount" th:text="#{fixedcosts.column.amount}"></th>
+            <th role="columnheader" scope="col" class="col-state" th:text="#{fixedcosts.column.state}"></th>
+            <th role="columnheader" scope="col" class="col-date" th:text="#{fixedcosts.column.date}"></th>
+            <th role="columnheader" scope="col" class="col-actions" th:text="#{fixedcosts.column.actions}"></th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <th:block th:each="row : ${group.running}"><tr th:replace="~{fragments :: fixedCostRow(${row})}"></tr></th:block>
+        </tbody>
+      </table>
+      <details th:if="${!group.paused.empty}" class="details fixed-costs-paused">
+        <summary th:text="#{fixedcosts.paused.summary(${group.paused.size()})}"></summary>
+        <p class="muted" th:text="#{fixedcosts.pausedNote}"></p>
+        <ul class="list fixed-costs rows">
+          <th:block th:each="row : ${group.paused}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
+        </ul>
+      </details>
+      <details th:if="${!group.ended.empty}" class="details fixed-costs-ended">
+        <summary th:text="#{fixedcosts.ended.summary(${group.ended.size()})}"></summary>
+        <ul class="list fixed-costs closed rows">
+          <th:block th:each="row : ${group.ended}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
+        </ul>
+      </details>
+    </section>
+    <details th:if="${!proposals.empty}" id="proposals" class="details">
+      <summary th:text="#{fixedcosts.proposals.summary(${proposals.size()})}"></summary>
       <p class="muted" th:text="#{fixedcosts.proposals.note}"></p>
       <ul class="list fixed-costs rows">
         <li th:each="proposal : ${proposals}" class="fixed-cost-proposal">
@@ -43,33 +85,7 @@
           </div>
         </li>
       </ul>
-    </section>
-    <p th:if="${groups.empty}" th:text="#{fixedcosts.none}"></p>
-    <section th:each="group : ${groups}" th:id="${'scope-' + group.slug}">
-      <h2 th:text="#{${group.labelKey}}"></h2>
-      <p th:if="${group.hasRunning()}">
-        <strong class="amount" th:text="#{fixedcosts.perMonth(${group.perMonth})}"></strong>
-        <span class="muted" th:text="#{fixedcosts.perYear(${group.perYear})}"></span>
-      </p>
-      <p th:unless="${group.hasRunning()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
-      <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
-      <ul class="list fixed-costs rows" th:if="${group.hasRunning()}">
-        <th:block th:each="row : ${group.running}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
-      </ul>
-      <th:block th:if="${!group.paused.empty}">
-        <h3 th:text="#{fixedcosts.paused}"></h3>
-        <p class="muted" th:text="#{fixedcosts.pausedNote}"></p>
-        <ul class="list fixed-costs rows">
-          <th:block th:each="row : ${group.paused}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
-        </ul>
-      </th:block>
-      <th:block th:if="${!group.ended.empty}">
-        <h3 th:text="#{fixedcosts.ended}"></h3>
-        <ul class="list fixed-costs closed rows">
-          <th:block th:each="row : ${group.ended}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
-        </ul>
-      </th:block>
-    </section>
+    </details>
     <details th:if="${!rejections.empty}" id="rejections">
       <summary th:text="#{fixedcosts.rejections.title(${rejections.size()})}"></summary>
       <p class="muted" th:text="#{fixedcosts.rejections.note}"></p>

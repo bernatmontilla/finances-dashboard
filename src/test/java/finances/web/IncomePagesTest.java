@@ -389,4 +389,92 @@ class IncomePagesTest {
 
         assertThat(get("/income").body()).as("old").contains("Stale");
     }
+
+    // ----- the new style (issue #313)
+
+    /** The list item of one source, by its id. */
+    private static String sourceRow(String page, long id) {
+        int start = page.indexOf("id=\"income-source-" + id + "\"");
+        assertThat(start).as("a row for source " + id).isGreaterThanOrEqualTo(0);
+        int next = page.indexOf("id=\"income-source-", start + 1);
+        return page.substring(start, next < 0 ? page.indexOf("</section>", start) : next);
+    }
+
+    @Test
+    void aSourceThatReceivedHalfShowsABarWithTheWordsAndTheBelowSentenceAndItsActionsAreFolded() throws Exception {
+        long account = account();
+        long pay = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        income.setExpected(pay, thisMonth(), Money.parse("100.00"));
+        long payment = pay(account, thisMonth().atDay(1), 5000, "Example Client BV", CLIENT_IBAN, "REF-HALF");
+        assertThat(post("/income/transactions/" + payment + "/link", Map.of("view", thisMonth().toString(), "source", Long.toString(pay), "month",
+                thisMonth().toString())).statusCode()).isEqualTo(302);
+
+        String row = sourceRow(get("/income").body(), pay);
+
+        assertThat(row).contains("class=\"progress-bar received\"").contains("aria-hidden=\"true\"").contains("width=\"50%\"").contains("expected €100.00")
+                .contains("received €50.00").contains("↓ -€50.00 below what was expected");
+        assertThat(row).containsPattern("<details class=\"details income-menu\"[^>]*>\\s*<summary>Details and changes</summary>");
+        String menu = row.substring(row.indexOf("income-menu"));
+        assertThat(menu).contains("action=\"/income/" + pay + "/expected\"").contains("name=\"month\"").contains("name=\"amount\"")
+                .contains("action=\"/income/transactions/" + payment + "/unlink\"").contains("href=\"/income/" + pay + "/edit\"");
+    }
+
+    @Test
+    void aSourceWithNothingExpectedHasNoBarAndOneThatReceivedMoreThanExpectedHasAFullBar() throws Exception {
+        long account = account();
+        long none = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        long more = income.create("Bonus", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        income.setExpected(more, thisMonth(), Money.parse("100.00"));
+        long payment = pay(account, thisMonth().atDay(1), 25000, "Example Client BV", CLIENT_IBAN, "REF-MORE");
+        assertThat(post("/income/transactions/" + payment + "/link", Map.of("view", thisMonth().toString(), "source", Long.toString(more), "month",
+                thisMonth().toString())).statusCode()).isEqualTo(302);
+
+        String page = get("/income").body();
+
+        assertThat(sourceRow(page, none)).doesNotContain("progress-bar").contains("nothing expected");
+        assertThat(sourceRow(page, more)).contains("width=\"100%\"").contains("↑ €150.00 above what was expected");
+    }
+
+    @Test
+    void otherIncomeIsAFoldedListWithItsCountAndTotalAndKeepsTheLinkAndDecideForms() throws Exception {
+        long account = account();
+        long pay = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        assertThat(get("/income").body()).contains("<details id=\"other-income\"").contains("No other income this month.");
+        long payment = pay(account, thisMonth().atDay(1), 123456, "Example Client BV", CLIENT_IBAN, "REF-OTHER");
+        assertThat(post("/income/transactions/" + payment + "/link", Map.of("view", thisMonth().toString(), "source", Long.toString(pay), "month",
+                thisMonth().toString())).statusCode()).isEqualTo(302);
+        assertThat(post("/income/transactions/" + payment + "/unlink", Map.of("view", thisMonth().toString())).statusCode()).isEqualTo(302);
+
+        String page = get("/income").body();
+        String other = page.substring(page.indexOf("<details id=\"other-income\""));
+
+        assertThat(other).contains("<summary>Other income (1): €1,234.56</summary>").contains("action=\"/income/transactions/" + payment + "/link\"")
+                .contains("name=\"source\"").contains("name=\"month\"").contains("name=\"view\"").contains("action=\"/income/transactions/" + payment + "/decide\"");
+        assertThat(page).doesNotContain("<section id=\"other-income\"");
+    }
+
+    @Test
+    void theIntroIsBehindAHelpAndTheLargeFiguresAreExpectedAndReceivedWithTheAgeLineInTheTotals() throws Exception {
+        income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null);
+
+        String page = get("/income").body();
+
+        assertThat(page).containsPattern("<details class=\"help\">\\s*<summary>.*?</summary>\\s*<p>Where your private income comes from");
+        assertThat(page).doesNotContain("<p class=\"muted\">Where your private income comes from");
+        assertThat(page).containsPattern("<dt class=\"main\">Expected</dt>\\s*<dd class=\"amount main\">");
+        assertThat(page.indexOf("rel=\"prev\"")).isLessThan(page.indexOf("id=\"totals\""));
+        assertThat(page.indexOf("id=\"totals\"")).isLessThan(page.indexOf("id=\"sources\""));
+        assertThat(page).doesNotContain("style=");
+    }
+
+    @Test
+    void aRefusedExpectedAmountOpensTheMenuOfAnIrregularSourceSoTheFormIsNeverHidden() throws Exception {
+        long pay = income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        assertThat(sourceRow(get("/income").body(), pay)).doesNotContain("income-menu\" open");
+
+        HttpResponse<String> refused = post("/income/" + pay + "/expected", Map.of("month", thisMonth().toString(), "amount", "0"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(sourceRow(refused.body(), pay)).containsPattern("income-menu\"[^>]* open");
+    }
 }

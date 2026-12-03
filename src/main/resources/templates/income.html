@@ -7,9 +7,15 @@
   <nav th:replace="~{fragments :: nav('income')}"></nav>
   <main id="content">
     <h1 th:text="#{income.title}"></h1>
+    <div class="page-help">
+      <details class="help">
+        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{income.intro.name})}"></span></summary>
+        <p th:text="#{income.intro}"></p>
+        <p th:text="#{income.other.note}"></p>
+      </details>
+    </div>
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${view != null}">
-      <p class="muted" th:text="#{income.intro}"></p>
       <p class="actions">
         <a class="button" th:href="@{/income/new}" th:text="#{income.add}"></a>
       </p>
@@ -19,20 +25,20 @@
         <a th:href="@{/income(month=${view.next})}" rel="next" th:text="#{income.next(${view.next})}"></a>
         <a th:if="${view.showsCurrent()}" th:href="@{/income}" th:text="#{income.thisMonth}"></a>
       </p>
-      <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: incomeBasis(${view.basis})}"></div></th:block>
 
       <section id="totals">
         <h2 th:text="#{income.totals(${view.month})}"></h2>
-        <dl class="fields">
-          <dt th:text="#{income.totals.expected}"></dt>
-          <dd class="amount" th:text="${view.totals.expected}"></dd>
-          <dt th:text="#{income.totals.received}"></dt>
-          <dd class="amount" th:text="${view.totals.received}"></dd>
+        <dl class="fields income-totals">
+          <dt class="main" th:text="#{income.totals.expected}"></dt>
+          <dd class="amount main" th:text="${view.totals.expected}"></dd>
+          <dt class="main" th:text="#{income.totals.received}"></dt>
+          <dd class="amount main" th:text="${view.totals.received}"></dd>
           <dt th:text="#{income.totals.other}"></dt>
           <dd class="amount" th:text="${view.totals.other}"></dd>
           <dt th:text="#{income.totals.all}"></dt>
           <dd class="amount"><strong th:text="${view.totals.all}"></strong></dd>
         </dl>
+      <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: incomeBasis(${view.basis})}"></div></th:block>
       </section>
 
       <section id="sources">
@@ -40,58 +46,66 @@
         <p th:unless="${view.hasSources}" th:text="#{income.noSources}"></p>
         <ul class="list income-sources" th:if="${view.hasSources}">
           <li th:each="row : ${view.sources}" th:id="${'income-source-' + row.id}">
-            <strong class="fc-name" th:text="${row.name}"></strong>
-            <span class="muted" th:if="${row.repeating}" th:text="#{income.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
-            <span class="muted" th:unless="${row.repeating}" th:text="#{income.irregular}"></span>
-            <span class="muted" th:if="${row.hasPayer()}" th:text="#{income.payer(${row.payer})}"></span>
+            <p class="income-head">
+              <strong class="fc-name" th:text="${row.name}"></strong>
+              <span class="muted" th:if="${row.repeating}" th:text="#{income.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
+              <span class="muted" th:unless="${row.repeating}" th:text="#{income.irregular}"></span>
+              <span class="muted" th:if="${row.hasPayer()}" th:text="#{income.payer(${row.payer})}"></span>
+            </p>
             <p class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></p>
+            <svg class="progress-bar received" th:if="${row.hasBar()}" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <rect class="track" x="0" y="0" width="100%" height="4"></rect>
+              <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
+            </svg>
             <span class="balance">
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
               <span class="muted" th:unless="${row.hasExpected()}" th:text="#{income.expectedNone}"></span>
               <strong class="amount" th:text="#{income.received(${row.received})}"></strong>
               <span th:if="${row.showsDifference()}" th:class="${row.differenceCode == 'below'} ? 'pending'" th:text="#{${row.differenceKey()}(${row.difference})}"></span>
             </span>
-            <form method="post" th:unless="${row.repeating}" th:action="@{/income/{id}/expected(id=${row.id})}" class="inline expected-form">
-              <input type="hidden" name="month" th:value="${view.month}">
-              <label th:for="${'expected-' + row.id}" th:text="#{income.expected.label}"></label>
-              <input th:id="${'expected-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.expectedPlain}">
-              <button type="submit" class="secondary" th:text="#{income.expected.save}"></button>
-              <span class="muted" th:text="#{income.expected.hint}"></span>
-            </form>
-            <ul class="list received" th:if="${row.hasRows()}">
-              <li th:each="received : ${row.rows}">
-                <span class="meta muted">
-                  <span th:text="${received.date}"></span>
-                  <a th:href="@{/accounts/{id}(id=${received.accountId})}" th:text="${received.accountName}"></a>
-                  <span th:if="${received.byHand}" th:text="#{income.byHand}"></span>
-                </span>
-                <a th:href="@{/transactions/{id}(id=${received.id})}">
-                  <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
-                  <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
-                </a>
-                <span class="amount incoming" th:text="${received.amount}"></span>
-                <span class="actions" th:unless="${row.builtIn}">
-                  <form method="post" th:action="@{/income/transactions/{id}/unlink(id=${received.id})}" class="inline">
-                    <input type="hidden" name="view" th:value="${view.month}">
-                    <button type="submit" class="link" th:text="#{income.unlink}"></button>
-                  </form>
-                  <form method="post" th:if="${received.byHand}" th:action="@{/income/transactions/{id}/decide(id=${received.id})}" class="inline">
-                    <input type="hidden" name="view" th:value="${view.month}">
-                    <button type="submit" class="link" th:text="#{income.decide}"></button>
-                  </form>
-                </span>
-              </li>
-            </ul>
-            <span class="actions" th:unless="${row.builtIn}">
-              <a th:href="@{/income/{id}/edit(id=${row.id})}" th:text="#{income.edit}"></a>
-            </span>
+            <details class="details income-menu" th:if="${row.hasRows() or !row.repeating or !row.builtIn}" th:open="${error != null and !row.repeating}">
+              <summary th:text="#{income.menu}"></summary>
+              <form method="post" th:unless="${row.repeating}" th:action="@{/income/{id}/expected(id=${row.id})}" class="inline expected-form">
+                <input type="hidden" name="month" th:value="${view.month}">
+                <label th:for="${'expected-' + row.id}" th:text="#{income.expected.label}"></label>
+                <input th:id="${'expected-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.expectedPlain}">
+                <button type="submit" class="secondary" th:text="#{income.expected.save}"></button>
+                <span class="muted" th:text="#{income.expected.hint}"></span>
+              </form>
+              <ul class="list received" th:if="${row.hasRows()}">
+                <li th:each="received : ${row.rows}">
+                  <span class="meta muted">
+                    <span th:text="${received.date}"></span>
+                    <a th:href="@{/accounts/{id}(id=${received.accountId})}" th:text="${received.accountName}"></a>
+                    <span th:if="${received.byHand}" th:text="#{income.byHand}"></span>
+                  </span>
+                  <a th:href="@{/transactions/{id}(id=${received.id})}">
+                    <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
+                    <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+                  </a>
+                  <span class="amount incoming" th:text="${received.amount}"></span>
+                  <span class="actions" th:unless="${row.builtIn}">
+                    <form method="post" th:action="@{/income/transactions/{id}/unlink(id=${received.id})}" class="inline">
+                      <input type="hidden" name="view" th:value="${view.month}">
+                      <button type="submit" class="link" th:text="#{income.unlink}"></button>
+                    </form>
+                    <form method="post" th:if="${received.byHand}" th:action="@{/income/transactions/{id}/decide(id=${received.id})}" class="inline">
+                      <input type="hidden" name="view" th:value="${view.month}">
+                      <button type="submit" class="link" th:text="#{income.decide}"></button>
+                    </form>
+                  </span>
+                </li>
+              </ul>
+              <span class="actions" th:unless="${row.builtIn}">
+                <a th:href="@{/income/{id}/edit(id=${row.id})}" th:text="#{income.edit}"></a>
+              </span>
+            </details>
           </li>
         </ul>
       </section>
 
-      <section id="other-income">
-        <h2 th:text="#{income.other}"></h2>
-        <p class="muted" th:text="#{income.other.note}"></p>
+      <details id="other-income" class="details">
+        <summary th:text="#{income.other.summary(${view.other.size()}, ${view.totals.other})}"></summary>
         <p th:unless="${view.hasOther()}" th:text="#{income.other.none}"></p>
         <ul class="list received" th:if="${view.hasOther()}">
           <li th:each="received : ${view.other}">
@@ -123,7 +137,7 @@
             </form>
           </li>
         </ul>
-      </section>
+      </details>
     </th:block>
     <footer th:replace="~{fragments :: footer}"></footer>
   </main>

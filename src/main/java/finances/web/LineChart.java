@@ -24,9 +24,17 @@ import java.util.TreeSet;
  * @param owed whether the figures are an amount owed (drawn in the colour of debts)
  * @param points the values of the line as rows (issue #306): the Details table under the chart, and the texts the local script shows
  *        on hover and focus; oldest first
+ * @param mark one marked day (issue #312: the lowest day of the forecast), or null
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
-        String highest, boolean owed, List<Point> points) {
+        String highest, boolean owed, List<Point> points, Mark mark) {
+
+    /**
+     * A marked day on the same scale as the line: {@code x} is the day counted from the first day and {@code y} the height of its value
+     * (0 to 100, as the paths); the date and the amount are text for the caption.
+     */
+    public record Mark(int x, int y, String date, String amount, boolean negative) {
+    }
 
     /**
      * One row of the values of a chart: the value that stands from {@code date} on, until the next row. A step line has a row for each
@@ -58,6 +66,10 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         return "0 0 " + width + " 100";
     }
 
+    public boolean hasMark() {
+        return mark != null;
+    }
+
     public boolean hasZeroLine() {
         return zeroY >= 0;
     }
@@ -75,6 +87,15 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      * the latest end of both, and the highest and lowest figure are the extremes of both lines. The second line alone is never drawn.
      */
     public static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed) {
+        return of(segments, putIn, owed, null, 0L);
+    }
+
+    /** Draws one line and marks {@code markDay} on it, at {@code markCents} (issue #312). The day must lie inside the line. */
+    public static Optional<LineChart> of(List<Segment> segments, boolean owed, LocalDate markDay, long markCents) {
+        return of(segments, List.of(), owed, markDay, markCents);
+    }
+
+    private static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed, LocalDate markDay, long markCents) {
         if (segments.isEmpty()) {
             return Optional.empty();
         }
@@ -98,9 +119,11 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         }
         int width = (int) Math.max(1, ChronoUnit.DAYS.between(first, last));
         int zero = lowest < 0 && highest > 0 ? y(0, highest, range) : -1;
+        Mark mark = markDay == null ? null : new Mark((int) ChronoUnit.DAYS.between(first, markDay), y(markCents, highest, range),
+                markDay.toString(), Money.eur(markCents).format(), markCents < 0);
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
                 first.toString(), last.toString(), Money.eur(lowest).format(), Money.eur(highest).format(), owed,
-                points(segments, putIn, first, last)));
+                points(segments, putIn, first, last), mark));
     }
 
     /** The rows of the Details table: no arithmetic on amounts, only which step stands on a day. */

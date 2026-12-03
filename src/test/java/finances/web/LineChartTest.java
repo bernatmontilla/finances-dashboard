@@ -195,4 +195,28 @@ class LineChartTest {
         assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 30);
         assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", null);
     }
+
+    @Test
+    void aChartWithoutAMarkIsTheSameAsBefore() {
+        List<Segment> segments = List.of(segment(0, 30, 12_345));
+        assertThat(LineChart.of(segments, false).orElseThrow().mark()).isNull();
+        assertThat(LineChart.of(segments, false).orElseThrow().hasMark()).isFalse();
+    }
+
+    @Test
+    void aMarkIsOnTheSameScaleAsTheLine() {
+        List<Segment> segments = List.of(steps(0, 10, 30, 10_000, 5_000));
+        LineChart chart = LineChart.of(segments, false, START.plusDays(10), 5_000).orElseThrow();
+        assertThat(chart.mark().x()).as("the day counted from the first day").isEqualTo(10);
+        assertThat(chart.mark().y()).as("the lowest value is at the bottom").isEqualTo(100);
+        assertThat(chart.mark().date()).isEqualTo(START.plusDays(10).toString());
+        assertThat(chart.mark().amount()).isEqualTo("€50.00");
+        assertThat(chart.mark().negative()).isFalse();
+        assertThat(chart.paths()).isEqualTo(LineChart.of(segments, false).orElseThrow().paths());
+
+        LineChart flat = LineChart.of(List.of(segment(0, 30, 12_345)), false, START.plusDays(3), 12_345).orElseThrow();
+        assertThat(flat.mark().y()).as("no range: the middle").isEqualTo(LineChart.MIDDLE);
+
+        assertThat(LineChart.of(List.of(segment(0, 30, -100)), false, START.plusDays(3), -100).orElseThrow().mark().negative()).isTrue();
+    }
 }

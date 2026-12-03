@@ -169,7 +169,7 @@ final class MonthlyReviewViews {
         YearMonth month = review.month();
         return new ReviewView(nav(month, current), result.incomplete(), result.gaps().stream().map(gap -> gap(gap, zone)).toList(),
                 income(review.income(), review), spending(review, result),
-                review.budgets().rows().stream().map(row -> BudgetViews.row(row, false)).toList(),
+                review.budgets().rows().stream().map(row -> BudgetViews.row(row, false, -1)).toList(),
                 IncomeViews.basis(review.basis(), zone, today, stale), savings(result),
                 result.changes().stream().map(MonthlyReviewViews::change).toList(), result.hasAverage(),
                 new TodoView(review.reviewInbox(), transactionsHref(month, "none"), review.otherIncomeCount()));

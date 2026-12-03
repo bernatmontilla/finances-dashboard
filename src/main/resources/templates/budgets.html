@@ -6,10 +6,9 @@
 <body>
   <nav th:replace="~{fragments :: nav('budgets')}"></nav>
   <main id="content">
-    <h1 th:text="#{budgets.title}"></h1>
+    <h1><span th:text="#{budgets.title}"></span> <th:block th:replace="~{fragments :: help('budgets.intro.name', 'budgets.intro')}"></th:block></h1>
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${view != null}">
-      <p class="muted" th:text="#{budgets.intro}"></p>
       <p class="month-nav actions">
         <a th:href="@{/budgets(month=${view.previous})}" rel="prev" th:text="#{budgets.previous(${view.previous})}"></a>
         <strong th:text="#{budgets.month(${view.month})}"></strong>
@@ -21,19 +20,27 @@
         <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
 
         <section id="budget-list">
-          <h2 th:text="#{budgets.list}"></h2>
+          <h2><span th:text="#{budgets.list}"></span>
+            <th:block th:if="${view.hasRows() and view.isCurrent}"><th:block th:replace="~{fragments :: help('budgets.change.name', 'budgets.change.hint')}"></th:block></th:block></h2>
           <p th:unless="${view.hasRows()}" th:text="#{budgets.none}"></p>
           <ul class="list budgets" th:if="${view.hasRows()}">
-            <li th:each="row : ${view.rows}" th:id="${'budget-' + row.id}">
-              <strong class="fc-name" th:text="${row.name}"></strong>
-              <span th:if="${row.archived}" class="pending" th:text="#{budgets.archived}"></span>
-              <span class="balance">
+            <li th:each="row : ${view.rows}" th:id="${'budget-' + row.id}" th:class="${row.colourClass}">
+              <p class="budget-head">
+                <strong class="fc-name" th:text="${row.name}"></strong>
+                <span th:if="${row.archived}" class="pending" th:text="#{budgets.archived}"></span>
+                <span th:if="${row.wordKey != null}" class="pending budget-state" th:classappend="${row.wordClass}" th:text="#{${row.wordKey}}"></span>
+              </p>
+              <svg class="budget-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <rect class="track" x="0" y="0" width="100%" height="4"></rect>
+                <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
+                <line class="month-mark" th:if="${row.hasMonthMark()}" th:attr="x1=${row.monthMark},x2=${row.monthMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
+              </svg>
+              <p class="balance">
                 <strong class="amount" th:text="#{budgets.spent(${row.spent}, ${row.limit})}"></strong>
                 <span class="muted" th:text="#{budgets.percent(${row.percent})}"></span>
                 <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
-                <span th:if="${row.hasState()}" class="pending budget-state" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')" th:text="#{${row.stateKey}}"></span>
-                <span th:if="${row.hasPace()}" class="muted" th:text="#{${row.paceKey}}"></span>
-              </span>
+                <th:block th:if="${row.hasMonthMark()}"><th:block th:replace="~{fragments :: help('budgets.monthMark.name', 'budgets.monthMark')}"></th:block></th:block>
+              </p>
               <p th:if="${row.hasCommitted()}" class="muted budget-committed" th:text="#{budgets.committed(${row.committed})}"></p>
               <details th:if="${row.hasCommitted()}" class="budget-committed-list">
                 <summary th:text="#{budgets.committed.summary}"></summary>
@@ -48,25 +55,29 @@
                   </li>
                 </ul>
               </details>
-              <div class="budget-forms" th:if="${view.isCurrent}">
-                <form method="post" th:action="@{/budgets/{id}/limit(id=${row.id})}" class="inline expected-form">
-                  <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
-                  <input th:id="${'limit-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.limitPlain}">
-                  <button type="submit" class="secondary" th:text="#{budgets.change.save}"></button>
-                </form>
-                <form method="post" th:action="@{/budgets/{id}/remove(id=${row.id})}" class="inline">
-                  <button type="submit" class="link danger" th:text="#{budgets.remove}"></button>
-                </form>
-              </div>
+              <details class="details budget-change" th:if="${view.isCurrent}">
+                <summary th:text="#{budgets.change.fold}"></summary>
+                <div class="budget-forms">
+                  <form method="post" th:action="@{/budgets/{id}/limit(id=${row.id})}" class="inline expected-form">
+                    <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
+                    <input th:id="${'limit-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.limitPlain}">
+                    <button type="submit" class="secondary" th:text="#{budgets.change.save}"></button>
+                  </form>
+                  <form method="post" th:action="@{/budgets/{id}/remove(id=${row.id})}" class="inline">
+                    <button type="submit" class="link danger" th:text="#{budgets.remove}"></button>
+                  </form>
+                </div>
+              </details>
             </li>
           </ul>
-          <p th:if="${view.hasRows() and view.isCurrent}" class="muted" th:text="#{budgets.change.hint}"></p>
         </section>
 
         <section id="budget-add" th:if="${view.isCurrent}">
           <h2 th:text="#{budgets.add}"></h2>
           <p th:unless="${view.hasAvailable()}" th:text="#{budgets.add.none}"></p>
-          <form method="post" th:action="@{/budgets}" th:if="${view.hasAvailable()}" class="link-form">
+          <details class="details" th:if="${view.hasAvailable()}" th:open="${typedAmount != null or typedCategory != null}">
+          <summary th:text="#{budgets.add.fold}"></summary>
+          <form method="post" th:action="@{/budgets}" class="link-form">
             <p>
               <label for="budget-category" th:text="#{budgets.add.category}"></label>
               <select id="budget-category" name="category">
@@ -82,6 +93,7 @@
               <span class="muted" th:text="#{budgets.add.hint}"></span>
             </p>
           </form>
+          </details>
         </section>
       </th:block>
     </th:block>

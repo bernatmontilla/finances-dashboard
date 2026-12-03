@@ -54,4 +54,16 @@ public record BudgetProgress(long spentCents, long committedCents, long limitCen
         int percent = spentCents <= 0 ? 0 : (int) Math.min(Integer.MAX_VALUE, Math.floorDiv(Math.multiplyExact(spentCents, 100L), limitCents));
         return new BudgetProgress(spentCents, committedCents, limitCents, left, over, near, pace, percent);
     }
+
+    /**
+     * How far through the month we are, as a whole percent rounded down (issue #312): where a line sits on a budget bar so spending can be
+     * seen against the days. It is the same share the pace rule uses ({@code day / length of month}); -1 for any month but the current one,
+     * which has no such line. A picture only: it decides nothing.
+     */
+    public static int monthElapsedPercent(YearMonth month, LocalDate today) {
+        if (!YearMonth.from(today).equals(month)) {
+            return -1;
+        }
+        return (int) Math.floorDiv(Math.multiplyExact((long) today.getDayOfMonth(), 100L), (long) month.lengthOfMonth());
+    }
 }

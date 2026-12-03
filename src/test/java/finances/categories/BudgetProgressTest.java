@@ -162,4 +162,13 @@ class BudgetProgressTest {
     void whatIsCommittedIsNeverNegative() {
         assertThatThrownBy(() -> committed(5000, -1, 10000, THE_10TH)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void theMonthMarkIsTheShareOfTheMonthGoneRoundedDownAndNothingForAnotherMonth() {
+        assertThat(BudgetProgress.monthElapsedPercent(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 1))).as("1 of 31 days").isEqualTo(3);
+        assertThat(BudgetProgress.monthElapsedPercent(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 31))).isEqualTo(100);
+        assertThat(BudgetProgress.monthElapsedPercent(NOVEMBER, LocalDate.of(2026, 11, 15))).isEqualTo(50);
+        assertThat(BudgetProgress.monthElapsedPercent(NOVEMBER, LocalDate.of(2026, 12, 2))).as("a month that is over").isEqualTo(-1);
+        assertThat(BudgetProgress.monthElapsedPercent(YearMonth.of(2026, 12), THE_10TH)).as("a month that has not begun").isEqualTo(-1);
+    }
 }

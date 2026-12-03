@@ -8,12 +8,14 @@ import finances.accounts.TransactionFilter;
 import finances.categories.ApplyPreview;
 import finances.categories.Assignment;
 import finances.categories.Category;
+import finances.categories.CategoryColour;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
 import finances.categories.RuleOffer;
 import finances.categories.Split;
 import finances.categories.SplitParts;
+import finances.categories.Suggestions;
 import finances.money.Money;
 import java.util.ArrayList;
 import java.util.List;
@@ -300,7 +302,11 @@ final class CategoryViews {
 
     /** One transaction of the review inbox: what to recognise it by, and the categories it can be given (active ones that fit its account). */
     record InboxRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming,
-            List<Option> options) {
+            List<Option> options, SuggestionView suggestion) {
+
+        public boolean hasSuggestion() {
+            return suggestion != null;
+        }
 
         public boolean hasCounterparty() {
             return counterparty != null && !counterparty.isBlank();
@@ -316,9 +322,39 @@ final class CategoryViews {
         }
     }
 
-    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope) {
+    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion) {
         return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
-                TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null));
+                TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion));
+    }
+
+    // ----- category suggestions (issue #310)
+
+    /** A suggested category: its id, name, colour class and, when the row before it had another category, that one's name. */
+    record SuggestionView(long categoryId, String name, String colour, String alsoName) {
+
+        public boolean hasAlso() {
+            return alsoName != null;
+        }
+    }
+
+    static SuggestionView suggestionView(Suggestions.Suggestion s) {
+        return new SuggestionView(s.categoryId(), s.name(), CategoryColour.cssClass(s.categoryId()), s.alsoName());
+    }
+
+    /** One row of the page that asks to confirm accepting every suggestion: what was shown, and the pick that is posted back as {@code id:category}. */
+    record AcceptRow(long id, String date, String accountName, String counterparty, String amount, boolean incoming, SuggestionView suggestion) {
+
+        public String pick() {
+            return id + ":" + suggestion.categoryId();
+        }
+    }
+
+    record AcceptView(int page, List<AcceptRow> rows) {
+    }
+
+    static AcceptRow acceptRow(Transaction t, Suggestions.Suggestion suggestion) {
+        return new AcceptRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.amount().format(),
+                TransactionViews.isIncoming(t.amount()), suggestionView(suggestion));
     }
 
     // ----- several rows of one counterparty (issue #147)

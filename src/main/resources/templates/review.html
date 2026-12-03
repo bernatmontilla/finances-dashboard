@@ -19,6 +19,7 @@
 
     <p th:if="${rows.empty and !hasPrevious}" th:text="#{review.empty(${inboxStartDate})}"></p>
     <p th:if="${rows.empty and hasPrevious}" th:text="#{transactions.noMore}"></p>
+    <p th:if="${anySuggestion}" class="accept-all"><a th:href="${acceptAllHref}" th:text="#{review.acceptAll.link}"></a></p>
     <ul th:unless="${rows.empty}" class="list transactions review">
       <li th:each="row : ${rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'">
         <span class="meta muted">
@@ -34,6 +35,15 @@
           <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
         </span>
         <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+        <form th:if="${row.hasSuggestion()}" method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="suggest">
+          <input type="hidden" name="page" th:value="${page}">
+          <input type="hidden" name="category" th:value="${row.suggestion.categoryId}">
+          <button type="submit" class="suggestion" th:classappend="${row.suggestion.colour}" th:attr="aria-label=#{review.suggestion.accept(${row.suggestion.name})}">
+            <span class="dot" aria-hidden="true"></span>
+            <span th:text="${row.suggestion.name}"></span>
+          </button>
+          <span th:if="${row.suggestion.hasAlso()}" class="muted" th:text="#{review.suggestion.also(${row.suggestion.alsoName})}"></span>
+        </form>
         <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">
           <input type="hidden" name="page" th:value="${page}">
           <select name="category" required th:aria-label="#{review.choose}">

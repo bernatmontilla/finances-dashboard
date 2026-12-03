@@ -429,6 +429,14 @@ textarea { resize: vertical; }
 .review .pick button, .review .skip button { min-height: 2.75rem; }
 .review .skip { margin-top: 0.25rem; }
 .review .who a { display: inline-block; padding: 0.25rem 0; }
+/* Category suggestions in the inbox (issue #310): the colour dot is never the only sign, the name is text next to it; every control is at least 44 px tall. */
+.dot { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--cat, currentColor); }
+.review .suggest { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; }
+.review .suggest button.suggestion { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; max-width: 100%; overflow-wrap: anywhere; }
+.accept-all a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.accept-rows .chosen { grid-column: 1 / -1; display: inline-flex; gap: 0.5rem; align-items: center; }
+.accept-form .pick { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: stretch; margin-top: 0.75rem; }
+.accept-form .pick button, .accept-form .pick a.button { min-height: 2.75rem; display: inline-flex; align-items: center; }
 /* Several rows of one counterparty on one page (issue #147): each row is one label with its box, so the whole row is the tap target; select and button share a line. */
 .review .several { grid-column: 1 / -1; display: flex; align-items: center; min-height: 2.75rem; }
 .several-rows li { padding: 0; }

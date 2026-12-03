@@ -12,8 +12,10 @@ import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
 import finances.categories.RuleOffer;
+import finances.categories.Suggestions;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -155,6 +157,67 @@ class ReviewController {
         return "redirect:" + PATH + "?page=" + number + "&set=" + set + "#set";
     }
 
+    /**
+     * The rows of one inbox page that have a suggestion, with what would be stored: the page the owner confirms before every suggestion on it is
+     * accepted (issue #310). Writes nothing. A page without a suggestion goes back to the inbox.
+     */
+    @GetMapping(PATH + "/accept-all")
+    String acceptAll(@RequestParam(defaultValue = "0") String page, Model model) {
+        int number = TransactionViews.pageNumber(page);
+        String shown = showAccept(model, number, null);
+        return shown == null ? "redirect:" + PATH + "?page=" + number : shown;
+    }
+
+    /** Accept the suggestions as they were shown on the confirm page ({@code pick=<id>:<category>}): hand choices, no rule, none offered. */
+    @PostMapping(PATH + "/accept-all")
+    String acceptAllPost(@RequestParam(name = "pick", required = false) List<String> pick, @RequestParam(defaultValue = "0") String page, Model model) {
+        int number = TransactionViews.pageNumber(page);
+        Map<Long, Long> picks = new LinkedHashMap<>();
+        if (pick != null) {
+            for (String text : pick) {
+                String[] parts = text.split(":", -1);
+                Long row = parts.length == 2 ? number(parts[0]) : null;
+                Long category = parts.length == 2 ? number(parts[1]) : null;
+                if (row == null || category == null) {
+                    return acceptAgain(model, number, "error.rule.unknown_category");
+                }
+                picks.put(row, category);
+            }
+        }
+        int set;
+        try {
+            set = categories.acceptSuggestions(picks);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return acceptAgain(model, number, CategoryViews.errorKey(e));
+        }
+        return "redirect:" + PATH + "?page=" + number + "&set=" + set + "#set";
+    }
+
+    private String acceptAgain(Model model, int number, String error) {
+        String shown = showAccept(model, number, error);
+        return shown == null ? "redirect:" + PATH + "?page=" + number : shown;
+    }
+
+    /** Fills the confirm page from the suggestions now; null when no row on the page has one. */
+    private String showAccept(Model model, int number, String error) {
+        TransactionPage found = transactions.reviewInbox(number);
+        Map<Long, Suggestions.Suggestion> suggested = categories.suggestions(found.items().stream().map(Transaction::id).toList());
+        List<CategoryViews.AcceptRow> rows = found.items().stream().filter(t -> suggested.containsKey(t.id()))
+                .map(t -> CategoryViews.acceptRow(t, suggested.get(t.id()))).toList();
+        if (rows.isEmpty()) {
+            return null;
+        }
+        model.addAttribute("view", new CategoryViews.AcceptView(number, rows));
+        model.addAttribute("backHref", PATH + "?page=" + number);
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        return "review-accept-all";
+    }
+
     private String showGroup(Model model, long id, int number, String error, Set<Long> ticked, Long selected) {
         CategoryService.CounterpartyGroup group = categories.inboxOfCounterparty(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -173,7 +236,10 @@ class ReviewController {
         Map<Long, Scope> scopes = new HashMap<>();
         List<Account> all = accounts.everyAccount();
         all.forEach(a -> scopes.put(a.id(), a.scope()));
-        model.addAttribute("rows", found.items().stream().map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()))).toList());
+        Map<Long, Suggestions.Suggestion> suggested = categories.suggestions(found.items().stream().map(Transaction::id).toList());
+        model.addAttribute("rows", found.items().stream().map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()))).toList());
+        model.addAttribute("anySuggestion", !suggested.isEmpty());
+        model.addAttribute("acceptAllHref", PATH + "/accept-all?page=" + found.page());
         model.addAttribute("page", found.page());
         model.addAttribute("hasPrevious", found.hasPrevious());
         model.addAttribute("hasNext", found.hasNext());

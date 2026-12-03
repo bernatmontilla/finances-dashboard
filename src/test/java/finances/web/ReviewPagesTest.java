@@ -543,4 +543,147 @@ class ReviewPagesTest {
         assertThat(get("/review?offer=" + id).body()).doesNotContain("Remember this as a rule?");
         assertThat(get("/transactions/" + id + "?offer=1").body()).doesNotContain("Remember this as a rule?");
     }
+
+    // ----- category suggestions (issue #310)
+
+    /** The {@code <li>} of one inbox row on a page of the inbox. */
+    private static String li(String page, long id) {
+        int from = page.indexOf("<li id=\"review-" + id + "\"");
+        assertThat(from).as("row " + id + " is on the page").isNotNegative();
+        return page.substring(from, page.indexOf("</li>", from));
+    }
+
+    private long history(String counterparty, String reference, LocalDate date, String category) {
+        deliver(account, row(TransactionStatus.BOOKED, null, -900, counterparty, "earlier", reference, date));
+        long id = idOf(reference);
+        categories.setHand(id, categoryByName(category));
+        return id;
+    }
+
+    @Test
+    void aRowWithHistoryShowsTheSuggestionAsAButtonWithItsNameAndColourDotAndRowsWithoutOneShowNone() throws Exception {
+        history("Corner Grocery", "SG-H1", DAY.minusDays(40), "Groceries");
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "SG-A", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "SG-B", DAY),
+                row(TransactionStatus.BOOKED, null, -700, "Corner Grocery", "own transfer", "SG-C", DAY.minusDays(1)));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(idOf("SG-C")).update();
+        long groceries = categoryByName("Groceries");
+
+        String page = get("/review").body();
+
+        String suggested = li(page, idOf("SG-A"));
+        assertThat(suggested).contains("class=\"suggest\"").contains("action=\"/review/" + idOf("SG-A") + "/category\"")
+                .contains("name=\"category\" value=\"" + groceries + "\"").contains("aria-label=\"Accept suggestion: Groceries\"")
+                .contains("suggestion " + finances.categories.CategoryColour.cssClass(groceries)).contains("<span class=\"dot\" aria-hidden=\"true\">")
+                .contains("<span>Groceries</span>").doesNotContain("(also:");
+        assertThat(li(page, idOf("SG-B"))).doesNotContain("class=\"suggest\"");
+        assertThat(li(page, idOf("SG-C"))).as("a transfer row stays in the inbox as before, with no suggestion").doesNotContain("class=\"suggest\"");
+        assertThat(page).contains("Accept all suggestions on this page").contains("href=\"/review/accept-all?page=0\"");
+    }
+
+    @Test
+    void alsoShowsOnlyWhenTheRowBeforeHadAnotherCategory() throws Exception {
+        history("Corner Grocery", "AL-H1", DAY.minusDays(40), "Groceries");
+        history("Corner Grocery", "AL-H2", DAY.minusDays(30), "Eating out");
+        history("Example Gym", "AL-G1", DAY.minusDays(40), "Shopping");
+        history("Example Gym", "AL-G2", DAY.minusDays(30), "Shopping");
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "AL-A", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "monthly", "AL-B", DAY.minusDays(1)));
+
+        String page = get("/review").body();
+
+        assertThat(li(page, idOf("AL-A"))).contains("<span>Eating out</span>").contains("(also: Groceries)");
+        assertThat(li(page, idOf("AL-B"))).contains("<span>Shopping</span>").doesNotContain("(also:");
+    }
+
+    @Test
+    void postingTheSuggestionButtonStoresTheHandChoiceAndRedirectsToTheRuleOfferLikeTheSelectDoes() throws Exception {
+        history("Corner Grocery", "PB-H1", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "PB-A", DAY));
+        long id = idOf("PB-A");
+
+        HttpResponse<String> accepted = post("/review/" + id + "/category", Map.of("category", String.valueOf(categoryByName("Groceries")), "page", "0"));
+
+        assertThat(accepted.statusCode()).isEqualTo(302);
+        assertThat(accepted.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&offer=" + id + "#offer");
+        assertThat(categories.assignment(id).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(get("/review?page=0&offer=" + id).body()).contains("Remember this as a rule?");
+    }
+
+    @Test
+    void theAcceptAllPageListsExactlyTheRowsThatHaveASuggestionAndChangesNothing() throws Exception {
+        history("Corner Grocery", "AA-H1", DAY.minusDays(40), "Groceries");
+        history("Example Energy", "AA-H2", DAY.minusDays(40), "Energy");
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "AA-A", DAY),
+                row(TransactionStatus.BOOKED, null, -8000, "Example Energy", "bill", "AA-B", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "AA-C", DAY));
+        long hand = jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+
+        HttpResponse<String> page = get("/review/accept-all?page=0");
+
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("Accept all suggestions on this page").contains("Accept all 2 suggestions")
+                .contains("name=\"pick\" value=\"" + idOf("AA-A") + ":" + categoryByName("Groceries") + "\"")
+                .contains("name=\"pick\" value=\"" + idOf("AA-B") + ":" + categoryByName("Energy") + "\"")
+                .doesNotContain("review-" + idOf("AA-C") + "\"").contains("href=\"/review?page=0\"");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(hand);
+        assertThat(get("/review?page=0").body()).contains("Corner Grocery").contains("Example Gym");
+    }
+
+    @Test
+    void acceptingAllStoresHandChoicesSaysHowManyMakesNoRuleAndOffersNone() throws Exception {
+        history("Corner Grocery", "PA-H1", DAY.minusDays(40), "Groceries");
+        history("Example Energy", "PA-H2", DAY.minusDays(40), "Energy");
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "PA-A", DAY),
+                row(TransactionStatus.BOOKED, null, -8000, "Example Energy", "bill", "PA-B", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "PA-C", DAY));
+        long rules = categories.rules().size();
+
+        HttpResponse<String> accepted = postRaw("/review/accept-all", "page=0&pick=" + idOf("PA-A") + ":" + categoryByName("Groceries")
+                + "&pick=" + idOf("PA-B") + ":" + categoryByName("Energy"));
+
+        assertThat(accepted.statusCode()).isEqualTo(302);
+        assertThat(accepted.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&set=2#set");
+        assertThat(categories.assignment(idOf("PA-A")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("PA-B")).categoryName()).isEqualTo("Energy");
+        assertThat(categories.assignment(idOf("PA-C")).has()).isFalse();
+        assertThat(categories.rules()).hasSize((int) rules);
+        String inbox = get("/review?page=0&set=2").body();
+        assertThat(listed(inbox)).isEqualTo(1);
+        assertThat(inbox).contains("2 transactions were given their category.").doesNotContain("Remember this as a rule?")
+                .doesNotContain("Accept all suggestions on this page");
+    }
+
+    @Test
+    void aRefusedAcceptAllShowsTheConfirmPageAgainWithTheErrorAndStoresNothingAndAnUnknownRowIsNotFound() throws Exception {
+        history("Corner Grocery", "RF-H1", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "RF-A", DAY));
+        long hand = jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+
+        HttpResponse<String> malformed = postRaw("/review/accept-all", "page=0&pick=abc");
+        HttpResponse<String> nothing = postRaw("/review/accept-all", "page=0");
+        HttpResponse<String> business = postRaw("/review/accept-all", "page=0&pick=" + idOf("RF-A") + ":" + categoryByName("Business costs"));
+        HttpResponse<String> unknown = postRaw("/review/accept-all", "page=0&pick=999999:" + categoryByName("Groceries"));
+
+        assertThat(malformed.statusCode()).isEqualTo(200);
+        assertThat(malformed.body()).contains("choose a category").contains("Accept all suggestions on this page");
+        assertThat(nothing.body()).contains("No transaction is ticked");
+        assertThat(business.body()).contains("does not fit here");
+        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(hand);
+    }
+
+    @Test
+    void theAcceptAllLinkIsHiddenAndThePageGoesBackWhenNoRowHasASuggestion() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "NS-A", DAY));
+
+        assertThat(get("/review").body()).doesNotContain("Accept all suggestions").doesNotContain("class=\"suggest\"");
+        HttpResponse<String> none = get("/review/accept-all?page=0");
+        assertThat(none.statusCode()).isEqualTo(302);
+        assertThat(none.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+    }
 }

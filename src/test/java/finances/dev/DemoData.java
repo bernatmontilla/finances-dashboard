@@ -158,7 +158,21 @@ public final class DemoData {
         reservations.create("Accountant", Scope.BUSINESS, Money.eur(60_000), today.plusDays(200), true, Money.eur(15_000));
 
         categories.apply(categories.preview().fingerprint());
+        suggestionHistory();
         budget();
+    }
+
+    /**
+     * The oldest private insurance premium has its category by hand (issue #310), so the newer ones in the review inbox show a suggestion: one
+     * tap categorises them, and "Accept all suggestions on this page" has something to accept.
+     */
+    private void suggestionHistory() {
+        long oldest = jdbc.sql("select t.id from transactions t join account a on a.id = t.account_id where a.scope = 'private' and t.counterparty_name = ? "
+                        + "and t.booking_date = ?")
+                .params("Example Insurance", back(22, 2).toString())
+                .query(Long.class)
+                .single();
+        categories.setHand(oldest, categoryId("Insurance"));
     }
 
     /**

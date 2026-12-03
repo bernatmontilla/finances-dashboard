@@ -339,7 +339,7 @@ class RowLayoutPagesTest {
                 new DeliveredTransaction(today, null, -1234, "EUR", "Corner Grocery", "NL80SHOP0000000102", "Groceries",
                         TransactionStatus.PENDING, null, "raw")));
 
-        for (String path : List.of("/accounts/" + id, "/transactions")) {
+        for (String path : List.of("/accounts/" + id)) {
             String page = get(path).body();
             Matcher list = Pattern.compile("<ul class=\"list transactions\">.*?</ul>", Pattern.DOTALL).matcher(page);
             assertThat(list.find()).as(path).isTrue();
@@ -348,6 +348,48 @@ class RowLayoutPagesTest {
             assertThat(rows.indexOf("Corner Grocery")).isLessThan(rows.indexOf(">pending<"));
             assertThat(rows).containsOnlyOnce("<li class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
         }
+    }
+
+    @Test
+    void theTransactionsPageIsOneTableWithSixColumnsAndOneRowPerTransaction() throws Exception {
+        long id = accounts.addManual("Table Transactions", Scope.PRIVATE, Kind.CURRENT, "").id();
+        LocalDate today = LocalDate.now();
+        transactions.deliver(id, Source.CSV, List.of(
+                new DeliveredTransaction(today.minusDays(1), null, 123456, "EUR", "Example Client BV", "NL10SHOP0000000101", "Invoice 9",
+                        TransactionStatus.BOOKED, "TB1", "raw"),
+                new DeliveredTransaction(today, null, -1234, "EUR", "Corner Grocery", "NL80SHOP0000000102", "Groceries",
+                        TransactionStatus.PENDING, null, "raw")));
+
+        String page = get("/transactions?account=" + id).body();
+
+        Matcher table = Pattern.compile("<table[^>]*class=\"transactions-table\".*?</table>", Pattern.DOTALL).matcher(page);
+        assertThat(table.find()).isTrue();
+        String html = table.group();
+        assertThat(page).contains("aria-labelledby=\"transactions-heading\"").contains("id=\"transactions-heading\"");
+        assertThat(Pattern.compile("<th [^>]*scope=\"col\"").matcher(html).results().count()).isEqualTo(6);
+        assertThat(html.indexOf(">Date<")).isLessThan(html.indexOf(">Counterparty<"));
+        assertThat(html.indexOf(">Counterparty<")).isLessThan(html.indexOf(">Description<"));
+        assertThat(html.indexOf(">Description<")).isLessThan(html.indexOf(">Category<"));
+        assertThat(html.indexOf(">Category<")).isLessThan(html.indexOf(">Account<"));
+        assertThat(html.indexOf(">Account<")).isLessThan(html.indexOf(">Amount<"));
+        String body = html.substring(html.indexOf("<tbody"));
+        assertThat(Pattern.compile("<tr[ >]").matcher(body).results().count()).as("one row per transaction").isEqualTo(2);
+        assertThat(body).containsOnlyOnce("<tr role=\"row\" class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"")
+                .contains("€1,234.56").contains("-€12.34").doesNotContain("+€");
+        assertThat(body).as("a pending mark once").containsOnlyOnce(">pending<");
+        assertThat(page).doesNotContain("class=\"list transactions\"").contains("Table Transactions").containsPattern("pending, not in the sums");
+    }
+
+    @Test
+    void theStylesheetHoldsTheTableAndTheFilterPanelRules() throws Exception {
+        String css = get("/app.css").body();
+
+        assertThat(css).contains("@media (min-width: 64rem)").contains(".transactions-table td.col-who { grid-column: 1 / 3;")
+                .contains("@supports selector(::details-content)");
+        int supports = css.indexOf("@supports selector(::details-content)");
+        int hidden = css.indexOf("details.filters > summary { display: none; }");
+        assertThat(hidden).as("the summary is only hidden where ::details-content is understood").isGreaterThan(supports);
+        assertThat(css.indexOf("details.filters > summary { display: none; }", hidden + 1)).isEqualTo(-1);
     }
 
     @Test

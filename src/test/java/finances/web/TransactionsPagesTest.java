@@ -375,7 +375,7 @@ class TransactionsPagesTest {
             HttpResponse<String> response = get("/transactions?" + query);
             String page = response.body();
             assertThat(response.statusCode()).as(query).isEqualTo(200);
-            assertThat(page).as(query).contains("role=\"alert\"").doesNotContain("In: ").doesNotContain("class=\"list transactions\"");
+            assertThat(page).as(query).contains("role=\"alert\"").doesNotContain("In: ").doesNotContain("transactions-table");
         }
         assertThat(get("/transactions?from=2026-13-01").body()).contains("From: this is not a date.");
         assertThat(get("/transactions?min=abc").body()).contains("Smallest amount: this is not an amount.");
@@ -647,6 +647,63 @@ class TransactionsPagesTest {
         assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.NONE);
         assertThat(get("/transactions/" + id).body()).doesNotContain("chosen by you");
         assertThat(post("/transactions/99999999/category", Map.of("category", "none")).statusCode()).isEqualTo(404);
+    }
+
+    // ----- the table and the transaction page in the new style (issue #308)
+
+    @Test
+    void aCategorisedRowHasADotOfItsColourBesideTheNameAndOtherRowsHaveNone() throws Exception {
+        long account = accounts.addManual("Dot Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -1234, "Corner Grocery", "dot one", "DOT-1"),
+                bookedWithout(null, -500, "Example Gym", "dot two", "DOT-2")));
+        long groceries = categoryByName("Groceries");
+        categories.setHand(idOf(account, "DOT-1"), groceries);
+
+        String page = get("/transactions?account=" + account).body();
+
+        String colour = finances.categories.CategoryColour.cssClass(groceries);
+        assertThat(page).containsOnlyOnce("class=\"dot " + colour + "\" aria-hidden=\"true\"").doesNotContain("style=\"");
+        int dot = page.indexOf("class=\"dot " + colour);
+        assertThat(page.indexOf(">Groceries<", dot)).as("the name sits beside the dot").isGreaterThan(dot).isLessThan(dot + 400);
+        assertThat(page).contains("No category");
+    }
+
+    @Test
+    void theFilterPanelKeepsEveryFieldAndIsOpenOnlyForAFilter() throws Exception {
+        String closed = get("/transactions").body();
+        String open = get("/transactions?direction=out").body();
+
+        for (String field : List.of("q", "account", "scope", "from", "to", "direction", "category", "min", "max")) {
+            assertThat(closed).contains("id=\"" + field + "\" name=\"" + field + "\"");
+        }
+        assertThat(closed).contains("<details class=\"filters\">").doesNotContain("<details class=\"filters\" open");
+        assertThat(open).contains("<details class=\"filters\" open=\"open\">");
+        assertThat(open).containsOnlyOnce("action=\"/transactions/export\"").containsOnlyOnce("name=\"direction\" value=\"out\"");
+    }
+
+    @Test
+    void theTransactionPageLeadsWithTheAmountThenCategoryNoteTransferAndSplitAndFoldsTheTechnicalFields() throws Exception {
+        long account = accounts.addManual("Order Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 4), -4321, "EUR",
+                "Example Gym Order", "NL53SHOP0000000103", "Membership", TransactionStatus.BOOKED, "ORDER-1", "raw record ORDER-1")));
+        long id = idOf(account, "ORDER-1");
+
+        String page = get("/transactions/" + id).body();
+
+        int amount = page.indexOf("-€43.21");
+        int category = page.indexOf("id=\"category\"");
+        int note = page.indexOf("action=\"/transactions/" + id + "/note\"");
+        int transfer = page.indexOf("id=\"transfer\"");
+        int split = page.indexOf("id=\"split\"");
+        int details = page.indexOf("<details class=\"details\">");
+        assertThat(page.indexOf("Example Gym Order")).isLessThan(amount);
+        assertThat(List.of(amount, category, note, transfer, split, details)).isSorted().doesNotContain(-1);
+        String folded = page.substring(details);
+        assertThat(folded).contains("2026-08-04").contains("ORDER-1").contains("First seen").contains("Last seen").contains("NL53SHOP0000000103")
+                .contains("<details class=\"raw\"").contains("raw record ORDER-1");
+        String top = page.substring(0, details);
+        assertThat(top).contains("2026-08-03").contains("Order Account").contains("booked").doesNotContain("raw record ORDER-1")
+                .doesNotContain("NL53SHOP0000000103").doesNotContain("First seen");
     }
 
     // ----- splitting a transaction over several categories (issue #99)

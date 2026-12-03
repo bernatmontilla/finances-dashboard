@@ -549,6 +549,87 @@
   </th:block>
 
   <!--
+    The transactions list of /transactions as one table (issue #308): from 64rem a table, below it the same markup is a grid of rows (CSS only, one copy of
+    every row). The account page keeps `transactions(view, showAccount)` above.
+  -->
+  <th:block th:fragment="transactionsTable(view, labelledBy)">
+    <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
+    <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
+    <table th:unless="${view.empty}" class="transactions-table" role="table" th:attr="aria-labelledby=${labelledBy}">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col" class="col-date" th:text="#{transactions.column.date}"></th>
+          <th role="columnheader" scope="col" class="col-who" th:text="#{transaction.counterparty}"></th>
+          <th role="columnheader" scope="col" class="col-description" th:text="#{transaction.description}"></th>
+          <th role="columnheader" scope="col" class="col-category" th:text="#{transaction.category}"></th>
+          <th role="columnheader" scope="col" class="col-account" th:text="#{transaction.account}"></th>
+          <th role="columnheader" scope="col" class="col-amount" th:text="#{transaction.amount}"></th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row" th:each="row : ${view.rows}" th:classappend="${row.hasRemovedExpense()} ? (${row.incoming and !row.hasTransfer()} ? 'incoming removed' : 'removed') : (${row.incoming and !row.hasTransfer()} ? 'incoming')">
+          <td role="cell" class="col-date">
+            <span th:text="${row.date}"></span>
+            <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
+            <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
+          </td>
+          <td role="cell" class="col-who">
+            <a th:href="@{/transactions/{id}(id=${row.id})}">
+              <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
+              <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+            </a>
+            <details th:if="${row.hasDelivered()}" class="as-delivered">
+              <summary th:text="#{transactions.asDelivered}"></summary>
+              <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
+              <span th:if="${row.hasDeliveredDescription()}" class="muted" th:text="${row.deliveredDescription}"></span>
+            </details>
+          </td>
+          <td role="cell" class="col-description">
+            <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
+            <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
+            <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+          </td>
+          <td role="cell" class="col-category">
+            <span th:if="${row.hasTransfer()}" class="category transfer">
+              <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
+                 th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>
+              <span th:if="${!row.transfer.hasOther() and row.transfer.hasAccount()}" th:text="#{${row.transfer.key}(${row.transfer.account})}"></span>
+              <span th:if="${!row.transfer.hasOther() and !row.transfer.hasAccount()}" th:text="#{${row.transfer.key}}"></span>
+              <span th:if="${row.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+              <span th:if="${row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+            </span>
+            <span th:unless="${row.hasTransfer()}" class="category">
+              <th:block th:if="${row.category.bySplit()}">
+                <a th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}" th:text="#{transactions.split}"></a>
+                <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
+              </th:block>
+              <th:block th:unless="${row.category.bySplit()}">
+                <span th:if="${row.category.hasCategory()}" class="cat-name">
+                  <span class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
+                  <a th:href="@{/transactions(category=${row.category.categoryId})}" th:text="${row.category.name}"></a>
+                </span>
+                <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
+                <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
+                <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
+              </th:block>
+            </span>
+          </td>
+          <td role="cell" class="col-account">
+            <a th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
+          </td>
+          <td role="cell" class="col-amount">
+            <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.amount}"></span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p th:if="${view.hasPrevious or view.hasNext}" class="pager">
+      <a th:if="${view.hasPrevious}" th:href="${view.newerHref}" th:text="#{transactions.newer}"></a>
+      <a th:if="${view.hasNext}" th:href="${view.olderHref}" th:text="#{transactions.older}"></a>
+    </p>
+  </th:block>
+
+  <!--
     The rule offered after a hand choice (issue #92): prefilled and editable, with how many other transactions of the review inbox it would catch.
     "Count again" comes first, so Enter in a field never saves. The category is shown, not edited. No script: both buttons post the same form.
   -->

@@ -14,3 +14,6 @@
 - Changed: `.claude/agents/worker.md` (step 6), `.claude/agents/reviewer.md` (step 3),
   `.claude/skills/drain/SKILL.md`, `.github/pull_request_template.md`, `AGENTS.md` (*Roles*),
   `docs/workflow.md` (step 4), `docs/cloud-environment.md` (*Models*).
+
+- Update (#360): a re-check after a fix in a risky file runs the risk-checker again, on the risky
+  files changed since the last reviewed commit (`360-risk-check-certain.md`).

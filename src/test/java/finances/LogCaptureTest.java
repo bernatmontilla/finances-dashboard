@@ -52,12 +52,31 @@ class LogCaptureTest {
     }
 
     @Test
-    void aDebugLineOfALibraryOnTheOwnThreadIsCaptured() {
+    void aDebugLineOfALibraryOnTheOwnThreadIsNotCaptured() {
         LogCapture log = LogCapture.open();
         try (log) {
-            LIBRARY.debug("rolled back");
+            LIBRARY.debug("Executing prepared SQL statement 987");
         }
-        assertThat(messages(log)).containsExactly("rolled back");
+        assertThat(messages(log)).isEmpty();
+    }
+
+    @Test
+    void anInfoLineOfALibraryOnTheOwnThreadIsCaptured() {
+        LogCapture log = LogCapture.open();
+        try (log) {
+            LIBRARY.info("rolled back");
+            LIBRARY.warn("warned");
+        }
+        assertThat(messages(log)).containsExactly("rolled back", "warned");
+    }
+
+    @Test
+    void aDebugLineOfTheApplicationOnTheOwnThreadIsCaptured() {
+        LogCapture log = LogCapture.open();
+        try (log) {
+            APPLICATION.debug("own debug line");
+        }
+        assertThat(messages(log)).containsExactly("own debug line");
     }
 
     @Test
@@ -71,12 +90,12 @@ class LogCaptureTest {
 
     @Test
     void nothingBeforeOpeningOrAfterClosingIsCaptured() {
-        LIBRARY.debug("before");
+        LIBRARY.info("before");
         LogCapture log = LogCapture.open();
         try (log) {
-            LIBRARY.debug("during");
+            LIBRARY.info("during");
         }
-        LIBRARY.debug("after");
+        LIBRARY.info("after");
         APPLICATION.debug("after too");
         assertThat(messages(log)).containsExactly("during");
     }

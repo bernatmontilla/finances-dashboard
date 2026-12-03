@@ -11,10 +11,13 @@ import org.slf4j.LoggerFactory;
  * log (hard rule 11). The root logger is set to DEBUG while it is open, so the captured {@link #list} keeps an
  * event only when it was logged
  * <ul>
- * <li>on the thread that opened the capture, from any logger (the transaction manager's rollback, say), or</li>
+ * <li>on the thread that opened the capture, from any logger, but a library logger (anything outside
+ * {@code finances.*}) only at INFO and above, or</li>
  * <li>by the application's own loggers, {@code finances} and {@code finances.*}, on any thread (request, fetch
- * and sync threads).</li>
+ * and sync threads), at every level.</li>
  * </ul>
+ * Library DEBUG and TRACE lines are left out: Spring Boot logs at INFO in production, so they never exist there,
+ * and they carry random hashes and temp-folder digits that a short forbidden token matches by chance (#449).
  * Everything else is not the code's own log: the same JVM also runs threads left over from earlier test classes
  * (cached Spring contexts, fake servers) that log at DEBUG while a test runs. A test never attaches its own
  * appender to the root logger ({@code LogCaptureTest} guards that).
@@ -50,7 +53,8 @@ public final class LogCapture extends ListAppender<ILoggingEvent> implements Aut
     /** Called on the logging thread itself, so the thread can be compared by identity. */
     @Override
     protected void append(ILoggingEvent event) {
-        if (Thread.currentThread() == owner || isApplicationLogger(event.getLoggerName())) {
+        if (isApplicationLogger(event.getLoggerName())
+                || (Thread.currentThread() == owner && event.getLevel().isGreaterOrEqual(Level.INFO))) {
             super.append(event);
         }
     }

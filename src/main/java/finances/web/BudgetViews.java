@@ -29,7 +29,7 @@ final class BudgetViews {
      * One budgeted category in one month. {@code limitPlain} is the typed form of the limit for the change form; {@code amountKey} and
      * {@code amount} say what is left or by how much it is over; {@code stateKey} and {@code paceKey} are words, never only a colour.
      */
-    record RowView(long id, String name, boolean archived, String spent, String limit, String limitPlain, int percent, String amountKey,
+    record RowView(long id, String name, boolean archived, String spent, String limit, String limitPlain, int percent, int drawnPercent, String amountKey,
             String amount, String stateKey, String paceKey, boolean over, boolean near, String committed,
             List<CommittedView> committedCosts, String colourClass, int monthMark, String wordKey, String wordClass) {
 
@@ -54,6 +54,15 @@ final class BudgetViews {
         /** How much of the bar is filled, as a whole percent from 0 to 100: a budget over its limit shows a full bar and the word, never a longer one (issue #307). */
         public int bar() {
             return Math.max(0, Math.min(100, percent));
+        }
+
+        /** How much of the bar the committed fixed costs take after the spent part, as a whole percent; 0 when none show (issue #416). */
+        public int committedBar() {
+            return Math.max(0, Math.min(100, drawnPercent) - bar());
+        }
+
+        public boolean hasCommittedBar() {
+            return committedBar() > 0;
         }
     }
 
@@ -122,7 +131,7 @@ final class BudgetViews {
             wordClass = ahead ? "ahead" : "on-track";
         }
         return new RowView(category.id(), category.name(), category.archived(), Money.eur(progress.spentCents()).format(),
-                Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(),
+                Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(), progress.drawnPercent(),
                 left >= 0 ? "budgets.left" : "budgets.overBy", Money.eur(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
                 progress.near(), Money.eur(progress.committedCents()).format(),
                 row.committed().stream().map(cost -> new CommittedView(cost.cost().name(), cost.amount().format(),

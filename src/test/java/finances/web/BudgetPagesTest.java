@@ -401,6 +401,70 @@ class BudgetPagesTest {
         assertThat(page).contains("€5.00 over").contains("Over the limit").doesNotContain("left</span>");
     }
 
+    // ----- issue #416: committed fixed costs as a second segment of the bar
+
+    private static final String COMMITTED_RECT = "<rect class=\"committed\"";
+
+    @Test
+    void theBarDrawsWhatIsCommittedAsASecondThinSegmentAfterWhatWasSpent() throws Exception {
+        spend(10000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("class=\"fill\"").contains("width=\"25%\"").contains(COMMITTED_RECT).contains("x=\"25%\"")
+                .contains("width=\"6%\"").contains("class=\"committed-swatch\" aria-hidden=\"true\"")
+                .contains("€25.00 committed to fixed costs").doesNotContain("style=\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(page.indexOf("committed-swatch")).as("the swatch comes before the words").isLessThan(page.indexOf("€25.00 committed to fixed costs"));
+    }
+
+    @Test
+    void committedThatPushesPastTheLimitFillsTheBarAndTheWordsSayOver() throws Exception {
+        spend(10000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "120.00"));
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("width=\"83%\"").contains(COMMITTED_RECT).contains("x=\"83%\"").contains("width=\"17%\"")
+                .contains("Over the limit").contains("€5.00 over");
+    }
+
+    @Test
+    void spentAtOrOverTheLimitByItselfDrawsNoCommittedSegment() throws Exception {
+        spend(45000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("width=\"100%\"").doesNotContain(COMMITTED_RECT).doesNotContain("committed-swatch")
+                .contains("€25.00 committed to fixed costs");
+    }
+
+    @Test
+    void nothingCommittedOrACommittedAmountThatRoundsToNothingDrawsNoSegmentAndNoSwatch() throws Exception {
+        spend(10000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        assertThat(get("/budgets").body()).doesNotContain(COMMITTED_RECT).doesNotContain("committed-swatch");
+
+        committedCost("Example Telecom", "1.00", "Groceries");
+        String page = get("/budgets").body();
+        assertThat(page).as("0.25 percent of the limit rounds to nothing").doesNotContain(COMMITTED_RECT).doesNotContain("committed-swatch")
+                .contains("€1.00 committed to fixed costs");
+    }
+
+    @Test
+    void aPastMonthDrawsNoCommittedSegment() throws Exception {
+        long groceries = category("Groceries");
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', 'x')")
+                .params(groceries, thisMonth().minusMonths(1).toString()).update();
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        assertThat(get("/budgets?month=" + thisMonth().minusMonths(1)).body()).doesNotContain(COMMITTED_RECT).doesNotContain("committed-swatch");
+    }
+
     // ----- the new style (issue #312)
 
     @Test

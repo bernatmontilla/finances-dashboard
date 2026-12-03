@@ -37,6 +37,7 @@
               <svg class="budget-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
                 <rect class="track" x="0" y="0" width="100%" height="4"></rect>
                 <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
+                <rect class="committed" th:if="${row.hasCommittedBar()}" y="1" height="2" th:attr="x=|${row.bar}%|,width=|${row.committedBar}%|"></rect>
                 <line class="month-halo" th:if="${row.hasMonthMark()}" th:attr="x1=${row.monthMark},x2=${row.monthMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
                 <line class="month-mark" th:if="${row.hasMonthMark()}" th:attr="x1=${row.monthMark},x2=${row.monthMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
               </svg>
@@ -45,7 +46,7 @@
                 <span class="muted" th:text="#{budgets.percent(${row.percent})}"></span>
                 <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
               </div>
-              <p th:if="${row.hasCommitted()}" class="muted budget-committed" th:text="#{budgets.committed(${row.committed})}"></p>
+              <p th:if="${row.hasCommitted()}" class="muted budget-committed"><span th:if="${row.hasCommittedBar()}" class="committed-swatch" aria-hidden="true"></span><span th:text="#{budgets.committed(${row.committed})}"></span></p>
               <details th:if="${row.hasCommitted()}" class="budget-committed-list">
                 <summary th:text="#{budgets.committed.summary}"></summary>
                 <ul class="list rows">

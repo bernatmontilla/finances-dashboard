@@ -51,6 +51,7 @@ class TransactionServiceTest {
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         accounts = new AccountService(jdbc, clock);
         transactions = new TransactionService(jdbc, clock, new DataSourceTransactionManager(dataSource));
         cleaning = new CleaningService(jdbc, new DataSourceTransactionManager(dataSource));
@@ -882,6 +883,30 @@ class TransactionServiceTest {
         jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select id, '2026-06-02T00:00:00Z' from transactions where reference = 'b'").update();
         assertThat(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30))).as("a skipped row is not in the inbox")
                 .isEqualTo(1);
+    }
+
+    @Test
+    void theScopeAndRangeCountOnlyCountsRowsFromTheInboxStartDateOn() {
+        deliver(booked(LocalDate.of(2026, 5, 31), -100, "Corner Grocery", "before", "a"), booked(LocalDate.of(2026, 6, 1), -100, "Corner Grocery", "first day", "b"),
+                booked(LocalDate.of(2026, 6, 30), -100, "Corner Grocery", "last day", "c"));
+        jdbc.sql("update review_inbox_start set start_date = '2026-06-15' where id = 1").update();
+
+        assertThat(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31))).as("a month before the date holds none").isZero();
+        assertThat(transactions.reviewInboxCount(Scope.PRIVATE, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30))).isEqualTo(1);
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(2);
+    }
+
+    @Test
+    void anAccountWhoseWholeHistoryIsOlderThanTheStartDateAddsNothingToTheInbox() {
+        Account imported = accounts.addManual("Imported", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        jdbc.sql("update review_inbox_start set start_date = '2026-06-01' where id = 1").update();
+
+        transactions.deliver(imported.id(), Source.CSV, List.of(booked(LocalDate.of(2024, 1, 5), -100, "Corner Grocery", "x", "h1"),
+                booked(LocalDate.of(2025, 12, 31), -200, "Corner Grocery", "y", "h2")));
+
+        assertThat(transactions.reviewInboxCount()).isZero();
+        assertThat(transactions.reviewInbox(0).items()).isEmpty();
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(2);
     }
 
     /** A clock the test can move: the store stamps what it sees with it. */

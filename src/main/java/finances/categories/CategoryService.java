@@ -773,7 +773,7 @@ public class CategoryService {
 
     /** One transaction's counterparty, scope and transfer flag, whether or not it is in the inbox. */
     private Optional<Source> source(long transactionId) {
-        return jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer, case when (" + TransactionService.REVIEW_INBOX_WHERE + ") then 1 else 0 end as inbox "
+        return jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer, case when (" + TransactionService.INBOX_LISTED_WHERE + ") then 1 else 0 end as inbox "
                         + "from transactions t join account a on a.id = t.account_id where t.id = ?")
                 .param(transactionId)
                 .query((rs, row) -> new Source(rs.getLong("id"), rs.getString("scope"), rs.getString("counterparty"), rs.getInt("is_transfer") == 1,
@@ -803,7 +803,7 @@ public class CategoryService {
             List<Member> batch = new ArrayList<>();
             List<String> shown = new ArrayList<>();
             jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty from transactions t join account a on a.id = t.account_id "
-                            + "where t.id > ? and a.scope = ? and t.is_transfer = 0 and " + TransactionService.REVIEW_INBOX_WHERE + " order by t.id limit ?")
+                            + "where t.id > ? and a.scope = ? and t.is_transfer = 0 and " + TransactionService.INBOX_LISTED_WHERE + " order by t.id limit ?")
                     .params(after, found.get().scope(), batchSize)
                     .query((RowCallbackHandler) rs -> {
                         batch.add(new Member(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date"))));
@@ -872,7 +872,7 @@ public class CategoryService {
             for (long id : chosen) {
                 // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
                 count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
-                                + TransactionService.REVIEW_INBOX_WHERE)
+                                + TransactionService.INBOX_LISTED_WHERE)
                         .params(categoryId, now, id)
                         .update();
             }

@@ -73,6 +73,9 @@ class CategoriesPagesTest {
     @Autowired
     CategoryService categories;
 
+    @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
     private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
@@ -94,6 +97,36 @@ class CategoriesPagesTest {
         transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 10, 10), null, cents, "EUR", counterparty,
                 "NL10SHOP0000000101", description, TransactionStatus.BOOKED, reference, "raw")));
         return transactions.forAccount(account, 0).items().stream().filter(t -> reference.equals(t.reference())).findFirst().orElseThrow().id();
+    }
+
+    // ----- the inbox start date (issue #309)
+
+    @Test
+    void theInboxStartDateIsShownOnTheCategoriesPageAndSavedFromThere() throws Exception {
+        assertThat(get("/categories").body()).contains("id=\"inbox-start\"").contains("name=\"date\"").contains("action=\"/categories/inbox-start\"");
+
+        HttpResponse<String> saved = post("/categories/inbox-start", Map.of("date", "2026-02-01"));
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/categories?inboxStart=saved#inbox-start");
+        assertThat(get("/categories").body()).contains("value=\"2026-02-01\"");
+        assertThat(get("/categories?inboxStart=saved").body()).contains("The inbox start date was saved.");
+        assertThat(jdbc.sql("select changed_at from review_inbox_start").query(String.class).single()).isNotBlank();
+    }
+
+    @Test
+    void anEmptyUnreadableOrFutureInboxStartDateIsRefusedAndStoresNothing() throws Exception {
+        post("/categories/inbox-start", Map.of("date", "2026-03-01"));
+        String future = java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(2).toString();
+
+        for (String bad : new String[] {"", "garbage", "2026-13-45", future}) {
+            HttpResponse<String> refused = post("/categories/inbox-start", Map.of("date", bad));
+
+            assertThat(refused.statusCode()).as(bad).isEqualTo(400);
+            assertThat(refused.body()).as(bad).contains("Nothing was saved.").contains("id=\"inbox-start-error\"").contains("aria-describedby=\"inbox-start-error\"");
+            assertThat(jdbc.sql("select start_date from review_inbox_start").query(String.class).single()).as(bad).isEqualTo("2026-03-01");
+        }
+        assertThat(post("/categories/inbox-start", Map.of()).statusCode()).isEqualTo(400);
     }
 
     // ----- categories

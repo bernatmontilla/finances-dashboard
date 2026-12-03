@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`. A file with no rows is still there, holding the header line only.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
@@ -529,3 +529,14 @@ database from before this file existed exports `system` with an empty `changed_a
 |---|---|
 | `theme` | `system` (follow the device), `light` or `dark` |
 | `changed_at` | when the owner last saved the choice (UTC); empty until the first save |
+
+## inbox_start.csv
+
+The day the review inbox starts asking (issue #309): exactly one row, always present. Transactions booked before `start_date` are not in the
+inbox or its counts; they keep whatever category they have, and the category rules still apply to them. Added at the end of the zip, so the
+first 32 entries are unchanged and the contract stays at version 1.
+
+| Column | Content |
+|---|---|
+| `start_date` | the first booking day the inbox asks about (ISO date); by default the first day of the previous month at the time the database was migrated |
+| `changed_at` | when the owner last saved the date (UTC); empty until the first save |

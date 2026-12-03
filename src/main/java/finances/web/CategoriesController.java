@@ -9,6 +9,11 @@ import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
+import finances.categories.InboxStartService;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -28,16 +33,44 @@ class CategoriesController {
 
     private final CategoryService categories;
     private final AccountService accounts;
+    private final InboxStartService inboxStart;
+    private final Clock clock;
 
-    CategoriesController(CategoryService categories, AccountService accounts) {
+    CategoriesController(CategoryService categories, AccountService accounts, InboxStartService inboxStart, Clock clock) {
         this.categories = categories;
         this.accounts = accounts;
+        this.inboxStart = inboxStart;
+        this.clock = clock;
     }
 
     // ----- categories
 
     @GetMapping("/categories")
-    String list(Model model) {
+    String list(@RequestParam(name = "inboxStart", required = false) String saved, Model model) {
+        model.addAttribute("inboxStartSaved", "saved".equals(saved));
+        return categoriesPage(model, null, "", "");
+    }
+
+    /** Saves the inbox start date (issue #309). A missing, unreadable or future date is refused with a 400 and stores nothing. */
+    @PostMapping("/categories/inbox-start")
+    String setInboxStart(@RequestParam(defaultValue = "") String date, Model model, HttpServletResponse response) {
+        LocalDate parsed;
+        try {
+            parsed = LocalDate.parse(date.strip());
+        } catch (DateTimeParseException e) {
+            return inboxStartRefused(model, response, "error.inbox_start.invalid", date);
+        }
+        if (parsed.isAfter(LocalDate.now(clock.withZone(accounts.zone())))) {
+            return inboxStartRefused(model, response, "error.inbox_start.future", date);
+        }
+        inboxStart.set(parsed);
+        return "redirect:/categories?inboxStart=saved#inbox-start";
+    }
+
+    private String inboxStartRefused(Model model, HttpServletResponse response, String errorKey, String typed) {
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        model.addAttribute("typedInboxStart", typed);
+        model.addAttribute("inboxStartError", errorKey);
         return categoriesPage(model, null, "", "");
     }
 
@@ -114,6 +147,8 @@ class CategoriesController {
         model.addAttribute("name", typedName);
         model.addAttribute("scope", typedScope);
         model.addAttribute("scopes", List.of("private", "business"));
+        model.addAttribute("inboxStartDate", inboxStart.start().toString());
+        model.addAttribute("today", LocalDate.now(clock.withZone(accounts.zone())).toString());
         model.addAttribute("error", error);
         return "categories";
     }

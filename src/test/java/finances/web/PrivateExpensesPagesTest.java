@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -129,6 +130,11 @@ class PrivateExpensesPagesTest {
 
     private long transactionId(String reference) {
         return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    @BeforeEach
+    void inboxStartsEarly() {
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
     }
 
     @Test

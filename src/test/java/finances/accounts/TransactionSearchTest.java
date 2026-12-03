@@ -39,6 +39,7 @@ class TransactionSearchTest {
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         AccountService accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));
         transfers = new TransferService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource));

@@ -94,6 +94,7 @@ class CategoryServiceTest {
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         manager = new CountingManager(dataSource);
         accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
@@ -760,6 +761,74 @@ class CategoryServiceTest {
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
         assertThat(everything).doesNotContain("secretcounterparty", "secretwords", "SecretCategoryName", "NL10SHOP0000000101", "Corner Grocery",
                 "Example Energy", "12.34", "1234", "BAD IBAN");
+    }
+
+    // ----- the inbox start date (issue #309)
+
+    private long rowCount(String table) {
+        return jdbc.sql("select count(*) from " + table).query(Long.class).single();
+    }
+
+    @Test
+    void rowsBeforeTheInboxStartDateAreNotInTheInboxNorItsCountsAndTheDayItselfIs() {
+        LocalDate start = LocalDate.of(2026, 10, 1);
+        new InboxStartService(jdbc, CLOCK).set(start);
+        deliver(everyday, bookedOn(start.minusDays(1), "Corner Grocery", "BEFORE"), bookedOn(start, "Corner Grocery", "ON"),
+                bookedOn(start.plusDays(5), "Corner Grocery", "AFTER"));
+
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactlyInAnyOrder("ON", "AFTER");
+        assertThat(transactions.reviewInboxCount()).isEqualTo(2);
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(1);
+        assertThat(groupOf("ON")).containsExactlyInAnyOrder(txId("ON"), txId("AFTER"));
+        assertThat(categories.inboxOfCounterparty(txId("BEFORE"))).as("a row before the date answers as a row not in the inbox").isEmpty();
+    }
+
+    @Test
+    void aRowBeforeTheInboxStartDateIsSkippedAndNotCountedWhenSetWithTheGroup() {
+        new InboxStartService(jdbc, CLOCK).set(LocalDate.of(2026, 10, 1));
+        deliver(everyday, bookedOn(LocalDate.of(2026, 9, 30), "Corner Grocery", "BEFORE"), bookedOn(LocalDate.of(2026, 10, 1), "Corner Grocery", "ON"));
+
+        int set = categories.setHandForCounterparty(txId("ON"), List.of(txId("BEFORE"), txId("ON")), groceries);
+
+        assertThat(set).isEqualTo(1);
+        assertThat(shown("ON")).isEqualTo("Groceries|HAND");
+        assertThat(shown("BEFORE")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void movingTheInboxStartDateChangesTheInboxAndCountsAndChangesNoRow() {
+        InboxStartService start = new InboxStartService(jdbc, CLOCK);
+        start.set(LocalDate.of(2026, 10, 1));
+        deliver(everyday, bookedOn(LocalDate.of(2026, 7, 1), "Corner Grocery", "JUL"), bookedOn(LocalDate.of(2026, 8, 15), "Corner Grocery", "AUG"),
+                bookedOn(LocalDate.of(2026, 9, 15), "Corner Grocery", "SEP"), bookedOn(LocalDate.of(2026, 10, 15), "Corner Grocery", "OCT"));
+        categories.skip(txId("SEP"));
+        categories.setNone(txId("AUG"));
+        long[] before = {rowCount("transactions"), rowCount("transaction_category"), rowCount("transaction_review_skip"), rowCount("transaction_no_category")};
+
+        assertThat(transactions.reviewInboxCount()).isEqualTo(1);
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(1);
+        start.set(LocalDate.of(2026, 1, 1));
+        assertThat(transactions.reviewInbox(0).items()).as("moving it earlier brings the row back").extracting(t -> t.reference())
+                .containsExactlyInAnyOrder("JUL", "OCT");
+        assertThat(transactions.reviewInboxCount()).isEqualTo(2);
+        assertThat(transactions.olderUncategorisedCount()).isZero();
+        start.set(LocalDate.of(2026, 10, 1));
+        assertThat(transactions.reviewInboxCount()).as("moving it later takes it out again").isEqualTo(1);
+
+        assertThat(new long[] {rowCount("transactions"), rowCount("transaction_category"), rowCount("transaction_review_skip"),
+                rowCount("transaction_no_category")}).isEqualTo(before);
+    }
+
+    @Test
+    void aRememberedRuleStillCatchesAndCountsRowsFromBeforeTheInboxStartDate() {
+        new InboxStartService(jdbc, CLOCK).set(LocalDate.of(2026, 10, 1));
+        deliver(everyday, bookedOn(LocalDate.of(2026, 3, 1), "Corner Grocery", "OLD"), bookedOn(LocalDate.of(2026, 10, 3), "Corner Grocery", "SRC"));
+        categories.setHand(txId("SRC"), groceries);
+        var input = byCounterparty("corner grocery", groceries);
+
+        assertThat(categories.countCaught(input, txId("SRC")).count()).isEqualTo(1);
+        assertThat(categories.rememberRule(input, txId("SRC"))).isEqualTo(1);
+        assertThat(shown("OLD")).isEqualTo("Groceries|RULE");
     }
 
     // ----- several rows of one counterparty (issue #147)

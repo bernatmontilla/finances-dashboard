@@ -91,6 +91,7 @@ class ReviewPagesTest {
                 "category_rule")) {
             jdbc.sql("delete from " + table).update();
         }
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         account = accounts.addManual("Review Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         business = accounts.addManual("Review Company", Scope.BUSINESS, Kind.CURRENT, "").id();
     }
@@ -173,6 +174,37 @@ class ReviewPagesTest {
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.body()).contains("Review inbox").contains("Nothing to review").doesNotContain("<li id=\"review-");
         assertThat(get("/").body()).doesNotContain("to categorise").doesNotContain("id=\"review-inbox\"").doesNotContain("menu-count");
+    }
+
+    @Test
+    void theInboxLeavesOutRowsBeforeTheStartDateSaysHowManyAreOlderAndLinksToThem() throws Exception {
+        jdbc.sql("update review_inbox_start set start_date = '2026-10-01' where id = 1").update();
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -100, "Inbox Ancient", "before", "S1", LocalDate.of(2026, 9, 30)),
+                row(TransactionStatus.BOOKED, null, -200, "Inbox Ancient", "before too", "S2", LocalDate.of(2026, 8, 1)),
+                row(TransactionStatus.BOOKED, null, -300, "Inbox Recent", "on the day", "S3", LocalDate.of(2026, 10, 1)));
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("Inbox Recent").doesNotContain("Inbox Ancient").contains("from 2026-10-01 on")
+                .contains("2 older rows are not categorised").contains("href=\"/transactions?to=2026-09-30&amp;category=none\"")
+                .contains("href=\"/categories#inbox-start\"");
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+        assertThat(get("/review/counterparty/" + idOf("S1")).statusCode()).as("a row before the date is not in the inbox").isEqualTo(404);
+        assertThat(get("/review/counterparty/" + idOf("S3")).statusCode()).isEqualTo(200);
+
+        jdbc.sql("update review_inbox_start set start_date = '2026-08-01' where id = 1").update();
+
+        assertThat(get("/review").body()).contains("Inbox Ancient").doesNotContain("older rows are not categorised").doesNotContain("older row is not categorised");
+        assertThat(get("/").body()).contains("3 transactions to categorise");
+    }
+
+    @Test
+    void theOlderLineSaysOneRowInTheSingular() throws Exception {
+        jdbc.sql("update review_inbox_start set start_date = '2026-10-01' where id = 1").update();
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, "Inbox Ancient", "before", "S1", LocalDate.of(2026, 9, 30)));
+
+        assertThat(get("/review").body()).contains("1 older row is not categorised").contains("Nothing to review");
     }
 
     @Test

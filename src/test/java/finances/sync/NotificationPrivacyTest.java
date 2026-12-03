@@ -75,6 +75,9 @@ class NotificationPrivacyTest {
             assertThat(NotificationService.looksLikeIban(clean)).as(clean).isFalse();
         }
         assertThat(NotificationService.looksLikeIban(null)).isFalse();
+        String decoy = "ß".repeat(60) + " AB12CDEFGHIJKLMNO ";
+        assertThat(NotificationService.looksLikeIban(decoy + "NL51XMPL0000000001")).as("upper-casing lengthens the text").isTrue();
+        assertThat(NotificationService.looksLikeIban(decoy)).isFalse();
     }
 
     @Test

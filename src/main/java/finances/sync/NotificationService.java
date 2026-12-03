@@ -188,9 +188,10 @@ public class NotificationService {
         if (text == null) {
             return false;
         }
-        var matcher = IBAN_SHAPE.matcher(text.toUpperCase(Locale.ROOT));
+        String upper = text.toUpperCase(Locale.ROOT); // may be longer than text (ß becomes SS), so never bound the loop by text.length()
+        var matcher = IBAN_SHAPE.matcher(upper);
         int from = 0;
-        while (from < text.length() && matcher.find(from)) {
+        while (matcher.find(from)) {
             long digits = matcher.group().substring(4).chars().filter(c -> c >= '0' && c <= '9').count();
             if (digits >= IBAN_MIN_DIGITS) {
                 return true;

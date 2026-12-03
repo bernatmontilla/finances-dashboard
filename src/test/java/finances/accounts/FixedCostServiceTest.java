@@ -1100,6 +1100,155 @@ class FixedCostServiceTest {
         assertThat(fixedCosts.summary(Scope.PRIVATE)).isEqualTo(summary);
     }
 
+    // ----- earlier links that no longer fit after a change of counterparty, account or scope (issue #184). Today is 2026-06-12.
+
+    private static final String TELECOM_IBAN = "NL80SHOP0000000102";
+
+    private long paidTelecom(Account account, String day, String reference) {
+        return pay(account, day, -10000, TransactionStatus.BOOKED, "Example Telecom", TELECOM_IBAN, reference);
+    }
+
+    private FixedCost update(FixedCost cost, Scope scope, String name, String iban, Long accountId) {
+        return fixedCosts.update(cost.id(), cost.name(), scope, cost.amount(), cost.rhythm(), cost.firstDue(), name, iban, accountId);
+    }
+
+    private List<Long> linkedTransactions() {
+        return jdbc.sql("select transaction_id from fixed_cost_match order by month").query(Long.class).list();
+    }
+
+    @Test
+    void changingTheIbanDropsTheEarlierLinksThatNoLongerFitBackFillsThemAndFreesTheOldPayments() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        long energyJan = paidEnergy(account, "2026-01-15", -10000, "E-JAN");
+        long energyFeb = paidEnergy(account, "2026-02-15", -10000, "E-FEB");
+        long telecomJan = paidTelecom(account, "2026-01-16", "T-JAN");
+        long telecomFeb = paidTelecom(account, "2026-02-16", "T-FEB");
+        fixedCosts.matchPayments();
+        assertThat(linkedTransactions()).containsExactly(energyJan, energyFeb);
+
+        update(cost, cost.scope(), cost.counterpartyName(), TELECOM_IBAN, null);
+
+        assertThat(linkedTransactions()).as("the earlier months are linked again under the new terms").containsExactly(telecomJan, telecomFeb);
+        assertThat(fixedCosts.matchOf(energyJan)).isEmpty();
+        FixedCost second = fixedCosts.create("Example Energy again", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"), null,
+                ENERGY_IBAN, null);
+        assertThat(fixedCosts.matchOf(energyJan)).hasValueSatisfying(match -> assertThat(match.fixedCostId()).isEqualTo(second.id()));
+        assertThat(fixedCosts.matchPayments()).isZero();
+    }
+
+    @Test
+    void anEarlierLinkThatStillFitsKeepsItsRowAndItsMomentWhenAnotherFieldChanges() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "E-JAN");
+        fixedCosts.matchPayments();
+        jdbc.sql("update fixed_cost_match set matched_at = '2026-02-01T00:00:00Z'").update();
+
+        update(cost, cost.scope(), "Example Energy renamed", ENERGY_IBAN, null);
+
+        assertThat(jdbc.sql("select matched_at from fixed_cost_match").query(String.class).single()).isEqualTo("2026-02-01T00:00:00Z");
+    }
+
+    @Test
+    void changingTheNameOfACostWithoutAnIbanDropsEarlierLinksToOtherNamesAndKeepsThoseWhoseCleanNameFits() {
+        Account account = everyday();
+        clock.set(date("2026-06-12"));
+        FixedCost cost = fixedCosts.create("Energy", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"), "Example Energy", null,
+                null);
+        long jan = pay(account, "2026-01-15", -10000, TransactionStatus.BOOKED, "Example Energy", null, "N-JAN");
+        long feb = pay(account, "2026-02-15", -10000, TransactionStatus.BOOKED, "EX ENERGY 123", null, "N-FEB");
+        clean(feb, "Example Energy", null, 1);
+        fixedCosts.matchPayments();
+        assertThat(linkedTransactions()).containsExactly(jan, feb);
+        clean(feb, "Example Telecom", null, 1);
+
+        update(cost, cost.scope(), "Example Telecom", null, null);
+
+        assertThat(linkedTransactions()).as("January is another counterparty now, February's clean name is the new one").containsExactly(feb);
+    }
+
+    @Test
+    void settingTheAccountDropsEarlierLinksOnOtherAccountsAndKeepsThoseOnTheAccount() {
+        Account everyday = everyday();
+        Account second = accounts.addManual("Second", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        FixedCost cost = energy();
+        paidEnergy(everyday, "2026-01-15", -10000, "A-JAN");
+        long feb = paidEnergy(second, "2026-02-15", -10000, "A-FEB");
+        fixedCosts.matchPayments();
+        assertThat(links()).isEqualTo(2);
+
+        update(cost, cost.scope(), cost.counterpartyName(), cost.counterpartyIban(), second.id());
+
+        assertThat(linkedTransactions()).containsExactly(feb);
+    }
+
+    @Test
+    void changingTheScopeDropsEarlierLinksToTheOldScopesAccountsAndArchivedAccountsOfTheNewScopeStillFit() {
+        Account everyday = everyday();
+        Account business = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        FixedCost cost = energy();
+        long privateJan = paidEnergy(everyday, "2026-01-15", -10000, "S-PRIVATE");
+        long businessFeb = paidEnergy(business, "2026-02-15", -10000, "S-BUSINESS");
+        fixedCosts.matchPayments();
+        assertThat(linkedTransactions()).containsExactly(privateJan);
+        accounts.archive(business.id());
+
+        FixedCost moved = update(cost, Scope.BUSINESS, cost.counterpartyName(), cost.counterpartyIban(), null);
+
+        assertThat(linkedTransactions()).as("the private payment is free, the archived business account's one is linked").containsExactly(businessFeb);
+        assertThat(fixedCosts.matchOf(privateJan)).isEmpty();
+        update(moved, Scope.BUSINESS, "Example Energy renamed", ENERGY_IBAN, null);
+        assertThat(linkedTransactions()).as("it still fits after the account was archived").containsExactly(businessFeb);
+    }
+
+    @Test
+    void aLinkOfAMonthTheOwnerUntickedStaysAndNoTickOrSkipOrKeptPriceIsTouched() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        long jan = paidEnergy(account, "2026-01-15", -10000, "U-JAN");
+        long feb = paidEnergy(account, "2026-02-15", -10000, "U-FEB");
+        paidTelecom(account, "2026-01-16", "U-T-JAN");
+        fixedCosts.matchPayments();
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-01', '2026-03-01T00:00:00Z')")
+                .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-02', '2026-03-01T00:00:00Z')")
+                .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-03', '2026-03-01T00:00:00Z')")
+                .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_price_kept (fixed_cost_id, transaction_id, kept_at, amount_cents) values (?, ?, '2026-03-01T00:00:00Z', 10000)")
+                .params(cost.id(), feb).update();
+        var ticks = fixedCosts.ticks();
+        var unticks = fixedCosts.unticks();
+        var skips = fixedCosts.skips();
+
+        update(cost, cost.scope(), cost.counterpartyName(), TELECOM_IBAN, null);
+
+        assertThat(linkedTransactions()).as("January keeps the unticked link, February's was dropped and is not linked again")
+                .containsExactly(jan);
+        assertThat(fixedCosts.ticks()).isEqualTo(ticks).hasSize(1);
+        assertThat(fixedCosts.unticks()).isEqualTo(unticks).hasSize(1);
+        assertThat(fixedCosts.skips()).isEqualTo(skips).hasSize(1);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_price_kept where fixed_cost_id = ? and transaction_id = ?")
+                .params(cost.id(), feb).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void changingOnlyTheAmountOrTheRhythmLeavesEveryEarlierLinkAlone() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "K-JAN");
+        paidEnergy(account, "2026-02-15", -10000, "K-FEB");
+        fixedCosts.matchPayments();
+
+        fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("50.00"), cost.rhythm(), cost.firstDue(), cost.counterpartyName(),
+                cost.counterpartyIban(), null);
+        assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
+        fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("50.00"), Rhythm.QUARTERLY, cost.firstDue(), cost.counterpartyName(),
+                cost.counterpartyIban(), null);
+        assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
+    }
+
     // ----- tolerance edges and price change
 
     private FixedCost gym() {

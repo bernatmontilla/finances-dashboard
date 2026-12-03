@@ -110,7 +110,7 @@ mention the test here.
   and `th:replace` on one element do not combine (the replace wins): wrap the fragment in a `th:block th:each`
   (`docs/decisions/21-fixed-costs.md`).
 - Fixed costs matched to payments (#63): a link (`fixed_cost_match`) is written only by `FixedCostService.matchPayments`, never from a GET, keyed
-  by the month of the *expected* date, and never moved; a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
+  by the month of the *expected* date, and never moved by matching (only `update` drops the earlier-month links that no longer fit a changed counterparty, account or scope, #184); a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
   again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`). Matching covers every occurrence from
   `first_due` up to next month (#69), with one transactions read per fixed cost (`chargesBetween`); keep it one read, it runs after every sync.
 

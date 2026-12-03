@@ -171,4 +171,21 @@ class BudgetProgressTest {
         assertThat(BudgetProgress.monthElapsedPercent(NOVEMBER, LocalDate.of(2026, 12, 2))).as("a month that is over").isEqualTo(-1);
         assertThat(BudgetProgress.monthElapsedPercent(YearMonth.of(2026, 12), THE_10TH)).as("a month that has not begun").isEqualTo(-1);
     }
+
+    // ----- issue #416: the bar draws spent and committed together
+
+    @Test
+    void theBarIsDrawnAsSpentPlusCommittedInWholePercentRoundedDown() {
+        assertThat(committed(10000, 2500, 40000, THE_10TH).drawnPercent()).isEqualTo(31);
+        assertThat(committed(-1000, 2500, 40000, THE_10TH).drawnPercent()).as("a refund draws nothing below zero").isEqualTo(6);
+        assertThat(committed(0, 0, 40000, THE_10TH).drawnPercent()).isZero();
+        assertThat(committed(13000, 2500, 12000, THE_10TH).drawnPercent()).as("not capped here; the view caps it").isEqualTo(129);
+    }
+
+    @Test
+    void drawingTheBarLeavesPercentAndPaceAlone() {
+        BudgetProgress with = committed(10000, 2500, 40000, THE_10TH);
+        assertThat(with.percent()).isEqualTo(25);
+        assertThat(with.drawnPercent()).isEqualTo(31);
+    }
 }

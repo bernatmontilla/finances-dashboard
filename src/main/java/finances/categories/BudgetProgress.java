@@ -56,6 +56,15 @@ public record BudgetProgress(long spentCents, long committedCents, long limitCen
     }
 
     /**
+     * What a budget bar draws (issue #416): what was spent (0 when below zero) plus what is committed, as a whole percent of the limit,
+     * rounded down. Not capped: the view caps it at the bar's length. A picture only; percent, pace, near and over do not read it.
+     */
+    public int drawnPercent() {
+        long drawn = Math.addExact(Math.max(spentCents, 0L), committedCents);
+        return (int) Math.min(Integer.MAX_VALUE, Math.floorDiv(Math.multiplyExact(drawn, 100L), limitCents));
+    }
+
+    /**
      * How far through the month we are, as a whole percent rounded down (issue #312): where a line sits on a budget bar so spending can be
      * seen against the days. It is the same share the pace rule uses ({@code day / length of month}); -1 for any month but the current one,
      * which has no such line. A picture only: it decides nothing.

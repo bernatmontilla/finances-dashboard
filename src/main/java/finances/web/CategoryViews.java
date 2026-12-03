@@ -8,6 +8,7 @@ import finances.accounts.TransactionFilter;
 import finances.categories.ApplyPreview;
 import finances.categories.Assignment;
 import finances.categories.Category;
+import finances.categories.CategoryColour;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
@@ -98,6 +99,11 @@ final class CategoryViews {
 
         public String howKey() {
             return "category.how." + how;
+        }
+
+        /** The colour class (`cat-1` … `cat-8`) of the category's dot, or null when there is no category to colour (none, none by hand, a split). */
+        public String colourClass() {
+            return hasCategory() && categoryId != null ? CategoryColour.cssClass(categoryId) : null;
         }
     }
 

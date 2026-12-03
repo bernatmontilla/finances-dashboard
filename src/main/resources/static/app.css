@@ -1,6 +1,6 @@
 /* Colour tokens (issue #302). One meaning per colour, in light and dark: green = money in / on track, red = over, below zero, stale or an error,
    amber = needs attention, slate = reserved or planned, teal = the one accent (actions, links, the current menu item). Colour never carries a
-   meaning alone: every coloured place also has a word or a sign. Every colour is #rrggbb and lives only in these two blocks; the pairs that carry
+   meaning alone: every coloured place also has a word or a sign. Every colour is #rrggbb and lives only in the light block and the two identical dark blocks (device dark, and the chosen Dark of issue #305); the pairs that carry
    text or UI parts are checked for WCAG 2.2 AA by ContrastGuardTest, so a change here that drops below it fails the build. */
 :root {
   color-scheme: light dark;
@@ -38,7 +38,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f172a;
     --surface: #1e293b;
     --text: #e2e8f0;
@@ -62,6 +62,38 @@
     --cat-7: #facc15;
     --cat-8: #e879f9;
   }
+}
+
+/* The owner's choice in Settings (issue #305): the server writes data-theme on <html>. System follows the device (the media query above); Dark
+   repeats the same dark tokens, and ContrastGuardTest fails when the two dark blocks differ. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --text: #e2e8f0;
+  --muted: #a3b0c2;
+  --line: #334155;
+  --control-line: #7c8aa0;
+  --accent: #5eead4;
+  --accent-fg: #0b1220;
+  --in: #4ade80;
+  --over: #fca5a5;
+  --over-bg: #3b1d1d;
+  --over-fg: #3b0a0a;
+  --attention: #fbbf24;
+  --planned: #a5b4c8;
+  --cat-1: #60a5fa;
+  --cat-2: #fb923c;
+  --cat-3: #a78bfa;
+  --cat-4: #22d3ee;
+  --cat-5: #f472b6;
+  --cat-6: #a3e635;
+  --cat-7: #facc15;
+  --cat-8: #e879f9;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 /* A card, and the colour of a category (CategoryColour picks the class from the category's id): a chart uses fill: var(--cat) or color: var(--cat). */

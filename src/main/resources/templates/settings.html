@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{settings.title}"></title>
 </head>
@@ -12,6 +12,7 @@
       <li><a th:href="@{/rules}" th:text="#{settings.hub.rules}"></a></li>
       <li><a th:href="@{/transfers/proposals}" th:text="#{settings.hub.proposals}"></a></li>
       <li><a th:href="@{/transfers/own-ibans}" th:text="#{settings.hub.ownIbans}"></a></li>
+      <li><a href="#theme" th:text="#{settings.hub.theme}"></a></li>
       <li><a href="#bank" th:text="#{settings.hub.bank}"></a></li>
       <li><a href="#after-tax" th:text="#{settings.hub.afterTax}"></a></li>
       <li><a href="#private-expenses" th:text="#{settings.hub.privateExpenses}"></a></li>
@@ -19,6 +20,26 @@
     </ul>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
+
+    <section id="theme">
+      <h2 th:text="#{theme.title}"></h2>
+      <p th:text="#{theme.intro}"></p>
+      <p th:if="${themeSaved}" class="notice" role="status" th:text="#{theme.saved}"></p>
+      <form method="post" th:action="@{/settings/theme}">
+        <fieldset>
+          <legend th:text="#{theme.legend}"></legend>
+          <p th:each="option : ${themeOptions}">
+            <label class="check">
+              <input type="radio" name="theme" th:value="${option.value()}" th:checked="${option.value() == themeChoice}">
+              <span th:text="#{'theme.option.' + ${option.value()}}"></span>
+            </label>
+          </p>
+        </fieldset>
+        <p class="actions">
+          <button type="submit" th:text="#{theme.save}"></button>
+        </p>
+      </form>
+    </section>
 
     <section id="bank">
       <h2 th:text="#{bank.title}"></h2>

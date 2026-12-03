@@ -100,7 +100,7 @@ class DataExportTest {
         transactionExport = new TransactionExport(transactions, categories, transfers, accounts);
         income = new IncomeService(jdbc, CLOCK, accounts, transactions);
         budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
-        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
                 transactionExport, CLOCK);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
@@ -151,7 +151,7 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheThirtyOneEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheThirtyTwoEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
@@ -159,7 +159,7 @@ class DataExportTest {
                 "fixed_cost_unpaid.csv", "fixed_cost_skipped.csv", "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv",
                 "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv", "income_sources.csv",
                 "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
-                "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv");
+                "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv", "appearance.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -275,8 +275,8 @@ class DataExportTest {
         debts.addTerms(loan.id(), finances.accounts.DebtKind.STUDENT, DAY, 2_565, Money.parse("100,00"));
         debts.addTerms(loan.id(), null, DAY.plusMonths(3), 3_000, Money.eur(0));
 
-        assertThat(DataExport.ENTRIES.getLast()).isEqualTo("debt_terms.csv");
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 2)).isEqualTo("debts.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 2)).isEqualTo("debt_terms.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 3)).isEqualTo("debts.csv");
         assertThat(rows("debts.csv")).hasSize(1);
         assertThat(rows("debts.csv").getFirst()).containsEntry("account", "Student loan").containsEntry("debt_kind", "student")
                 .containsEntry("entered_at", "2026-11-15T10:00:00Z");
@@ -287,6 +287,18 @@ class DataExportTest {
                 .containsEntry("monthly_amount_cents", "10000").containsEntry("currency", "EUR").containsEntry("pause", "no");
         assertThat(rows.get(1)).containsEntry("applies_from", "2027-01-10").containsEntry("rate_percent", "3.000")
                 .containsEntry("monthly_amount", "0.00").containsEntry("pause", "yes");
+    }
+
+    @Test
+    void theThemeIsTheLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.getLast()).isEqualTo("appearance.csv");
+        assertThat(rows("appearance.csv")).hasSize(1);
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "");
+
+        new finances.settings.ThemeService(jdbc, CLOCK).set(finances.settings.Theme.DARK);
+
+        assertThat(rows("appearance.csv")).hasSize(1);
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("changed_at", "2026-11-15T10:00:00Z");
     }
 
     @Test

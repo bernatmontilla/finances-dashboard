@@ -7,6 +7,8 @@ import finances.backup.PreparedBackup;
 import finances.backup.RestorePlan;
 import finances.categories.CategoryService;
 import finances.outbound.BankApiException;
+import finances.settings.Theme;
+import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
 import finances.sync.LinkException;
@@ -46,9 +48,10 @@ class SettingsController {
     private final PrivateExpensesService privateExpenses;
     private final Clock clock;
     private final CategoryService categories;
+    private final ThemeService themes;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock,
-            CategoryService categories) {
+            CategoryService categories, ThemeService themes) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -56,12 +59,14 @@ class SettingsController {
         this.privateExpenses = privateExpenses;
         this.clock = clock;
         this.categories = categories;
+        this.themes = themes;
     }
 
     @GetMapping("/settings")
     String settings(@RequestParam(required = false) String done, @RequestParam(required = false) String failed,
             @RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
-            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, Model model) {
+            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String theme, Model model) {
+        model.addAttribute("themeSaved", "saved".equals(theme));
         String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
         if (bank != null) {
             notice = switch (bank) {
@@ -107,12 +112,28 @@ class SettingsController {
         model.addAttribute("bank", BankViews.settings(bank, clock.getZone()));
         model.addAttribute("afterTax", AfterTaxViews.section(afterTax, clock, afterTaxNotice));
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
+        model.addAttribute("themeChoice", themes.current().value());
+        model.addAttribute("themeOptions", Theme.values());
         model.addAttribute("hasPrevious", backups.hasPrevious());
         model.addAttribute("previousFrom", backups.previousFrom().map(this::moment).orElse(""));
         model.addAttribute("undoWord", BackupService.UNDO_WORD);
         model.addAttribute("notice", notice);
         model.addAttribute("error", error);
         return "settings";
+    }
+
+    // ----- theme (issue #305)
+
+    /** Stores the theme the owner picked. A missing or unknown value stores nothing and answers 400 with the settings page. */
+    @PostMapping("/settings/theme")
+    String saveTheme(@RequestParam(required = false) String theme, Model model, HttpServletResponse response) {
+        java.util.Optional<Theme> chosen = Theme.of(theme);
+        if (chosen.isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return settingsPage(model, null, "settings.theme.invalid");
+        }
+        themes.set(chosen.get());
+        return "redirect:/settings?theme=saved#theme";
     }
 
     // ----- after-tax source

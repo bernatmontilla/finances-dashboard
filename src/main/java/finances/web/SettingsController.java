@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -209,15 +210,26 @@ class SettingsController {
     }
 
     /**
-     * Stores the include switch and which kinds are on: the form posts the kinds that are checked, so every other switchable kind is off. A
-     * kind this application does not know, or cannot switch, stores nothing and answers 400 with the settings page.
+     * Stores the include switch and the kinds the form showed: {@code shown} lists the switch rows the page had, {@code kind} the ones that are
+     * ticked. A kind that is not in {@code shown} keeps what is stored (a page opened before an upgrade that adds a kind does not switch it off).
+     * A code that is not a switchable kind, or a ticked one that was not shown, stores nothing and answers 400 with the settings page.
      */
     @PostMapping("/settings/notifications")
     String saveNotifications(@RequestParam(name = "include", required = false) String include,
+            @RequestParam(name = "shown", required = false) List<String> shown,
             @RequestParam(name = "kind", required = false) List<String> kinds, Model model, HttpServletResponse response) {
+        Set<NotificationKind> shownKinds = new LinkedHashSet<>();
+        for (String code : shown == null ? List.<String>of() : shown) {
+            Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable);
+            if (kind.isEmpty()) {
+                response.setStatus(HttpStatus.BAD_REQUEST.value());
+                return settingsPage(model, null, "notifications.kind.invalid");
+            }
+            shownKinds.add(kind.get());
+        }
         Set<NotificationKind> on = new HashSet<>();
         for (String code : kinds == null ? List.<String>of() : kinds) {
-            Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable);
+            Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable).filter(shownKinds::contains);
             if (kind.isEmpty()) {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
                 return settingsPage(model, null, "notifications.kind.invalid");
@@ -225,7 +237,7 @@ class SettingsController {
             on.add(kind.get());
         }
         Map<NotificationKind, Boolean> switches = new LinkedHashMap<>();
-        NotificationKind.switchableKinds().forEach(kind -> switches.put(kind, on.contains(kind)));
+        shownKinds.forEach(kind -> switches.put(kind, on.contains(kind)));
         notifications.save(include != null, switches);
         return "redirect:/settings?notification=saved#notifications";
     }

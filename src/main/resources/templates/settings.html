@@ -250,6 +250,7 @@
             <legend th:text="#{notifications.kinds}"></legend>
             <p th:each="row : ${notification.switches}">
               <label class="check">
+                <input type="hidden" name="shown" th:value="${row.code}">
                 <input type="checkbox" name="kind" th:value="${row.code}" th:checked="${row.enabled}">
                 <span th:text="#{${row.labelKey}}"></span>
               </label>

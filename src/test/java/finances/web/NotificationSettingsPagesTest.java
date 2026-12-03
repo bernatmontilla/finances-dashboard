@@ -131,8 +131,9 @@ class NotificationSettingsPagesTest {
                 .contains("A token file is in the data folder.").contains("Nothing sent yet.").contains("No message has been sent yet.")
                 .contains("Send a test").contains("Include amounts and names").contains("sent as you typed them").contains("Save notification settings")
                 .doesNotContain("Stale").doesNotContain("Last try failed").doesNotContain("not on your private network")
-                .doesNotContain("Kinds of message");
-        assertThat(section).as("the switch is off by default").doesNotContain("checked");
+                .contains("Kinds of message").contains("A bank consent ends soon").contains("A source failed two days in a row");
+        assertThat(section).as("the switch is off by default").doesNotContainPattern("<input[^>]*name=\"include\"[^>]*checked");
+        assertThat(section).as("a kind is on until the owner switches it off").containsPattern("<input[^>]*value=\"consent_ending\"[^>]*checked");
         assertNoSecretsIn(page);
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(NTFY.requests()).as("a page never sends anything").isEmpty();
@@ -199,6 +200,7 @@ class NotificationSettingsPagesTest {
     @Order(5)
     void aKindThatIsUnknownOrCannotBeSwitchedAnswers400AndStoresNothing() throws Exception {
         String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
+        long switches = jdbc.sql("select count(*) from notification_switches").query(Long.class).single();
 
         for (String form : new String[] {"kind=nonsense", "kind=test", "include=yes&kind=budget_passed", "kind=%3Cb%3E"}) {
             HttpResponse<String> response = post("/settings/notifications", form);
@@ -208,7 +210,7 @@ class NotificationSettingsPagesTest {
         }
         post("/settings/notifications", "kind=nonsense");
 
-        assertThat(jdbc.sql("select count(*) from notification_switches").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from notification_switches").query(Long.class).single()).isEqualTo(switches);
         assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("select changed_at from notification_settings").query(String.class).single()).isEqualTo(changedAt);
     }

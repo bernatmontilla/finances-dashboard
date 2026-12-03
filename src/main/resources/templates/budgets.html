@@ -37,6 +37,7 @@
               <svg class="budget-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
                 <rect class="track" x="0" y="0" width="100%" height="4"></rect>
                 <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
+                <line class="month-halo" th:if="${row.hasMonthMark()}" th:attr="x1=${row.monthMark},x2=${row.monthMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
                 <line class="month-mark" th:if="${row.hasMonthMark()}" th:attr="x1=${row.monthMark},x2=${row.monthMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
               </svg>
               <div class="balance">

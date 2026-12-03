@@ -21,6 +21,10 @@
 - Post step: a non-empty list (or a missing one) and no `risk-checker:` line in `review.md` is an
   error like an unfinished review: nothing is posted and no label changes. It still removes
   `re-check` first, as before.
+- The review is posted with `commit_id` set to the commit that was checked out, not the head at
+  posting time, because a push during the run does not cancel it and a re-check diffs from that
+  commit. The matcher fails (exit 2) on a quoted-or-brace glob it cannot match and on a `risk:`
+  key with no globs, so the skip step never quietly goes back to label-only; YAML quotes are stripped.
 - Left out: checking from the action's execution log that the subagent really ran (#394), a guard
   test for the gate (#395). The gate trusts the line the model writes; it catches a skipped
   subagent, not a model that lies.

@@ -13,14 +13,23 @@ globs=()
 in_risk=0
 while IFS= read -r line || [[ -n $line ]]; do
   line=${line%$'\r'}
-  if [[ $line =~ ^[^[:space:]#-][^[:space:]]*:[[:space:]]*$ ]]; then   # a top-level key: a label
+  if [[ $line =~ ^[^[:space:]#-][^[:space:]]*:[[:space:]]*(#.*)?$ ]]; then   # a top-level key: a label
     [[ $line == risk:* ]] && in_risk=1 || in_risk=0
   elif ((in_risk)) && [[ $line =~ ^[[:space:]]+-[[:space:]]+([^[:space:]#]+)[[:space:]]*(#.*)?$ ]]; then
     glob=${BASH_REMATCH[1]}
     [[ $glob == *: ]] && continue                                       # a key, not a glob
+    if [[ $glob =~ ^\"(.*)\"$ || $glob =~ ^\'(.*)\'$ ]]; then glob=${BASH_REMATCH[1]}; fi   # YAML quotes
+    if [[ $glob == *\{* || $glob == \!* ]]; then                        # bash cannot match these
+      echo "risky-files.sh: unsupported glob in $labeler: $glob" >&2; exit 2
+    fi
     globs+=("$glob")
   fi
 done < "$labeler"
+
+# A labeler.yml that has a risk: key but yields no globs is not understood: fail, never fail open.
+if grep -q '^risk:' "$labeler" && ((${#globs[@]} == 0)); then
+  echo "risky-files.sh: no globs found under risk: in $labeler" >&2; exit 2
+fi
 
 while IFS= read -r path || [[ -n $path ]]; do
   [[ -n $path ]] || continue

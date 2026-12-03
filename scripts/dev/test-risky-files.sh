@@ -82,6 +82,16 @@ out=$(risky "$root/labeler.yml" < "$root/empty") || fail "empty input must exit 
 [ -z "$(printf 'pom.xml\n' | risky "$root/norisk.yml")" ] || fail "no risk: key must print nothing"
 if printf 'pom.xml\n' | risky "$root/missing.yml" 2>/dev/null; then fail "a missing labeler.yml must fail"; fi
 
+# YAML quotes around a glob are not part of it; a key with a trailing comment still ends the section.
+printf 'risk:high: # note\n  - changed-files:\n      - any-glob-to-any-file:\n          - "**/*.sql"\n          - '"'"'pom.xml'"'"'\nother: # note\n  - changed-files:\n      - any-glob-to-any-file:\n          - docs/**\n' > "$root/quoted.yml"
+[ "$(printf 'x/y.sql\npom.xml\ndocs/a.md\n' | risky "$root/quoted.yml")" = $'x/y.sql\npom.xml' ] || fail "quoted globs and keys with comments"
+
+# A glob bash cannot match, or a risk: key without globs, fails instead of matching less.
+printf 'risk:high:\n  - changed-files:\n      - any-glob-to-any-file:\n          - "{a,b}/**"\n' > "$root/brace.yml"
+if printf 'a/x\n' | risky "$root/brace.yml" 2>/dev/null; then fail "a brace glob must fail"; fi
+printf 'risk:high:\n  - changed-files:\n' > "$root/noglobs.yml"
+if printf 'pom.xml\n' | risky "$root/noglobs.yml" 2>/dev/null; then fail "a risk: key without globs must fail"; fi
+
 # Windows line endings and a last line without a newline.
 [ "$(printf 'pom.xml\nREADME.md' | risky "$root/crlf.yml")" = pom.xml ] || fail "CRLF labeler.yml"
 [ "$(printf 'README.md\npom.xml' | risky "$root/labeler.yml")" = pom.xml ] || fail "last path without a newline"

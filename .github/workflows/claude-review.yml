@@ -55,6 +55,7 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       ACTION: ${{ github.event.action }}
       BASE: ${{ github.event.pull_request.base.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -179,7 +180,9 @@ jobs:
             exit 1
           fi
           { echo "**Claude review (${MODE:-full}): $verdict**"; echo; cat "$dir/review.md"; } > "$dir/post.md"
-          gh pr review "$PR" --comment --body-file "$dir/post.md"
+          # On the commit that was reviewed, not on a newer head pushed meanwhile: a re-check diffs from it.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+            -f event=COMMENT -f commit_id="$HEAD_SHA" -F body=@"$dir/post.md" >/dev/null
           for old in ready-to-merge changes-requested needs-owner; do
             gh pr edit "$PR" --remove-label "$old" >/dev/null 2>&1 || true
           done

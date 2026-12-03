@@ -253,7 +253,7 @@ button, .button {
   text-decoration: none;
   cursor: pointer;
 }
-button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.secondary, a.button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 /* A destructive action: filled red, never mistaken for the primary teal or the outlined secondary. */
 button.danger { background: var(--over); color: var(--over-fg); border: 1px solid var(--over); font-weight: 600; }
 button.link { background: none; color: var(--accent); padding: 0; min-height: 0; font-weight: 400; text-decoration: underline; }
@@ -430,7 +430,7 @@ textarea { resize: vertical; }
 .review .skip { margin-top: 0.25rem; }
 .review .who a { display: inline-block; padding: 0.25rem 0; }
 /* Category suggestions in the inbox (issue #310): the colour dot is never the only sign, the name is text next to it; every control is at least 44 px tall. */
-.dot { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--cat, currentColor); }
+.dot { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--cat, currentColor); box-shadow: 0 0 0 1px currentColor; }
 .review .suggest { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; }
 .review .suggest button.suggestion { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; max-width: 100%; overflow-wrap: anywhere; }
 .accept-all a { display: inline-flex; align-items: center; min-height: 2.75rem; }

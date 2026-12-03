@@ -38,7 +38,7 @@
         <form th:if="${row.hasSuggestion()}" method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="suggest">
           <input type="hidden" name="page" th:value="${page}">
           <input type="hidden" name="category" th:value="${row.suggestion.categoryId}">
-          <button type="submit" class="suggestion" th:classappend="${row.suggestion.colour}" th:attr="aria-label=#{review.suggestion.accept(${row.suggestion.name})}">
+          <button type="submit" class="suggestion secondary" th:classappend="${row.suggestion.colour}" th:attr="aria-label=#{review.suggestion.accept(${row.suggestion.name})}">
             <span class="dot" aria-hidden="true"></span>
             <span th:text="${row.suggestion.name}"></span>
           </button>

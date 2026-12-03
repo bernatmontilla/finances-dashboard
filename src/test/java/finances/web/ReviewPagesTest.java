@@ -575,7 +575,7 @@ class ReviewPagesTest {
         String suggested = li(page, idOf("SG-A"));
         assertThat(suggested).contains("class=\"suggest\"").contains("action=\"/review/" + idOf("SG-A") + "/category\"")
                 .contains("name=\"category\" value=\"" + groceries + "\"").contains("aria-label=\"Accept suggestion: Groceries\"")
-                .contains("suggestion " + finances.categories.CategoryColour.cssClass(groceries)).contains("<span class=\"dot\" aria-hidden=\"true\">")
+                .contains("suggestion secondary " + finances.categories.CategoryColour.cssClass(groceries)).contains("<span class=\"dot\" aria-hidden=\"true\">")
                 .contains("<span>Groceries</span>").doesNotContain("(also:");
         assertThat(li(page, idOf("SG-B"))).doesNotContain("class=\"suggest\"");
         assertThat(li(page, idOf("SG-C"))).as("a transfer row stays in the inbox as before, with no suggestion").doesNotContain("class=\"suggest\"");

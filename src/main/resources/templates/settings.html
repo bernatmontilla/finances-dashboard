@@ -246,6 +246,11 @@
           <p class="muted" th:text="#{notifications.include.help}"></p>
           <p class="muted" th:text="#{notifications.labels.note}"></p>
           <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
+          <p>
+            <label for="free-to-spend-below" th:text="#{notifications.threshold.label}"></label>
+            <input id="free-to-spend-below" name="freeToSpendBelow" type="text" inputmode="decimal" autocomplete="off" aria-describedby="free-to-spend-below-help" th:value="${notification.thresholdPlain}">
+          </p>
+          <p id="free-to-spend-below-help" class="muted" th:text="#{notifications.threshold.help}"></p>
           <fieldset th:if="${notification.hasSwitches()}">
             <legend th:text="#{notifications.kinds}"></legend>
             <p th:each="row : ${notification.switches}">

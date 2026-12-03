@@ -44,7 +44,7 @@ final class NotificationViews {
      */
     record Section(boolean configured, boolean https, boolean tokenPresent, boolean tokenOverPlainHttp, boolean include, boolean hostWarning,
             PrivateExpensesViews.AgeView lastSentAge, AccountViews.StaleView stale, FailureView failure, List<SentRow> sent,
-            List<SwitchRow> switches, String noticeKey) {
+            List<SwitchRow> switches, String thresholdPlain, String noticeKey) {
         public boolean hasLastSent() {
             return lastSentAge != null;
         }
@@ -84,7 +84,7 @@ final class NotificationViews {
 
     static Section section(NotificationService service, Clock clock, String noticeKey) {
         if (!service.configured()) {
-            return new Section(false, false, false, false, false, false, null, null, null, List.of(), List.of(), noticeKey);
+            return new Section(false, false, false, false, false, false, null, null, null, List.of(), List.of(), "0.00", noticeKey);
         }
         ZoneId zone = clock.getZone();
         NotificationService.Status status = service.status();
@@ -97,7 +97,7 @@ final class NotificationViews {
         return new Section(true, service.https(), service.tokenPresent(), service.tokenOverPlainHttp(), service.includeAmountsAndNames(),
                 service.hostWarning(), lastOk == null ? null : PrivateExpensesViews.age(lastOk, LocalDate.now(clock), zone),
                 failure == null ? null : new AccountViews.StaleView("notifications.stale.failed", null, failure.reasonKey()), failure, sent, switches,
-                noticeKey);
+                service.freeToSpendBelow().plain(), noticeKey);
     }
 
     /** The failure of the newest attempt for the overview (issue #414), or null when there is none (or no channel is configured). */

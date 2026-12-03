@@ -338,6 +338,18 @@ class DataExportTest {
     }
 
     @Test
+    void theFreeToSpendThresholdIsTheLastColumnOfTheNotificationSettingsZeroByDefaultAndTheWholeCentsAfterSaving() throws IOException {
+        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS).containsExactly("include_amounts_and_names", "changed_at", "free_to_spend_below_cents");
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("free_to_spend_below_cents", "0");
+
+        notifications.save(false, 2500L, Map.of());
+
+        assertThat(rows("notification_settings.csv")).hasSize(1);
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("free_to_spend_below_cents", "2500");
+        assertThat(new String(entries().get("notification_settings.csv"), StandardCharsets.UTF_8)).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents");
+    }
+
+    @Test
     void theKindSwitchesAreOneRowPerSavedKindOrderedByKindAndTheFileIsThereWithTheHeaderOnlyWhenThereAreNone() throws IOException {
         assertThat(rows("notification_switches.csv")).isEmpty();
         assertThat(new String(entries().get("notification_switches.csv"), StandardCharsets.UTF_8)).contains("kind,enabled,changed_at");

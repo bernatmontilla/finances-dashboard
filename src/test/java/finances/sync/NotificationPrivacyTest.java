@@ -3,6 +3,8 @@ package finances.sync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import finances.money.Money;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -42,6 +44,10 @@ class NotificationPrivacyTest {
         // Issue #319: what the events know is the account name, the holder, the IBAN and the bank (Example Bank); the switch only adds the account name.
         FIXTURES.put(NotificationKind.CONSENT_ENDING, include -> NotificationMessages.consentEnding(5, List.of(ACCOUNT_NAME), include));
         FIXTURES.put(NotificationKind.SOURCE_FAILED, include -> NotificationMessages.sourceFailed(NotificationMessages.Source.BANK, ACCOUNT_NAME, include));
+        // Issue #320: what these events know is amounts, the date of the forecast's low point and, for a budget, the owner's own label (sent as typed).
+        FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include));
+        FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include));
+        FIXTURES.put(NotificationKind.FORECAST_LOW, include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include));
     }
 
     private static final List<String> MUST_NOT_HOLD_WHEN_OFF = List.of("Example Bank", "1,234.56", "1234.56", "123456", COUNTERPARTY, OTHER_COUNTERPARTY,
@@ -89,6 +95,35 @@ class NotificationPrivacyTest {
 
             assertThat(leaks(message, MUST_NEVER_HOLD, true)).as(kind + " with the switch on").isEmpty();
         });
+    }
+
+    @Test
+    void theMoneyWarningsNameTheLabelAndTheEventWithTheSwitchOffAndAddOnlyTheAmountWithItOn() {
+        NotificationMessage budget = NotificationMessages.budgetPassed("Going out", Money.eur(123456), false);
+        NotificationMessage budgetWithAmount = NotificationMessages.budgetPassed("Going out", Money.eur(123456), true);
+        NotificationMessage figure = NotificationMessages.freeToSpendLow(Money.eur(-5000), false);
+        NotificationMessage figureWithAmount = NotificationMessages.freeToSpendLow(Money.eur(-5000), true);
+        NotificationMessage threshold = NotificationMessages.freeToSpendLow(Money.eur(9999), false);
+        NotificationMessage forecast = NotificationMessages.forecastLow(Money.eur(-5000), LocalDate.parse("2026-12-18"), false);
+        NotificationMessage forecastWithAmount = NotificationMessages.forecastLow(Money.eur(-5000), LocalDate.parse("2026-12-18"), true);
+        NotificationMessage line = NotificationMessages.forecastLow(Money.eur(9999), LocalDate.parse("2026-12-18"), false);
+
+        assertThat(budget.title()).isEqualTo("Budget Going out passed its limit");
+        assertThat(budget.pagePath()).isEqualTo("/budgets");
+        assertThat(budgetWithAmount.text()).contains("It is over by €1,234.56.");
+        assertThat(figure.title()).isEqualTo("Private free to spend is below zero");
+        assertThat(threshold.title()).isEqualTo("Private free to spend is below your threshold");
+        assertThat(figure.pagePath()).isEqualTo("/");
+        assertThat(figure.text()).doesNotContain("50.00").doesNotContain("€");
+        assertThat(figureWithAmount.text()).contains("It is -€50.00.");
+        assertThat(forecast.title()).isEqualTo("The forecast goes below zero");
+        assertThat(line.title()).isEqualTo("The forecast goes below the warning line");
+        assertThat(forecast.pagePath()).isEqualTo("/forecast");
+        assertThat(forecast.text()).doesNotContain("2026").doesNotContain("€");
+        assertThat(forecastWithAmount.text()).contains("The lowest point is -€50.00 on 2026-12-18.");
+        for (NotificationMessage message : List.of(budget, budgetWithAmount, figure, figureWithAmount, threshold, forecast, forecastWithAmount, line)) {
+            assertThat(message.priority()).isEqualTo(4);
+        }
     }
 
     @Test

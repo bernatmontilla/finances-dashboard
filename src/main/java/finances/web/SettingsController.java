@@ -7,6 +7,8 @@ import finances.backup.DataExport;
 import finances.backup.PreparedBackup;
 import finances.backup.RestorePlan;
 import finances.categories.CategoryService;
+import finances.money.AmountFormatException;
+import finances.money.Money;
 import finances.outbound.BankApiException;
 import finances.settings.Theme;
 import finances.settings.ThemeService;
@@ -210,14 +212,28 @@ class SettingsController {
     }
 
     /**
-     * Stores the include switch and the kinds the form showed: {@code shown} lists the switch rows the page had, {@code kind} the ones that are
-     * ticked. A kind that is not in {@code shown} keeps what is stored (a page opened before an upgrade that adds a kind does not switch it off).
-     * A code that is not a switchable kind, or a ticked one that was not shown, stores nothing and answers 400 with the settings page.
+     * Stores the include switch, the free-to-spend threshold (issue #320) and the kinds the form showed: {@code shown} lists the switch rows the page
+     * had, {@code kind} the ones that are ticked. A kind that is not in {@code shown} keeps what is stored (a page opened before an upgrade that adds
+     * a kind does not switch it off). A code that is not a switchable kind, a ticked one that was not shown, or a threshold that is not an amount from
+     * 0 to 1,000,000.00 euro stores nothing and answers 400 with the settings page. A form without the threshold field keeps the stored threshold.
      */
     @PostMapping("/settings/notifications")
     String saveNotifications(@RequestParam(name = "include", required = false) String include,
+            @RequestParam(name = "freeToSpendBelow", required = false) String freeToSpendBelow,
             @RequestParam(name = "shown", required = false) List<String> shown,
             @RequestParam(name = "kind", required = false) List<String> kinds, Model model, HttpServletResponse response) {
+        Long below = null; // a form without the field keeps the stored threshold; an empty field is zero
+        if (freeToSpendBelow != null) {
+            try {
+                below = freeToSpendBelow.isBlank() ? 0L : Money.parse(freeToSpendBelow).cents();
+            } catch (AmountFormatException e) {
+                below = -1L;
+            }
+            if (below < 0 || below > NotificationService.MAX_THRESHOLD_CENTS) {
+                response.setStatus(HttpStatus.BAD_REQUEST.value());
+                return settingsPage(model, null, "notifications.threshold.invalid");
+            }
+        }
         Set<NotificationKind> shownKinds = new LinkedHashSet<>();
         for (String code : shown == null ? List.<String>of() : shown) {
             Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable);
@@ -238,7 +254,7 @@ class SettingsController {
         }
         Map<NotificationKind, Boolean> switches = new LinkedHashMap<>();
         shownKinds.forEach(kind -> switches.put(kind, on.contains(kind)));
-        notifications.save(include != null, switches);
+        notifications.save(include != null, below, switches);
         return "redirect:/settings?notification=saved#notifications";
     }
 

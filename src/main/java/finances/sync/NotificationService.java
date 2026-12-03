@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.money.Money;
 import finances.outbound.NtfyClient;
 import finances.outbound.NtfyException;
 import java.time.Clock;
@@ -57,8 +58,14 @@ public class NotificationService {
     /** The newest attempt (null when there was none) and the moment of the newest message that was sent (null when none was). */
     public record Status(Attempt newest, Instant newestOkAt) {}
 
-    /** The owner's switch "include amounts and names" as stored, with the moment of the last save (null until the first). */
-    public record StoredSettings(boolean includeAmountsAndNames, Instant changedAt) {}
+    /**
+     * The owner's switch "include amounts and names" and the free-to-spend threshold as stored, with the moment of the last save (null until
+     * the first).
+     */
+    public record StoredSettings(boolean includeAmountsAndNames, long freeToSpendBelowCents, Instant changedAt) {}
+
+    /** The most the free-to-spend threshold can be, in cents (one million euros). */
+    public static final long MAX_THRESHOLD_CENTS = 100_000_000L;
 
     /** One stored switch of a kind. */
     public record StoredSwitch(String kind, boolean enabled, Instant changedAt) {}
@@ -271,6 +278,17 @@ public class NotificationService {
      * ({@link IllegalArgumentException}) and nothing is stored. A kind whose state does not change keeps its row and its moment.
      */
     public void save(boolean includeAmountsAndNames, Map<NotificationKind, Boolean> switches) {
+        save(includeAmountsAndNames, null, switches);
+    }
+
+    /**
+     * The same, and the threshold below which Private free to spend is announced ({@code null} keeps the stored one). A threshold below zero or
+     * above {@value #MAX_THRESHOLD_CENTS} cents is refused ({@link IllegalArgumentException}) and nothing is stored.
+     */
+    public void save(boolean includeAmountsAndNames, Long freeToSpendBelowCents, Map<NotificationKind, Boolean> switches) {
+        if (freeToSpendBelowCents != null && (freeToSpendBelowCents < 0 || freeToSpendBelowCents > MAX_THRESHOLD_CENTS)) {
+            throw new IllegalArgumentException("The threshold is from zero to one million euros.");
+        }
         for (NotificationKind kind : switches.keySet()) {
             if (!switchable.test(kind)) {
                 throw new IllegalArgumentException("That kind of notification cannot be switched.");
@@ -278,9 +296,16 @@ public class NotificationService {
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(tx -> {
-            jdbc.sql("insert into notification_settings (id, include_amounts_and_names, changed_at) values (1, :include, :at) "
-                    + "on conflict (id) do update set include_amounts_and_names = excluded.include_amounts_and_names, changed_at = excluded.changed_at")
-                    .param("include", includeAmountsAndNames ? 1 : 0).param("at", now).update();
+            if (freeToSpendBelowCents == null) {
+                jdbc.sql("insert into notification_settings (id, include_amounts_and_names, changed_at) values (1, :include, :at) "
+                        + "on conflict (id) do update set include_amounts_and_names = excluded.include_amounts_and_names, changed_at = excluded.changed_at")
+                        .param("include", includeAmountsAndNames ? 1 : 0).param("at", now).update();
+            } else {
+                jdbc.sql("insert into notification_settings (id, include_amounts_and_names, free_to_spend_below_cents, changed_at) "
+                        + "values (1, :include, :below, :at) on conflict (id) do update set include_amounts_and_names = excluded.include_amounts_and_names, "
+                        + "free_to_spend_below_cents = excluded.free_to_spend_below_cents, changed_at = excluded.changed_at")
+                        .param("include", includeAmountsAndNames ? 1 : 0).param("below", freeToSpendBelowCents).param("at", now).update();
+            }
             switches.forEach((kind, on) -> {
                 if (enabled(kind) != on) {
                     jdbc.sql("insert into notification_switches (kind, enabled, changed_at) values (:kind, :enabled, :at) "
@@ -291,12 +316,37 @@ public class NotificationService {
         });
     }
 
-    /** The stored switch "include amounts and names" and when it was last saved (for the export). */
+    /** The stored switch "include amounts and names", the threshold and when they were last saved (for the export). */
     public StoredSettings storedSettings() {
-        return jdbc.sql("select include_amounts_and_names, changed_at from notification_settings where id = 1")
-                .query((rs, row) -> new StoredSettings(rs.getInt("include_amounts_and_names") == 1,
+        return jdbc.sql("select include_amounts_and_names, free_to_spend_below_cents, changed_at from notification_settings where id = 1")
+                .query((rs, row) -> new StoredSettings(rs.getInt("include_amounts_and_names") == 1, rs.getLong("free_to_spend_below_cents"),
                         rs.getString("changed_at") == null ? null : Instant.parse(rs.getString("changed_at"))))
-                .optional().orElse(new StoredSettings(false, null));
+                .optional().orElse(new StoredSettings(false, 0, null));
+    }
+
+    /** The threshold below which Private free to spend is announced; zero means only below zero. */
+    public Money freeToSpendBelow() {
+        return Money.eur(jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
+    }
+
+    // ----- episodes (issue #320)
+
+    /**
+     * Starts the episode of a kind when none is open and returns when the open one started: a figure that stays below its line is one episode,
+     * so one event. The moment is the subject's, never shown.
+     */
+    public Instant openEpisode(NotificationKind kind) {
+        String now = Instant.now(clock).toString();
+        return inTransaction.execute(tx -> {
+            jdbc.sql("insert or ignore into notification_episodes (kind, started_at) values (:kind, :at)").param("kind", kind.code()).param("at", now).update();
+            return Instant.parse(jdbc.sql("select started_at from notification_episodes where kind = :kind").param("kind", kind.code())
+                    .query(String.class).single());
+        });
+    }
+
+    /** Ends the episode of a kind (the figure is back above its line); a later drop is a new episode. */
+    public void closeEpisode(NotificationKind kind) {
+        jdbc.sql("delete from notification_episodes where kind = :kind").param("kind", kind.code()).update();
     }
 
     /** Every stored switch, by kind (for the export). */

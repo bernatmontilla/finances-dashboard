@@ -551,6 +551,7 @@ unchanged and the contract stays at version 1.
 |---|---|
 | `include_amounts_and_names` | `yes` when a notification may carry amounts and the names of fixed costs, accounts and counterparties, else `no` |
 | `changed_at` | when the owner last saved the notification settings (UTC); empty until the first save |
+| `free_to_spend_below_cents` | the threshold (issue #320), in whole cents, below which a notification says Private free to spend is low; `0` (the default) means only below zero. Added at the end of the file; a database from before it exports `0` |
 
 ## notification_switches.csv
 

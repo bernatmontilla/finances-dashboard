@@ -408,7 +408,8 @@ class NotificationServiceTest {
         assertThat(service().enabled(NotificationKind.TEST)).isTrue();
         assertThat(NotificationKind.TEST.switchable()).isFalse();
         assertThat(NotificationKind.TEST.oncePerEvent()).isFalse();
-        assertThat(NotificationKind.switchableKinds()).containsExactly(NotificationKind.CONSENT_ENDING, NotificationKind.SOURCE_FAILED);
+        assertThat(NotificationKind.switchableKinds()).containsExactly(NotificationKind.CONSENT_ENDING, NotificationKind.SOURCE_FAILED,
+                NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW, NotificationKind.FORECAST_LOW);
     }
 
     @Test
@@ -426,15 +427,65 @@ class NotificationServiceTest {
     void theIncludeSwitchIsOffUntilTheOwnerTurnsItOnAndKeepsItsMoment() {
         NotificationService service = service();
         assertThat(service.includeAmountsAndNames()).isFalse();
-        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(false, null));
+        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(false, 0, null));
 
         service.save(true, Map.of());
 
         assertThat(service.includeAmountsAndNames()).isTrue();
-        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(true, NOW));
+        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(true, 0, NOW));
         assertThat(service().includeAmountsAndNames()).as("a new instance on the same database").isTrue();
         service.save(false, Map.of());
         assertThat(service.includeAmountsAndNames()).isFalse();
+    }
+
+    // ----- the free-to-spend threshold and the episodes (issue #320)
+
+    @Test
+    void theThresholdIsZeroUntilSavedIsStoredInCentsAndKeptByASaveWithoutIt() {
+        NotificationService service = service();
+        assertThat(service.freeToSpendBelow().cents()).isZero();
+
+        service.save(true, 2500L, Map.of());
+
+        assertThat(service.freeToSpendBelow().cents()).isEqualTo(2500);
+        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(true, 2500, NOW));
+        service.save(false, Map.of());
+        assertThat(service.freeToSpendBelow().cents()).as("a save that does not name it keeps it").isEqualTo(2500);
+        service.save(false, 0L, Map.of());
+        assertThat(service.freeToSpendBelow().cents()).isZero();
+    }
+
+    @Test
+    void aThresholdBelowZeroOrAboveOneMillionEuroIsRefusedAndNothingIsStored() {
+        NotificationService service = service();
+        service.save(true, 2500L, Map.of());
+
+        assertThatThrownBy(() -> service.save(false, -1L, Map.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.save(false, 100_000_001L, Map.of())).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(service.freeToSpendBelow().cents()).isEqualTo(2500);
+        assertThat(service.includeAmountsAndNames()).isTrue();
+        service.save(true, 100_000_000L, Map.of());
+        assertThat(service.freeToSpendBelow().cents()).isEqualTo(100_000_000L);
+    }
+
+    @Test
+    void anEpisodeKeepsItsStartWhileOpenAndANewOneStartsAfterItEnds() {
+        NotificationService service = service();
+
+        Instant first = service.openEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+        clock.set(NOW.plusSeconds(86400));
+        Instant again = service.openEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+        Instant other = service.openEpisode(NotificationKind.FORECAST_LOW);
+        service.closeEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+        Instant next = service.openEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+
+        assertThat(first).isEqualTo(NOW);
+        assertThat(again).isEqualTo(NOW);
+        assertThat(other).as("each kind has its own episode").isEqualTo(NOW.plusSeconds(86400));
+        assertThat(next).isEqualTo(NOW.plusSeconds(86400));
+        service.closeEpisode(NotificationKind.FORECAST_LOW);
+        service.closeEpisode(NotificationKind.FORECAST_LOW);
     }
 
     @Test

@@ -160,6 +160,42 @@ class BackupServiceTest {
         assertThat(restored.count("notification_switches")).isZero();
     }
 
+    /** The free-to-spend threshold (issue #320) is owner-entered data: a backup keeps it and a restore brings it back over a later change. */
+    @Test
+    void theFreeToSpendThresholdTravelsInABackupAndARestoreBringsItBack() throws Exception {
+        Path folder = folder("threshold");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        live.jdbc.sql("update notification_settings set free_to_spend_below_cents = 2500, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(folder, temp.resolve("threshold.zip"));
+        live.jdbc.sql("update notification_settings set free_to_spend_below_cents = 0 where id = 1").update();
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).single()).isEqualTo(2500L);
+    }
+
+    /** A backup made before the money-warning notifications existed (database version 34) still restores, with the threshold at zero. */
+    @Test
+    void aBackupFromBeforeTheMoneyWarningNotificationsRestoresWithTheThresholdAtZero() throws Exception {
+        Path old = folder("old34");
+        BackupFixtures older = BackupFixtures.openOlder(old, "34");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(old, temp.resolve("v34.zip"));
+
+        Path fresh = folder("fresh34");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("34");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).single()).isZero();
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.count("notification_episodes")).isZero();
+    }
+
     /** A backup made before the inbox start date existed (database version 32) still restores and gets a start date. */
     @Test
     void aBackupFromBeforeTheInboxStartDateRestoresAndGetsTheDefault() throws Exception {

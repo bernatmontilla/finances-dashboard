@@ -202,7 +202,7 @@ class NotificationSettingsPagesTest {
         String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
         long switches = jdbc.sql("select count(*) from notification_switches").query(Long.class).single();
 
-        for (String form : new String[] {"kind=nonsense", "kind=test", "include=yes&kind=budget_passed", "kind=%3Cb%3E"}) {
+        for (String form : new String[] {"kind=nonsense", "kind=test", "include=yes&kind=not_a_kind", "kind=%3Cb%3E"}) {
             HttpResponse<String> response = post("/settings/notifications", form);
 
             assertThat(response.statusCode()).as(form).isEqualTo(400);
@@ -244,7 +244,51 @@ class NotificationSettingsPagesTest {
 
         assertThat(names).hasSize(35);
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
-        assertThat(settings).contains("include_amounts_and_names,changed_at").contains("no,");
+        assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents").containsPattern("no,[^,\\r\\n]*,0\r\n");
+    }
+
+    @Test
+    @Order(8)
+    void theThresholdIsShownSavedInCentsAndAnEmptyFieldIsZero() throws Exception {
+        assertThat(section(get("/settings").body())).contains("name=\"freeToSpendBelow\"").contains("value=\"0.00\"")
+                .contains("Warn when Private free to spend is below (in euro)").contains("0 means only below zero");
+
+        HttpResponse<String> saved = post("/settings/notifications", "freeToSpendBelow=25.00");
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(2500L);
+        assertThat(section(get("/settings").body())).contains("value=\"25.00\"");
+
+        assertThat(post("/settings/notifications", "freeToSpendBelow=").statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isZero();
+        post("/settings/notifications", "freeToSpendBelow=12,50");
+        assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(1250L);
+        post("/settings/notifications", "include=yes");
+        assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single())
+                .as("a form without the field keeps the stored threshold").isEqualTo(1250L);
+        post("/settings/notifications", "freeToSpendBelow=0");
+    }
+
+    @Test
+    @Order(9)
+    void aThresholdThatIsNegativeNotANumberOrAboveOneMillionEuroAnswers400AndChangesNothing() throws Exception {
+        post("/settings/notifications", "include=yes&freeToSpendBelow=25.00&kind=budget_passed");
+        String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
+        long switches = jdbc.sql("select count(*) from notification_switches").query(Long.class).single();
+
+        for (String bad : new String[] {"-1", "abc", "1000000.01", "1e3", "%3Cb%3E"}) {
+            HttpResponse<String> response = post("/settings/notifications", "freeToSpendBelow=" + bad + "&kind=consent_ending");
+
+            assertThat(response.statusCode()).as(bad).isEqualTo(400);
+            assertThat(response.body()).as(bad).contains("The threshold must be an amount in euro from 0 to 1,000,000.00.");
+        }
+
+        assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(2500L);
+        assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select changed_at from notification_settings").query(String.class).single()).isEqualTo(changedAt);
+        assertThat(jdbc.sql("select count(*) from notification_switches").query(Long.class).single()).isEqualTo(switches);
+        assertThat(post("/settings/notifications", "freeToSpendBelow=1000000.00").statusCode()).as("the limit itself is allowed").isEqualTo(302);
+        assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(100_000_000L);
+        post("/settings/notifications", "freeToSpendBelow=0");
     }
 
     private Boolean stored(String kind) {

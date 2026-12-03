@@ -374,6 +374,164 @@ class ForecastServiceTest {
         assertThat(points(estimate).get(1)).isEqualTo("2027-03-31 €1,000.00");
     }
 
+    // ----- a fixed cost inside a budget (issue #208)
+
+    private long sport() {
+        long id = h.categories.add("Sport", Scope.PRIVATE).id();
+        budgets.set(id, 10_000, "EUR");
+        return id;
+    }
+
+    private FixedCost fixedIn(long category, String name, String amount, Rhythm rhythm, String firstDue, Long account) {
+        return h.fixedCosts.create(name, Scope.PRIVATE, eur(amount), rhythm, day(firstDue), null, null, account, category);
+    }
+
+    /** What the budget events of one month add up to, in cents (negative: money leaving). */
+    private long budgetCents(ForecastService.Estimate estimate, YearMonth month) {
+        return events(estimate, Forecast.Kind.BUDGET).stream().filter(e -> YearMonth.from(e.date()).equals(month))
+                .mapToLong(e -> e.amount().cents()).sum();
+    }
+
+    private long fixedCents(ForecastService.Estimate estimate, YearMonth month) {
+        return events(estimate, Forecast.Kind.FIXED_COST).stream().filter(e -> YearMonth.from(e.date()).equals(month))
+                .mapToLong(e -> e.amount().cents()).sum();
+    }
+
+    @Test
+    void aFixedCostInABudgetsCategoryIsTakenOutOfThatBudgetsSpreadAndStillLeavesInFull() {
+        long sport = sport();
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-15", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        for (int month = 4; month <= 6; month++) {
+            assertThat(budgetCents(estimate, YearMonth.of(2027, month))).as("budget in month " + month).isEqualTo(-5_000);
+            assertThat(fixedCents(estimate, YearMonth.of(2027, month))).as("fixed cost in month " + month).isEqualTo(-5_000);
+        }
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("this month, nothing spent yet").isEqualTo(-5_000);
+        assertThat(points(estimate)).as("100.00 lower each month, not 150.00").containsExactly("2027-03-17 €931.82", "2027-03-24 €915.91",
+                "2027-03-31 €900.00", "2027-04-30 €800.00", "2027-05-31 €700.00", "2027-06-30 €600.00");
+    }
+
+    @Test
+    void thisMonthWhatWasSpentAndWhatIsStillToComeAreBothTakenOutOfTheLimit() {
+        long sport = sport();
+        book(everyday, "2027-03-05", -2_000, sport);
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-15", null);
+
+        assertThat(budgetCents(estimate(), YearMonth.of(2027, 3))).isEqualTo(-3_000);
+    }
+
+    @Test
+    void aChargeOfThisMonthThatIsAlreadyPaidTakesNothingOut() {
+        long sport = sport();
+        book(everyday, "2027-03-05", -2_000, sport);
+        FixedCost gym = fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-08", null);
+        h.fixedCosts.tick(gym.id());
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).isEqualTo(-8_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).as("the next charge is due in April").isEqualTo(-5_000);
+    }
+
+    @Test
+    void anOverdueUnpaidChargeOfThisMonthIsTakenOutOfThisMonthsSpread() {
+        today("2027-03-22");
+        long sport = sport();
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-05", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(fixedCents(estimate, YearMonth.of(2027, 3))).isEqualTo(-5_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).isEqualTo(-5_000);
+    }
+
+    @Test
+    void chargesLargerThanWhatIsLeftOfABudgetLeaveNothingToSpreadAndTheFixedCostStillCountsInFull() {
+        long sport = sport();
+        fixedIn(sport, "Example Gym", "80.00", Rhythm.MONTHLY, "2027-03-15", null);
+        fixedIn(sport, "Example Club", "70.00", Rhythm.MONTHLY, "2027-03-16", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.BUDGET)).isEmpty();
+        assertThat(fixedCents(estimate, YearMonth.of(2027, 4))).as("both, in full").isEqualTo(-15_000);
+    }
+
+    @Test
+    void twoFixedCostsOfTheSameCategoryInOneMonthAreBothTakenOut() {
+        long sport = sport();
+        fixedIn(sport, "Example Gym", "30.00", Rhythm.MONTHLY, "2027-03-15", null);
+        fixedIn(sport, "Example Club", "20.00", Rhythm.MONTHLY, "2027-03-16", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).isEqualTo(-5_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-5_000);
+    }
+
+    @Test
+    void aQuarterlyFixedCostIsTakenOutOnlyInTheMonthsItIsDue() {
+        long sport = sport();
+        fixedIn(sport, "Example Club", "60.00", Rhythm.QUARTERLY, "2027-01-15", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(fixedCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-6_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("not due this month").isEqualTo(-10_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-4_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 5))).isEqualTo(-10_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 6))).isEqualTo(-10_000);
+    }
+
+    @Test
+    void aFixedCostWithoutACategoryOrInACategoryWithoutABudgetChangesNoBudget() {
+        long sport = sport();
+        long music = h.categories.add("Music", Scope.PRIVATE).id();
+        fixed("Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-15");
+        fixedIn(music, "Example Club", "20.00", Rhythm.MONTHLY, "2027-03-16", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(sport).isNotEqualTo(music);
+        for (int month = 3; month <= 6; month++) {
+            assertThat(budgetCents(estimate, YearMonth.of(2027, month))).isEqualTo(-10_000);
+        }
+    }
+
+    @Test
+    void aFixedCostThatTheForecastLeavesOutBecauseOfItsAccountDoesNotShrinkTheBudget() {
+        long sport = sport();
+        Account savings = h.accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, null);
+        h.accounts.addBalance(savings.id(), Money.eur(500_000), day("2027-03-10"));
+        fixedIn(sport, "Savings plan", "50.00", Rhythm.MONTHLY, "2027-03-15", savings.id());
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).isEmpty();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).isEqualTo(-10_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-10_000);
+    }
+
+    @Test
+    void aSkippedAPausedAndAnEndedFixedCostDoNotShrinkTheBudgetInTheMonthsItHasNoCharge() {
+        long sport = sport();
+        FixedCost skipped = fixedIn(sport, "Example Gym", "10.00", Rhythm.MONTHLY, "2027-03-15", null);
+        h.fixedCosts.skip(skipped.id(), YearMonth.of(2027, 3));
+        FixedCost paused = fixedIn(sport, "Example Club", "20.00", Rhythm.MONTHLY, "2027-03-16", null);
+        h.fixedCosts.pause(paused.id());
+        FixedCost ended = fixedIn(sport, "Example Pool", "30.00", Rhythm.MONTHLY, "2027-01-17", null);
+        h.fixedCosts.end(ended.id(), day("2027-03-12"));
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("only the skipped one is gone this month, and it takes nothing")
+                .isEqualTo(-10_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).as("the skipped one is charged again in April").isEqualTo(-9_000);
+        assertThat(fixedCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-1_000);
+    }
+
     private long category(String name) {
         return h.categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
     }

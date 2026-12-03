@@ -138,20 +138,20 @@ public class ForecastService {
             return new Estimate(today, null, null, startNumber.hidden(), startNumber.hiddenLabels(), number, basis);
         }
         try {
-            long counted = 0;
+            long startCents = 0;
             for (BuildUp.Line line : startNumber.lines()) {
-                counted = Math.addExact(counted, line.amount().cents());
+                startCents = Math.addExact(startCents, line.amount().cents());
             }
-            Money start = Money.eur(counted);
+            Money start = Money.eur(startCents);
             YearMonth thisMonth = YearMonth.from(today);
             LocalDate horizon = thisMonth.plusMonths(MONTHS_AHEAD).atEndOfMonth();
             Set<Long> countedIds = new HashSet<>();
             number.counted().stream().map(AccountSummary::account).forEach(a -> countedIds.add(a.id()));
             List<Forecast.Event> events = new ArrayList<>();
             incomeEvents(events, today, thisMonth);
-            fixedCostEvents(events, today, horizon, countedIds);
+            List<FixedCostMonth> counted = fixedCostEvents(events, today, horizon, countedIds);
             reservationEvents(events, today, horizon);
-            budgetEvents(events, today, thisMonth);
+            budgetEvents(events, today, thisMonth, counted);
             Forecast.Result result = Forecast.of(today, start, events, periodEnds(today));
             if (!result.shown()) {
                 return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis);
@@ -203,8 +203,12 @@ public class ForecastService {
         }
     }
 
-    /** Private fixed costs still to come; one that leaves from an account that is not counted (savings, investment, debt, archived) is left out. */
-    private void fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted) {
+    /**
+     * Private fixed costs still to come; one that leaves from an account that is not counted (savings, investment, debt, archived) is left
+     * out. Returns the charges that became an event, so that {@link #budgetEvents} takes out of a budget only what is counted here.
+     */
+    private List<FixedCostMonth> fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted) {
+        List<FixedCostMonth> kept = new ArrayList<>();
         for (FixedCostMonth charge : fixedCosts.chargesToCome(Scope.PRIVATE, today, horizon)) {
             Long account = charge.cost().accountId();
             if (account != null && !counted.contains(account)) {
@@ -214,7 +218,9 @@ public class ForecastService {
             boolean late = due.isBefore(today);
             events.add(new Forecast.Event(late ? today : due, Forecast.Kind.FIXED_COST, charge.cost().name(),
                     charge.amount().negate(), late));
+            kept.add(charge);
         }
+        return kept;
     }
 
     /** An open private reservation leaves the balance in full on its due date (today when that has passed): the forecast is of balances. */
@@ -230,17 +236,35 @@ public class ForecastService {
 
     /**
      * Everyday spending from the budgets: what is left of each limit this month is spread over the days from today, and the limit that
-     * applies this month is spread over every later month (a limit cannot be set for a month ahead).
+     * applies this month is spread over every later month (a limit cannot be set for a month ahead). A fixed cost of the budget's own
+     * category that the forecast counts as an event ({@code counted}) is taken out of the budget's spread of the month it falls in, so
+     * the money leaves once (issue #208): the event itself keeps its full amount, and the spread never goes below zero.
      */
-    private void budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth) {
+    private void budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, List<FixedCostMonth> counted) {
         for (BudgetService.BudgetRow row : budgets.month(thisMonth).rows()) {
-            long left = Math.max(0, Math.subtractExact(row.limitCents(), row.spentCents()));
+            long id = row.category().id();
+            long left = Math.max(0, Math.subtractExact(Math.subtractExact(row.limitCents(), row.spentCents()),
+                    chargesOf(counted, id, today, thisMonth)));
             spread(events, row.category().name(), Money.eur(left), today, thisMonth.atEndOfMonth());
             for (int i = 1; i <= MONTHS_AHEAD; i++) {
                 YearMonth month = thisMonth.plusMonths(i);
-                spread(events, row.category().name(), Money.eur(row.limitCents()), month.atDay(1), month.atEndOfMonth());
+                long limit = Math.max(0, Math.subtractExact(row.limitCents(), chargesOf(counted, id, today, month)));
+                spread(events, row.category().name(), Money.eur(limit), month.atDay(1), month.atEndOfMonth());
             }
         }
+    }
+
+    /** The sum of the counted charges of one category whose event falls in {@code month} (a late charge falls on today). */
+    private static long chargesOf(List<FixedCostMonth> counted, long categoryId, LocalDate today, YearMonth month) {
+        long sum = 0;
+        for (FixedCostMonth charge : counted) {
+            Long category = charge.cost().categoryId();
+            LocalDate due = charge.expected().orElseThrow();
+            if (category != null && category == categoryId && YearMonth.from(due.isBefore(today) ? today : due).equals(month)) {
+                sum = Math.addExact(sum, charge.amount().cents());
+            }
+        }
+        return sum;
     }
 
     private static void spread(List<Forecast.Event> events, String label, Money total, LocalDate from, LocalDate to) {

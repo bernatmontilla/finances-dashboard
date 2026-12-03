@@ -1,0 +1,188 @@
+package finances.web;
+
+import finances.accounts.AccountException;
+import finances.accounts.Scope;
+import finances.accounts.Transaction;
+import finances.accounts.TransactionException;
+import finances.accounts.TransactionService;
+import finances.categories.Category;
+import finances.categories.CategoryException;
+import finances.categories.CategoryService;
+import finances.categories.InboxStartService;
+import finances.categories.RuleOffer;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * The history clean-up (issue #311): the rows booked before the inbox start date that have no category, grouped by counterparty, biggest first.
+ * One category for a whole group, or leave the group uncategorised. Everything is written by {@link CategoryService}; a GET never writes.
+ */
+@Controller
+class HistoryCleanupController {
+
+    private static final String PATH = "/history-cleanup";
+
+    private final CategoryService categories;
+    private final TransactionService transactions;
+    private final InboxStartService inboxStart;
+
+    HistoryCleanupController(CategoryService categories, TransactionService transactions, InboxStartService inboxStart) {
+        this.categories = categories;
+        this.transactions = transactions;
+        this.inboxStart = inboxStart;
+    }
+
+    @GetMapping(PATH)
+    String page(@RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page, @RequestParam(required = false) String offer,
+            @RequestParam(required = false) String caught, @RequestParam(required = false) String set, @RequestParam(required = false) String left, Model model) {
+        CategoryService.OlderSort order = CategoryService.OlderSort.parse(sort);
+        int number = TransactionViews.pageNumber(page);
+        CategoryViews.OfferView view = null;
+        Long source = offer == null ? null : number(offer);
+        if (source != null) {
+            Optional<RuleOffer> offered = categories.offer(source);
+            if (offered.isPresent()) {
+                view = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(offered.get()), number);
+            }
+        }
+        return show(model, order, number, null, view, number(caught), number(set), number(left));
+    }
+
+    /** Give every old row of one group the chosen category by hand: no rule is made, the rule is offered after. */
+    @PostMapping(PATH + "/category")
+    String setCategory(@RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String counterparty,
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page,
+            Model model) {
+        CategoryService.OlderSort order = CategoryService.OlderSort.parse(sort);
+        int number = TransactionViews.pageNumber(page);
+        Scope parsed = scope(scope);
+        Long chosen = number(category);
+        if (chosen == null) {
+            return show(model, order, number, "error.rule.unknown_category", null, null, null, null);
+        }
+        CategoryService.OlderSet done;
+        try {
+            done = categories.setHandForOlderGroup(parsed, counterparty, chosen);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return show(model, order, number, CategoryViews.errorKey(e), null, null, null, null);
+        }
+        return "redirect:" + href(order, number) + "&set=" + done.count() + (done.count() > 0 ? "&offer=" + done.newestId() + "#offer" : "#set");
+    }
+
+    /** Leave every old row of one group out of the list. */
+    @PostMapping(PATH + "/leave")
+    String leave(@RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String counterparty,
+            @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page) {
+        Scope parsed = scope(scope);
+        int left;
+        try {
+            left = categories.leaveOlderGroup(parsed, counterparty);
+        } catch (CategoryException e) {
+            throw new ResponseStatusException(e.reason() == CategoryException.Reason.NOT_FOUND ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST);
+        }
+        return "redirect:" + href(CategoryService.OlderSort.parse(sort), TransactionViews.pageNumber(page)) + "&left=" + left + "#left";
+    }
+
+    /** Save the offered rule, or count again with the edited values ({@code action=check}), which stores nothing. */
+    @PostMapping(PATH + "/rule")
+    String rule(@RequestParam long source, @RequestParam(defaultValue = "") String counterparty, @RequestParam(defaultValue = "") String iban,
+            @RequestParam(defaultValue = "") String direction, @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "save") String action, @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page,
+            Model model) {
+        CategoryService.OlderSort order = CategoryService.OlderSort.parse(sort);
+        int number = TransactionViews.pageNumber(page);
+        Transaction from = transaction(source);
+        CategoryViews.RuleForm form = new CategoryViews.RuleForm(counterparty, iban, "", "", "", direction, category);
+        if (action.equals("check")) {
+            return show(model, order, number, null, CategoryViews.offer(categories, from, form, number), null, null, null);
+        }
+        CategoryViews.ParsedRule parsed = CategoryViews.parseRule(form);
+        if (!parsed.valid()) {
+            return show(model, order, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error()), null, null, null);
+        }
+        long caught;
+        try {
+            caught = categories.rememberRule(parsed.input(), source);
+        } catch (CategoryException e) {
+            return show(model, order, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e)), null, null, null);
+        }
+        return "redirect:" + href(order, number) + "&caught=" + caught + "#caught";
+    }
+
+    private static String href(CategoryService.OlderSort sort, int page) {
+        return PATH + "?sort=" + sort.code() + "&page=" + page;
+    }
+
+    private String show(Model model, CategoryService.OlderSort sort, int number, String error, CategoryViews.OfferView offer, Long caught, Long set, Long left) {
+        CategoryService.OlderGroups found = categories.olderGroups(sort, number);
+        List<Category> every = categories.categories();
+        model.addAttribute("groups", HistoryCleanupViews.groups(found, every,
+                categories.suggestions(found.groups().stream().map(CategoryService.OlderGroup::newestId).toList())));
+        CategoryService.OlderProgress progress = categories.olderProgress();
+        model.addAttribute("progress", new HistoryCleanupViews.ProgressView(progress.total(), progress.categorised(), progress.left()));
+        LocalDate start = inboxStart.start();
+        model.addAttribute("inboxStartDate", start.toString());
+        long without = categories.olderWithoutCounterparty();
+        model.addAttribute("withoutCount", without);
+        if (without > 0) {
+            model.addAttribute("withoutHref", TransactionViews.href("/transactions",
+                    new TransactionViews.FilterForm("", "", "", "", start.minusDays(1).toString(), "", "", "", "none"), 0));
+        }
+        model.addAttribute("sort", sort.code());
+        model.addAttribute("sortCountHref", href(CategoryService.OlderSort.COUNT, 0));
+        model.addAttribute("sortAmountHref", href(CategoryService.OlderSort.AMOUNT, 0));
+        model.addAttribute("page", number);
+        model.addAttribute("hasPrevious", number > 0);
+        model.addAttribute("hasNext", found.more());
+        model.addAttribute("newerHref", href(sort, number - 1));
+        model.addAttribute("pageOlderHref", href(sort, number + 1));
+        model.addAttribute("ruleAction", PATH + "/rule?sort=" + sort.code());
+        model.addAttribute("offer", offer);
+        model.addAttribute("caught", caught);
+        model.addAttribute("handSet", set);
+        model.addAttribute("leftCount", left);
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        return "history-cleanup";
+    }
+
+    private Transaction transaction(long id) {
+        try {
+            return transactions.get(id);
+        } catch (TransactionException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private static Scope scope(String code) {
+        try {
+            return Scope.parse(code.strip());
+        } catch (AccountException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static Long number(String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            long value = Long.parseLong(text.strip());
+            return value < 0 ? null : value;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}

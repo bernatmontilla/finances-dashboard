@@ -182,7 +182,7 @@ class LayoutPagesTest {
         assertThat(buildUp).doesNotContain("aria-current=\"true\"");
         assertThat(get("/review").body()).containsPattern("href=\"/review\" aria-current=\"page\">");
         assertThat(get("/runway").body()).containsPattern("aria-current=\"page\">Runway</a>").containsPattern("aria-current=\"true\"[^>]*>Wealth</span>");
-        for (String path : new String[] {"/categories", "/rules", "/transfers/own-ibans", "/transfers/proposals"}) {
+        for (String path : new String[] {"/categories", "/rules", "/history-cleanup", "/transfers/own-ibans", "/transfers/proposals"}) {
             Matcher current = CURRENT.matcher(get(path).body());
             assertThat(current.find()).as(path).isTrue();
             assertThat(current.group(2)).as(path).isEqualTo("Settings");
@@ -196,7 +196,7 @@ class LayoutPagesTest {
         int hub = page.indexOf("class=\"hub\"");
         assertThat(hub).isPositive();
         String list = page.substring(hub, page.indexOf("</ul>", hub));
-        for (String href : new String[] {"/categories", "/rules", "/transfers/proposals", "/transfers/own-ibans", "#bank", "#after-tax", "#private-expenses",
+        for (String href : new String[] {"/categories", "/rules", "/history-cleanup", "/transfers/proposals", "/transfers/own-ibans", "#bank", "#after-tax", "#private-expenses",
                 "#backup"}) {
             assertThat(list).contains("href=\"" + href + "\"");
         }

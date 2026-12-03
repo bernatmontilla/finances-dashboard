@@ -633,7 +633,7 @@
     The rule offered after a hand choice (issue #92): prefilled and editable, with how many other transactions of the review inbox it would catch.
     "Count again" comes first, so Enter in a field never saves. The category is shown, not edited. No script: both buttons post the same form.
   -->
-  <section th:fragment="ruleOffer(offer)" class="offer" id="offer">
+  <section th:fragment="ruleOffer(offer, action)" class="offer" id="offer">
     <h2 th:text="#{offer.title}"></h2>
     <p th:text="#{offer.intro(${offer.categoryName})}"></p>
     <p class="muted offer-source">
@@ -644,7 +644,7 @@
       <span class="amount" th:text="${offer.sourceAmount}"></span>
     </p>
     <p th:if="${offer.hasError()}" class="error" role="alert" th:text="#{${offer.error}}"></p>
-    <form method="post" th:action="@{/review/rule}">
+    <form method="post" th:action="@{${action}}">
       <input type="hidden" name="source" th:value="${offer.sourceId}">
       <input type="hidden" name="category" th:value="${offer.category}">
       <input type="hidden" name="page" th:value="${offer.page}">

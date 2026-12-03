@@ -660,3 +660,25 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 
 /* The transaction page (issue #308): the amount first, large. */
 .transaction-amount { font-size: 1.75rem; font-weight: 600; margin: 0.25rem 0; }
+
+/* The history clean-up (issue #311): a group is a card on a phone, a row of columns on a wide screen; every control is at least 44 px tall. */
+.progress-line { font-size: 1.125rem; margin: 0.5rem 0 1rem; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; }
+.sorting { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; }
+.sorting a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.sorting a[aria-current="true"] { font-weight: 600; text-decoration: none; border-bottom: 2px solid var(--accent); }
+.history-groups li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.75rem; align-items: baseline; }
+.history-groups .who { overflow-wrap: anywhere; }
+.history-groups .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+.history-groups li form { grid-column: 1 / -1; margin: 0; }
+.history-groups .pick { display: flex; gap: 0.5rem; align-items: stretch; margin-top: 0.5rem; }
+.history-groups .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: 2.75rem; }
+.history-groups .pick button, .history-groups .skip button { min-height: 2.75rem; }
+.history-groups .suggest { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; }
+.history-groups .suggest button.suggestion { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 2.75rem; max-width: 100%; overflow-wrap: anywhere; }
+@media (min-width: 64rem) {
+  .history-groups li { grid-template-columns: minmax(14rem, 3fr) 10rem 2fr auto; }
+  .history-groups .meta { grid-column: auto; flex-direction: column; }
+  .history-groups li form { grid-column: auto; }
+  .history-groups .pick { margin-top: 0; }
+  .history-groups .suggest { grid-column: 1 / -1; }
+}

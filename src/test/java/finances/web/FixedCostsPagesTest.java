@@ -287,6 +287,25 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void aChargeAtAnotherPriceThatWasNeverMatchedShowsTheMonthPaidWhileThePriceFlagStillAsks() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        addEnergy();
+        long id = idOf("Example Energy");
+
+        deliverEnergy(account, today(), -13000, "REF-1");
+        fixedCosts.matchPayments();
+
+        String page = get("/fixed-costs").body();
+        assertThat(page).as("paid by the booked charge, not still to come (issue #384)").contains("Paid this month")
+                .contains("paid by a transaction booked " + today() + ": €130.00").contains("Not paid after all")
+                .contains("Take over €130.00").doesNotContain("Still to come this month");
+        assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("a GET writes nothing").isZero();
+
+        assertThat(post("/fixed-costs/" + id + "/untick", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/fixed-costs").body()).as("the owner's untick wins").contains("Still to come this month");
+    }
+
+    @Test
     void stillToComeShowsTheAgeOfTheLatestDeliveryOnThePageAndOnTheOverview() throws Exception {
         long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         addEnergy();

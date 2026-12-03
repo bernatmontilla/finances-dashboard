@@ -34,9 +34,10 @@ import org.springframework.transaction.annotation.Transactional;
  * touches them except through {@link #matchPayments()}, which only adds links (hard rule 10). When a charge falls is {@link finances.money.ChargeSchedule}; "today" is the application's own
  * calendar day, as everywhere. Nothing here logs: names, IBANs and amounts are the owner's data (hard rule 11).
  *
- * <p>This month a fixed cost with a charge is paid when the owner ticked it for the month, or when a booked transaction matched it
- * (see {@link #matchPayments()}) and the owner did not untick the match; it is still to come otherwise (also when its date has
- * passed). A tick is kept per month, so editing the day, the rhythm or the amount never loses it.
+ * <p>This month a fixed cost with a charge is paid when the owner ticked it for the month, when a booked transaction matched it
+ * (see {@link #matchPayments()}) and the owner did not untick the match, or when a booked charge of its counterparty has arrived in
+ * the occurrence's window without being matched (issue #384, at any amount, worked out on read and never stored); it is still to
+ * come otherwise (also when its date has passed). A tick is kept per month, so editing the day, the rhythm or the amount never loses it.
  *
  * <p>Issue #22 adds the flags of {@link #flags()} (a price change, a missing charge) and the owner's answers to them: mark paid, skip,
  * take over the new amount, keep the old one. A flag is worked out when read and never stored; what the owner answers is stored.
@@ -134,7 +135,8 @@ public class FixedCostService {
     /**
      * The private fixed costs with a category that are still to come this month, by category (issue #194): what a budget of that category
      * counts as committed. Paid, skipped, paused, ended and not-this-month ones are left out (a paid one is already in what was spent
-     * through its categorised transaction); an overdue one stays in. The status is {@link #months(Scope)}'s, not a second rule.
+     * through its categorised transaction, and so is one whose charge has arrived without being matched, issue #384); an overdue one
+     * stays in. The status is {@link #months(Scope)}'s, not a second rule.
      */
     public Map<Long, List<FixedCostMonth>> committed() {
         Map<Long, List<FixedCostMonth>> committed = new HashMap<>();
@@ -211,8 +213,8 @@ public class FixedCostService {
 
     /**
      * Every charge of a scope that is still to come from {@code from} to {@code to}, by date (issue #122): the months it falls in are
-     * read with the same status rules as {@link #months}, so a tick or a match that was not unticked means paid, a skip means skipped,
-     * and a paused or ended fixed cost has none. A charge of {@code from}'s month that is dated before {@code from} and not paid is
+     * read with the same status rules as {@link #months}, so a tick, a match that was not unticked or an arrived charge (issue #384)
+     * means paid, a skip means skipped, and a paused or ended fixed cost has none. A charge of {@code from}'s month that is dated before {@code from} and not paid is
      * overdue and is listed too. The dates come from {@link finances.money.ChargeSchedule}; nothing is worked out twice and nothing
      * is stored.
      */
@@ -284,7 +286,9 @@ public class FixedCostService {
 
     /**
      * The status of this month's charge, the first rule that applies: a tick of the owner means paid by hand; the owner's skip means
-     * skipped; the owner's untick means still to come; a matched transaction means paid by a match; otherwise still to come.
+     * skipped; the owner's untick means still to come; a matched transaction means paid by a match; a booked charge of the
+     * counterparty in the occurrence's window that is linked to nothing means paid by that charge (issue #384, once the window has
+     * begun, at any amount, newest wins; only for a fixed cost that {@link #canBeMatched}); otherwise still to come.
      */
     private FixedCostMonth standing(FixedCost cost, LocalDate today, YearMonth month, boolean ticked, boolean unticked, boolean skipped,
             Long linkedTransaction) {
@@ -311,13 +315,37 @@ public class FixedCostService {
                 status = FixedCostMonth.Status.PAID;
                 payment = Optional.of(transactions.get(linkedTransaction));
             } else {
-                status = FixedCostMonth.Status.STILL_TO_COME;
+                Optional<Charge> arrived = unticked || linkedTransaction != null ? Optional.empty()
+                        : arrivedCharge(cost, expected.get(), today);
+                if (arrived.isPresent()) {
+                    status = FixedCostMonth.Status.PAID;
+                    payment = Optional.of(transactions.get(arrived.get().id()));
+                } else {
+                    status = FixedCostMonth.Status.STILL_TO_COME;
+                }
             }
         } else {
             status = FixedCostMonth.Status.NOT_THIS_MONTH;
         }
         boolean overdue = status == FixedCostMonth.Status.STILL_TO_COME && expected.orElseThrow().isBefore(today);
         return new FixedCostMonth(cost, status, expected, next, overdue, payment, byHand);
+    }
+
+    /**
+     * The charge that has arrived for an occurrence without being matched (issue #384): the newest of {@link #windowCharges}, only for a
+     * fixed cost that {@link #canBeMatched} and once the window has begun. Read only: a link is written by {@link #matchPayments()} only.
+     */
+    private Optional<Charge> arrivedCharge(FixedCost cost, LocalDate expected, LocalDate today) {
+        if (!canBeMatched(cost) || expected.minusDays(MATCH_DAYS).isAfter(today)) {
+            return Optional.empty();
+        }
+        Charge newest = null;
+        for (Charge candidate : windowCharges(cost, expected)) {
+            if (newest == null || isLater(candidate, newest)) {
+                newest = candidate;
+            }
+        }
+        return Optional.ofNullable(newest);
     }
 
     /** The fixed cost and month this transaction was matched to, if any (issue #84), for its page. Read only: a match is written by {@link #matchPayments} only. */
@@ -542,14 +570,17 @@ public class FixedCostService {
     }
 
     /**
-     * Takes the tick of this month away. When a transaction was matched to it, the owner's untick is kept, so that the match does not
-     * mark it paid again; without a match nothing more is kept and a payment that arrives later can still mark it.
+     * Takes the tick of this month away. When a transaction was matched to it, or a charge has arrived for it (issue #384), the owner's
+     * untick is kept, so that neither marks it paid again; otherwise nothing more is kept and a payment that arrives later can still
+     * mark it.
      */
     @Transactional
     public void untick(long id) {
         YearMonth month = requireTickable(id);
         jdbc.sql("delete from fixed_cost_paid where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
-        if (rowExists("fixed_cost_match", id, month)) {
+        FixedCost cost = get(id);
+        boolean arrived = cost.schedule().chargeIn(month).flatMap(expected -> arrivedCharge(cost, expected, accounts.today())).isPresent();
+        if (rowExists("fixed_cost_match", id, month) || arrived) {
             jdbc.sql("insert or ignore into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, ?, ?)")
                     .params(id, month.toString(), now()).update();
         }
@@ -915,9 +946,7 @@ public class FixedCostService {
         boolean flagged = flagsOf(cost, context()).stream().anyMatch(f -> f.isMissing() && f.month().equals(month));
         if (!flagged) {
             YearMonth current = requireTickable(id);
-            boolean paid = rowExists("fixed_cost_paid", id, month)
-                    || (rowExists("fixed_cost_match", id, month) && !rowExists("fixed_cost_unpaid", id, month));
-            if (!month.equals(current) || paid) {
+            if (!month.equals(current) || month(id).status() == FixedCostMonth.Status.PAID) {
                 throw new FixedCostException(Reason.NOT_FLAGGED);
             }
         }

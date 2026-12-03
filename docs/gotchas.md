@@ -115,6 +115,9 @@ mention the test here.
   by the month of the *expected* date, and never moved by matching (only `update` drops the earlier-month links that no longer fit a changed counterparty, account or scope, #184); a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
   again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`). Matching covers every occurrence from
   `first_due` up to next month (#69), with one transactions read per fixed cost (`chargesBetween`); keep it one read, it runs after every sync.
+  A booked, unlinked charge of the counterparty in an occurrence's window (any amount, window begun, newest wins) marks the month paid on read, in
+  `standing` only (#384): never store it as a link, and the owner's untick of such a month writes `fixed_cost_unpaid` so it stays to come
+  (`docs/decisions/384-arrived-charge-counts-as-paid.md`).
 
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions

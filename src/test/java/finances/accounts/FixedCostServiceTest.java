@@ -608,7 +608,10 @@ class FixedCostServiceTest {
 
         fixedCosts.matchPayments();
 
-        assertThat(status(cost)).isEqualTo(matches ? Status.PAID : Status.STILL_TO_COME);
+        // Only a charge within a tenth is linked; one beyond it still marks the month paid, as an arrived charge (issue #384).
+        assertThat(links()).isEqualTo(matches ? 1 : 0);
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+        assertThat(fixedCosts.month(cost.id()).payment()).isPresent();
     }
 
     @ParameterizedTest(name = "booked {0}, expected 15 June: {1}")
@@ -775,8 +778,9 @@ class FixedCostServiceTest {
 
         fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("200.00"), cost.rhythm(), cost.firstDue(), cost.counterpartyName(),
                 cost.counterpartyIban(), null);
-        assertThat(status(cost)).as("the link no longer fits").isEqualTo(Status.STILL_TO_COME);
-        assertThat(links()).isZero();
+        assertThat(links()).as("the link no longer fits").isZero();
+        assertThat(status(cost)).as("the charge has still arrived (issue #384)").isEqualTo(Status.PAID);
+        assertThat(fixedCosts.month(cost.id()).isPaidByMatch()).isTrue();
 
         fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("100.00"), cost.rhythm(), cost.firstDue(), cost.counterpartyName(),
                 cost.counterpartyIban(), null);
@@ -1249,6 +1253,213 @@ class FixedCostServiceTest {
         assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
     }
 
+    // ----- a booked charge that was never matched counts the month as paid (issue #384)
+
+    /** Example Energy, 100.00 on the 15th, today 20 June, with the IBAN that matches {@link #ENERGY_IBAN}. */
+    private FixedCost lateEnergy() {
+        FixedCost cost = energy();
+        clock.set(date("2026-06-20"));
+        return cost;
+    }
+
+    private int rowsInEveryTable() {
+        return jdbc.sql("select (select count(*) from fixed_cost_match) + (select count(*) from fixed_cost_paid) "
+                + "+ (select count(*) from fixed_cost_unpaid) + (select count(*) from fixed_cost_skipped) "
+                + "+ (select count(*) from fixed_cost_price_kept) + (select count(*) from transactions)").query(Integer.class).single();
+    }
+
+    @Test
+    void aBookedChargeOfAnotherPriceThatWasNeverMatchedMarksTheMonthPaidWithoutALink() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        long charge = paidEnergy(account, "2026-06-16", -13000, "REF-1");
+        int before = rowsInEveryTable();
+
+        FixedCostMonth month = fixedCosts.month(cost.id());
+
+        assertThat(month.status()).isEqualTo(Status.PAID);
+        assertThat(month.payment()).hasValueSatisfying(t -> assertThat(t.id()).isEqualTo(charge));
+        assertThat(month.overdue()).isFalse();
+        assertThat(month.byHand()).isFalse();
+        assertThat(month.isPaidByMatch()).isTrue();
+        assertThat(links()).isZero();
+        assertThat(fixedCosts.months(Scope.PRIVATE)).singleElement().satisfies(m -> assertThat(m.status()).isEqualTo(Status.PAID));
+        assertThat(fixedCosts.summary(Scope.PRIVATE).hasStillToCome()).isFalse();
+        assertThat(fixedCosts.summary(Scope.PRIVATE).stillToCome()).isEmpty();
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-20"), date("2026-06-30"))).isEmpty();
+        assertThat(fixedCosts.committed()).isEmpty();
+        assertThat(rowsInEveryTable()).as("reading writes nothing").isEqualTo(before);
+    }
+
+    @Test
+    void theChargeLeavesTheStillToComeTotalLowerByTheFixedCostsAmount() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        assertThat(fixedCosts.summary(Scope.PRIVATE).stillToCome()).hasSize(1);
+        assertThat(fixedCosts.summary(Scope.PRIVATE).stillToComeTotal()).isEqualTo(eur("100.00"));
+
+        paidEnergy(account, "2026-06-16", -13000, "REF-1");
+
+        assertThat(fixedCosts.summary(Scope.PRIVATE).stillToComeTotal()).isEqualTo(eur("0.00"));
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+    }
+
+    @Test
+    void thePriceChangeFlagStillAsksAndKeepingItLeavesTheMonthPaidByThatCharge() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        long charge = paidEnergy(account, "2026-06-16", -13000, "REF-1");
+
+        assertThat(fixedCosts.flags()).singleElement().satisfies(flag -> assertThat(flag.isPriceChange()).isTrue());
+
+        fixedCosts.keepAmount(cost.id(), charge);
+
+        assertThat(fixedCosts.flags()).isEmpty();
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+        assertThat(fixedCosts.month(cost.id()).payment()).hasValueSatisfying(t -> assertThat(t.id()).isEqualTo(charge));
+        assertThat(links()).isZero();
+    }
+
+    @Test
+    void takingOverThePriceLinksTheArrivedChargeAndTheMonthIsPaidByAMatchOfTheSameTransaction() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        long charge = paidEnergy(account, "2026-06-16", -13000, "REF-1");
+
+        fixedCosts.takeOverAmount(cost.id(), charge);
+
+        assertThat(fixedCosts.flags()).isEmpty();
+        assertThat(links()).isEqualTo(1);
+        assertThat(fixedCosts.matchOf(charge)).isPresent();
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+        assertThat(fixedCosts.month(cost.id()).payment()).hasValueSatisfying(t -> assertThat(t.id()).isEqualTo(charge));
+    }
+
+    @ParameterizedTest(name = "booked {0}: {1}")
+    @CsvSource({"2026-06-07,false", "2026-06-08,true", "2026-06-22,true", "2026-06-23,false"})
+    void anArrivedChargeCountsOnlyWithinSevenDaysOfTheExpectedDateBothEndsIncluded(String booked, boolean paid) {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, booked, -13000, "REF-1");
+        clock.set(date("2026-06-23"));
+
+        assertThat(status(cost)).isEqualTo(paid ? Status.PAID : Status.STILL_TO_COME);
+    }
+
+    @Test
+    void nextMonthsOccurrenceIsPaidByAChargeOnlyOnceItsWindowHasBegun() {
+        Account account = everyday();
+        clock.set(date("2026-06-28"));
+        fixedCosts.create("Example Energy", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-02"), "Example Energy", ENERGY_IBAN,
+                null);
+        paidEnergy(account, "2026-06-27", -13000, "REF-1");
+
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-28"), date("2026-07-31")))
+                .as("window of 2 July began on 25 June: its charge has arrived").extracting(m -> m.expected().orElseThrow())
+                .doesNotContain(date("2026-07-02"));
+
+        clock.set(date("2026-06-24"));
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-24"), date("2026-07-31")))
+                .as("on 24 June the window has not begun").extracting(m -> m.expected().orElseThrow()).contains(date("2026-07-02"));
+    }
+
+    @Test
+    void aChargeAlreadyLinkedToAnotherFixedCostWithTheSameIbanDoesNotMarkThisOne() {
+        Account account = everyday();
+        FixedCost first = lateEnergy();
+        FixedCost second = fixedCosts.create("Example Energy second", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"),
+                "Example Energy", ENERGY_IBAN, null);
+        paidEnergy(account, "2026-06-16", -10000, "REF-1");
+
+        fixedCosts.matchPayments();
+
+        assertThat(links()).isEqualTo(1);
+        assertThat(List.of(status(first), status(second))).containsExactlyInAnyOrder(Status.PAID, Status.STILL_TO_COME);
+    }
+
+    @Test
+    void aPendingAnIncomingAnotherAccountAndTheBookkeepingAccountLeaveTheMonthStillToCome() {
+        Account account = everyday();
+        Account other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        Account bookkeeping = accounts.addManual("Bookkeeping", Scope.PRIVATE, Kind.CURRENT, "NL94XMPL0000000003");
+        jdbc.sql("update account set source = 'bookkeeping' where id = ?").param(bookkeeping.id()).update();
+        clock.set(date("2026-06-12"));
+        FixedCost cost = fixedCosts.create("Example Energy", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"),
+                "Example Energy", ENERGY_IBAN, account.id());
+        clock.set(date("2026-06-20"));
+
+        pay(account, "2026-06-16", -13000, TransactionStatus.PENDING, "Example Energy", ENERGY_IBAN, "REF-PENDING");
+        assertThat(status(cost)).as("pending").isEqualTo(Status.STILL_TO_COME);
+        pay(account, "2026-06-16", 13000, TransactionStatus.BOOKED, "Example Energy", ENERGY_IBAN, "REF-IN");
+        assertThat(status(cost)).as("incoming").isEqualTo(Status.STILL_TO_COME);
+        paidEnergy(other, "2026-06-16", -13000, "REF-OTHER");
+        assertThat(status(cost)).as("another account than its own").isEqualTo(Status.STILL_TO_COME);
+        paidEnergy(bookkeeping, "2026-06-16", -13000, "REF-BOOKKEEPING");
+        assertThat(status(cost)).as("bookkeeping account").isEqualTo(Status.STILL_TO_COME);
+    }
+
+    @Test
+    void aTickAndASkipWinOverAnArrivedCharge() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        paidEnergy(account, "2026-06-16", -13000, "REF-1");
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+
+        fixedCosts.tick(cost.id());
+        assertThat(fixedCosts.month(cost.id()).byHand()).as("a tick wins").isTrue();
+
+        jdbc.sql("delete from fixed_cost_paid").update();
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-06', '2026-06-20T08:00:00Z')")
+                .param(cost.id()).update();
+        assertThat(status(cost)).as("a skip wins").isEqualTo(Status.SKIPPED);
+    }
+
+    @Test
+    void anUntickOfAMonthPaidByAnArrivedChargeKeepsItStillToComeAndOverdueEvenAfterMatchingRunsAgain() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        paidEnergy(account, "2026-06-16", -13000, "REF-1");
+        assertThat(status(cost)).isEqualTo(Status.PAID);
+
+        fixedCosts.untick(cost.id());
+
+        assertThat(fixedCosts.month(cost.id()).status()).isEqualTo(Status.STILL_TO_COME);
+        assertThat(fixedCosts.month(cost.id()).overdue()).isTrue();
+        fixedCosts.matchPayments();
+        assertThat(status(cost)).isEqualTo(Status.STILL_TO_COME);
+        assertThat(links()).isZero();
+    }
+
+    @Test
+    void aSkipOfAMonthPaidByAnArrivedChargeIsRefused() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        paidEnergy(account, "2026-06-16", -13000, "REF-1");
+
+        refuse(Reason.NOT_FLAGGED, () -> fixedCosts.skip(cost.id(), java.time.YearMonth.of(2026, 6)));
+    }
+
+    @Test
+    void aFixedCostWithoutACounterpartyStaysByHandAndOverdue() {
+        Account account = everyday();
+        clock.set(date("2026-06-20"));
+        FixedCost cost = fixedCosts.create("Energy by hand", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"), null, null, null);
+        paidEnergy(account, "2026-06-16", -13000, "REF-1");
+
+        assertThat(status(cost)).isEqualTo(Status.STILL_TO_COME);
+        assertThat(fixedCosts.month(cost.id()).overdue()).isTrue();
+    }
+
+    @Test
+    void theNewestOfSeveralArrivedChargesIsTheOneShown() {
+        Account account = everyday();
+        FixedCost cost = lateEnergy();
+        paidEnergy(account, "2026-06-14", -13000, "REF-OLD");
+        long newest = paidEnergy(account, "2026-06-17", -14000, "REF-NEW");
+
+        assertThat(fixedCosts.month(cost.id()).payment()).hasValueSatisfying(t -> assertThat(t.id()).isEqualTo(newest));
+    }
+
     // ----- tolerance edges and price change
 
     private FixedCost gym() {
@@ -1283,7 +1494,8 @@ class FixedCostServiceTest {
 
         fixedCosts.matchPayments();
 
-        assertThat(status(cost)).isEqualTo(Status.STILL_TO_COME);
+        assertThat(links()).isZero();
+        assertThat(status(cost)).as("paid by the arrived charge, not linked (issue #384)").isEqualTo(Status.PAID);
         assertThat(fixedCosts.flags()).singleElement().satisfies(flag -> {
             assertThat(flag.isPriceChange()).isTrue();
             assertThat(flag.charged()).contains(eur(shown));

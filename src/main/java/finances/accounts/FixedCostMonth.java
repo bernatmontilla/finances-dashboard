@@ -11,8 +11,9 @@ import java.util.Optional;
  * is still to come although its expected date has passed: no tick and no matching payment says it was paid, so the owner is asked to
  * tick it.
  *
- * <p>A month is paid by hand ({@code byHand}: the owner ticked it, and a tick wins over everything) or by a match ({@code payment}:
- * the booked transaction that paid it, empty otherwise); a month the owner unticked after a match is still to come.
+ * <p>A month is paid by hand ({@code byHand}: the owner ticked it, and a tick wins over everything) or by a booked transaction
+ * ({@code payment}, empty otherwise): the one linked to it by matching, or, when none is linked, the charge of the counterparty that has
+ * arrived in its window (issue #384; it may be at another price than the stored one). A month the owner unticked is still to come.
  */
 public record FixedCostMonth(FixedCost cost, Status status, Optional<LocalDate> expected, Optional<LocalDate> nextDue,
         boolean overdue, Optional<Transaction> payment, boolean byHand) {
@@ -35,7 +36,7 @@ public record FixedCostMonth(FixedCost cost, Status status, Optional<LocalDate> 
         return status == Status.STILL_TO_COME;
     }
 
-    /** Paid because a matching booked transaction was found, and not ticked by the owner. */
+    /** Paid by a booked transaction, matched or arrived (issue #384), and not ticked by the owner. */
     public boolean isPaidByMatch() {
         return status == Status.PAID && payment.isPresent();
     }

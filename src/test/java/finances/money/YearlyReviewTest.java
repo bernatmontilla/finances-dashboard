@@ -109,6 +109,39 @@ class YearlyReviewTest {
     }
 
     @Test
+    void eachCategoryHasOneEntryPerListedMonthEmptyBeforeTheHistoryAndZeroWithoutSpending() {
+        // History starts in November: only November and December count. Groceries spent in both, Gym in December only, nothing uncategorised.
+        CategoryFacts groceries = category(1, "Groceries", 2026, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100_00, 300_00);
+        CategoryFacts gym = category(3, "Gym", 2026, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25_00);
+        CategoryFacts nothing = new CategoryFacts(null, "No category", false, Map.of(ym(2026, 12), 7_00L));
+        Result result = YearlyReview.review(new Facts(2026, ym(2026, 12), Optional.of(ym(2026, 11)), List.of(groceries, gym), nothing,
+                income(2026), List.of(), Map.of(), List.of(current()), ZONE));
+
+        for (YearlyReview.Line line : result.categories()) {
+            assertThat(line.monthsCents()).hasSize(result.months().size());
+            assertThat(line.monthsCents().subList(0, 10)).as(line.name()).allSatisfy(month -> assertThat(month).isEmpty());
+        }
+        YearlyReview.Line grocery = result.categories().get(0);
+        assertThat(grocery.monthsCents().subList(10, 12)).containsExactly(OptionalLong.of(100_00), OptionalLong.of(300_00));
+        YearlyReview.Line gymLine = result.categories().get(1);
+        assertThat(gymLine.monthsCents().subList(10, 12)).as("a counted month without spending is 0, not empty")
+                .containsExactly(OptionalLong.of(0), OptionalLong.of(25_00));
+        assertThat(result.noCategory().monthsCents().get(11)).hasValue(7_00);
+        for (YearlyReview.Line line : java.util.stream.Stream.concat(result.categories().stream(), java.util.stream.Stream.of(result.noCategory())).toList()) {
+            assertThat(line.monthsCents().stream().mapToLong(month -> month.orElse(0)).sum()).as(line.name()).isEqualTo(line.spentCents());
+        }
+    }
+
+    @Test
+    void aYearThatIsNotOverListsOnlyTheMonthsThatAreOver() {
+        Result result = YearlyReview.review(facts(2026, ym(2026, 3), Optional.of(ym(2026, 1)),
+                List.of(category(1, "Groceries", 2026, 10_00, 20_00, 30_00)), income(2026)));
+
+        assertThat(result.categories().get(0).monthsCents()).hasSize(3).containsExactly(OptionalLong.of(10_00), OptionalLong.of(20_00),
+                OptionalLong.of(30_00));
+    }
+
+    @Test
     void negativeSavingsTruncateTowardZero() {
         // income 300.00, spending 400.01: savings -100.01, -33.336...% is shown as -33 (cut off, not rounded to -34).
         Result result = YearlyReview.review(facts(2026, ym(2026, 1), Optional.of(ym(2026, 1)),

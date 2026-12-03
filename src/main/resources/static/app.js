@@ -92,7 +92,6 @@
       if (!svg) {
         return;
       }
-      item.appendChild(readout);
       readout.textContent = svg.getAttribute("data-label");
       readout.hidden = false;
     }
@@ -113,5 +112,5 @@
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("figure.line-chart"), lineChart);
-  Array.prototype.forEach.call(document.querySelectorAll("#months ul.year-months"), bars);
+  Array.prototype.forEach.call(document.querySelectorAll("#months ol.month-chart"), bars);
 })();

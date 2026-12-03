@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.categories.CategoryColour;
 import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.YearlyReview;
@@ -8,8 +9,10 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * What the yearly review page shows (issue #121): the figures come from {@code YearlyReviewService} and {@code YearlyReview}; this class only
@@ -34,7 +37,7 @@ final class YearlyReviewViews {
     }
 
     /** One month of the table. The bars are whole numbers from 0 to 100; a month before the history has none and no link. */
-    record MonthView(String month, boolean counted, String income, String spent, int incomeBar, int spentBar, String href) {
+    record MonthView(String month, String shortKey, boolean counted, String income, String spent, int incomeBar, int spentBar, String href) {
 
         public boolean hasIncomeBar() {
             return incomeBar > 0;
@@ -48,9 +51,16 @@ final class YearlyReviewViews {
     record FurthestView(String month, String amount, String href) {
     }
 
-    /** One category: {@code previous}, {@code difference} are null without a comparison; {@code previousHref} is null then too. */
+    /** One small column of a category's months: {@code x} is its place on the 12-slot axis, {@code height} is 1 to 100 and {@code y} the top. */
+    record MonthBarView(int x, int y, int height) {
+    }
+
+    /**
+     * One category: {@code previous}, {@code difference} are null without a comparison; {@code previousHref} is null then too.
+     * {@code colourClass} is the category's colour class, null for "no category" (drawn grey); {@code monthBars} are the months above zero.
+     */
     record LineView(String name, boolean archived, String spent, String previous, String difference, String differenceCode, String href,
-            String previousHref) {
+            String previousHref, String colourClass, List<MonthBarView> monthBars) {
 
         public boolean hasPrevious() {
             return previous != null;
@@ -134,7 +144,7 @@ final class YearlyReviewViews {
                 Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
                 new MonthlyReviewViews.SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
                         Money.eur(result.savingsCents()).format(),
-                        result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null),
+                        result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null, result.savingsCents() < 0),
                 result.averageSpentCents().isPresent() ? Money.eur(result.averageSpentCents().getAsLong()).format() : null,
                 furthest(result.above()), furthest(result.below()), before, result.beforeFrom().map(YearMonth::toString).orElse(null),
                 result.compared(), result.beforeGaps().stream().map(gap -> new MonthlyReviewViews.GapView("yearlyReview.beforeGap.startsLate", gap.accountName(),
@@ -147,7 +157,7 @@ final class YearlyReviewViews {
     }
 
     private static MonthView month(YearlyReview.MonthRow row, long max) {
-        return new MonthView(row.month().toString(), row.counted(), Money.eur(row.incomeCents()).format(), Money.eur(row.spentCents()).format(),
+        return new MonthView(row.month().toString(), "yearlyReview.month.short." + row.month().getMonthValue(), row.counted(), Money.eur(row.incomeCents()).format(), Money.eur(row.spentCents()).format(),
                 bar(row.incomeCents(), max), bar(row.spentCents(), max), row.counted() ? "/monthly-review?month=" + row.month() : null);
     }
 
@@ -177,7 +187,30 @@ final class YearlyReviewViews {
                 line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null,
                 difference > 0 ? "above" : difference < 0 ? "below" : "even", href(from, to, category),
                 line.previousCents().isPresent() ? href(YearMonth.of(result.year() - 1, Month.JANUARY),
-                        YearMonth.of(result.year() - 1, to.getMonth()), category) : null);
+                        YearMonth.of(result.year() - 1, to.getMonth()), category) : null,
+                line.categoryId() == null ? null : CategoryColour.cssClass(line.categoryId()), monthBars(line.monthsCents()));
+    }
+
+    /** The slots of the month axis: twelve, so every row of the table lines up (January first). */
+    static final int SLOT = 4;
+
+    /**
+     * The small columns of one category: a month that is not counted, or has nothing spent (or a refund above the spending), draws nothing;
+     * the tallest month of the row is 100 high, every other month in proportion (a row has its own scale: the year figure beside it gives the size).
+     */
+    static List<MonthBarView> monthBars(List<OptionalLong> months) {
+        long max = 0;
+        for (OptionalLong month : months) {
+            max = Math.max(max, month.orElse(0));
+        }
+        List<MonthBarView> bars = new ArrayList<>();
+        for (int i = 0; i < months.size(); i++) {
+            int height = bar(months.get(i).orElse(0), max);
+            if (height > 0) {
+                bars.add(new MonthBarView(i * SLOT, 100 - height, height));
+            }
+        }
+        return List.copyOf(bars);
     }
 
     /** The transactions page with the review's filters: the private scope, the first day of {@code from} to the last day of {@code to}, one category. */

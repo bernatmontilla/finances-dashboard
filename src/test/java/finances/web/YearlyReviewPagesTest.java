@@ -11,6 +11,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
+import finances.categories.CategoryColour;
 import finances.categories.CategoryService;
 import finances.money.Money;
 import java.io.IOException;
@@ -249,6 +250,59 @@ class YearlyReviewPagesTest {
     }
 
     @Test
+    void theYearOpensWithItsThreeFiguresThenTheMonthsAsColumnsInsteadOfBarsPerRow() throws Exception {
+        notInJanuary();
+        yearSoFar();
+        YearMonth last = thisMonth().minusMonths(1);
+
+        String page = get("/yearly-review").body();
+
+        assertThat(page).contains("<section id=\"summary\"").contains("Spending €600.00").contains("Savings rate");
+        assertThat(page.indexOf("id=\"summary\"")).isLessThan(page.indexOf("id=\"months\""));
+        assertThat(page).contains("<ol class=\"month-chart\">");
+        String chart = page.substring(page.indexOf("<ol class=\"month-chart\">"), page.indexOf("</ol>", page.indexOf("<ol class=\"month-chart\">")));
+        assertThat(chart.split("<li>", -1)).as("one item per listed month").hasSize(last.getMonthValue() + 1);
+        assertThat(chart).contains("<svg class=\"bars\" data-label=\"" + thisYear() + "-01: in €").contains("href=\"/monthly-review?month=" + last + "\"")
+                .contains("class=\"bar-spent\"").contains(">Jan<");
+        assertThat(page).as("the figures per month and the total are in a folded table").contains("<table class=\"chart-details month-figures\">")
+                .contains("id=\"months-total\"").contains("Total of the year");
+        assertThat(page).as("the legend says which column is which").contains("Left column: income").contains("Right column: spending");
+        assertThat(page).as("the intros are behind a ?").contains("<details class=\"help\">").contains("A payment counts for the month it was meant for.");
+    }
+
+    @Test
+    void aMonthBeforeTheHistoryHasNoColumnsAndNoLinkInTheChart() throws Exception {
+        notInJanuary();
+        Assumptions.assumeTrue(thisMonth().getMonthValue() > 2, "needs a month before the history");
+        book(thisMonth().minusMonths(1).atDay(3), -40000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        String page = get("/yearly-review").body();
+        String chart = page.substring(page.indexOf("<ol class=\"month-chart\">"), page.indexOf("</ol>", page.indexOf("<ol class=\"month-chart\">")));
+
+        assertThat(chart).contains("No data: before your history starts").doesNotContain("month=" + thisYear() + "-01\"");
+        assertThat(chart.split("<svg", -1)).as("one column pair, for the one counted month").hasSize(2);
+    }
+
+    @Test
+    void theCategoriesAreATableWithASmallColumnPerMonthInTheCategoryColourAndGreyWithoutOne() throws Exception {
+        notInJanuary();
+        yearSoFar();
+        book(thisMonth().minusMonths(1).atDay(4), -500, "Example Telecom", null, null);
+
+        String page = get("/yearly-review").body();
+        String groceries = page.substring(page.indexOf("<tr role=\"row\" class=\"" + CategoryColour.cssClass(category("Groceries")) + "\">"));
+        groceries = groceries.substring(0, groceries.indexOf("</tr>"));
+        String none = page.substring(page.indexOf("<tr role=\"row\" id=\"categories-no-category\""));
+        none = none.substring(0, none.indexOf("</tr>"));
+
+        assertThat(page).contains("<table class=\"review-table\" role=\"table\"").contains("id=\"categories-total\"").contains("Total spending");
+        assertThat(groceries).contains("Spent €600.00").contains("<svg class=\"month-bars\"").contains("aria-hidden=\"true\"");
+        assertThat(groceries.split("<rect", -1)).as("January and the last full month have spending").hasSize(3);
+        assertThat(groceries).as("the tallest month is 100 high").containsPattern("y=\"0\" height=\"100\"").containsPattern("height=\"50\"");
+        assertThat(none).contains("class=\"no-category\"").doesNotContain("cat-").contains("Spent €5.00").contains("<rect");
+    }
+
+    @Test
     void anUnreadableYearShowsItsErrorWithStatus400AndNoFigures() throws Exception {
         for (String bad : new String[] {"abc", "26", "20266", "0000", "0001", "9999", "2026-05", "20x6"}) {
             HttpResponse<String> response = get("/yearly-review?year=" + bad);
@@ -286,6 +340,24 @@ class YearlyReviewPagesTest {
 
         assertThat(page).contains("id=\"incomplete\"").contains("The data of this period may be incomplete").contains("Everyday: its figures are stale")
                 .contains("not updated for 90 days").contains("incomplete");
+    }
+
+    @Test
+    void theCategoriesCarryTheIncompleteMarkWithABalanceGapAndNotWithout() throws Exception {
+        notInJanuary();
+        yearSoFar();
+        assertThat(categoriesSection(get("/yearly-review").body())).doesNotContain("class=\"pending\"");
+
+        jdbc.sql("delete from balance").update();
+        accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
+
+        assertThat(categoriesSection(get("/yearly-review").body()))
+                .contains("<span class=\"pending\">incomplete</span>");
+    }
+
+    private static String categoriesSection(String page) {
+        int from = page.indexOf("<section id=\"categories\"");
+        return page.substring(from, page.indexOf("</section>", from));
     }
 
     @Test

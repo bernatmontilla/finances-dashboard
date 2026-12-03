@@ -73,10 +73,10 @@
                 </span>
               </li>
             </ul>
-            <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
             <div th:replace="~{fragments :: help('overview.fixedCostsNote.name', 'overview.fixedCostsNote')}"></div>
             <p><a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsAll}"></a></p>
           </details>
+          <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
         </div>
         <div th:each="group : ${reservationGroups}" class="reservations-glance">
           <h3><a th:href="@{/reservations}" th:text="#{overview.reservations(#{${group.labelKey}})}"></a></h3>
@@ -110,10 +110,12 @@
               </svg>
             </li>
           </ul>
-          <div th:if="${budgetBasis != null}" th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div>
         </div>
-        <th:block th:if="${budgetAttention.empty}">
+        <th:block th:if="${hasBudgets and budgetAttention.empty}">
           <p th:text="#{overview.budgets.onTrack}"></p>
+        </th:block>
+        <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>
+        <th:block th:if="${budgetAttention.empty}">
           <p class="card-links"><a th:href="@{/budgets}" th:text="#{overview.budgets.all}"></a></p>
         </th:block>
       </section>
@@ -126,7 +128,8 @@
             <a th:href="@{/wealth}" class="amount wealth-amount" th:classappend="${wealth.total.negative} ? 'negative'" th:text="${wealth.total.amount}"></a>
           </p>
           <p th:if="${wealth.total.shown() and wealth.total.negative}" class="muted" th:text="#{wealth.negative}"></p>
-          <p th:unless="${wealth.total.shown()}" class="headline-hidden"><a th:href="@{/wealth}" th:text="#{${wealth.total.hiddenKey}}"></a></p>
+          <p th:unless="${wealth.total.shown()}" class="headline-hidden"><a th:href="@{/wealth}" th:text="#{${wealth.total.hiddenKey}}"></a>
+            <strong th:if="${wealth.hasUnknown()}" th:text="${wealth.unknownNames()}"></strong></p>
           <div th:if="${wealth.hasOldest()}" class="age-line muted">
             <span th:text="#{overview.wealth.age}"></span>
             <th:block th:replace="~{fragments :: ageBadge(${wealth.oldest}, 'balance.asOf', 'wealth.age.balances', null)}"></th:block>

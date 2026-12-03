@@ -35,7 +35,12 @@ final class FixedCostViews {
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags) {
+            List<FlagRow> flags, String category) {
+
+        /** The category the owner gave it (issue #194); null for none. */
+        public boolean hasCategory() {
+            return category != null;
+        }
 
         public boolean hasFlags() {
             return !flags.isEmpty();
@@ -184,13 +189,18 @@ final class FixedCostViews {
     }
 
     static Row row(FixedCostMonth month, LongFunction<String> accountName, List<FixedCostFlag> flags) {
+        return row(month, accountName, id -> null, flags);
+    }
+
+    static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags) {
         FixedCost cost = month.cost();
         return new Row(cost.id(), cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.firstDue().toString(),
                 cost.counterpartyName(), cost.accountId() == null ? null : accountName.apply(cost.accountId()),
                 month.status().name().toLowerCase(Locale.ROOT), month.expected().map(Object::toString).orElse(null),
                 month.nextDue().map(Object::toString).orElse(null), cost.endedOn() == null ? null : cost.endedOn().toString(), month.overdue(),
                 month.payment().map(t -> t.bookingDate().toString()).orElse(null), month.payment().map(FixedCostViews::paid).orElse(null),
-                flags.stream().map(FixedCostViews::flagRow).toList());
+                flags.stream().map(FixedCostViews::flagRow).toList(),
+                cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()));
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {
@@ -223,12 +233,14 @@ final class FixedCostViews {
         }).orElse(null);
     }
 
-    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName, Basis basis,
-            Map<Long, List<FixedCostFlag>> flags) {
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags) {
         List<Row> running = months.stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
-                && m.status() != FixedCostMonth.Status.ENDED).map(m -> row(m, accountName, flags.getOrDefault(m.cost().id(), List.of()))).toList();
-        List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED).map(m -> row(m, accountName)).toList();
-        List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED).map(m -> row(m, accountName)).toList();
+                && m.status() != FixedCostMonth.Status.ENDED).map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()))).toList();
+        List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED)
+                .map(m -> row(m, accountName, categoryName, List.of())).toList();
+        List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)
+                .map(m -> row(m, accountName, categoryName, List.of())).toList();
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(), running,
                 paused, ended, basis);
     }

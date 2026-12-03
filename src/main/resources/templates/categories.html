@@ -26,6 +26,7 @@
           </span>
           <span class="muted" th:text="#{categories.usage(${row.rules}, ${row.byHand}, ${row.byRule})}"></span>
           <span th:if="${row.hasSplits()}" class="muted" th:text="#{categories.usage.split(${row.bySplit})}"></span>
+          <span th:if="${row.hasFixedCosts()}" class="muted" th:text="#{categories.usage.fixedcosts(${row.fixedCosts})}"></span>
         </span>
         <details class="rename-details">
           <summary th:text="#{categories.rename}"></summary>

@@ -51,6 +51,16 @@
         </select>
         <span class="muted" th:text="#{fixedcost.accountHint}"></span>
       </p>
+      <p>
+        <label for="category" th:text="#{fixedcost.field.category}"></label>
+        <select id="category" name="category">
+          <option value="" th:selected="${category == ''}" th:text="#{fixedcost.noCategory}"></option>
+          <option th:each="option : ${categoryOptions}" th:value="${option.value}" th:selected="${option.value == category}"
+                  th:text="${option.archived} ? #{fixedcost.categoryOptionArchived(${option.name}, #{${option.scopeKey}})} : #{fixedcost.categoryOption(${option.name}, #{${option.scopeKey}})}"></option>
+        </select>
+        <span class="muted" th:text="#{fixedcost.categoryHint}"></span>
+        <span th:if="${categoryOffered}" class="muted" id="category-offered" th:text="#{fixedcost.categoryOffered}"></span>
+      </p>
       <p class="muted" th:text="#{fixedcost.tickHint}"></p>
       <p class="actions">
         <button type="submit" th:text="#{fixedcost.save}"></button>

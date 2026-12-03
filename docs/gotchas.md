@@ -194,6 +194,10 @@ mention the test here.
   `TransactionService.totals` (its outgoing ignores refunds); since #120 a new sum of spending per category goes through `SpendingService` (the one calculation, which also
   applies rule 1 below). Near, over and pace are `BudgetProgress` only, never decided in a view or
   a template. A category with a limit this month cannot be archived and one with any budget row cannot be deleted (`docs/decisions/119-budgets.md`).
+- Committed (#194): a fixed cost's `category_id` is written only by the owner's save in `FixedCostService.create/update` (never by matching or a sync); a budget's committed amount is
+  `FixedCostService.committed()` (private, categorised, `STILL_TO_COME` this month) and enters `BudgetProgress` as left, near and over but not as pace or percent. A new place that
+  deletes or moves a category must handle `fixed_cost.category_id` (merge moves it, delete is refused while it is used). `BudgetService` builds its own `FixedCostService`
+  (`docs/decisions/194-fixed-costs-committed.md`).
 - Rule 1 (#120, lead): an incoming private transaction counts exactly once. Counted for an income source (`IncomeAttribution`: hand link or payer) it is income and is left out of
   category spending whatever its category or split; otherwise with a split or a category it is a refund that lowers that category and is not income; with neither it is other
   income. `IncomeService.month` and `SpendingService` both follow it (`IncomeService.countedForASource` / `countedAsIncome` use the same `where` and the same `IncomeAttribution`

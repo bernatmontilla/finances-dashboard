@@ -34,6 +34,20 @@
                 <span th:if="${row.hasState()}" class="pending budget-state" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')" th:text="#{${row.stateKey}}"></span>
                 <span th:if="${row.hasPace()}" class="muted" th:text="#{${row.paceKey}}"></span>
               </span>
+              <p th:if="${row.hasCommitted()}" class="muted budget-committed" th:text="#{budgets.committed(${row.committed})}"></p>
+              <details th:if="${row.hasCommitted()}" class="budget-committed-list">
+                <summary th:text="#{budgets.committed.summary}"></summary>
+                <ul class="list rows">
+                  <li th:each="cost : ${row.committedCosts}">
+                    <span class="row-name" th:text="${cost.name}"></span>
+                    <span class="row-amount"><span class="amount" th:text="${cost.amount}"></span></span>
+                    <span class="row-detail">
+                      <span class="nowrap" th:if="${cost.expected != null}" th:text="#{fixedcosts.expected(${cost.expected})}"></span>
+                      <span class="pending" th:if="${cost.overdue}" th:text="#{fixedcosts.overdue}"></span>
+                    </span>
+                  </li>
+                </ul>
+              </details>
               <div class="budget-forms" th:if="${view.isCurrent}">
                 <form method="post" th:action="@{/budgets/{id}/limit(id=${row.id})}" class="inline expected-form">
                   <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>

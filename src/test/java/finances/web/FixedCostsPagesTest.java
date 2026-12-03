@@ -96,7 +96,7 @@ class FixedCostsPagesTest {
 
     @BeforeEach
     void emptyDatabase() {
-        for (String table : new String[] {"fixed_cost_paid", "fixed_cost", "reservation", "after_tax_reserved", "after_tax_value",
+        for (String table : new String[] {"fixed_cost_paid", "fixed_cost_match", "transaction_category", "fixed_cost", "reservation", "after_tax_reserved", "after_tax_value",
                 "after_tax_fetch", "sync_run", "bank_account", "bank_consent", "fixed_cost_proposal", "fixed_cost_rejection", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -734,5 +734,78 @@ class FixedCostsPagesTest {
         proposals.detect();
 
         assertThat(get("/").body()).contains("Fixed costs: 3 need a look");
+    }
+
+    // ----- issue #194: the category of a fixed cost
+
+    private long category(String name) {
+        return jdbc.sql("select id from category where name = ?").param(name).query(Long.class).single();
+    }
+
+    /** A private fixed cost charged today whose newest matched payment was categorised by hand as {@code paymentCategory}. */
+    private long telecomWithAMatchedPayment(Long ownCategory, String paymentCategory) {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long id = fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse("25.00"), finances.money.Rhythm.MONTHLY, today(),
+                "Example Telecom", "NL53SHOP0000000103", null, ownCategory).id();
+        transactions.deliver(everyday, Source.CSV, List.of(new DeliveredTransaction(today(), null, -2500, "EUR", "Example Telecom",
+                "NL53SHOP0000000103", "Fictional payment", TransactionStatus.BOOKED, "TEL-1", "raw TEL-1")));
+        long payment = jdbc.sql("select id from transactions where reference = 'TEL-1'").query(Long.class).single();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-01-01T10:00:00Z')")
+                .params(payment, category(paymentCategory)).update();
+        fixedCosts.matchPayments();
+        assertThat(fixedCosts.month(id).payment()).isPresent();
+        return id;
+    }
+
+    @Test
+    void theFormHasACategoryChoiceWithNoCategoryAlwaysAnOption() throws Exception {
+        String page = get("/fixed-costs/new").body();
+
+        assertThat(page).contains("id=\"category\"").contains("name=\"category\"").contains(">No category</option>").contains(">Groceries (")
+                .doesNotContain("Offered from its latest payment");
+    }
+
+    @Test
+    void savingWithACategoryStoresItAndTheListShowsItsName() throws Exception {
+        Map<String, String> typed = form("Example Telecom", "private", "25.00", "monthly", today().toString());
+        typed.put("category", Long.toString(category("Groceries")));
+
+        assertThat(post("/fixed-costs", typed).statusCode()).isEqualTo(302);
+
+        assertThat(fixedCosts.get(idOf("Example Telecom")).categoryId()).isEqualTo(category("Groceries"));
+        assertThat(get("/fixed-costs").body()).contains("Category: Groceries");
+    }
+
+    @Test
+    void theEditFormOfAFixedCostWithoutACategoryOffersTheCategoryOfItsLatestPaymentAndStoresNothing() throws Exception {
+        long id = telecomWithAMatchedPayment(null, "Shopping");
+
+        String page = get("/fixed-costs/" + id + "/edit").body();
+
+        assertThat(page).contains("<option value=\"" + category("Shopping") + "\" selected=\"selected\"")
+                .contains("Offered from its latest payment");
+        assertThat(fixedCosts.get(id).categoryId()).as("nothing is stored until the owner saves").isNull();
+    }
+
+    @Test
+    void aFixedCostThatAlreadyHasACategoryKeepsItAndOffersNothing() throws Exception {
+        long id = telecomWithAMatchedPayment(category("Groceries"), "Shopping");
+
+        String page = get("/fixed-costs/" + id + "/edit").body();
+
+        assertThat(page).contains("<option value=\"" + category("Groceries") + "\" selected=\"selected\"")
+                .doesNotContain("<option value=\"" + category("Shopping") + "\" selected=\"selected\"").doesNotContain("Offered from its latest payment");
+    }
+
+    @Test
+    void aRefusedCategoryShowsTheFormAgainWithWhatWasTypedAndStatus400() throws Exception {
+        Map<String, String> typed = form("Example Telecom", "private", "25.00", "monthly", today().toString());
+        typed.put("category", Long.toString(category("Business costs")));
+
+        HttpResponse<String> response = post("/fixed-costs", typed);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("This category is of the other scope.").contains("value=\"Example Telecom\"").contains("value=\"25.00\"");
+        assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isZero();
     }
 }

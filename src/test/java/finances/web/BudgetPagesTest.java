@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
@@ -11,6 +12,7 @@ import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import finances.money.Rhythm;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -88,12 +90,16 @@ class BudgetPagesTest {
     @Autowired
     CategoryService categories;
 
+    @Autowired
+    FixedCostService fixedCosts;
+
     private long account;
     private int references;
 
     @BeforeEach
     void emptyDatabase() {
-        for (String table : new String[] {"budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+        for (String table : new String[] {"fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept",
+                "fixed_cost", "budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
                 "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -337,5 +343,61 @@ class BudgetPagesTest {
         assertThat(archive.statusCode()).isEqualTo(200);
         assertThat(archive.body()).contains("has a budget limit this month");
         assertThat(post("/categories/" + pets + "/delete", Map.of()).body()).contains("it cannot be deleted");
+    }
+
+    // ----- issue #194: fixed costs still to come are committed in the budget's left
+
+    /** A fixed cost of 25.00 whose charge day was the first of this month (so it counts on any day), in a category. */
+    private void committedCost(String name, String amount, String categoryName) {
+        fixedCosts.create(name, Scope.PRIVATE, Money.parse(amount), Rhythm.MONTHLY, thisMonth().atDay(1), null, null, null, category(categoryName));
+    }
+
+    @Test
+    void theCurrentMonthShowsWhatIsCommittedTheReducedLeftAndTheFoldedFixedCosts() throws Exception {
+        spend(10000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("€100.00 of €400.00").contains("€25.00 committed to fixed costs").contains("€275.00 left");
+        assertThat(page).as("the fixed costs are folded in a details element").contains("<details class=\"budget-committed-list\">")
+                .contains("Fixed costs counted").contains("Example Telecom");
+        assertThat(page).doesNotContain("€300.00 left");
+    }
+
+    @Test
+    void aBudgetWithNothingCommittedLooksAsBefore() throws Exception {
+        spend(10000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        committedCost("Example Gym", "12.00", "Shopping");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("€300.00 left").doesNotContain("committed to fixed costs").doesNotContain("budget-committed-list");
+    }
+
+    @Test
+    void aPastMonthShowsNoCommittedLine() throws Exception {
+        long groceries = category("Groceries");
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, 40000, 'EUR', 'x')")
+                .params(groceries, thisMonth().minusMonths(1).toString()).update();
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        String past = get("/budgets?month=" + thisMonth().minusMonths(1)).body();
+
+        assertThat(past).contains("Groceries").doesNotContain("committed to fixed costs");
+        assertThat(get("/budgets").body()).contains("€25.00 committed to fixed costs");
+    }
+
+    @Test
+    void whatIsCommittedCanPushABudgetOverItsLimitAndTheAmountSaysByHowMuch() throws Exception {
+        spend(10000, "Groceries");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "120.00"));
+        committedCost("Example Telecom", "25.00", "Groceries");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("€5.00 over").contains("Over the limit").doesNotContain("left</span>");
     }
 }

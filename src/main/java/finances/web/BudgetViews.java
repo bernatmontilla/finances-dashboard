@@ -29,7 +29,13 @@ final class BudgetViews {
      * {@code amount} say what is left or by how much it is over; {@code stateKey} and {@code paceKey} are words, never only a colour.
      */
     record RowView(long id, String name, boolean archived, String spent, String limit, String limitPlain, int percent, String amountKey,
-            String amount, String stateKey, String paceKey, boolean over, boolean near) {
+            String amount, String stateKey, String paceKey, boolean over, boolean near, String committed,
+            List<CommittedView> committedCosts) {
+
+        /** Fixed costs still to come this month are counted against it (issue #194). */
+        public boolean hasCommitted() {
+            return !committedCosts.isEmpty();
+        }
 
         public boolean hasState() {
             return stateKey != null;
@@ -43,6 +49,10 @@ final class BudgetViews {
         public int bar() {
             return Math.max(0, Math.min(100, percent));
         }
+    }
+
+    /** One fixed cost counted as committed: its name, its amount and the date it is expected (shown folded). */
+    record CommittedView(String name, String amount, String expected, boolean overdue) {
     }
 
     record Option(long id, String name) {
@@ -100,7 +110,9 @@ final class BudgetViews {
         return new RowView(category.id(), category.name(), category.archived(), Money.eur(progress.spentCents()).format(),
                 Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(),
                 left >= 0 ? "budgets.left" : "budgets.overBy", Money.eur(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
-                progress.near());
+                progress.near(), Money.eur(progress.committedCents()).format(),
+                row.committed().stream().map(cost -> new CommittedView(cost.cost().name(), cost.amount().format(),
+                        cost.expected().map(Object::toString).orElse(null), cost.overdue())).toList());
     }
 
     private static Option option(Category category) {

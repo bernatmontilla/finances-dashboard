@@ -120,7 +120,8 @@ public class DataExport {
             "yearly", "status", "closed_at", "transaction_id", "follows_id", "created_at", "changed_at", "anchor_date", "anchor_amount",
             "anchor_cents");
     public static final List<String> FIXED_COST_COLUMNS = List.of("id", "name", "scope", "amount", "amount_cents", "currency", "rhythm",
-            "first_due", "counterparty", "counterparty_iban", "account_id", "account", "paused_at", "ended_on", "created_at", "changed_at");
+            "first_due", "counterparty", "counterparty_iban", "account_id", "account", "paused_at", "ended_on", "created_at", "changed_at", "category_id",
+            "category");
     public static final List<String> AFTER_TAX_VALUE_COLUMNS = List.of("id", "received_at", "as_of", "available", "available_cents",
             "gross_balance", "gross_balance_cents", "currency", "mismatch");
     public static final List<String> AFTER_TAX_RESERVED_COLUMNS = List.of("value_id", "position", "label", "amount", "amount_cents",
@@ -312,7 +313,8 @@ public class DataExport {
                 csv.row(List.of(Long.toString(f.id()), f.name(), f.scope().code(), f.amount().plain(), Long.toString(f.amount().cents()),
                         f.amount().currency(), f.rhythm().code(), f.firstDue().toString(), text(f.counterpartyName()),
                         text(f.counterpartyIban()), id(f.accountId()), f.accountId() == null ? "" : name(accountNames, f.accountId()),
-                        moment(f.pausedAt()), date(f.endedOn()), moment(f.createdAt()), moment(f.changedAt())));
+                        moment(f.pausedAt()), date(f.endedOn()), moment(f.createdAt()), moment(f.changedAt()), id(f.categoryId()),
+                        f.categoryId() == null ? "" : name(categoryNames, f.categoryId())));
             }
         });
         List<AfterTaxValue> values = afterTax.history().stream().sorted(Comparator.comparingLong(AfterTaxValue::id)).toList();

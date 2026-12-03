@@ -1,0 +1,148 @@
+package finances.sync;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The privacy rule of every notification (issue #318, docs/decisions/arch-notifications-ntfy.md), and the limits of a message. Every kind of
+ * notification is built from the facts below with the switch <em>include amounts and names</em> off and on. Off, a message holds no amount,
+ * counterparty, fixed-cost or account name, no person and no IBAN. On, it may hold amounts and those names, but never a person's name or an IBAN.
+ *
+ * <p>Each later row that adds a {@link NotificationKind} adds its fixture to {@link #FIXTURES}; the test fails for a kind that has none, so a
+ * kind cannot be sent without being checked. Fictional data only.
+ */
+class NotificationPrivacyTest {
+
+    /** What an event knows, all of it fictional: the things a message must keep out. */
+    static final String AMOUNT = "1,234.56";
+    static final String COUNTERPARTY = "Corner Grocery";
+    static final String OTHER_COUNTERPARTY = "Example Telecom";
+    static final String ACCOUNT_NAME = "Everyday current account";
+    static final String FIXED_COST_NAME = "Example Gym membership";
+    static final String PERSON = "Robin Example";
+    static final String OWNER = "Sam Voorbeeld";
+    static final String OTHER_PERSON = "Alex Sample";
+    static final String IBAN = "NL10SHOP0000000101";
+    static final String OWN_IBAN = "NL51XMPL0000000001";
+
+    /** One builder call per kind: the switch in, the message out. Add a line per kind. */
+    static final Map<NotificationKind, Function<Boolean, NotificationMessage>> FIXTURES = new EnumMap<>(NotificationKind.class);
+
+    static {
+        // TEST has no facts: nothing can leak, and the same message is built either way.
+        FIXTURES.put(NotificationKind.TEST, include -> NotificationMessages.test());
+    }
+
+    private static final List<String> MUST_NOT_HOLD_WHEN_OFF = List.of("1,234.56", "1234.56", "123456", COUNTERPARTY, OTHER_COUNTERPARTY,
+            ACCOUNT_NAME, FIXED_COST_NAME, PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
+    private static final List<String> MUST_NEVER_HOLD = List.of(PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
+    private static final Pattern IBAN_SHAPE = Pattern.compile("\\b[A-Z]{2}\\d{2}[A-Z0-9]{4}\\d{7,}[A-Z0-9]{0,16}\\b");
+
+    /** What in a message breaks the rule; empty when it keeps it. */
+    static List<String> leaks(NotificationMessage message, List<String> forbidden, boolean anyIban) {
+        List<String> found = new ArrayList<>();
+        String haystack = message.title() + "\n" + message.text();
+        for (String word : forbidden) {
+            if (haystack.contains(word)) {
+                found.add(word);
+            }
+        }
+        if (anyIban && IBAN_SHAPE.matcher(haystack).find()) {
+            found.add("something shaped like an IBAN");
+        }
+        return found;
+    }
+
+    @Test
+    void everyKindHasAFixtureSoNoKindCanBeSentUnchecked() {
+        for (NotificationKind kind : NotificationKind.values()) {
+            assertThat(FIXTURES).as("a privacy fixture for " + kind + " (add one to FIXTURES)").containsKey(kind);
+            assertThat(FIXTURES.get(kind).apply(false).kind()).as("the fixture builds its own kind").isEqualTo(kind);
+        }
+        assertThat(FIXTURES.keySet()).as("no fixture for a kind that is gone").containsExactlyInAnyOrder(NotificationKind.values());
+    }
+
+    @Test
+    void withTheSwitchOffNoMessageHoldsAnAmountACounterpartyAFixedCostOrAnAccountNameAPersonOrAnIban() {
+        FIXTURES.forEach((kind, build) -> {
+            NotificationMessage message = build.apply(false);
+
+            assertThat(leaks(message, MUST_NOT_HOLD_WHEN_OFF, true)).as(kind + " with the switch off").isEmpty();
+        });
+    }
+
+    @Test
+    void withTheSwitchOnNoMessageHoldsAPersonOrAnIban() {
+        FIXTURES.forEach((kind, build) -> {
+            NotificationMessage message = build.apply(true);
+
+            assertThat(leaks(message, MUST_NEVER_HOLD, true)).as(kind + " with the switch on").isEmpty();
+        });
+    }
+
+    @Test
+    void theCheckItselfCatchesWhatItIsMeantToCatch() {
+        NotificationMessage leaky = new NotificationMessage(NotificationKind.TEST, "Paid " + AMOUNT + " to " + COUNTERPARTY,
+                "From " + OWN_IBAN + " by " + PERSON + " and NL99XMPL0000000009", 3, "/x");
+
+        assertThat(leaks(leaky, MUST_NOT_HOLD_WHEN_OFF, true)).contains(AMOUNT, COUNTERPARTY, OWN_IBAN, PERSON, "something shaped like an IBAN");
+        assertThat(leaks(leaky, MUST_NEVER_HOLD, true)).contains(OWN_IBAN, PERSON);
+        assertThat(leaks(NotificationMessages.test(), MUST_NOT_HOLD_WHEN_OFF, true)).isEmpty();
+    }
+
+    @Test
+    void theTestMessageIsTheOneTheSpecSaysAndLeadsToTheNotificationsSection() {
+        NotificationMessage message = NotificationMessages.test();
+
+        assertThat(message.kind()).isEqualTo(NotificationKind.TEST);
+        assertThat(message.title()).isEqualTo("Test from the finances dashboard");
+        assertThat(message.text()).isEqualTo("Notifications reach this device.");
+        assertThat(message.priority()).isEqualTo(3);
+        assertThat(message.pagePath()).isEqualTo("/settings#notifications");
+    }
+
+    // ----- limits
+
+    @Test
+    void aTitleOverOneHundredCharactersAndATextOverOneThousandAreCutToTheLimit() {
+        NotificationMessage message = NotificationMessages.message(NotificationKind.TEST, "t".repeat(150), "x".repeat(1500), 3, "/x");
+
+        assertThat(message.title().codePointCount(0, message.title().length())).isEqualTo(100);
+        assertThat(message.title()).endsWith("…").startsWith("t".repeat(99));
+        assertThat(message.text().codePointCount(0, message.text().length())).isEqualTo(1000);
+        assertThat(message.text()).endsWith("…");
+    }
+
+    @Test
+    void aTitleAndATextAtTheLimitAreKeptAsTheyAreAndACutNeverSplitsACharacter() {
+        NotificationMessage exact = NotificationMessages.message(NotificationKind.TEST, "t".repeat(100), "x".repeat(1000), 3, "/x");
+        String emoji = "😀";
+        NotificationMessage wide = NotificationMessages.message(NotificationKind.TEST, emoji.repeat(150), emoji.repeat(1200), 3, "/x");
+
+        assertThat(exact.title()).isEqualTo("t".repeat(100));
+        assertThat(exact.text()).isEqualTo("x".repeat(1000));
+        assertThat(wide.title()).isEqualTo(emoji.repeat(99) + "…");
+        assertThat(wide.text()).isEqualTo(emoji.repeat(999) + "…");
+    }
+
+    @Test
+    void aMessageThatIsStillTooLongOrMalformedCannotBeBuiltAtAll() {
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t".repeat(101), "x", 3, "/x")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t", "x".repeat(1001), 3, "/x")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, " ", "x", 3, "/x")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t", "x", 0, "/x")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t", "x", 6, "/x")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t", "x", 3, "settings")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t", "x", 3, "/a b")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(NotificationKind.TEST, "t", "x", 3, "/a\r\nInjected: yes")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new NotificationMessage(null, "t", "x", 3, "/x")).isInstanceOf(IllegalArgumentException.class);
+    }
+}

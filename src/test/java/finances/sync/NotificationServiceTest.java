@@ -1,0 +1,452 @@
+package finances.sync;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import finances.LogCapture;
+import finances.data.DataFolder;
+import finances.outbound.NtfyClient;
+import finances.outbound.NtfyToken;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteDataSource;
+
+/**
+ * The notification channel (issue #318) on a real migrated SQLite file against a fake ntfy on this machine: what is sent, what is stored, what
+ * is kept when something goes wrong, once per event, the owner's switches and the private-host rule. {@link NotificationKind#TEST} is neither
+ * switchable nor once per event, so the machinery for later kinds is exercised through the service's two rules. Fictional data only.
+ */
+class NotificationServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-26T12:00:00Z");
+    private static final String TOKEN = "fictional-token-0123456789";
+    private static final Predicate<NotificationKind> EVERY_KIND = kind -> true;
+
+    @TempDir
+    Path folder;
+
+    DataFolder dataFolder;
+    JdbcClient jdbc;
+    DataSourceTransactionManager manager;
+    FakeNtfy ntfy;
+    BankHarness.MovableClock clock;
+
+    @BeforeEach
+    void open() throws IOException {
+        dataFolder = DataFolder.open(folder.toString());
+        SQLiteConfig config = new SQLiteConfig();
+        config.setBusyTimeout(5000);
+        SQLiteDataSource dataSource = new SQLiteDataSource(config);
+        dataSource.setUrl("jdbc:sqlite:" + dataFolder.databaseFile());
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+        jdbc = JdbcClient.create(dataSource);
+        manager = new DataSourceTransactionManager(dataSource);
+        ntfy = new FakeNtfy();
+        clock = new BankHarness.MovableClock(NOW);
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        ntfy.close();
+        dataFolder.close();
+    }
+
+    private NtfyClient client(String url, String clickBase, Duration timeout) {
+        return new NtfyClient(new NtfyToken(dataFolder), url, clickBase, timeout);
+    }
+
+    private NotificationService service() {
+        return new NotificationService(jdbc, client(ntfy.url(), "", Duration.ofSeconds(5)), clock, manager);
+    }
+
+    /** A service whose every kind can be switched and is sent once per event, as a later kind will be. */
+    private NotificationService laterKind() {
+        return new NotificationService(jdbc, client(ntfy.url(), "", Duration.ofSeconds(5)), clock, manager, EVERY_KIND, EVERY_KIND);
+    }
+
+    private void writeToken(String content) throws IOException {
+        Path secrets = folder.resolve("secrets");
+        Files.createDirectories(secrets);
+        Files.writeString(secrets.resolve("ntfy-token"), content);
+    }
+
+    private long count(String table) {
+        return jdbc.sql("select count(*) from " + table).query(Long.class).single();
+    }
+
+    private static NotificationMessage message() {
+        return NotificationMessages.test();
+    }
+
+    // ----- no channel
+
+    @Test
+    void withoutAChannelNothingIsSentAndNothingIsStored() {
+        NotificationService none = new NotificationService(jdbc, client("", "", Duration.ofSeconds(5)), clock, manager);
+
+        assertThat(none.configured()).isFalse();
+        assertThat(none.send(NotificationKind.TEST, "any", message())).isEqualTo(NotificationService.Outcome.NOT_CONFIGURED);
+        assertThat(none.sendTest()).isEqualTo(NotificationService.TestResult.NOT_CONFIGURED);
+        assertThat(ntfy.requests()).isEmpty();
+        assertThat(count("notification_sent")).isZero();
+        assertThat(count("notification_attempts")).isZero();
+    }
+
+    // ----- the test message
+
+    @Test
+    void theTestSendsExactlyOneMessageWithTheTitleThePriorityTheTextAndTheLink() {
+        NotificationService withLink = new NotificationService(jdbc, client(ntfy.url(), ntfy.base() + "/", Duration.ofSeconds(5)), clock, manager);
+
+        assertThat(withLink.sendTest()).isEqualTo(NotificationService.TestResult.SENT);
+
+        assertThat(ntfy.requests()).hasSize(1);
+        FakeNtfy.Request request = ntfy.requests().getFirst();
+        assertThat(request.method()).isEqualTo("POST");
+        String title = request.header("Title");
+        assertThat(title).startsWith("=?UTF-8?B?").endsWith("?=");
+        assertThat(new String(Base64.getDecoder().decode(title.substring(10, title.length() - 2)), java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo("Test from the finances dashboard");
+        assertThat(request.header("Priority")).isEqualTo("3");
+        assertThat(request.body()).isEqualTo("Notifications reach this device.");
+        assertThat(request.header("Click")).isEqualTo(ntfy.base() + "/settings#notifications");
+    }
+
+    @Test
+    void theTestHasNoLinkWithoutAClickBaseAndNoAuthorizationWithoutAToken() {
+        assertThat(service().sendTest()).isEqualTo(NotificationService.TestResult.SENT);
+
+        assertThat(ntfy.requests().getFirst().header("Click")).isNull();
+        assertThat(ntfy.requests().getFirst().header("Authorization")).isNull();
+    }
+
+    @Test
+    void theTestSendsTheBearerTokenWhenTheTokenFileExists() throws Exception {
+        writeToken(TOKEN + "\n");
+
+        assertThat(service().sendTest()).isEqualTo(NotificationService.TestResult.SENT);
+
+        assertThat(ntfy.requests().getFirst().header("Authorization")).isEqualTo("Bearer " + TOKEN);
+        assertThat(service().tokenPresent()).isTrue();
+    }
+
+    @Test
+    void aSentTestIsInTheLastSentAndMakesTheNewestSendAndCanBePressedAgain() {
+        NotificationService service = service();
+        service.sendTest();
+        clock.set(NOW.plusSeconds(60));
+        assertThat(service.sendTest()).isEqualTo(NotificationService.TestResult.SENT);
+
+        assertThat(ntfy.requests()).as("a test is not once per event").hasSize(2);
+        assertThat(service.lastSent(10)).extracting(NotificationService.Sent::kind).containsExactly("test", "test");
+        assertThat(service.lastSent(10).getFirst().sentAt()).isEqualTo(NOW.plusSeconds(60));
+        NotificationService.Status status = service.status();
+        assertThat(status.newestOkAt()).isEqualTo(NOW.plusSeconds(60));
+        assertThat(status.newest().ok()).isTrue();
+        assertThat(service.lastSent(1)).hasSize(1);
+    }
+
+    @Test
+    void aFreshDatabaseHasNothingSentAndNoAttempt() {
+        NotificationService.Status status = service().status();
+
+        assertThat(status.newest()).isNull();
+        assertThat(status.newestOkAt()).isNull();
+        assertThat(service().lastSent(10)).isEmpty();
+    }
+
+    // ----- failures
+
+    private void assertFailedAttempt(NotificationService service, String reason, Integer status) {
+        assertThat(service.sendTest()).isEqualTo(NotificationService.TestResult.FAILED);
+        NotificationService.Attempt attempt = service.status().newest();
+        assertThat(attempt.ok()).isFalse();
+        assertThat(attempt.kind()).isEqualTo("test");
+        assertThat(attempt.reason()).isEqualTo(reason);
+        assertThat(attempt.status()).isEqualTo(status);
+        assertThat(service.lastSent(10)).as("a failed send stores no sent event").isEmpty();
+    }
+
+    @Test
+    void anAnswerThatIsNotTwoXxIsAFailedAttemptWithItsStatus() {
+        ntfy.answer(500);
+
+        assertFailedAttempt(service(), "status", 500);
+    }
+
+    @Test
+    void aRedirectThatIsNotFollowedIsAFailedAttempt() {
+        ntfy.redirectTo(ntfy.url("/elsewhere"));
+
+        assertFailedAttempt(service(), "status", 302);
+        assertThat(ntfy.requests("/elsewhere")).isEmpty();
+    }
+
+    @Test
+    void aServerThatNeverAnswersIsAFailedAttemptWithATimeout() {
+        ntfy.hang();
+
+        assertFailedAttempt(new NotificationService(jdbc, client(ntfy.url(), "", Duration.ofMillis(600)), clock, manager), "timeout", null);
+    }
+
+    @Test
+    void aHostThatCannotBeReachedIsAFailedAttempt() {
+        String gone = ntfy.url();
+        ntfy.close();
+
+        assertFailedAttempt(new NotificationService(jdbc, client(gone, "", Duration.ofSeconds(5)), clock, manager), "unreachable", null);
+    }
+
+    @Test
+    void anUnreadableTokenIsAFailedAttemptAndNothingIsSent() throws Exception {
+        writeToken("fictional\u0007token");
+
+        assertFailedAttempt(service(), "token_unreadable", null);
+        assertThat(ntfy.requests()).isEmpty();
+    }
+
+    @Test
+    void aFailureLogsOnlyTheKindAndTheStatusOrTheCodeNeverTheAddressTheTokenOrTheMessage() throws Exception {
+        writeToken(TOKEN);
+        NotificationService service = service();
+        NotificationService quick = new NotificationService(jdbc, client(ntfy.url(), "", Duration.ofMillis(600)), clock, manager);
+        LogCapture appender = LogCapture.open();
+        try (appender) {
+            service.sendTest();
+            ntfy.answer(500);
+            service.sendTest();
+            ntfy.redirectTo(ntfy.url("/elsewhere"));
+            service.sendTest();
+            ntfy.hang();
+            quick.sendTest();
+        }
+
+        List<String> logged = new ArrayList<>();
+        for (ILoggingEvent event : appender.list) {
+            if (event.getLoggerName().startsWith("com.sun.net.httpserver")) {
+                continue; // the fake server's own logging, not this application's
+            }
+            logged.add(event.getFormattedMessage());
+            for (IThrowableProxy proxy = event.getThrowableProxy(); proxy != null; proxy = proxy.getCause()) {
+                logged.add(proxy.getMessage());
+            }
+        }
+        assertThat(logged).isNotEmpty().anyMatch(line -> line.contains("test") && line.contains("500")).anyMatch(line -> line.contains("timeout"));
+        assertThat(String.join("\n", logged)).doesNotContain(TOKEN).doesNotContain("127.0.0.1").doesNotContain(FakeNtfy.PATH)
+                .doesNotContain("Test from").doesNotContain("Notifications reach").doesNotContain("Bearer");
+    }
+
+    @Test
+    void sendNeverThrowsEvenWhenTheDatabaseFailsAfterTheSend() {
+        NotificationService service = service();
+        jdbc.sql("drop table notification_attempts").update();
+
+        assertThat(service.send(NotificationKind.TEST, "any", message())).isEqualTo(NotificationService.Outcome.FAILED);
+        jdbc.sql("drop table notification_switches").update();
+        assertThat(laterKind().send(NotificationKind.TEST, "any", message())).isEqualTo(NotificationService.Outcome.FAILED);
+    }
+
+    @Test
+    void onlyTheNewestTwentyAttemptsAreKept() {
+        ntfy.answer(500);
+        NotificationService service = service();
+        for (int i = 0; i < 25; i++) {
+            clock.set(NOW.plusSeconds(i));
+            service.sendTest();
+        }
+
+        assertThat(count("notification_attempts")).isEqualTo(NotificationService.ATTEMPTS_KEPT);
+        assertThat(service.status().newest().at()).isEqualTo(NOW.plusSeconds(24));
+        assertThat(jdbc.sql("select min(at) from notification_attempts").query(String.class).single()).isEqualTo(NOW.plusSeconds(5).toString());
+    }
+
+    @Test
+    void aSendThatIsRunningMakesAnotherTestAnswerBusy() throws Exception {
+        ntfy.hang();
+        NotificationService slow = new NotificationService(jdbc, client(ntfy.url(), "", Duration.ofMillis(2500)), clock, manager);
+        CompletableFuture<NotificationService.TestResult> first = CompletableFuture.supplyAsync(slow::sendTest);
+        for (int i = 0; i < 100 && ntfy.requests().isEmpty(); i++) {
+            Thread.sleep(50);
+        }
+        assertThat(ntfy.requests()).hasSize(1);
+
+        assertThat(slow.sendTest()).isEqualTo(NotificationService.TestResult.BUSY);
+        assertThat(first.get()).isEqualTo(NotificationService.TestResult.FAILED);
+        assertThat(ntfy.requests()).as("the busy press sent nothing").hasSize(1);
+    }
+
+    // ----- once per event
+
+    @Test
+    void theSameEventIsSentOnceAndAnotherSubjectIsSentAgain() {
+        NotificationService service = laterKind();
+
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.SENT);
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.ALREADY_SENT);
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-12", message())).isEqualTo(NotificationService.Outcome.SENT);
+        assertThat(service.send(NotificationKind.TEST, "budget:2:2026-11", message())).isEqualTo(NotificationService.Outcome.SENT);
+
+        assertThat(ntfy.requests()).hasSize(3);
+        assertThat(count("notification_sent")).isEqualTo(3);
+    }
+
+    @Test
+    void aFailedSendIsTriedAgainAndTheEventIsStoredOnceAfterItWorked() {
+        NotificationService service = laterKind();
+        ntfy.answer(500);
+
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.FAILED);
+        assertThat(count("notification_sent")).isZero();
+        ntfy.answer(200);
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.SENT);
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.ALREADY_SENT);
+
+        assertThat(count("notification_sent")).isEqualTo(1);
+        assertThat(count("notification_attempts")).isEqualTo(2);
+        assertThat(ntfy.requests()).hasSize(2);
+    }
+
+    @Test
+    void anEventThatWasSentIsStillKnownToANewInstanceOnTheSameDatabase() {
+        laterKind().send(NotificationKind.TEST, "budget:1:2026-11", message());
+
+        assertThat(laterKind().send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.ALREADY_SENT);
+        assertThat(ntfy.requests()).hasSize(1);
+    }
+
+    // ----- the owner's switches
+
+    @Test
+    void aKindSwitchedOffIsNotSentAndOnAgainIsSent() {
+        NotificationService service = laterKind();
+
+        service.save(false, Map.of(NotificationKind.TEST, false));
+
+        assertThat(service.enabled(NotificationKind.TEST)).isFalse();
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.SWITCHED_OFF);
+        assertThat(ntfy.requests()).isEmpty();
+        assertThat(count("notification_attempts")).isZero();
+        service.save(false, Map.of(NotificationKind.TEST, true));
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", message())).isEqualTo(NotificationService.Outcome.SENT);
+    }
+
+    @Test
+    void aKindWithNoStoredSwitchIsOnAndTheTestCannotBeSwitched() {
+        assertThat(laterKind().enabled(NotificationKind.TEST)).isTrue();
+        assertThat(service().enabled(NotificationKind.TEST)).isTrue();
+        assertThat(NotificationKind.TEST.switchable()).isFalse();
+        assertThat(NotificationKind.TEST.oncePerEvent()).isFalse();
+        assertThat(NotificationKind.switchableKinds()).isEmpty();
+    }
+
+    @Test
+    void aKindThatCannotBeSwitchedIsRefusedAndNothingIsStored() {
+        NotificationService service = service();
+
+        assertThatThrownBy(() -> service.save(true, Map.of(NotificationKind.TEST, false))).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(service.includeAmountsAndNames()).isFalse();
+        assertThat(service.storedSettings().changedAt()).isNull();
+        assertThat(service.storedSwitches()).isEmpty();
+    }
+
+    @Test
+    void theIncludeSwitchIsOffUntilTheOwnerTurnsItOnAndKeepsItsMoment() {
+        NotificationService service = service();
+        assertThat(service.includeAmountsAndNames()).isFalse();
+        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(false, null));
+
+        service.save(true, Map.of());
+
+        assertThat(service.includeAmountsAndNames()).isTrue();
+        assertThat(service.storedSettings()).isEqualTo(new NotificationService.StoredSettings(true, NOW));
+        assertThat(service().includeAmountsAndNames()).as("a new instance on the same database").isTrue();
+        service.save(false, Map.of());
+        assertThat(service.includeAmountsAndNames()).isFalse();
+    }
+
+    @Test
+    void aSwitchKeepsItsMomentUntilItsStateChanges() {
+        NotificationService service = laterKind();
+        service.save(false, Map.of(NotificationKind.TEST, true));
+        assertThat(service.storedSwitches()).as("the default state stores no row").isEmpty();
+
+        service.save(false, Map.of(NotificationKind.TEST, false));
+        clock.set(NOW.plusSeconds(60));
+        service.save(true, Map.of(NotificationKind.TEST, false));
+
+        assertThat(service.storedSwitches()).containsExactly(new NotificationService.StoredSwitch("test", false, NOW));
+        clock.set(NOW.plusSeconds(120));
+        service.save(true, Map.of(NotificationKind.TEST, true));
+        assertThat(service.storedSwitches()).containsExactly(new NotificationService.StoredSwitch("test", true, NOW.plusSeconds(120)));
+    }
+
+    // ----- warnings
+
+    @Test
+    void theHostWarningShowsOnlyWhenTheSwitchIsOnAndTheHostIsNotPrivate() {
+        for (String host : new String[] {"localhost", "100.101.102.103", "ntfy.local", "ntfy.example.com"}) {
+            NotificationService service = new NotificationService(jdbc, client("https://" + host + "/topic", "", Duration.ofSeconds(5)), clock, manager);
+            service.save(false, Map.of());
+            assertThat(service.hostWarning()).as(host + " with the switch off").isFalse();
+            service.save(true, Map.of());
+            assertThat(service.hostWarning()).as(host + " with the switch on").isEqualTo(host.equals("ntfy.example.com"));
+        }
+    }
+
+    @Test
+    void withoutAChannelThereIsNoHostWarning() {
+        NotificationService none = new NotificationService(jdbc, client("", "", Duration.ofSeconds(5)), clock, manager);
+        none.save(true, Map.of());
+
+        assertThat(none.hostWarning()).isFalse();
+    }
+
+    @Test
+    void aTokenOverPlainHttpToAnotherHostIsWarnedAboutButNotToThisMachineOrOverHttps() throws Exception {
+        writeToken(TOKEN);
+        NotificationService other = new NotificationService(jdbc, client("http://ntfy.example.com/topic", "", Duration.ofSeconds(5)), clock, manager);
+        NotificationService here = service();
+        NotificationService secure = new NotificationService(jdbc, client("https://ntfy.example.com/topic", "", Duration.ofSeconds(5)), clock, manager);
+
+        assertThat(other.tokenOverPlainHttp()).isTrue();
+        assertThat(here.tokenOverPlainHttp()).isFalse();
+        assertThat(secure.tokenOverPlainHttp()).isFalse();
+        Files.delete(folder.resolve("secrets").resolve("ntfy-token"));
+        assertThat(other.tokenOverPlainHttp()).isFalse();
+    }
+
+    @Test
+    void privateHostsAreThisMachineAPrivateNetworkAddressAndANameThatIsNotOnTheInternet() {
+        for (String host : new String[] {"localhost", "LOCALHOST.", "127.0.0.1", "10.0.0.5", "172.16.0.1", "172.31.255.1", "192.168.1.5",
+                "100.64.0.1", "100.101.102.103", "100.127.255.255", "[::1]", "::1", "fd12:3456::1", "fc00::1", "ntfy", "ntfy.local", "box.lan",
+                "box.internal", "box.home.arpa", "box.tail1234.ts.net"}) {
+            assertThat(NotificationService.privateHost(host)).as(host).isTrue();
+        }
+        for (String host : new String[] {"ntfy.example.com", "example.com", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.0.1", "100.63.255.255",
+                "100.128.0.1", "999.1.1.1", "fe80::1", "2001:db8::1", "local.example.com", "[2001:db8::1]", "", "  "}) {
+            assertThat(NotificationService.privateHost(host)).as(host).isFalse();
+        }
+        assertThat(NotificationService.privateHost(null)).isFalse();
+    }
+}

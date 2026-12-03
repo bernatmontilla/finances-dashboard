@@ -1,0 +1,113 @@
+package finances.web;
+
+import finances.sync.NotificationKind;
+import finances.sync.NotificationService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * What the settings page shows of the notification channel (issue #318): texts are message keys (the templates hold none), the age is shown as
+ * every figure's is. The address of the channel and its token are never shown, only whether they are there, and a message is never shown, only
+ * its kind and the time it was sent. Nothing here logs.
+ */
+final class NotificationViews {
+
+    static final int SENT_SHOWN = 10;
+
+    private static final Set<String> REASON_CODES = Set.of("not_configured", "token_unreadable", "timeout", "unreachable", "status", "unexpected");
+
+    private NotificationViews() {
+    }
+
+    /** One message that was sent: when, and which kind (a message key). */
+    record SentRow(String when, String kindKey) {
+    }
+
+    /** One kind the owner can switch. */
+    record SwitchRow(String code, String labelKey, boolean enabled) {
+    }
+
+    /** The newest attempt when it failed: when, why (a message key) and the HTTP status of an answer that was not 2xx. */
+    record FailureView(String when, String reasonKey, Integer status) {
+        public boolean hasStatus() {
+            return status != null;
+        }
+    }
+
+    /**
+     * The settings section. {@code lastSentAge} is when the newest message was sent (null when none was); {@code stale} and {@code failure} are set
+     * only when the newest attempt failed: a channel with no recent messages is not stale, because weeks without an event are normal.
+     */
+    record Section(boolean configured, boolean https, boolean tokenPresent, boolean tokenOverPlainHttp, boolean include, boolean hostWarning,
+            PrivateExpensesViews.AgeView lastSentAge, AccountViews.StaleView stale, FailureView failure, List<SentRow> sent,
+            List<SwitchRow> switches, String noticeKey) {
+        public boolean hasLastSent() {
+            return lastSentAge != null;
+        }
+
+        public boolean hasFailure() {
+            return failure != null;
+        }
+
+        public boolean hasSent() {
+            return !sent.isEmpty();
+        }
+
+        public boolean hasSwitches() {
+            return !switches.isEmpty();
+        }
+
+        public boolean hasNotice() {
+            return noticeKey != null;
+        }
+
+        /** Nothing was ever tried or sent. */
+        public boolean nothingYet() {
+            return lastSentAge == null && failure == null;
+        }
+    }
+
+    /** Only the outcomes of the two buttons become a message: whatever else is in the address is ignored. */
+    static String notice(String code) {
+        if (code == null) {
+            return null;
+        }
+        return switch (code) {
+            case "sent", "failed", "busy", "saved" -> "notifications.notice." + code;
+            default -> null;
+        };
+    }
+
+    static Section section(NotificationService service, Clock clock, String noticeKey) {
+        if (!service.configured()) {
+            return new Section(false, false, false, false, false, false, null, null, null, List.of(), List.of(), noticeKey);
+        }
+        ZoneId zone = clock.getZone();
+        NotificationService.Status status = service.status();
+        NotificationService.Attempt newest = status.newest();
+        FailureView failure = newest == null || newest.ok() ? null
+                : new FailureView(BankViews.moment(newest.at(), zone), reasonKey(newest.reason()), newest.status());
+        List<SentRow> sent = service.lastSent(SENT_SHOWN).stream()
+                .map(row -> new SentRow(BankViews.moment(row.sentAt(), zone), kindKey(row.kind()))).toList();
+        List<SwitchRow> switches = NotificationKind.switchableKinds().stream()
+                .map(kind -> new SwitchRow(kind.code(), kindKey(kind.code()), service.enabled(kind))).toList();
+        Instant lastOk = status.newestOkAt();
+        return new Section(true, service.https(), service.tokenPresent(), service.tokenOverPlainHttp(), service.includeAmountsAndNames(),
+                service.hostWarning(), lastOk == null ? null : PrivateExpensesViews.age(lastOk, LocalDate.now(clock), zone),
+                failure == null ? null : new AccountViews.StaleView("notifications.stale.failed", null, failure.reasonKey()), failure, sent, switches,
+                noticeKey);
+    }
+
+    /** Only a code this application names becomes a message key. */
+    private static String reasonKey(String reason) {
+        return "notifications.reason." + (REASON_CODES.contains(reason) ? reason : "unexpected");
+    }
+
+    private static String kindKey(String code) {
+        return "notifications.kind." + NotificationKind.ofCode(code).map(NotificationKind::code).orElse("unknown");
+    }
+}

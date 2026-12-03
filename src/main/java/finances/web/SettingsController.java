@@ -13,6 +13,8 @@ import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
 import finances.sync.LinkException;
+import finances.sync.NotificationKind;
+import finances.sync.NotificationService;
 import finances.sync.PrivateExpensesService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -21,7 +23,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -47,18 +55,20 @@ class SettingsController {
     private final BankStatus bank;
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final NotificationService notifications;
     private final Clock clock;
     private final CategoryService categories;
     private final FixedCostCatchUp fixedCosts;
     private final ThemeService themes;
 
-    SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock,
-            CategoryService categories, FixedCostCatchUp fixedCosts, ThemeService themes) {
+    SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
+            NotificationService notifications, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts, ThemeService themes) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.notifications = notifications;
         this.clock = clock;
         this.categories = categories;
         this.fixedCosts = fixedCosts;
@@ -68,7 +78,8 @@ class SettingsController {
     @GetMapping("/settings")
     String settings(@RequestParam(required = false) String done, @RequestParam(required = false) String failed,
             @RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
-            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String theme, Model model) {
+            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String notification,
+            @RequestParam(required = false) String theme, Model model) {
         model.addAttribute("themeSaved", "saved".equals(theme));
         String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
         if (bank != null) {
@@ -86,7 +97,7 @@ class SettingsController {
         }
         error = bankError(bankFailed, error);
         String testNotice = AfterTaxViews.testNotice(afterTax);
-        return settingsPage(model, notice, error, testNotice, PrivateExpensesViews.notice(privateExpenses));
+        return settingsPage(model, notice, error, testNotice, PrivateExpensesViews.notice(privateExpenses), NotificationViews.notice(notification));
     }
 
     /** Only a reason this application names becomes a message: whatever else is in the address is ignored. */
@@ -108,13 +119,15 @@ class SettingsController {
     }
 
     private String settingsPage(Model model, String notice, String error) {
-        return settingsPage(model, notice, error, null, null);
+        return settingsPage(model, notice, error, null, null, null);
     }
 
-    private String settingsPage(Model model, String notice, String error, String afterTaxNotice, String privateExpensesNotice) {
+    private String settingsPage(Model model, String notice, String error, String afterTaxNotice, String privateExpensesNotice,
+            String notificationNotice) {
         model.addAttribute("bank", BankViews.settings(bank, clock.getZone()));
         model.addAttribute("afterTax", AfterTaxViews.section(afterTax, clock, afterTaxNotice));
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
+        model.addAttribute("notification", NotificationViews.section(notifications, clock, notificationNotice));
         model.addAttribute("themeChoice", themes.current().value());
         model.addAttribute("themeOptions", Theme.values());
         model.addAttribute("hasPrevious", backups.hasPrevious());
@@ -180,6 +193,41 @@ class SettingsController {
             case BUSY -> "?privateExpenses=busy#private-expenses";
             case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "";
         };
+    }
+
+    // ----- notifications (issue #318)
+
+    /** Sends the test message and waits for the answer (the exchange has a hard cap). */
+    @PostMapping("/settings/notifications/test")
+    String testNotification() {
+        return "redirect:/settings" + switch (notifications.sendTest()) {
+            case SENT -> "?notification=sent#notifications";
+            case FAILED -> "?notification=failed#notifications";
+            case BUSY -> "?notification=busy#notifications";
+            case NOT_CONFIGURED -> "";
+        };
+    }
+
+    /**
+     * Stores the include switch and which kinds are on: the form posts the kinds that are checked, so every other switchable kind is off. A
+     * kind this application does not know, or cannot switch, stores nothing and answers 400 with the settings page.
+     */
+    @PostMapping("/settings/notifications")
+    String saveNotifications(@RequestParam(name = "include", required = false) String include,
+            @RequestParam(name = "kind", required = false) List<String> kinds, Model model, HttpServletResponse response) {
+        Set<NotificationKind> on = new HashSet<>();
+        for (String code : kinds == null ? List.<String>of() : kinds) {
+            Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable);
+            if (kind.isEmpty()) {
+                response.setStatus(HttpStatus.BAD_REQUEST.value());
+                return settingsPage(model, null, "notifications.kind.invalid");
+            }
+            on.add(kind.get());
+        }
+        Map<NotificationKind, Boolean> switches = new LinkedHashMap<>();
+        NotificationKind.switchableKinds().forEach(kind -> switches.put(kind, on.contains(kind)));
+        notifications.save(include != null, switches);
+        return "redirect:/settings?notification=saved#notifications";
     }
 
     // ----- download

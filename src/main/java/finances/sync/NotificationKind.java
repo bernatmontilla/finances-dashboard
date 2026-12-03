@@ -1,0 +1,49 @@
+package finances.sync;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The kinds of notification (docs/decisions/arch-notifications-ntfy.md). Each later kind adds a value here, a builder in
+ * {@link NotificationMessages} and a fixture in {@code NotificationPrivacyTest}, which fails for a kind that has none.
+ *
+ * <p>{@code switchable}: the owner can switch the kind off in Settings. {@code oncePerEvent}: the same event (the kind and its subject, ids
+ * and periods only) is sent once, never repeated the next day. {@link #TEST} is neither: the owner can press the button again.
+ */
+public enum NotificationKind {
+
+    TEST("test", false, false);
+
+    private final String code;
+    private final boolean switchable;
+    private final boolean oncePerEvent;
+
+    NotificationKind(String code, boolean switchable, boolean oncePerEvent) {
+        this.code = code;
+        this.switchable = switchable;
+        this.oncePerEvent = oncePerEvent;
+    }
+
+    /** What is stored and shown as a key: lower case, stable. */
+    public String code() {
+        return code;
+    }
+
+    public boolean switchable() {
+        return switchable;
+    }
+
+    public boolean oncePerEvent() {
+        return oncePerEvent;
+    }
+
+    public static Optional<NotificationKind> ofCode(String code) {
+        return Arrays.stream(values()).filter(kind -> kind.code.equals(code)).findFirst();
+    }
+
+    /** The kinds the owner can switch, in the order Settings lists them. */
+    public static List<NotificationKind> switchableKinds() {
+        return Arrays.stream(values()).filter(NotificationKind::switchable).toList();
+    }
+}

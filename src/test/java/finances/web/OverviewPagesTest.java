@@ -276,6 +276,49 @@ class OverviewPagesTest {
         assertThat(budgets).as("what the figures rest on, with its age, is not behind Details (hard rule 9)").doesNotContain("<details class=\"details\"");
     }
 
+    // ----- issue #417: the bars of the budgets card are in the colour of their category
+
+    @Test
+    void theBarsOfTheBudgetsCardCarryTheColourClassOfTheirOwnCategory() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        var names = categories.categories().stream().filter(c -> c.scope() == Scope.PRIVATE).toList();
+        long over = names.get(0).id();
+        long near = names.get(1).id();
+        budget(over);
+        budget(near);
+        spend(current, 41_600, over, "C-OVER");
+        spend(current, 34_000, near, "C-NEAR");
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("<li class=\"" + finances.categories.CategoryColour.cssClass(over) + " over\"")
+                .contains("<li class=\"" + finances.categories.CategoryColour.cssClass(near) + " near\"")
+                .contains("width=\"100%\" height=\"4\"").contains("width=\"85%\"").contains("Over the limit").contains("Near the limit")
+                .contains("<svg class=\"budget-bar\"");
+    }
+
+    @Test
+    void anArchivedCategoryWithABudgetKeepsTheColourOfItsId() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        long category = privateCategory();
+        budget(category);
+        spend(current, 34_000, category, "C-ARCH");
+        // The service refuses to archive a category with a current budget, so the archived state is set directly: the colour must not depend on it.
+        jdbc.sql("update category set archived = 1 where id = ?").param(category).update();
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("<li class=\"" + finances.categories.CategoryColour.cssClass(category) + " near\"");
+    }
+
+    @Test
+    void noRuleOfTheStylesheetFillsABudgetsCardBarWithTheAttentionOrOverColour() throws Exception {
+        String css = Files.readString(Path.of("src/main/resources/static/app.css"));
+
+        assertThat(css).contains(".budget-rows .budget-bar .fill { fill: var(--cat); }")
+                .doesNotContain(".budget-rows > li.near .budget-bar .fill").doesNotContain(".budget-rows > li.over .budget-bar .fill");
+    }
+
     private void spend(long account, long cents, long category, String reference) {
         transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(YearMonth.from(today()).atDay(1), null, -cents, "EUR", "Corner Grocery",
                 "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));

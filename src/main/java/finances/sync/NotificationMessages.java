@@ -1,6 +1,8 @@
 package finances.sync;
 
+import finances.money.Money;
 import java.text.MessageFormat;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -61,6 +63,44 @@ public final class NotificationMessages {
             body = body + " " + format("notification.sourceFailed.account", accountName);
         }
         return message(NotificationKind.SOURCE_FAILED, text("notification.sourceFailed.title." + source.key), body, 4, source.pagePath);
+    }
+
+    /**
+     * The message of {@link NotificationKind#BUDGET_PASSED} (issue #320): the title names the budget's category as the owner typed it. The amount
+     * it is over by is added only with the switch on.
+     */
+    public static NotificationMessage budgetPassed(String categoryLabel, Money overBy, boolean include) {
+        String body = text("notification.budgetPassed.text");
+        if (include) {
+            body = body + " " + format("notification.budgetPassed.over", overBy.format());
+        }
+        return message(NotificationKind.BUDGET_PASSED, format("notification.budgetPassed.title", categoryLabel), body, 4, "/budgets");
+    }
+
+    /**
+     * The message of {@link NotificationKind#FREE_TO_SPEND_LOW} (issue #320): the title says whether the figure is below zero or below the
+     * owner's threshold. The figure is added only with the switch on, and the threshold's amount never.
+     */
+    public static NotificationMessage freeToSpendLow(Money figure, boolean include) {
+        String body = text("notification.freeToSpend.text");
+        if (include) {
+            body = body + " " + format("notification.freeToSpend.figure", figure.format());
+        }
+        return message(NotificationKind.FREE_TO_SPEND_LOW, text(figure.isNegative() ? "notification.freeToSpend.title.zero" : "notification.freeToSpend.title.threshold"),
+                body, 4, "/");
+    }
+
+    /**
+     * The message of {@link NotificationKind#FORECAST_LOW} (issue #320): the title says whether the forecast's lowest point is below zero or
+     * below the warning line. The lowest point and its date are added only with the switch on.
+     */
+    public static NotificationMessage forecastLow(Money lowest, LocalDate on, boolean include) {
+        String body = text("notification.forecast.text");
+        if (include) {
+            body = body + " " + format("notification.forecast.lowest", lowest.format(), on.toString());
+        }
+        return message(NotificationKind.FORECAST_LOW, text(lowest.isNegative() ? "notification.forecast.title.zero" : "notification.forecast.title.line"),
+                body, 4, "/forecast");
     }
 
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */

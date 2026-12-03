@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
  * success, so nothing is lost.
  *
  * <p>After the bank sync the run waits (bounded) for the two fetches it started, then {@link DataProblemNotifier#check()} looks for data
- * problems to tell the owner about (issue #319). Neither the wait nor the check can stop the next run from being scheduled.
+ * problems to tell the owner about (issue #319), and {@link MoneyWarningNotifier#check()} for money warnings (issue #320). Neither the wait nor the check can stop the next run from being scheduled.
  */
 @Component
 class SyncScheduler {
@@ -37,6 +37,7 @@ class SyncScheduler {
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
     private final DataProblemNotifier notifier;
+    private final MoneyWarningNotifier moneyWarnings;
     private final Clock clock;
     private final boolean enabled;
     private final LocalTime time;
@@ -49,25 +50,33 @@ class SyncScheduler {
     private static final Duration WAIT_EXTRA = Duration.ofSeconds(60);
 
     @Autowired
-    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier, Clock clock,
-            @Value("${finances.sync.enabled:true}") boolean enabled, @Value("${finances.sync.time:04:30}") String time) {
-        this(sync, afterTax, privateExpenses, notifier, clock, enabled, time,
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
+            MoneyWarningNotifier moneyWarnings, Clock clock, @Value("${finances.sync.enabled:true}") boolean enabled,
+            @Value("${finances.sync.time:04:30}") String time) {
+        this(sync, afterTax, privateExpenses, notifier, moneyWarnings, clock, enabled, time,
                 afterTax.timeout().compareTo(privateExpenses.timeout()) >= 0 ? afterTax.timeout().plus(WAIT_EXTRA) : privateExpenses.timeout().plus(WAIT_EXTRA),
                 Duration.ofSeconds(1));
     }
 
     /** Without a notifier: the run starts the fetches and the bank sync and checks nothing. */
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock, boolean enabled, String time) {
-        this(sync, afterTax, privateExpenses, null, clock, enabled, time, Duration.ZERO, Duration.ofSeconds(1));
+        this(sync, afterTax, privateExpenses, null, null, clock, enabled, time, Duration.ZERO, Duration.ofSeconds(1));
     }
 
-    /** With the wait for the fetches given (a test makes it short). */
+    /** With the wait for the fetches given (a test makes it short), and no money-warning check. */
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier, Clock clock,
             boolean enabled, String time, Duration waitCap, Duration poll) {
+        this(sync, afterTax, privateExpenses, notifier, null, clock, enabled, time, waitCap, poll);
+    }
+
+    /** With both notifiers and the wait for the fetches given. */
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
+            MoneyWarningNotifier moneyWarnings, Clock clock, boolean enabled, String time, Duration waitCap, Duration poll) {
         this.sync = sync;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
         this.notifier = notifier;
+        this.moneyWarnings = moneyWarnings;
         this.waitCap = waitCap;
         this.poll = poll;
         this.clock = clock;
@@ -141,17 +150,31 @@ class SyncScheduler {
     }
 
     /**
-     * Waits until both fetches are idle (at most {@code waitCap}: a fetch still running is judged the next day), then checks for data problems.
-     * An interrupt (the application is stopping) skips the check.
+     * Waits until both fetches are idle (at most {@code waitCap}: a fetch still running is judged the next day), then checks for data problems
+     * and for money warnings (issue #320), each in its own try so neither can stop the other. An interrupt (the application is stopping) skips
+     * the checks.
      */
     private void checkDataProblems() {
-        if (notifier == null) {
+        if (notifier == null && moneyWarnings == null) {
             return;
         }
         if (!waitUntil(() -> afterTax.idle() && privateExpenses.idle())) {
             return;
         }
-        notifier.check();
+        if (notifier != null) {
+            try {
+                notifier.check();
+            } catch (RuntimeException e) {
+                LOG.warn("The daily data-problem check failed ({}).", e.getClass().getSimpleName());
+            }
+        }
+        if (moneyWarnings != null) {
+            try {
+                moneyWarnings.check();
+            } catch (RuntimeException e) {
+                LOG.warn("The daily money-warning check failed ({}).", e.getClass().getSimpleName());
+            }
+        }
     }
 
     /** False only when the thread was interrupted. */

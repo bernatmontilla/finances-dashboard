@@ -1,0 +1,119 @@
+package finances.sync;
+
+import finances.money.Money;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/**
+ * Tells the owner when money needs attention (issue #320, covers #195), after each daily sync run: a budget that passed its limit, Private free to
+ * spend below zero or below the owner's threshold, and the forecast's lowest point below the overview's warning line. Every message goes through
+ * {@link NotificationService#send}, which never throws, checks the owner's switch and sends an event once. The facts, and so the rules (what
+ * "over" and "warns" mean), come from the same services the budgets page and the overview use, so a page and a message cannot disagree.
+ *
+ * <p>Once per event: a budget's subject holds its month, so it is sent once a month. A figure that stays below its line is one <em>episode</em>
+ * ({@link NotificationService#openEpisode}), whose start is the subject; the episode ends when the figure is shown and back above the line, so a
+ * new drop sends again. A hidden figure sends nothing and ends nothing: unknown is not "back above". A send that failed keeps its episode, so the
+ * same event is tried again the next day. Each step is tried on its own, and a failure logs only the step and the class of the exception (hard rule 11).
+ */
+@Component
+public class MoneyWarningNotifier {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MoneyWarningNotifier.class);
+
+    /** A budget over its limit this month: its category (an id and the owner's label) and by how much (spent plus committed minus the limit). */
+    public record PassedBudget(long categoryId, String label, Money overBy) {
+    }
+
+    /** Private free to spend: whether there is a figure at all (it is hidden without a balance), and the figure. */
+    public record Figure(boolean shown, Money total) {
+    }
+
+    /** The forecast: whether there is one, whether the overview warns about it, and its lowest point with its date. */
+    public record Forecast(boolean shown, boolean warns, Money lowest, LocalDate on) {
+    }
+
+    /** Where the facts come from: the real one reads the services, a test hands in fixed ones. */
+    interface Facts {
+
+        YearMonth thisMonth();
+
+        /** The budgets of this month that are over their limit; archived categories left out. */
+        List<PassedBudget> passedBudgets();
+
+        Figure freeToSpend();
+
+        Forecast forecast();
+    }
+
+    private final NotificationService notifications;
+    private final Facts facts;
+
+    @Autowired
+    MoneyWarningNotifier(NotificationService notifications, Facts facts) {
+        this.notifications = notifications;
+        this.facts = facts;
+    }
+
+    /** Looks at everything and sends what is due. Never throws. Does nothing without a channel. */
+    public void check() {
+        try {
+            if (!notifications.configured()) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("The money-warning check could not start ({}).", e.getClass().getSimpleName());
+            return;
+        }
+        step("budgets", this::budgets);
+        step("free-to-spend", this::freeToSpend);
+        step("forecast", this::forecast);
+    }
+
+    private void step(String name, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            LOG.warn("The money-warning check of {} failed ({}).", name, e.getClass().getSimpleName());
+        }
+    }
+
+    private void budgets() {
+        YearMonth month = facts.thisMonth();
+        for (PassedBudget budget : facts.passedBudgets()) {
+            notifications.send(NotificationKind.BUDGET_PASSED, "budget:" + budget.categoryId() + ":" + month,
+                    NotificationMessages.budgetPassed(budget.label(), budget.overBy(), notifications.includeAmountsAndNames()));
+        }
+    }
+
+    private void freeToSpend() {
+        Figure figure = facts.freeToSpend();
+        if (!figure.shown()) {
+            return;
+        }
+        long cents = figure.total().cents();
+        if (cents < 0 || cents < notifications.freeToSpendBelow().cents()) {
+            notifications.send(NotificationKind.FREE_TO_SPEND_LOW, "free_to_spend:" + notifications.openEpisode(NotificationKind.FREE_TO_SPEND_LOW),
+                    NotificationMessages.freeToSpendLow(figure.total(), notifications.includeAmountsAndNames()));
+        } else {
+            notifications.closeEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+        }
+    }
+
+    private void forecast() {
+        Forecast forecast = facts.forecast();
+        if (!forecast.shown()) {
+            return;
+        }
+        if (forecast.warns()) {
+            notifications.send(NotificationKind.FORECAST_LOW, "forecast:" + notifications.openEpisode(NotificationKind.FORECAST_LOW),
+                    NotificationMessages.forecastLow(forecast.lowest(), forecast.on(), notifications.includeAmountsAndNames()));
+        } else {
+            notifications.closeEpisode(NotificationKind.FORECAST_LOW);
+        }
+    }
+}

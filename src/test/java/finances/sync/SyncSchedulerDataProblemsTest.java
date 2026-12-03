@@ -151,6 +151,72 @@ class SyncSchedulerDataProblemsTest {
         }
     }
 
+    // ----- the money-warning check (issue #320)
+
+    private MoneyWarningNotifier moneyCheck(boolean throwing) {
+        return new MoneyWarningNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("money");
+                if (throwing) {
+                    throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
+                }
+            }
+        };
+    }
+
+    private DataProblemNotifier dataCheck(boolean throwing) {
+        return new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("data");
+                if (throwing) {
+                    throw new IllegalStateException("x");
+                }
+            }
+        };
+    }
+
+    @Test
+    void theMoneyCheckRunsAfterTheDataProblemCheck() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(false), h.clock, true, "04:30",
+                Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        scheduler.runOnce();
+
+        assertThat(events).containsExactly("data", "money");
+    }
+
+    @Test
+    void aMoneyCheckThatThrowsStillQueuesTheNextRunAndTheDataProblemCheckStillRan() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(true), h.clock, true, "04:30",
+                Duration.ofSeconds(5), Duration.ofMillis(20));
+        scheduler.start();
+        try {
+            assertThat(scheduler.queuedRuns()).isEqualTo(1);
+
+            scheduler.runOnce();
+
+            assertThat(events).containsExactly("data", "money");
+            assertThat(scheduler.queuedRuns()).as("the next run was queued after a money check that threw").isEqualTo(2);
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void aDataProblemCheckThatThrowsDoesNotStopTheMoneyCheck() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(true), moneyCheck(false), h.clock, true, "04:30",
+                Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        scheduler.runOnce();
+
+        assertThat(events).containsExactly("data", "money");
+    }
+
     @Test
     void aSchedulerWithoutANotifierChecksNothingAndDoesNotWait() {
         AfterTaxService service = afterTax(Duration.ofSeconds(3));

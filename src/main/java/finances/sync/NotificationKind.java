@@ -19,7 +19,16 @@ public enum NotificationKind {
     CONSENT_ENDING("consent_ending", true, true),
 
     /** The bank sync, the after-tax source or the private-expenses source failed two days in a row (issue #319, #43); once per failure streak. */
-    SOURCE_FAILED("source_failed", true, true);
+    SOURCE_FAILED("source_failed", true, true),
+
+    /** A budget's spent amount plus fixed costs still to come passed its limit (issue #320); once per budget and month. */
+    BUDGET_PASSED("budget_passed", true, true),
+
+    /** Private free to spend went below zero or below the owner's threshold (issue #320); once until it is back above. */
+    FREE_TO_SPEND_LOW("free_to_spend_low", true, true),
+
+    /** The forecast's lowest point went below the overview's warning line (issue #320); once until it is back above. */
+    FORECAST_LOW("forecast_low", true, true);
 
     private final String code;
     private final boolean switchable;

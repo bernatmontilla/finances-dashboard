@@ -1,0 +1,137 @@
+package finances.sync;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.accounts.Account;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.IncomeService;
+import finances.accounts.Kind;
+import finances.accounts.ReservationService;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionStatus;
+import finances.categories.BudgetService;
+import finances.categories.Category;
+import finances.money.Freshness;
+import finances.money.Money;
+import finances.outbound.AfterTaxClient;
+import finances.outbound.AfterTaxToken;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The real facts of the money-warning notifications (issue #320), on a real, migrated SQLite file and the clock moved to 10 March 2027: a budget is
+ * "passed" by exactly the rule the budgets page uses, and the figure and the forecast are the overview's, so a message and a page cannot disagree.
+ * Fictional data only.
+ */
+class MoneyWarningFactsTest {
+
+    @TempDir
+    Path folder;
+
+    BankHarness h;
+    BudgetService budgets;
+    HeadlineService headlines;
+    ForecastService forecast;
+    MoneyWarningFacts facts;
+    Account everyday;
+    int references;
+
+    @BeforeEach
+    void open() throws Exception {
+        h = new BankHarness(folder.resolve("data"), false);
+        h.clock.set(Instant.parse("2027-03-10T12:00:00Z"));
+        IncomeService income = new IncomeService(h.jdbc, h.clock, h.accounts, h.transactions);
+        ReservationService reservations = new ReservationService(h.jdbc, h.clock, h.accounts, h.transactions);
+        budgets = new BudgetService(h.jdbc, h.clock, h.manager, h.accounts, h.transactions, 80);
+        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
+        AfterTaxClient client = new AfterTaxClient(new AfterTaxToken(h.dataFolder), "", Duration.ofSeconds(5));
+        AfterTaxService afterTax = new AfterTaxService(client, new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
+        headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
+        forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, "0");
+        facts = new MoneyWarningFacts(budgets, headlines, forecast);
+        everyday = h.accounts.addManual("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        h.close();
+    }
+
+    private void spend(Category category, long cents) {
+        String reference = "ref-" + (++references);
+        h.transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.parse("2027-03-05"), null, -cents, "EUR",
+                "Corner Grocery", "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        long id = h.jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+        h.categories.setHand(id, category.id());
+    }
+
+    private Category budget(String name, long limitCents) {
+        Category category = h.categories.add(name, Scope.PRIVATE);
+        budgets.set(category.id(), limitCents, "EUR");
+        return category;
+    }
+
+    @Test
+    void aBudgetIsPassedOnlyWhenSpentIsOverTheLimitExactlyAtTheLimitIsNot() {
+        Category pastime = budget("Pastime", 10000);
+        Category garden = budget("Garden", 10000);
+        spend(pastime, 10001);
+        spend(garden, 10000);
+
+        assertThat(facts.passedBudgets()).singleElement().satisfies(passed -> {
+            assertThat(passed.categoryId()).isEqualTo(pastime.id());
+            assertThat(passed.label()).isEqualTo("Pastime");
+            assertThat(passed.overBy()).isEqualTo(Money.eur(1));
+        });
+        assertThat(facts.thisMonth()).isEqualTo(YearMonth.of(2027, 3));
+    }
+
+    @Test
+    void aBudgetWithNoSpendingAndOneUnderItsLimitAreNotPassed() {
+        budget("Pastime", 10000);
+        Category garden = budget("Garden", 10000);
+        spend(garden, 9999);
+
+        assertThat(facts.passedBudgets()).isEmpty();
+    }
+
+    @Test
+    void theFigureIsPrivateFreeToSpendAndHiddenWithoutABalance() {
+        assertThat(facts.freeToSpend().shown()).isFalse();
+
+        h.accounts.addBalance(everyday.id(), Money.eur(-2500), LocalDate.parse("2027-03-10"));
+
+        MoneyWarningNotifier.Figure figure = facts.freeToSpend();
+        assertThat(figure.shown()).isTrue();
+        assertThat(figure.total()).isEqualTo(headlines.headlines().privateNumber().result().total()).isEqualTo(Money.eur(-2500));
+    }
+
+    @Test
+    void theForecastWarnsExactlyWhenTheOverviewDoesAndIsHiddenWithoutABalance() {
+        assertThat(facts.forecast().shown()).isFalse();
+        assertThat(facts.forecast().warns()).isFalse();
+
+        h.accounts.addBalance(everyday.id(), Money.eur(-2500), LocalDate.parse("2027-03-10"));
+        ForecastService.Estimate estimate = forecast.estimate();
+
+        MoneyWarningNotifier.Forecast low = facts.forecast();
+        assertThat(low.shown()).isTrue();
+        assertThat(low.warns()).isEqualTo(forecast.warns(estimate)).isTrue();
+        assertThat(low.lowest()).isEqualTo(estimate.result().lowest().amount());
+        assertThat(low.on()).isEqualTo(estimate.result().lowest().date());
+
+        h.accounts.addBalance(everyday.id(), Money.eur(500_000), LocalDate.parse("2027-03-10"));
+        MoneyWarningNotifier.Forecast fine = facts.forecast();
+        assertThat(fine.shown()).isTrue();
+        assertThat(fine.warns()).isEqualTo(forecast.warns(forecast.estimate())).isFalse();
+    }
+}

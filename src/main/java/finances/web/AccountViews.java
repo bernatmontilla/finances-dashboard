@@ -115,6 +115,10 @@ final class AccountViews {
     record Group(String labelKey, List<AccountRow> rows) {
     }
 
+    /** One scope of the accounts list: its accounts grouped by kind, a kind without an account left out. */
+    record ScopeGroup(String labelKey, List<Group> kinds) {
+    }
+
     record EntryRow(long id, BalanceView balance) {
     }
 
@@ -244,5 +248,30 @@ final class AccountViews {
             }
         }
         return groups;
+    }
+
+    /**
+     * The accounts list (issue #315): one group per scope that has accounts, in {@link Scope} order, and inside it one group
+     * per kind that has accounts, in {@link Kind} order. The label of a kind group is its {@code kind.*} key.
+     */
+    static List<ScopeGroup> kindGroups(List<AccountSummary> summaries, LocalDate today, Map<Long, Instant> delivered, ZoneId zone,
+            Map<Long, BankBalanceInfo> banks, Map<Long, Freshness.Stale> stale) {
+        List<ScopeGroup> scopes = new ArrayList<>();
+        for (Scope scope : Scope.values()) {
+            List<Group> kinds = new ArrayList<>();
+            for (Kind kind : Kind.values()) {
+                List<AccountRow> rows = summaries.stream()
+                        .filter(s -> s.account().scope() == scope && s.account().kind() == kind)
+                        .map(s -> row(s, today, delivered, zone, banks, stale))
+                        .toList();
+                if (!rows.isEmpty()) {
+                    kinds.add(new Group(kindKey(kind), rows));
+                }
+            }
+            if (!kinds.isEmpty()) {
+                scopes.add(new ScopeGroup(scopeKey(scope), kinds));
+            }
+        }
+        return scopes;
     }
 }

@@ -847,3 +847,9 @@ table.month-figures th[scope="row"] { font-weight: 400; }
   .review-table td a { display: inline-block; min-height: 0; padding: 0.25rem 0; }
   .review-table svg.month-bars { margin: 0; }
 }
+
+/* The balance history of an account (issue #315): a small table behind Details, newest first, the amount on the right. */
+table.balance-history { border-collapse: collapse; font-size: 0.875rem; width: 100%; }
+table.balance-history th, table.balance-history td { border-bottom: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; }
+table.balance-history thead th { font-weight: 600; }
+details#archived-accounts, details#balance-new, details#balance-history { margin: 0.75rem 0; }

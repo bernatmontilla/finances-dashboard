@@ -756,10 +756,15 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
 .fixed-costs-table td.col-date { grid-column: 2; grid-row: 2; text-align: right; color: var(--muted); }
 .fixed-costs-table td.col-date > span { display: block; }
 .fixed-costs-table td.col-actions { grid-column: 1 / -1; grid-row: 3; }
-.fixed-costs-table td.col-state .pending { display: block; color: var(--text); }
+.fixed-costs-table td.col-state .pending { display: block; border: 0; padding: 0; color: var(--text); }
 .fixed-costs-table .fixed-cost-flag { margin: 0.5rem 0; }
 @media (min-width: 64rem) {
-  .fixed-costs-table { display: table; border-collapse: collapse; }
+  .fixed-costs-table { display: table; border-collapse: collapse; table-layout: fixed; }
+  .fixed-costs-table th.col-name { width: 30%; }
+  .fixed-costs-table th.col-amount { width: 14%; }
+  .fixed-costs-table th.col-state { width: 20%; }
+  .fixed-costs-table th.col-date { width: 20%; }
+  .fixed-costs-table th.col-actions { width: 16%; }
   .fixed-costs-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
   .fixed-costs-table tbody { display: table-row-group; }
   .fixed-costs-table tr { display: table-row; padding: 0; border: 0; }
@@ -773,6 +778,13 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
   .fixed-costs-table td.col-name, .fixed-costs-table td.col-amount { font-size: 0.9375rem; }
   .fixed-costs-table td.col-date { text-align: left; color: inherit; }
   .fixed-costs-table td.col-amount { text-align: right; }
-  .fixed-costs-table td.col-actions { min-width: 12rem; }
   .fixed-costs-table details.fixed-cost-menu { margin: 0; }
 }
+
+/* What sits inside the folded menus is a tap target too (issue #313): links and buttons at least 2.75rem high, the expected-amount input not full width. */
+details.reservation-menu .actions, details.fixed-cost-menu .actions, details.income-menu .actions { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: center; }
+details.reservation-menu a, details.reservation-menu button, details.fixed-cost-menu a, details.fixed-cost-menu button,
+details.income-menu .actions a, details.income-menu .actions button, details.income-menu .received > li > a, details.reservations-closed button {
+  display: inline-flex; align-items: center; min-height: 2.75rem;
+}
+details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }

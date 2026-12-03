@@ -218,8 +218,9 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
-        // both kinds shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
-        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed").statusCode()).isEqualTo(302);
+        // every kind shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_passed&shown=free_to_spend_low&shown=forecast_low")
+                .statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
         assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isZero();
@@ -271,12 +272,12 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(9)
     void aThresholdThatIsNegativeNotANumberOrAboveOneMillionEuroAnswers400AndChangesNothing() throws Exception {
-        post("/settings/notifications", "include=yes&freeToSpendBelow=25.00&kind=budget_passed");
+        post("/settings/notifications", "include=yes&freeToSpendBelow=25.00&shown=budget_passed&kind=budget_passed");
         String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
         long switches = jdbc.sql("select count(*) from notification_switches").query(Long.class).single();
 
         for (String bad : new String[] {"-1", "abc", "1000000.01", "1e3", "%3Cb%3E"}) {
-            HttpResponse<String> response = post("/settings/notifications", "freeToSpendBelow=" + bad + "&kind=consent_ending");
+            HttpResponse<String> response = post("/settings/notifications", "freeToSpendBelow=" + bad + "&shown=consent_ending&kind=consent_ending");
 
             assertThat(response.statusCode()).as(bad).isEqualTo(400);
             assertThat(section(response.body())).as(bad).contains("The threshold must be an amount in euro from 0 to 1,000,000.00.")
@@ -341,7 +342,7 @@ class NotificationSettingsPagesTest {
         String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
 
         for (String form : new String[] {"kind=source_failed", "shown=consent_ending&kind=source_failed", "shown=nonsense", "shown=test",
-                "include=yes&shown=consent_ending&shown=budget_passed"}) {
+                "include=yes&shown=consent_ending&shown=not_a_kind"}) {
             HttpResponse<String> response = post("/settings/notifications", form);
 
             assertThat(response.statusCode()).as(form).isEqualTo(400);

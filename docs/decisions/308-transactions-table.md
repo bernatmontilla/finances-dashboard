@@ -21,7 +21,9 @@ Part of M6 *simple and clear*. Markup and CSS, one view method; no route, form f
   description, category, note, transfer, split, links; then *Details* (`fragments :: fold`) with value date, source, reference, first and last seen,
   what the bank delivered and the raw text. Every form, action, anchor id and message key is unchanged.
 - Reading order: the date cell is the first cell of a row (column order), so on a phone the counterparty is first on the screen but second in the
-  source order. A screen reader reads the row in column order, as a table is read.
+  source order. A screen reader reads the row in column order, as a table is read. The same holds for the keyboard: the account link is tabbed after the category
+  links although a phone shows it above them. Accepted: the column order is the spec's, and a second copy of the row would be worse.
+- On a phone the date track is `fit-content(50%)`, so a long mark (*removed in the bookkeeping tool*) wraps instead of widening the row past 360 px.
 
 ## Assertions changed (hard rule 3, the spec changes the markup of `/transactions`)
 

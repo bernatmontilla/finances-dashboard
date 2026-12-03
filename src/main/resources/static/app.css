@@ -589,14 +589,14 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .transactions-table tbody { display: block; }
 .transactions-table tr {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline;
+  display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline;
   padding: 0.625rem 0 0.625rem 0.5rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
 }
 .transactions-table tr.incoming { border-left-color: var(--in); }
 .transactions-table td { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
 .transactions-table td.col-who { grid-column: 1 / 3; grid-row: 1; font-size: 1rem; }
 .transactions-table td.col-amount { grid-column: 3; grid-row: 1; text-align: right; white-space: nowrap; font-weight: 600; font-size: 1rem; }
-.transactions-table td.col-date { grid-column: 1; grid-row: 2; white-space: nowrap; color: var(--muted); }
+.transactions-table td.col-date { grid-column: 1; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-account { grid-column: 2 / 4; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-description { grid-column: 1 / -1; grid-row: 3; }
 .transactions-table td.col-category { grid-column: 1 / -1; grid-row: 4; }

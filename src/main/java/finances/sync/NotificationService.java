@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -235,6 +236,18 @@ public class NotificationService {
             }
         }
         return new Status(newest, newestOk);
+    }
+
+    /**
+     * The newest attempt when a channel is configured and that attempt failed (issue #414), empty otherwise: the one rule for the overview and
+     * for Settings. Only the newest attempt counts, never the age of the last message, because weeks without an event are normal. Reads only.
+     */
+    public Optional<Attempt> failure() {
+        if (!configured()) {
+            return Optional.empty();
+        }
+        Attempt newest = status().newest();
+        return newest == null || newest.ok() ? Optional.empty() : Optional.of(newest);
     }
 
     // ----- the owner's switches

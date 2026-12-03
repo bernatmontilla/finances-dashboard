@@ -88,9 +88,7 @@ final class NotificationViews {
         }
         ZoneId zone = clock.getZone();
         NotificationService.Status status = service.status();
-        NotificationService.Attempt newest = status.newest();
-        FailureView failure = newest == null || newest.ok() ? null
-                : new FailureView(BankViews.moment(newest.at(), zone), reasonKey(newest.reason()), newest.status());
+        FailureView failure = service.failure().map(attempt -> failureView(attempt, zone)).orElse(null);
         List<SentRow> sent = service.lastSent(SENT_SHOWN).stream()
                 .map(row -> new SentRow(BankViews.moment(row.sentAt(), zone), kindKey(row.kind()))).toList();
         List<SwitchRow> switches = NotificationKind.switchableKinds().stream()
@@ -100,6 +98,15 @@ final class NotificationViews {
                 service.hostWarning(), lastOk == null ? null : PrivateExpensesViews.age(lastOk, LocalDate.now(clock), zone),
                 failure == null ? null : new AccountViews.StaleView("notifications.stale.failed", null, failure.reasonKey()), failure, sent, switches,
                 noticeKey);
+    }
+
+    /** The failure of the newest attempt for the overview (issue #414), or null when there is none (or no channel is configured). */
+    static FailureView failure(NotificationService service, ZoneId zone) {
+        return service.failure().map(attempt -> failureView(attempt, zone)).orElse(null);
+    }
+
+    private static FailureView failureView(NotificationService.Attempt attempt, ZoneId zone) {
+        return new FailureView(BankViews.moment(attempt.at(), zone), reasonKey(attempt.reason()), attempt.status());
     }
 
     /** Only a code this application names becomes a message key. */

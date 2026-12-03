@@ -218,6 +218,8 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
+        // both kinds shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed").statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
         assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isZero();
@@ -243,5 +245,76 @@ class NotificationSettingsPagesTest {
         assertThat(names).hasSize(35);
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at").contains("no,");
+    }
+
+    private Boolean stored(String kind) {
+        return jdbc.sql("select enabled from notification_switches where kind = :kind").param("kind", kind).query(Integer.class).optional()
+                .map(v -> v == 1).orElse(null);
+    }
+
+    @Test
+    @Order(8)
+    void aSaveChangesOnlyTheSwitchesTheFormShowed() throws Exception {
+        for (boolean sourceFailedOn : new boolean[] {true, false}) {
+            assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed" + (sourceFailedOn ? "&kind=source_failed" : "")).statusCode())
+                    .isEqualTo(302);
+            assertThat(post("/settings/notifications", "shown=consent_ending").statusCode()).isEqualTo(302);
+
+            assertThat(stored("consent_ending")).as("shown and not ticked").isFalse();
+            assertThat(stored("source_failed")).as("not shown, so kept").isEqualTo(sourceFailedOn);
+        }
+    }
+
+    @Test
+    @Order(9)
+    void aTickedAndShownKindIsOnAndAnUntickedOneIsOff() throws Exception {
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&kind=source_failed").statusCode()).isEqualTo(302);
+
+        assertThat(stored("consent_ending")).isFalse();
+        assertThat(stored("source_failed")).isTrue();
+    }
+
+    @Test
+    @Order(10)
+    void aPostWithNoShownAndNoKindChangesNoSwitchAndSavesTheIncludeSwitchAsPosted() throws Exception {
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&kind=source_failed").statusCode()).isEqualTo(302);
+
+        assertThat(post("/settings/notifications", "include=yes").statusCode()).isEqualTo(302);
+
+        assertThat(stored("consent_ending")).isFalse();
+        assertThat(stored("source_failed")).isTrue();
+        assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isEqualTo(1);
+        assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isZero();
+        assertThat(stored("source_failed")).isTrue();
+    }
+
+    @Test
+    @Order(11)
+    void aTickedKindThatWasNotShownOrAnUnknownShownCodeAnswers400AndStoresNothing() throws Exception {
+        long switches = jdbc.sql("select count(*) from notification_switches").query(Long.class).single();
+        String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
+
+        for (String form : new String[] {"kind=source_failed", "shown=consent_ending&kind=source_failed", "shown=nonsense", "shown=test",
+                "include=yes&shown=consent_ending&shown=budget_passed"}) {
+            HttpResponse<String> response = post("/settings/notifications", form);
+
+            assertThat(response.statusCode()).as(form).isEqualTo(400);
+            assertThat(response.body()).as(form).contains("That kind of message cannot be switched.");
+        }
+
+        assertThat(jdbc.sql("select count(*) from notification_switches").query(Long.class).single()).isEqualTo(switches);
+        assertThat(stored("source_failed")).isTrue();
+        assertThat(jdbc.sql("select changed_at from notification_settings").query(String.class).single()).isEqualTo(changedAt);
+    }
+
+    @Test
+    @Order(12)
+    void theSettingsPageHasOneHiddenShownInputPerSwitchRow() throws Exception {
+        String section = section(get("/settings").body());
+
+        assertThat(section).containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"consent_ending\"")
+                .containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"source_failed\"");
+        assertThat(section.split("name=\"shown\"", -1).length - 1).isEqualTo(section.split("name=\"kind\"", -1).length - 1);
     }
 }

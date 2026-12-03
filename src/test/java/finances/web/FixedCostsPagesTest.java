@@ -762,7 +762,7 @@ class FixedCostsPagesTest {
         String page = get("/fixed-costs/new").body();
 
         assertThat(page).contains("id=\"category\"").contains("name=\"category\"").contains(">No category</option>").contains(">Groceries (")
-                .doesNotContain("Offered from its latest payment");
+                .doesNotContain("Suggested from its latest payment");
     }
 
     @Test
@@ -783,7 +783,7 @@ class FixedCostsPagesTest {
         String page = get("/fixed-costs/" + id + "/edit").body();
 
         assertThat(page).contains("<option value=\"" + category("Shopping") + "\" selected=\"selected\"")
-                .contains("Offered from its latest payment");
+                .contains("Suggested from its latest payment");
         assertThat(fixedCosts.get(id).categoryId()).as("nothing is stored until the owner saves").isNull();
     }
 
@@ -794,7 +794,7 @@ class FixedCostsPagesTest {
         String page = get("/fixed-costs/" + id + "/edit").body();
 
         assertThat(page).contains("<option value=\"" + category("Groceries") + "\" selected=\"selected\"")
-                .doesNotContain("<option value=\"" + category("Shopping") + "\" selected=\"selected\"").doesNotContain("Offered from its latest payment");
+                .doesNotContain("<option value=\"" + category("Shopping") + "\" selected=\"selected\"").doesNotContain("Suggested from its latest payment");
     }
 
     @Test

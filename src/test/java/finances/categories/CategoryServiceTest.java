@@ -2630,4 +2630,222 @@ class CategoryServiceTest {
         assertThat(shown("G1")).isEqualTo("Groceries|RULE");
         assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Looked at the category rules for 1 transactions");
     }
+
+    // ----- suggestions for the review inbox (issue #310)
+
+    private static DeliveredTransaction on(LocalDate date, long cents, String counterparty, String reference) {
+        return new DeliveredTransaction(date, null, cents, "EUR", counterparty, "NL10SHOP0000000101", "payment", TransactionStatus.BOOKED, reference, "raw");
+    }
+
+    private Suggestions.Suggestion suggestion(String reference) {
+        return categories.suggestions(List.of(txId(reference))).get(txId(reference));
+    }
+
+    @Test
+    void theNewestCategorisedRowOfTheCounterpartyGivesTheSuggestionWhetherHandRuleOrSplitAndTheNextDifferingOneIsAlso() {
+        deliver(everyday, on(DAY.minusDays(40), -1000, "Corner Grocery", "H1"), on(DAY.minusDays(30), -1100, "Corner Grocery", "H2"),
+                on(DAY.minusDays(20), -1200, "Corner Grocery", "H3"), on(DAY, -1300, "Corner Grocery", "INBOX"));
+        categories.setHand(txId("H1"), groceries);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(eatingOut, txId("H2")).update();
+        categories.setSplit(txId("H3"), List.of(part(energy, "9.00"), part(shopping(), "")));
+
+        Suggestions.Suggestion picked = suggestion("INBOX");
+
+        assertThat(picked.categoryId()).as("the split's largest part, on the newest row").isEqualTo(energy);
+        assertThat(picked.alsoId()).as("the rule's category on the row before it").isEqualTo(eatingOut);
+        jdbc.sql("delete from transaction_split_part").update();
+        jdbc.sql("delete from transaction_split").update();
+        assertThat(suggestion("INBOX").categoryId()).as("without the split the rule's row is the newest").isEqualTo(eatingOut);
+        assertThat(suggestion("INBOX").alsoId()).isEqualTo(groceries);
+    }
+
+    @Test
+    void aSplitGivesItsLargestPartAndATieGoesToTheLowestPosition() {
+        deliver(everyday, on(DAY.minusDays(5), -1000, "Corner Grocery", "S1"), on(DAY.minusDays(9), -1000, "Corner Grocery", "S2"),
+                on(DAY, -1000, "Corner Grocery", "INBOX"));
+        categories.setSplit(txId("S1"), List.of(part(groceries, "5.00"), part(eatingOut, "5.00")));
+        categories.setSplit(txId("S2"), List.of(part(shopping(), "2.00"), part(energy, "")));
+
+        assertThat(suggestion("INBOX").categoryId()).as("equal parts: the first one").isEqualTo(groceries);
+        assertThat(suggestion("INBOX").alsoId()).as("the next row's largest part").isEqualTo(energy);
+    }
+
+    @Test
+    void aRowWithAnArchivedCategoryIsPassedOverAndOnlyArchivedHistoryGivesNothing() {
+        deliver(everyday, on(DAY.minusDays(20), -1000, "Corner Grocery", "OLD"), on(DAY.minusDays(10), -1000, "Corner Grocery", "NEW"),
+                on(DAY, -1000, "Corner Grocery", "INBOX"));
+        long retired = categories.add("Retired", null).id();
+        categories.setHand(txId("OLD"), groceries);
+        categories.setHand(txId("NEW"), retired);
+        jdbc.sql("update category set archived = 1 where id = ?").param(retired).update();
+
+        assertThat(suggestion("INBOX").categoryId()).isEqualTo(groceries);
+        assertThat(suggestion("INBOX").alsoId()).isNull();
+        jdbc.sql("update category set archived = 1 where id = ?").param(groceries).update();
+        assertThat(suggestion("INBOX")).isNull();
+    }
+
+    @Test
+    void historyOfAnotherCounterpartyAnotherScopeATransferOrAnUnreportedRowIsIgnoredAndTheCounterpartyIsComparedFolded() {
+        deliver(everyday, on(DAY.minusDays(1), -1000, "Example Energy", "OTHER"), on(DAY.minusDays(2), -1000, "Corner Grocery", "TRANSFER"),
+                on(DAY.minusDays(3), -1000, "Corner Grocery", "GONE"), on(DAY.minusDays(4), -1000, "  CORNER   grocery ", "FOLDED"),
+                on(DAY, -1000, "Corner Grocery", "INBOX"));
+        deliver(company, on(DAY.minusDays(1), -1000, "Corner Grocery", "BUSINESS"));
+        categories.setHand(txId("OTHER"), energy);
+        categories.setHand(txId("BUSINESS"), businessCosts);
+        categories.setHand(txId("TRANSFER"), eatingOut);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("TRANSFER")).update();
+        categories.setHand(txId("GONE"), shopping());
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-10-01T00:00:00Z' where id = ?").param(txId("GONE")).update();
+        categories.setHand(txId("FOLDED"), groceries);
+
+        Suggestions.Suggestion picked = suggestion("INBOX");
+
+        assertThat(picked.categoryId()).isEqualTo(groceries);
+        assertThat(picked.alsoId()).isNull();
+    }
+
+    @Test
+    void aRowMarkedNoCategoryAndAnUncategorisedRowAreNotCategorisedAndNoHistoryGivesNoSuggestion() {
+        deliver(everyday, on(DAY.minusDays(1), -1000, "Corner Grocery", "NONE"), on(DAY.minusDays(2), -1000, "Corner Grocery", "BLANK"),
+                on(DAY, -1000, "Corner Grocery", "INBOX"));
+        categories.setNone(txId("NONE"));
+
+        assertThat(suggestion("INBOX")).isNull();
+        categories.setHand(txId("BLANK"), groceries);
+        assertThat(suggestion("INBOX").categoryId()).isEqualTo(groceries);
+    }
+
+    @Test
+    void aRowWithoutACounterpartyAndATransferGetNoSuggestionAndTheHistoryMayBeOlderThanTheInboxStart() {
+        jdbc.sql("update review_inbox_start set start_date = '2026-10-01' where id = 1").update();
+        deliver(everyday, on(LocalDate.of(2026, 8, 1), -1000, "Corner Grocery", "OLD"), on(DAY, -1000, "Corner Grocery", "INBOX"),
+                on(DAY, -1000, "", "NOBODY"), on(DAY, -1000, "Corner Grocery", "XFER"));
+        categories.setHand(txId("OLD"), groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("XFER")).update();
+
+        assertThat(suggestion("INBOX").categoryId()).as("a row before the start date counts").isEqualTo(groceries);
+        assertThat(suggestion("NOBODY")).isNull();
+        assertThat(suggestion("XFER")).isNull();
+        assertThat(categories.suggestions(List.of())).isEmpty();
+    }
+
+    @Test
+    void oneReadGivesEachRowOfAPageItsOwnSuggestionAndWritesNothing() {
+        deliver(everyday, on(DAY.minusDays(9), -1000, "Corner Grocery", "H1"), on(DAY.minusDays(8), -1000, "Example Energy", "H2"),
+                on(DAY, -1000, "Corner Grocery", "A"), on(DAY, -1000, "Example Energy", "B"), on(DAY, -1000, "Example Gym", "C"));
+        categories.setHand(txId("H1"), groceries);
+        categories.setHand(txId("H2"), energy);
+        long before = jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category) + (select count(*) from category_rule) "
+                + "+ (select count(*) from transaction_review_skip) + (select count(*) from transaction_no_category)").query(Long.class).single();
+        String snapshot = jdbc.sql("select group_concat(id || ':' || ifnull(rule_category_id, '') || ':' || rules_checked) from transactions").query(String.class).single();
+
+        var found = categories.suggestions(List.of(txId("A"), txId("B"), txId("C")));
+
+        assertThat(found).hasSize(2);
+        assertThat(found.get(txId("A")).categoryId()).isEqualTo(groceries);
+        assertThat(found.get(txId("B")).categoryId()).isEqualTo(energy);
+        long after = jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category) + (select count(*) from category_rule) "
+                + "+ (select count(*) from transaction_review_skip) + (select count(*) from transaction_no_category)").query(Long.class).single();
+        assertThat(after).isEqualTo(before);
+        assertThat(jdbc.sql("select group_concat(id || ':' || ifnull(rule_category_id, '') || ':' || rules_checked) from transactions").query(String.class).single())
+                .isEqualTo(snapshot);
+        assertThat(shown("A")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void historyIsReadInBatchesSoAnOldRowBeyondTheFirstBatchStillCounts() {
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        for (int i = 1; i <= 7; i++) {
+            rows.add(on(DAY.minusDays(i), -1000, "Example Energy", "E" + i));
+        }
+        rows.add(on(DAY.minusDays(60), -1000, "Corner Grocery", "OLD"));
+        rows.add(on(DAY, -1000, "Corner Grocery", "INBOX"));
+        deliver(everyday, rows.toArray(new DeliveredTransaction[0]));
+        for (int i = 1; i <= 7; i++) {
+            categories.setHand(txId("E" + i), energy);
+        }
+        categories.setHand(txId("OLD"), groceries);
+        CategoryService small = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), new TransferService(jdbc, CLOCK, manager), 3);
+
+        assertThat(small.suggestions(List.of(txId("INBOX"))).get(txId("INBOX")).categoryId()).isEqualTo(groceries);
+    }
+
+    // ----- accepting the suggestions of a page (issue #310)
+
+    private java.util.Map<Long, Long> picks(Object... idAndCategory) {
+        java.util.Map<Long, Long> picks = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < idAndCategory.length; i += 2) {
+            picks.put(txId((String) idAndCategory[i]), (Long) idAndCategory[i + 1]);
+        }
+        return picks;
+    }
+
+    @Test
+    void acceptingSuggestionsSetsAHandChoiceOnEachRowWithoutARule() {
+        deliver(everyday, on(DAY, -1000, "Corner Grocery", "A"), on(DAY, -1000, "Example Energy", "B"), on(DAY, -1000, "Example Gym", "C"));
+        long rules = categories.rules().size();
+
+        int set = categories.acceptSuggestions(picks("A", groceries, "B", energy));
+
+        assertThat(set).isEqualTo(2);
+        assertThat(shown("A")).isEqualTo("Groceries|HAND");
+        assertThat(shown("B")).isEqualTo("Energy|HAND");
+        assertThat(shown("C")).isEqualTo("-|NONE");
+        assertThat(categories.rules()).hasSize((int) rules);
+    }
+
+    @Test
+    void aRowThatLeftTheInboxBetweenShowingAndAcceptingKeepsItsOwnChoiceAndIsNotCounted() {
+        deliver(everyday, on(DAY, -1000, "Corner Grocery", "A"), on(DAY, -1000, "Corner Grocery", "B"));
+        categories.setHand(txId("B"), eatingOut);
+
+        int set = categories.acceptSuggestions(picks("A", groceries, "B", groceries));
+
+        assertThat(set).isEqualTo(1);
+        assertThat(shown("A")).isEqualTo("Groceries|HAND");
+        assertThat(shown("B")).isEqualTo("Eating out|HAND");
+    }
+
+    @Test
+    void acceptingIsRefusedWithNothingStoredForAnArchivedOrWrongScopeCategoryATransferAnUnknownRowAndTheWrongNumberOfPicks() {
+        deliver(everyday, on(DAY, -1000, "Corner Grocery", "A"), on(DAY, -1000, "Corner Grocery", "B"), on(DAY, -1000, "Corner Grocery", "XFER"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("XFER")).update();
+        long retired = categories.add("Retired", null).id();
+        jdbc.sql("update category set archived = 1 where id = ?").param(retired).update();
+
+        assertAcceptRefused(picks("A", groceries, "B", retired), Reason.ARCHIVED);
+        assertAcceptRefused(picks("A", groceries, "B", businessCosts), Reason.SCOPE_CONFLICT);
+        assertAcceptRefused(picks("A", groceries, "XFER", groceries), Reason.TRANSFER);
+        assertAcceptRefused(picks("A", groceries, "B", 99999L), Reason.UNKNOWN_CATEGORY);
+        assertAcceptRefused(java.util.Map.of(txId("A"), groceries, 99999L, groceries), Reason.NOT_FOUND);
+        assertAcceptRefused(java.util.Map.of(), Reason.NOTHING_CHOSEN);
+        java.util.Map<Long, Long> tooMany = new java.util.LinkedHashMap<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.put(i, groceries);
+        }
+        assertAcceptRefused(tooMany, Reason.TOO_MANY_CHOSEN);
+        assertThat(handChoices()).isZero();
+    }
+
+    private void assertAcceptRefused(java.util.Map<Long, Long> picks, Reason reason) {
+        assertThatThrownBy(() -> categories.acceptSuggestions(picks)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
+    @Test
+    void acceptingLogsOnlyACount() {
+        Logger logger = (Logger) LoggerFactory.getLogger(CategoryService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            deliver(everyday, on(DAY, -1234, "Corner Grocery", "A"));
+            categories.acceptSuggestions(picks("A", groceries));
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).contains("Accepted a suggested category on 1 transactions")
+                .noneMatch(m -> m.contains("Corner") || m.contains("12.34") || m.contains("NL10"));
+    }
 }

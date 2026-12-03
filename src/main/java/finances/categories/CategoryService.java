@@ -883,6 +883,149 @@ public class CategoryService {
         return done;
     }
 
+    // ----- suggestions (issue #310, docs/decisions/310-inbox-suggestions.md)
+
+    /**
+     * The category of a booked row as a suggestion reads it, on the alias {@code t}: the largest part of a split (ties go to the lowest position),
+     * else the hand choice, else the rule's category unless the owner marked the row "no category". Null when the row has none.
+     */
+    private static final String SUGGESTION_CATEGORY = """
+            coalesce((select p.category_id from transaction_split_part p where p.transaction_id = t.id order by abs(p.amount_cents) desc, p.position limit 1),
+                     (select h.category_id from transaction_category h where h.transaction_id = t.id),
+                     case when exists (select 1 from transaction_no_category m where m.transaction_id = t.id) then null else t.rule_category_id end)""";
+
+    private static String suggestionKey(String scope, String counterparty) {
+        String folded = counterparty == null ? "" : RuleMatcher.fold(counterparty);
+        return folded.isEmpty() ? null : scope + "|" + folded;
+    }
+
+    /**
+     * What to suggest for each of these review-inbox rows: the category the newest earlier row of the same counterparty (equal after
+     * {@link RuleMatcher#fold}, never empty) on an account of the same scope has, see {@link Suggestions}. A row that has no suggestion is not in
+     * the result: a transfer between own accounts, a row without a counterparty, a counterparty with no usable categorised row. History is every
+     * booked row still reported, whatever its booking date; a category that is archived, or does not fit the scope, is passed over. Read in
+     * batches of newest first, outside any write transaction, until every counterparty of the page has two usable rows or the history runs out.
+     * Writes nothing (hard rule 10: a suggestion is not an entry).
+     */
+    public Map<Long, Suggestions.Suggestion> suggestions(Collection<Long> inboxIds) {
+        Map<Long, Suggestions.Suggestion> result = new HashMap<>();
+        if (inboxIds.isEmpty()) {
+            return result;
+        }
+        Map<Long, String> keyOfRow = new HashMap<>();
+        Map<String, Scope> scopeOfKey = new HashMap<>();
+        jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer from transactions t join account a on a.id = t.account_id where t.id in (:ids)")
+                .param("ids", inboxIds)
+                .query((RowCallbackHandler) rs -> {
+                    String key = rs.getInt("is_transfer") == 1 ? null : suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
+                    if (key != null) {
+                        keyOfRow.put(rs.getLong("id"), key);
+                        scopeOfKey.put(key, Scope.parse(rs.getString("scope")));
+                    }
+                });
+        if (keyOfRow.isEmpty()) {
+            return result;
+        }
+        Map<Long, Category> byId = new HashMap<>();
+        categories().forEach(c -> byId.put(c.id(), c));
+        Map<String, List<Suggestions.Candidate>> candidates = new HashMap<>();
+        Map<String, Integer> usable = new HashMap<>();
+        String date = "9999-12-31";
+        long after = Long.MAX_VALUE;
+        boolean more = true;
+        while (more) {
+            record Hit(String key, long categoryId) {
+            }
+            List<Hit> hits = new ArrayList<>();
+            String[] last = new String[2];
+            jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, " + SUGGESTION_CATEGORY + " as category_id "
+                            + "from transactions t join account a on a.id = t.account_id "
+                            + "where t.status = 'booked' and t.no_longer_reported_at is null and t.is_transfer = 0 and " + SUGGESTION_CATEGORY + " is not null "
+                            + "and (t.booking_date < ? or (t.booking_date = ? and t.id < ?)) order by t.booking_date desc, t.id desc limit ?")
+                    .params(date, date, after, batchSize)
+                    .query((RowCallbackHandler) rs -> {
+                        last[0] = rs.getString("booking_date");
+                        last[1] = rs.getString("id");
+                        String key = suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
+                        if (key != null && scopeOfKey.containsKey(key)) {
+                            hits.add(new Hit(key, rs.getLong("category_id")));
+                        }
+                    });
+            more = last[0] != null;
+            if (more) {
+                date = last[0];
+                after = Long.parseLong(last[1]);
+            }
+            for (Hit hit : hits) {
+                Category category = byId.get(hit.categoryId());
+                if (category == null || !category.appliesTo(scopeOfKey.get(hit.key()))) {
+                    continue;
+                }
+                candidates.computeIfAbsent(hit.key(), k -> new ArrayList<>())
+                        .add(new Suggestions.Candidate(category.id(), category.name(), category.archived()));
+                if (!category.archived()) {
+                    usable.merge(hit.key(), 1, Integer::sum);
+                }
+            }
+            if (scopeOfKey.keySet().stream().allMatch(k -> usable.getOrDefault(k, 0) >= 2)) {
+                break;
+            }
+        }
+        Map<String, Optional<Suggestions.Suggestion>> picked = new HashMap<>();
+        keyOfRow.forEach((id, key) -> picked.computeIfAbsent(key, k -> Suggestions.pick(candidates.getOrDefault(k, List.of())))
+                .ifPresent(s -> result.put(id, s)));
+        return result;
+    }
+
+    /**
+     * Gives several review-inbox rows the category that was suggested for each, by hand and without a rule (issue #310): the owner saw the list
+     * and confirmed it, so exactly those pairs are stored, none is worked out again. All is checked before anything is written, and one refusal
+     * stores nothing: no pick or more than {@link TransactionService#PAGE_SIZE} ({@code NOTHING_CHOSEN}, {@code TOO_MANY_CHOSEN}), an unknown row
+     * ({@code NOT_FOUND}), a transfer ({@code TRANSFER}), an unknown, archived or wrong-scope category (as {@link #setHand}). A row that left the
+     * inbox since it was shown is left alone and not counted (hard rule 10). Returns how many rows were set. No rule is added or run.
+     */
+    public synchronized int acceptSuggestions(Map<Long, Long> picks) {
+        if (picks == null || picks.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
+        }
+        if (picks.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
+        }
+        Map<Long, Category> checked = new HashMap<>();
+        for (Map.Entry<Long, Long> pick : picks.entrySet()) {
+            Category category = checked.computeIfAbsent(pick.getValue(), id -> jdbc.sql("select id, name, scope, archived from category where id = ?")
+                    .param(id)
+                    .query(CategoryService::category)
+                    .optional()
+                    .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category")));
+            if (category.archived()) {
+                throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+            }
+            Source row = source(pick.getKey()).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+            if (row.transfer()) {
+                throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+            }
+            if (!category.appliesTo(Scope.parse(row.scope()))) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        Integer set = inTransaction.execute(status -> {
+            int count = 0;
+            for (Map.Entry<Long, Long> pick : picks.entrySet()) {
+                // Only a row still in the inbox that is not a transfer by now: it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.INBOX_LISTED_WHERE)
+                        .params(pick.getValue(), now, pick.getKey())
+                        .update();
+            }
+            return count;
+        });
+        int done = set == null ? 0 : set;
+        LOG.info("Accepted a suggested category on {} transactions", done);
+        return done;
+    }
+
     /**
      * The rule to offer after the owner chose this transaction's category by hand: empty when it has no hand choice, or neither a counterparty
      * nor a usable IBAN to base a rule on.

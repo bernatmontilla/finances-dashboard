@@ -133,7 +133,7 @@ class DemoDataTest {
         assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries:");
         assertThat(page("/categories")).contains("Groceries");
         assertThat(page("/rules")).contains("Corner Grocery");
-        assertThat(page("/review")).contains("Example Insurance");
+        assertThat(page("/review")).contains("Example Insurance").contains("Accept suggestion: Insurance").contains("Accept all suggestions on this page");
         long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
         assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("paused: no payment").contains("Paid off in")
                 .contains("differs from what the calculation expected").contains("Interest in ");

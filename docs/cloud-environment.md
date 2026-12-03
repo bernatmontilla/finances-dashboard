@@ -35,4 +35,4 @@ has the three scheduled tasks to create). By hand it still works:
 | Lead (planning rounds), `intake` | Opus or Fable |
 | Worker, `reviewer`, `ui-checker`, CI review, dispatch | Sonnet |
 | `explorer` | Haiku |
-| `risk-checker` | Opus, only for `risk:*` files, once per PR in the review in CI |
+| `risk-checker` | Opus, only for `risk:*` files, in the review in CI, once per PR and again on a re-check of the risky files changed since |

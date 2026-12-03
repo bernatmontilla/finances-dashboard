@@ -20,9 +20,15 @@ final class ReservationViews {
     }
 
     /** An open reservation: its figures as of today. {@code perMonth} is null once it is due. */
-    record Row(long id, String name, String amount, String dueDate, String reserved, String perMonth, boolean yearly, boolean overdue) {
+    record Row(long id, String name, String amount, String dueDate, String reserved, String perMonth, boolean yearly, boolean overdue,
+            int percent) {
         public boolean hasPerMonth() {
             return perMonth != null;
+        }
+
+        /** The share of the amount that is reserved, for the bar, as a whole percent from 0 to 100; 0 when it cannot be worked out (issue #313). */
+        public int bar() {
+            return Math.max(0, Math.min(100, percent));
         }
     }
 
@@ -72,7 +78,7 @@ final class ReservationViews {
     static Row row(ReservationStanding standing) {
         Reservation r = standing.reservation();
         return new Row(r.id(), r.name(), r.amount().format(), r.dueDate().toString(), standing.reserved().format(),
-                standing.perMonth().map(m -> m.format()).orElse(null), r.yearly(), standing.overdue());
+                standing.perMonth().map(m -> m.format()).orElse(null), r.yearly(), standing.overdue(), standing.percent().orElse(0));
     }
 
     static ClosedRow closedRow(ClosedReservation closed, ZoneId zone) {

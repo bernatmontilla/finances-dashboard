@@ -111,7 +111,8 @@ class RowLayoutPagesTest {
         int start = row.indexOf("class=\"" + cssClass);
         assertThat(start).as("a " + cssClass + " cell").isGreaterThanOrEqualTo(0);
         int end = row.length();
-        for (String next : List.of("class=\"row-name", "class=\"row-amount", "class=\"row-detail", "class=\"actions", "class=\"notice")) {
+        for (String next : List.of("class=\"row-name", "class=\"row-amount", "class=\"row-detail", "class=\"actions", "class=\"notice",
+                "class=\"col-name", "class=\"col-amount", "class=\"col-state", "class=\"col-date", "class=\"col-actions")) {
             int at = row.indexOf(next, start + 1);
             if (at > start && at < end) {
                 end = at;
@@ -190,9 +191,9 @@ class RowLayoutPagesTest {
         proposals.detect();
 
         String page = get("/fixed-costs").body();
-        // The charge list inside the row has list items of its own, so the row is cut at the end of the section, not at the first </li>.
+        // The charge list inside the row has list items of its own, so the row is cut at the end of the page, not at the first </li>.
         String section = page.substring(page.indexOf("id=\"proposals\""));
-        String row = section.substring(section.indexOf("<li"), section.indexOf("</section>"));
+        String row = section.substring(section.indexOf("<li"), section.indexOf("<footer"));
         inOrder(row, "row-name", "row-amount", "row-detail", "proposal-charges", "actions");
         assertThat(cell(row, "row-amount")).contains("€20.00").contains("every month");
         assertThat(cell(row, "row-detail")).contains("3 charges");
@@ -292,13 +293,18 @@ class RowLayoutPagesTest {
         assertThat(post("/fixed-costs", fixedCost("Example Landlord rent", "1.234,56", "monthly", charged)).statusCode()).isEqualTo(302);
 
         String page = get("/fixed-costs").body();
-        String row = row(page, "Example Landlord rent");
+        // A running fixed cost is a row of the table of its scope (issue #313): name, amount with its rhythm, state, date, then the folded menu.
+        Matcher tableRow = Pattern.compile("<tr[^>]*id=\"fixed-cost-\\d+\"[^>]*>.*?</tr>", Pattern.DOTALL).matcher(page);
+        assertThat(tableRow.find()).as("a table row for the fixed cost").isTrue();
+        String row = tableRow.group();
 
-        inOrder(row, "row-name", "row-amount", "row-detail", "actions");
-        assertThat(cell(row, "row-amount")).contains("€1,234.56").contains("class=\"rhythm muted\">every month<");
-        assertThat(cell(row, "row-detail")).contains("Still to come this month").contains("expected " + charged);
+        inOrder(row, "col-name", "col-amount", "col-state", "col-date", "col-actions");
+        assertThat(cell(row, "col-name")).contains("Example Landlord rent");
+        assertThat(cell(row, "col-amount")).contains("€1,234.56").contains("class=\"rhythm muted\">every month<");
+        assertThat(cell(row, "col-state")).contains("Still to come this month");
+        assertThat(cell(row, "col-date")).contains("expected " + charged);
         assertThat(row).doesNotContain("class=\"balance\"");
-        assertThat(page).contains("class=\"list fixed-costs rows\"");
+        assertThat(page).contains("class=\"fixed-costs-table\"");
         String glance = row(get("/").body(), "Example Landlord rent");
         assertThat(cell(glance, "row-amount")).contains("€1,234.56");
         assertThat(cell(glance, "row-detail")).contains("expected " + charged);
@@ -324,7 +330,7 @@ class RowLayoutPagesTest {
     }
 
     private static String idOf(String page, String name) {
-        Matcher matcher = Pattern.compile("id=\"fixed-cost-(\\d+)\"[^>]*>\\s*<span class=\"row-name\"[^>]*>" + Pattern.quote(name)).matcher(page);
+        Matcher matcher = Pattern.compile("id=\"fixed-cost-(\\d+)\"[^>]*>\\s*(?:<span class=\"row-name\"[^>]*>|<td[^>]*>\\s*<strong class=\"fc-name\"[^>]*>)" + Pattern.quote(name)).matcher(page);
         assertThat(matcher.find()).as(name).isTrue();
         return matcher.group(1);
     }

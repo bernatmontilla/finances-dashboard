@@ -7,30 +7,51 @@
   <nav th:replace="~{fragments :: nav('reservations')}"></nav>
   <main id="content">
     <h1 th:text="#{reservations.title}"></h1>
-    <p class="muted" th:text="#{reservations.intro}"></p>
-    <p class="muted"><span th:text="#{reservations.hint}"></span> <a th:href="@{/fixed-costs}" th:text="#{reservations.toFixedCosts}"></a></p>
+    <div class="page-help">
+      <details class="help">
+        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{reservations.intro.name})}"></span></summary>
+        <p th:text="#{reservations.intro}"></p>
+        <p><span th:text="#{reservations.hint}"></span> <a th:href="@{/fixed-costs}" th:text="#{reservations.toFixedCosts}"></a></p>
+      </details>
+    </div>
     <p th:replace="~{fragments :: error}"></p>
     <p><a class="button" th:href="@{/reservations/new}" th:text="#{reservations.add}"></a></p>
     <p th:if="${groups.empty}" th:text="#{reservations.none}"></p>
     <section th:each="group : ${groups}" th:id="${'scope-' + group.slug}">
       <h2 th:text="#{${group.labelKey}}"></h2>
-      <p th:if="${group.reserved != null}"><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
+      <p th:if="${group.reserved != null}" class="scope-total"><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
       <p th:if="${group.noNumber}" class="notice" th:text="#{reservation.noBusinessNumber}"></p>
       <p th:unless="${group.hasOpen()}" class="muted" th:text="#{reservations.noneOpen}"></p>
       <ul class="list reservations rows" th:if="${group.hasOpen()}">
         <li th:each="row : ${group.open}" th:id="${'reservation-' + row.id}">
-          <th:block th:replace="~{fragments :: reservationDue(${row}, true)}"></th:block>
-          <span class="actions">
-            <a th:href="@{/reservations/{id}/edit(id=${row.id})}" th:text="#{reservation.edit}"></a>
-            <a th:href="@{/reservations/{id}/close(id=${row.id})}" th:text="#{reservation.closeAgainst}"></a>
-            <form method="post" th:action="@{/reservations/{id}/close(id=${row.id})}" class="inline">
-              <button type="submit" class="secondary" th:text="#{reservation.close}"></button>
-            </form>
+          <span class="row-name" th:text="${row.name}"></span>
+          <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
+          <svg class="progress-bar reserved" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <rect class="track" x="0" y="0" width="100%" height="4"></rect>
+            <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
+          </svg>
+          <span class="row-detail">
+            <strong class="amount" th:text="#{reservation.reservedOf(${row.reserved}, ${row.amount})}"></strong>
+            <span class="nowrap" th:text="#{reservation.due(${row.dueDate})}"></span>
+            <span th:if="${row.overdue}" class="pending" th:text="#{reservation.overdue}"></span>
+            <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
+            <span th:if="${row.hasPerMonth()}" th:text="#{reservation.perMonth(${row.perMonth})}"></span>
+            <span th:unless="${row.hasPerMonth()}" th:text="#{reservation.isDue}"></span>
           </span>
+          <details class="details reservation-menu">
+            <summary th:text="#{reservation.menu}"></summary>
+            <span class="actions">
+              <a th:href="@{/reservations/{id}/edit(id=${row.id})}" th:text="#{reservation.edit}"></a>
+              <a th:href="@{/reservations/{id}/close(id=${row.id})}" th:text="#{reservation.closeAgainst}"></a>
+              <form method="post" th:action="@{/reservations/{id}/close(id=${row.id})}" class="inline">
+                <button type="submit" class="secondary" th:text="#{reservation.close}"></button>
+              </form>
+            </span>
+          </details>
         </li>
       </ul>
-      <th:block th:if="${group.hasClosed()}">
-        <h3 th:text="#{reservations.closed}"></h3>
+      <details th:if="${group.hasClosed()}" class="details reservations-closed">
+        <summary th:text="#{reservations.closed.summary(${group.closed.size()})}"></summary>
         <ul class="list reservations closed rows">
           <li th:each="row : ${group.closed}" th:id="${'reservation-' + row.id}">
             <span class="row-name" th:text="${row.name}"></span>
@@ -52,7 +73,7 @@
             </span>
           </li>
         </ul>
-      </th:block>
+      </details>
     </section>
     <footer th:replace="~{fragments :: footer}"></footer>
   </main>

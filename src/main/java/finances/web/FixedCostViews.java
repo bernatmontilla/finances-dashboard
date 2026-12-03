@@ -56,6 +56,33 @@ final class FixedCostViews {
             return flags.stream().anyMatch(FlagRow::missing);
         }
 
+        /** The code of the one word that says where it stands: a missing charge first, then a changed price, else its status (issue #313). */
+        public String wordCode() {
+            if (hasMissing()) {
+                return "missing";
+            }
+            return flags.stream().anyMatch(FlagRow::priceChange) ? "price_changed" : status;
+        }
+
+        public String wordKey() {
+            return "fixedcosts.status." + wordCode();
+        }
+
+        /** The sign beside the word, so the state is never a colour alone. */
+        public String signKey() {
+            return "fixedcosts.sign." + wordCode();
+        }
+
+        /** The colour class of the word: money in is green, still to come is slate, a thing to look at is amber, the rest is muted. */
+        public String wordClass() {
+            return switch (wordCode()) {
+                case "paid" -> "paid";
+                case "still_to_come" -> "planned";
+                case "missing", "price_changed" -> "attention";
+                default -> "muted";
+            };
+        }
+
         public boolean stillToCome() {
             return status.equals("still_to_come");
         }

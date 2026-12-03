@@ -35,10 +35,20 @@ final class IncomeViews {
      * {@code above}, {@code below} or {@code even}.
      */
     record SourceRow(long id, String name, boolean repeating, String amount, String rhythmKey, String payer, String expected,
-            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows, boolean builtIn) {
+            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows, boolean builtIn, Integer percent) {
 
         public boolean hasExpected() {
             return expected != null;
+        }
+
+        /** The bar is drawn only when something is expected: a share of nothing is no picture (issue #313). */
+        public boolean hasBar() {
+            return percent != null;
+        }
+
+        /** How much of the bar is filled, as a whole percent from 0 to 100: more than expected shows a full bar and the word, never a longer one. */
+        public int bar() {
+            return percent == null ? 0 : Math.max(0, Math.min(100, percent));
         }
 
         public boolean hasPayer() {
@@ -111,7 +121,7 @@ final class IncomeViews {
                 source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
                 month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
                 month.received().format(), month.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
-                month.rows().stream().map(IncomeViews::received).toList(), source.builtIn());
+                month.rows().stream().map(IncomeViews::received).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null);
     }
 
     private static ReceivedRow received(IncomeMonth.Received received) {

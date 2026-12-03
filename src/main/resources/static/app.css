@@ -707,3 +707,84 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
   .history-groups .pick { margin-top: 0; }
   .history-groups .suggest { grid-column: 1 / -1; }
 }
+
+/* Reservations, fixed costs and income in the new style (issue #313). A progress bar is only a picture: the words always sit beside it. Slate is
+   reserved (--planned), green is money in (--in); the class is its own, so the budget rules do not apply to it. */
+.scope-total { margin: 0.25rem 0 0.5rem; }
+.scope-total .amount { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
+.progress-bar { display: block; grid-column: 1 / -1; width: 100%; height: 0.75rem; margin: 0.375rem 0; }
+.progress-bar .track { fill: var(--line); }
+.progress-bar.reserved .fill { fill: var(--planned); }
+.progress-bar.received .fill { fill: var(--in); }
+.reservations > li { overflow-wrap: anywhere; }
+details.reservation-menu > summary, details.fixed-cost-menu > summary, details.income-menu > summary,
+details.reservations-closed > summary, details.fixed-costs-paused > summary, details.fixed-costs-ended > summary, #proposals > summary, #other-income > summary { min-height: 2.75rem; }
+.income-totals dt.main, .income-totals dd.main { font-size: 1.25rem; }
+.income-head { display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: baseline; margin: 0; }
+.income-sources > li { overflow-wrap: anywhere; }
+.income-sources .balance { display: block; margin: 0; }
+.income-sources .balance > span, .income-sources .balance > strong { margin-right: 0.5rem; }
+
+/* The state of a fixed cost is one word with a sign; the colour only helps. Paid is green, still to come is slate, missing and a changed price are
+   amber (needs a look), the rest is muted. */
+.fc-word { font-weight: 600; }
+.fc-word.paid { color: var(--in); }
+.fc-word.planned { color: var(--planned); }
+.fc-word.attention { color: var(--attention); }
+.fc-word.muted { color: var(--muted); }
+.fc-sign { margin-right: 0.25rem; font-weight: 700; }
+
+/* The fixed costs of a scope as one table: below 64rem each row is a small grid (name and amount, then state and date, then the menu), from 64rem it is a
+   real table. The roles in the markup keep the table semantics when a browser drops them for display: grid. */
+.fixed-costs-table { display: block; width: 100%; margin: 0.5rem 0; }
+.fixed-costs-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fixed-costs-table tbody { display: block; }
+.fixed-costs-table tr {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline;
+  padding: 0.625rem 0 0.625rem 0.5rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
+}
+.fixed-costs-table tr.paid { border-left-color: var(--in); }
+.fixed-costs-table tr.planned { border-left-color: var(--planned); }
+.fixed-costs-table tr.attention { border-left-color: var(--attention); }
+.fixed-costs-table td { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
+.fixed-costs-table td.col-name { grid-column: 1; grid-row: 1; font-size: 1rem; }
+.fixed-costs-table td.col-name > span { display: block; }
+.fixed-costs-table td.col-amount { grid-column: 2; grid-row: 1; text-align: right; font-size: 1rem; }
+.fixed-costs-table td.col-amount .amount { white-space: nowrap; font-weight: 600; }
+.fixed-costs-table td.col-amount .rhythm { display: block; font-size: 0.875rem; }
+.fixed-costs-table td.col-state { grid-column: 1; grid-row: 2; }
+.fixed-costs-table td.col-date { grid-column: 2; grid-row: 2; text-align: right; color: var(--muted); }
+.fixed-costs-table td.col-date > span { display: block; }
+.fixed-costs-table td.col-actions { grid-column: 1 / -1; grid-row: 3; }
+.fixed-costs-table td.col-state .pending { display: block; border: 0; padding: 0; color: var(--text); }
+.fixed-costs-table .fixed-cost-flag { margin: 0.5rem 0; }
+@media (min-width: 64rem) {
+  .fixed-costs-table { display: table; border-collapse: collapse; table-layout: fixed; }
+  .fixed-costs-table th.col-name { width: 30%; }
+  .fixed-costs-table th.col-amount { width: 14%; }
+  .fixed-costs-table th.col-state { width: 20%; }
+  .fixed-costs-table th.col-date { width: 20%; }
+  .fixed-costs-table th.col-actions { width: 16%; }
+  .fixed-costs-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
+  .fixed-costs-table tbody { display: table-row-group; }
+  .fixed-costs-table tr { display: table-row; padding: 0; border: 0; }
+  .fixed-costs-table th { padding: 0.5rem 0.75rem; text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
+  .fixed-costs-table th.col-amount { text-align: right; }
+  .fixed-costs-table td { display: table-cell; padding: 0.5rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .fixed-costs-table td:first-child { border-left: 3px solid transparent; }
+  .fixed-costs-table tr.paid td:first-child { border-left-color: var(--in); }
+  .fixed-costs-table tr.planned td:first-child { border-left-color: var(--planned); }
+  .fixed-costs-table tr.attention td:first-child { border-left-color: var(--attention); }
+  .fixed-costs-table td.col-name, .fixed-costs-table td.col-amount { font-size: 0.9375rem; }
+  .fixed-costs-table td.col-date { text-align: left; color: inherit; }
+  .fixed-costs-table td.col-amount { text-align: right; }
+  .fixed-costs-table details.fixed-cost-menu { margin: 0; }
+}
+
+/* What sits inside the folded menus is a tap target too (issue #313): links and buttons at least 2.75rem high, the expected-amount input not full width. */
+details.reservation-menu .actions, details.fixed-cost-menu .actions, details.income-menu .actions { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: center; }
+details.reservation-menu a, details.reservation-menu button, details.fixed-cost-menu a, details.fixed-cost-menu button,
+details.income-menu .actions a, details.income-menu .actions button, details.income-menu .received > li > a, details.reservations-closed button {
+  display: inline-flex; align-items: center; min-height: 2.75rem;
+}
+details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }

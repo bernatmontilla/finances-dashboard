@@ -1,10 +1,12 @@
 package finances.accounts;
 
 import finances.money.Money;
+import finances.money.Saving;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * The income of one calendar month (issue #118): per source what was expected, what was received and the difference, the incoming money
@@ -33,6 +35,14 @@ public record IncomeMonth(YearMonth month, List<SourceMonth> sources, List<Recei
 
     /** One source this month: {@code expected} is empty when nothing is expected; {@code difference} is received minus expected (0 for none). */
     public record SourceMonth(IncomeSource source, Optional<Money> expected, Money received, Money difference, List<Received> rows) {
+
+        /** Whole percent of what was expected that was received, truncated (the page's bar); empty when nothing is expected. */
+        public OptionalInt percent() {
+            if (expected.isEmpty() || expected.get().cents() == 0) {
+                return OptionalInt.empty();
+            }
+            return Saving.percent(expected.get().cents(), received.cents());
+        }
     }
 
     public boolean isEmpty() {

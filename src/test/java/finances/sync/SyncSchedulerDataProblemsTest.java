@@ -1,0 +1,166 @@
+package finances.sync;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.money.Freshness;
+import finances.outbound.AfterTaxClient;
+import finances.outbound.AfterTaxToken;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The daily run and the data-problem check (issue #319): the run starts both fetches and the bank sync, waits (bounded) until the fetches have
+ * ended, then checks; and nothing in the wait or the check can break the run. Fictional data only.
+ */
+class SyncSchedulerDataProblemsTest {
+
+    @TempDir
+    Path folder;
+
+    BankHarness h;
+    FakeAfterTaxSource source;
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+    @BeforeEach
+    void open() throws Exception {
+        h = new BankHarness(folder.resolve("data"), false);
+        source = new FakeAfterTaxSource();
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        source.close();
+        h.close();
+    }
+
+    private AfterTaxService afterTax(Duration timeout) {
+        return new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), timeout), new AfterTaxStore(h.jdbc),
+                Freshness.Limits.defaults(), h.clock, h.manager);
+    }
+
+    /** A notifier whose check only records that it ran and whether the after-tax fetch had ended by then. */
+    private DataProblemNotifier recording(AfterTaxService service) {
+        return new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("check, after-tax idle: " + service.idle() + ", private expenses idle: " + h.privateExpenses.idle());
+            }
+        };
+    }
+
+    @Test
+    void theCheckComesAfterTheBankSyncAndAfterBothFetchesHaveEnded() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        source.hang();
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
+                Duration.ofSeconds(20), Duration.ofMillis(20));
+
+        long started = System.nanoTime();
+        scheduler.runOnce();
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+
+        assertThat(events).containsExactly("check, after-tax idle: true, private expenses idle: true");
+        assertThat(took).as("it waited for the hanging source to time out").isGreaterThanOrEqualTo(Duration.ofMillis(800));
+        assertThat(service.recentFetches(5)).singleElement().satisfies(row -> assertThat(row.ok()).isFalse());
+    }
+
+    @Test
+    void aFetchThatIsStillRunningWhenTheWaitIsOverIsJudgedTheNextDay() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(5));
+        source.hang();
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
+                Duration.ofMillis(200), Duration.ofMillis(20));
+
+        scheduler.runOnce();
+
+        assertThat(events).containsExactly("check, after-tax idle: false, private expenses idle: true");
+    }
+
+    @Test
+    void aCheckThatThrowsNeverBreaksTheRun() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        DataProblemNotifier exploding = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("check");
+                throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
+            }
+        };
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, exploding, h.clock, true, "04:30", Duration.ofSeconds(5),
+                Duration.ofMillis(20));
+
+        scheduler.runOnce();
+
+        assertThat(events).containsExactly("check");
+    }
+
+    private SyncScheduler started(BankSyncService bank, AfterTaxService service, DataProblemNotifier notifier) {
+        SyncScheduler scheduler = new SyncScheduler(bank, service, h.privateExpenses, notifier, h.clock, true, "04:30", Duration.ofSeconds(5),
+                Duration.ofMillis(20));
+        scheduler.start();
+        return scheduler;
+    }
+
+    @Test
+    void everyRunQueuesTheNextOneWhateverWentWrongInTheCheck() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        DataProblemNotifier exploding = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                throw new IllegalStateException("x");
+            }
+        };
+        SyncScheduler scheduler = started(h.sync, service, exploding);
+        try {
+            assertThat(scheduler.queuedRuns()).isEqualTo(1);
+
+            scheduler.runOnce();
+
+            assertThat(scheduler.queuedRuns()).as("the next run was queued after a check that threw").isEqualTo(2);
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void everyRunQueuesTheNextOneEvenWhenTheBankSyncThrowsAnError() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        BankSyncService failing = new BankSyncService(new finances.outbound.EnableBankingClient(new finances.outbound.ApplicationCredentials(h.dataFolder),
+                h.clock, h.bank.baseUrl(), 10), h.store, h.sessions, h.accounts, h.transactions, h.fixedCosts, h.proposals,
+                new finances.accounts.CleaningService(h.jdbc, h.manager), h.transfers, h.categories, h.clock, h.manager, 7) {
+            @Override
+            public SyncSummary syncAll(SyncTrigger trigger, java.util.Map<String, String> userHeaders) {
+                throw new NoClassDefFoundError("fictional");
+            }
+        };
+        SyncScheduler scheduler = started(failing, service, recording(service));
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(scheduler::runOnce).isInstanceOf(NoClassDefFoundError.class);
+
+            assertThat(scheduler.queuedRuns()).as("the daily chain does not die with the error").isEqualTo(2);
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void aSchedulerWithoutANotifierChecksNothingAndDoesNotWait() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(3));
+        source.hang();
+        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, true, "04:30");
+
+        long started = System.nanoTime();
+        scheduler.runOnce();
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(2000));
+        assertThat(events).isEmpty();
+    }
+}

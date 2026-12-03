@@ -148,6 +148,11 @@ public class AfterTaxService {
         }
     }
 
+    /** The most a whole fetch may take (the daily run waits this long at most, issue #319). */
+    java.time.Duration timeout() {
+        return client.timeout();
+    }
+
     /** Whether no fetch is running (tests wait for it). */
     boolean idle() {
         return !busy.get();

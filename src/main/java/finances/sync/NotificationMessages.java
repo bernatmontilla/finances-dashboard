@@ -1,5 +1,7 @@
 package finances.sync;
 
+import java.text.MessageFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
@@ -22,6 +24,45 @@ public final class NotificationMessages {
         return message(NotificationKind.TEST, text("notification.test.title"), text("notification.test.text"), 3, "/settings#notifications");
     }
 
+    /** The sources whose failure is announced (issue #319). */
+    public enum Source {
+        BANK("bank", "/settings#bank"), AFTER_TAX("afterTax", "/settings#after-tax"), PRIVATE_EXPENSES("privateExpenses", "/settings#private-expenses");
+
+        private final String key;
+        private final String pagePath;
+
+        Source(String key, String pagePath) {
+            this.key = key;
+            this.pagePath = pagePath;
+        }
+    }
+
+    /**
+     * The message of {@link NotificationKind#CONSENT_ENDING} (issue #319): a bank consent ends in {@code daysLeft} days (0 is today). Never the
+     * bank's name. With the switch on it names the accounts the consent feeds.
+     */
+    public static NotificationMessage consentEnding(long daysLeft, List<String> accountNames, boolean include) {
+        String when = daysLeft <= 0 ? text("notification.consentEnding.today") : daysLeft == 1 ? text("notification.consentEnding.tomorrow")
+                : format("notification.consentEnding.inDays", daysLeft);
+        String body = format("notification.consentEnding.text", when);
+        if (include && !accountNames.isEmpty()) {
+            body = body + " " + format("notification.consentEnding.accounts", String.join(", ", accountNames));
+        }
+        return message(NotificationKind.CONSENT_ENDING, text("notification.consentEnding.title"), body, 4, "/settings#bank");
+    }
+
+    /**
+     * The message of {@link NotificationKind#SOURCE_FAILED} (issue #319, #43): the title names only the kind of source. With the switch on, the
+     * bank sync names the account ({@code accountName}, null for the other sources). Never a reason, a holder or an IBAN.
+     */
+    public static NotificationMessage sourceFailed(Source source, String accountName, boolean include) {
+        String body = text("notification.sourceFailed.text");
+        if (include && source == Source.BANK && accountName != null && !accountName.isBlank()) {
+            body = body + " " + format("notification.sourceFailed.account", accountName);
+        }
+        return message(NotificationKind.SOURCE_FAILED, text("notification.sourceFailed.title." + source.key), body, 4, source.pagePath);
+    }
+
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */
     static NotificationMessage message(NotificationKind kind, String title, String text, int priority, String pagePath) {
         return new NotificationMessage(kind, cut(title, NotificationMessage.MAX_TITLE), cut(text, NotificationMessage.MAX_TEXT), priority, pagePath);
@@ -33,6 +74,10 @@ public final class NotificationMessages {
             return value;
         }
         return value.substring(0, value.offsetByCodePoints(0, max - 1)) + ELLIPSIS;
+    }
+
+    private static String format(String key, Object... arguments) {
+        return new MessageFormat(text(key), Locale.ROOT).format(arguments);
     }
 
     private static String text(String key) {

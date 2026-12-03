@@ -356,7 +356,7 @@ class NotificationServiceTest {
         assertThat(service().enabled(NotificationKind.TEST)).isTrue();
         assertThat(NotificationKind.TEST.switchable()).isFalse();
         assertThat(NotificationKind.TEST.oncePerEvent()).isFalse();
-        assertThat(NotificationKind.switchableKinds()).isEmpty();
+        assertThat(NotificationKind.switchableKinds()).containsExactly(NotificationKind.CONSENT_ENDING, NotificationKind.SOURCE_FAILED);
     }
 
     @Test

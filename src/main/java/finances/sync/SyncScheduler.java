@@ -10,8 +10,10 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -22,6 +24,9 @@ import org.springframework.stereotype.Component;
  * It is a background run: no PSU headers. It does nothing when no Enable Banking application is configured.
  * A run missed because the application was not running is not made up: the next run fetches from the last
  * success, so nothing is lost.
+ *
+ * <p>After the bank sync the run waits (bounded) for the two fetches it started, then {@link DataProblemNotifier#check()} looks for data
+ * problems to tell the owner about (issue #319). Neither the wait nor the check can stop the next run from being scheduled.
  */
 @Component
 class SyncScheduler {
@@ -31,16 +36,40 @@ class SyncScheduler {
     private final BankSyncService sync;
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final DataProblemNotifier notifier;
     private final Clock clock;
     private final boolean enabled;
     private final LocalTime time;
+    private final Duration waitCap;
+    private final Duration poll;
     private ScheduledExecutorService executor;
+    private int queued;
 
-    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock, @Value("${finances.sync.enabled:true}") boolean enabled,
-            @Value("${finances.sync.time:04:30}") String time) {
+    /** How much longer than the slowest source's own time limit the run waits for a fetch to end. */
+    private static final Duration WAIT_EXTRA = Duration.ofSeconds(60);
+
+    @Autowired
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier, Clock clock,
+            @Value("${finances.sync.enabled:true}") boolean enabled, @Value("${finances.sync.time:04:30}") String time) {
+        this(sync, afterTax, privateExpenses, notifier, clock, enabled, time,
+                afterTax.timeout().compareTo(privateExpenses.timeout()) >= 0 ? afterTax.timeout().plus(WAIT_EXTRA) : privateExpenses.timeout().plus(WAIT_EXTRA),
+                Duration.ofSeconds(1));
+    }
+
+    /** Without a notifier: the run starts the fetches and the bank sync and checks nothing. */
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, Clock clock, boolean enabled, String time) {
+        this(sync, afterTax, privateExpenses, null, clock, enabled, time, Duration.ZERO, Duration.ofSeconds(1));
+    }
+
+    /** With the wait for the fetches given (a test makes it short). */
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier, Clock clock,
+            boolean enabled, String time, Duration waitCap, Duration poll) {
         this.sync = sync;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.notifier = notifier;
+        this.waitCap = waitCap;
+        this.poll = poll;
         this.clock = clock;
         this.enabled = enabled;
         try {
@@ -71,30 +100,71 @@ class SyncScheduler {
     }
 
     private synchronized void scheduleNext() {
+        queued++;
         executor.schedule(this::runOnce, untilNext(clock, time).toMillis(), TimeUnit.MILLISECONDS);
     }
 
     void runOnce() {
         try {
-            afterTax.start(AfterTaxService.Trigger.SCHEDULED); // on its own thread: a slow source never delays the bank sync
-        } catch (RuntimeException e) {
-            LOG.warn("The daily after-tax fetch could not be started ({}).", e.getClass().getSimpleName());
-        }
-        try {
-            privateExpenses.start(PrivateExpensesService.Trigger.SCHEDULED); // the same: its own thread, a slow source delays nothing
-        } catch (RuntimeException e) {
-            LOG.warn("The daily private-expenses fetch could not be started ({}).", e.getClass().getSimpleName());
-        }
-        try {
-            sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
-        } catch (RuntimeException e) {
-            LOG.warn("The daily bank sync failed ({}).", e.getClass().getSimpleName());
+            try {
+                afterTax.start(AfterTaxService.Trigger.SCHEDULED); // on its own thread: a slow source never delays the bank sync
+            } catch (RuntimeException e) {
+                LOG.warn("The daily after-tax fetch could not be started ({}).", e.getClass().getSimpleName());
+            }
+            try {
+                privateExpenses.start(PrivateExpensesService.Trigger.SCHEDULED); // the same: its own thread, a slow source delays nothing
+            } catch (RuntimeException e) {
+                LOG.warn("The daily private-expenses fetch could not be started ({}).", e.getClass().getSimpleName());
+            }
+            try {
+                sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+            } catch (RuntimeException e) {
+                LOG.warn("The daily bank sync failed ({}).", e.getClass().getSimpleName());
+            }
+            try {
+                checkDataProblems();
+            } catch (RuntimeException e) {
+                LOG.warn("The daily data-problem check failed ({}).", e.getClass().getSimpleName());
+            }
         } finally {
             synchronized (this) {
                 if (executor != null && !executor.isShutdown()) {
                     scheduleNext();
                 }
             }
+        }
+    }
+
+    /** How many times a next run was queued (a test checks that every run queues the next one, whatever went wrong in it). */
+    synchronized int queuedRuns() {
+        return queued;
+    }
+
+    /**
+     * Waits until both fetches are idle (at most {@code waitCap}: a fetch still running is judged the next day), then checks for data problems.
+     * An interrupt (the application is stopping) skips the check.
+     */
+    private void checkDataProblems() {
+        if (notifier == null) {
+            return;
+        }
+        if (!waitUntil(() -> afterTax.idle() && privateExpenses.idle())) {
+            return;
+        }
+        notifier.check();
+    }
+
+    /** False only when the thread was interrupted. */
+    private boolean waitUntil(BooleanSupplier done) {
+        long deadline = System.nanoTime() + waitCap.toNanos();
+        try {
+            while (!done.getAsBoolean() && System.nanoTime() - deadline < 0) {
+                Thread.sleep(Math.max(1, poll.toMillis()));
+            }
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

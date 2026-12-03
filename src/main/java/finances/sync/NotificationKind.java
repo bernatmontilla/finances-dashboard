@@ -13,7 +13,13 @@ import java.util.Optional;
  */
 public enum NotificationKind {
 
-    TEST("test", false, false);
+    TEST("test", false, false),
+
+    /** A bank consent ends within 7 days (issue #319); once per consent and end date. */
+    CONSENT_ENDING("consent_ending", true, true),
+
+    /** The bank sync, the after-tax source or the private-expenses source failed two days in a row (issue #319, #43); once per failure streak. */
+    SOURCE_FAILED("source_failed", true, true);
 
     private final String code;
     private final boolean switchable;

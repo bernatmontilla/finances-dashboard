@@ -46,7 +46,7 @@ class NotificationPrivacyTest {
 
     private static final List<String> MUST_NOT_HOLD_WHEN_OFF = List.of("Example Bank", "1,234.56", "1234.56", "123456", COUNTERPARTY, OTHER_COUNTERPARTY,
             ACCOUNT_NAME, FIXED_COST_NAME, PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
-    private static final List<String> MUST_NEVER_HOLD = List.of(PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
+    private static final List<String> MUST_NEVER_HOLD = List.of("Example Bank", PERSON, OWNER, OTHER_PERSON, IBAN, OWN_IBAN);
     private static final Pattern IBAN_SHAPE = Pattern.compile("\\b[A-Z]{2}\\d{2}[A-Z0-9]{4}\\d{7,}[A-Z0-9]{0,16}\\b");
 
     /** What in a message breaks the rule; empty when it keeps it. */

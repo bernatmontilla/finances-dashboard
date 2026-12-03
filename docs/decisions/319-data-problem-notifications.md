@@ -35,8 +35,9 @@ them. Closes #43 (a source that failed two days in a row).
 
 - The streak counts every trigger: a successful "Sync now" or *Test* means the source works again.
 - "Two days in a row" is two local dates in one streak: with one daily run, the first message comes after the second failing run.
-- A streak that outlives the 100 kept fetch records (after-tax, private expenses) is announced a second time once the first failure is pruned.
-  A repeat is the lesser harm (the same reasoning as `318`).
+- A streak in which all 100 kept fetch records (after-tax, private expenses) or the 100 runs read for a bank account are failures loses its
+  first failure with every new attempt, so its subject changes and it is announced again each day after that. A repeat is the lesser harm (the
+  same reasoning as `318`); a streak that long means the owner has not acted on the first message in 100 days.
 - The wait cap is a constructor value of `SyncScheduler`; the old six-argument constructor (no notifier) stays for the tests that start the
   fetches without a check.
 

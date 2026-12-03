@@ -102,6 +102,55 @@ class SyncSchedulerDataProblemsTest {
         assertThat(events).containsExactly("check");
     }
 
+    private SyncScheduler started(BankSyncService bank, AfterTaxService service, DataProblemNotifier notifier) {
+        SyncScheduler scheduler = new SyncScheduler(bank, service, h.privateExpenses, notifier, h.clock, true, "04:30", Duration.ofSeconds(5),
+                Duration.ofMillis(20));
+        scheduler.start();
+        return scheduler;
+    }
+
+    @Test
+    void everyRunQueuesTheNextOneWhateverWentWrongInTheCheck() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        DataProblemNotifier exploding = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                throw new IllegalStateException("x");
+            }
+        };
+        SyncScheduler scheduler = started(h.sync, service, exploding);
+        try {
+            assertThat(scheduler.queuedRuns()).isEqualTo(1);
+
+            scheduler.runOnce();
+
+            assertThat(scheduler.queuedRuns()).as("the next run was queued after a check that threw").isEqualTo(2);
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void everyRunQueuesTheNextOneEvenWhenTheBankSyncThrowsAnError() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        BankSyncService failing = new BankSyncService(new finances.outbound.EnableBankingClient(new finances.outbound.ApplicationCredentials(h.dataFolder),
+                h.clock, h.bank.baseUrl(), 10), h.store, h.sessions, h.accounts, h.transactions, h.fixedCosts, h.proposals,
+                new finances.accounts.CleaningService(h.jdbc, h.manager), h.transfers, h.categories, h.clock, h.manager, 7) {
+            @Override
+            public SyncSummary syncAll(SyncTrigger trigger, java.util.Map<String, String> userHeaders) {
+                throw new NoClassDefFoundError("fictional");
+            }
+        };
+        SyncScheduler scheduler = started(failing, service, recording(service));
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(scheduler::runOnce).isInstanceOf(NoClassDefFoundError.class);
+
+            assertThat(scheduler.queuedRuns()).as("the daily chain does not die with the error").isEqualTo(2);
+        } finally {
+            scheduler.stop();
+        }
+    }
+
     @Test
     void aSchedulerWithoutANotifierChecksNothingAndDoesNotWait() {
         AfterTaxService service = afterTax(Duration.ofSeconds(3));

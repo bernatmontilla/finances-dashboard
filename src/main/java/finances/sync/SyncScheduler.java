@@ -43,6 +43,7 @@ class SyncScheduler {
     private final Duration waitCap;
     private final Duration poll;
     private ScheduledExecutorService executor;
+    private int queued;
 
     /** How much longer than the slowest source's own time limit the run waits for a fetch to end. */
     private static final Duration WAIT_EXTRA = Duration.ofSeconds(60);
@@ -99,29 +100,32 @@ class SyncScheduler {
     }
 
     private synchronized void scheduleNext() {
+        queued++;
         executor.schedule(this::runOnce, untilNext(clock, time).toMillis(), TimeUnit.MILLISECONDS);
     }
 
     void runOnce() {
         try {
-            afterTax.start(AfterTaxService.Trigger.SCHEDULED); // on its own thread: a slow source never delays the bank sync
-        } catch (RuntimeException e) {
-            LOG.warn("The daily after-tax fetch could not be started ({}).", e.getClass().getSimpleName());
-        }
-        try {
-            privateExpenses.start(PrivateExpensesService.Trigger.SCHEDULED); // the same: its own thread, a slow source delays nothing
-        } catch (RuntimeException e) {
-            LOG.warn("The daily private-expenses fetch could not be started ({}).", e.getClass().getSimpleName());
-        }
-        try {
-            sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
-        } catch (RuntimeException e) {
-            LOG.warn("The daily bank sync failed ({}).", e.getClass().getSimpleName());
-        }
-        try {
-            checkDataProblems();
-        } catch (RuntimeException e) {
-            LOG.warn("The daily data-problem check failed ({}).", e.getClass().getSimpleName());
+            try {
+                afterTax.start(AfterTaxService.Trigger.SCHEDULED); // on its own thread: a slow source never delays the bank sync
+            } catch (RuntimeException e) {
+                LOG.warn("The daily after-tax fetch could not be started ({}).", e.getClass().getSimpleName());
+            }
+            try {
+                privateExpenses.start(PrivateExpensesService.Trigger.SCHEDULED); // the same: its own thread, a slow source delays nothing
+            } catch (RuntimeException e) {
+                LOG.warn("The daily private-expenses fetch could not be started ({}).", e.getClass().getSimpleName());
+            }
+            try {
+                sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+            } catch (RuntimeException e) {
+                LOG.warn("The daily bank sync failed ({}).", e.getClass().getSimpleName());
+            }
+            try {
+                checkDataProblems();
+            } catch (RuntimeException e) {
+                LOG.warn("The daily data-problem check failed ({}).", e.getClass().getSimpleName());
+            }
         } finally {
             synchronized (this) {
                 if (executor != null && !executor.isShutdown()) {
@@ -129,6 +133,11 @@ class SyncScheduler {
                 }
             }
         }
+    }
+
+    /** How many times a next run was queued (a test checks that every run queues the next one, whatever went wrong in it). */
+    synchronized int queuedRuns() {
+        return queued;
     }
 
     /**

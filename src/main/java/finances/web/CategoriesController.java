@@ -70,7 +70,8 @@ class CategoriesController {
     private String inboxStartRefused(Model model, HttpServletResponse response, String errorKey, String typed) {
         response.setStatus(HttpStatus.BAD_REQUEST.value());
         model.addAttribute("typedInboxStart", typed);
-        return categoriesPage(model, errorKey, "", "");
+        model.addAttribute("inboxStartError", errorKey);
+        return categoriesPage(model, null, "", "");
     }
 
     @PostMapping("/categories")

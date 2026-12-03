@@ -123,7 +123,7 @@ class CategoriesPagesTest {
             HttpResponse<String> refused = post("/categories/inbox-start", Map.of("date", bad));
 
             assertThat(refused.statusCode()).as(bad).isEqualTo(400);
-            assertThat(refused.body()).as(bad).contains("Nothing was saved.");
+            assertThat(refused.body()).as(bad).contains("Nothing was saved.").contains("id=\"inbox-start-error\"").contains("aria-describedby=\"inbox-start-error\"");
             assertThat(jdbc.sql("select start_date from review_inbox_start").query(String.class).single()).as(bad).isEqualTo("2026-03-01");
         }
         assertThat(post("/categories/inbox-start", Map.of()).statusCode()).isEqualTo(400);

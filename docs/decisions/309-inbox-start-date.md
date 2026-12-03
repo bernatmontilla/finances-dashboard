@@ -20,7 +20,7 @@ transaction without a category; sorting them by hand never ends.
   than N (not changed: `TransactionFilter` is left alone).
 - **The setting.** A section `#inbox-start` on `/categories` (the Settings hub links there under categories and rules): `POST /categories/inbox-start`.
   A missing, unreadable or future date (after today in the app's zone) answers 400 and stores nothing: a future date would silently empty the inbox,
-  new rows included. Only "Inbox start date changed" is logged.
+  new rows included. The message is shown inside the section, next to the field (which gets the focus), not at the top of the long page. Only "Inbox start date changed" is logged.
 - **Reviews.** Nothing changes in the monthly and yearly figures: uncategorised rows were always summed on the "No category" line, whatever the
   date. For a month before the start date *Still to do* counts 0 inbox rows and keeps its link to the month's rows without a category.
 - **Export and backup.** `inbox_start.csv` is added as the last zip entry (`start_date`, `changed_at`); the first 32 entries are unchanged, the
@@ -32,8 +32,8 @@ transaction without a category; sorting them by hand never ends.
 
 - Tests with fixed past booking dates pin the start date in their setup (`2000-01-01`): the migration default follows the real clock, not the test
   clock, and without this they would start failing as time passes. Six existing test classes got that one line; no assertion of them changed.
-- `DataExportTest`: the "appearance.csv is last" and "debt_terms.csv second to last" assertions follow the new last entry (the spec changes the
-  entry list, hard rule 3), and the two exact entry lists gain `inbox_start.csv`.
+- `DataExportTest`: three position assertions follow the new last entry ("appearance.csv is last" becomes second to last; "debt_terms.csv" and
+  "debts.csv" move one place from the end; the spec changes the entry list, hard rule 3), and the two exact entry lists gain `inbox_start.csv`.
 
 ## Left out
 

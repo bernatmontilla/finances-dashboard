@@ -55,10 +55,11 @@
       <h2 th:text="#{categories.inboxStart.title}"></h2>
       <p class="muted" th:text="#{categories.inboxStart.intro}"></p>
       <p th:if="${inboxStartSaved}" class="notice" role="status" th:text="#{categories.inboxStart.saved}"></p>
+      <p th:if="${inboxStartError != null}" id="inbox-start-error" class="error" role="alert" th:text="#{${inboxStartError}}"></p>
       <form method="post" th:action="@{/categories/inbox-start}">
         <p>
           <label for="inbox-start-date" th:text="#{categories.inboxStart.label}"></label>
-          <input id="inbox-start-date" name="date" type="date" required th:max="${today}" th:value="${typedInboxStart != null} ? ${typedInboxStart} : ${inboxStartDate}">
+          <input id="inbox-start-date" name="date" type="date" required th:max="${today}" th:autofocus="${inboxStartError != null}" th:attr="aria-describedby=${inboxStartError != null} ? 'inbox-start-error'" th:value="${typedInboxStart != null} ? ${typedInboxStart} : ${inboxStartDate}">
         </p>
         <p class="actions">
           <button type="submit" th:text="#{categories.inboxStart.save}"></button>

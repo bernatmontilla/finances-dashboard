@@ -231,7 +231,9 @@ class SettingsController {
             }
             if (below < 0 || below > NotificationService.MAX_THRESHOLD_CENTS) {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
-                return settingsPage(model, null, "notifications.threshold.invalid");
+                model.addAttribute("thresholdError", true); // shown next to the field, which keeps what was typed and takes the focus
+                model.addAttribute("typedThreshold", freeToSpendBelow);
+                return settingsPage(model, null, null);
             }
         }
         Set<NotificationKind> shownKinds = new LinkedHashSet<>();

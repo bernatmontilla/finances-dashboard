@@ -279,7 +279,8 @@ class NotificationSettingsPagesTest {
             HttpResponse<String> response = post("/settings/notifications", "freeToSpendBelow=" + bad + "&kind=consent_ending");
 
             assertThat(response.statusCode()).as(bad).isEqualTo(400);
-            assertThat(response.body()).as(bad).contains("The threshold must be an amount in euro from 0 to 1,000,000.00.");
+            assertThat(section(response.body())).as(bad).contains("The threshold must be an amount in euro from 0 to 1,000,000.00.")
+                    .contains("aria-invalid=\"true\"").contains("autofocus");
         }
 
         assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(2500L);

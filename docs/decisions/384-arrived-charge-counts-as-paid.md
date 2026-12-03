@@ -43,3 +43,11 @@ already do the same on every page read.
   month is `PAID` by the arrived charge, still not linked, flag still raised) and
   `changingTheAmountMatchesAgainButTheOwnersUntickSurvivesTheUpdate` (after the amount goes to 200.00 the link drops, and the unlinked 100.00
   charge still marks the month paid instead of "still to come").
+
+## Notes
+
+- `untick` deletes the tick first and then looks for an arrived charge, so unticking a hand-ticked month that has an unlinked charge in
+  its window writes `fixed_cost_unpaid`: otherwise the untick would flip straight back to paid. For a skipped month with an arrived
+  charge it also writes the row; harmless, the skip wins in `standing`.
+- Two fixed costs with one counterparty and different amounts stay the known limit of #71 (left out in the spec): while one's charge is
+  unlinked, the other can show paid by it too.

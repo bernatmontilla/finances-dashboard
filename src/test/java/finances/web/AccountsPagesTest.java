@@ -671,9 +671,9 @@ class AccountsPagesTest {
 
     @Test
     void theAccountListGroupsByScopeThenKindShowsADebtAsOwedAndFoldsTheArchivedOnes() throws Exception {
-        long current = createAccount("Kinds Current", "private", "current", "");
+        createAccount("Kinds Current", "private", "current", "");
         long debt = createAccount("Kinds Debt", "private", "debt", "");
-        long shop = createAccount("Kinds Shop", "business", "current", "");
+        createAccount("Kinds Shop", "business", "current", "");
         long old = createAccount("Kinds Old", "private", "savings", "");
         post("/accounts/" + debt + "/balances", Map.of("amount", "777,00", "date", days(0)));
         post("/accounts/" + old + "/archive", Map.of());
@@ -698,8 +698,6 @@ class AccountsPagesTest {
         assertThat(page.indexOf("Kinds Old")).isGreaterThan(foldAt);
         assertThat(page.indexOf("Kinds Current")).isLessThan(foldAt);
         assertThat(page).containsPattern("Archived accounts \\(\\d+\\)").doesNotContain("??").doesNotContain("style=\"");
-        assertThat(shop).isPositive();
-        assertThat(current).isPositive();
     }
 
     @Test

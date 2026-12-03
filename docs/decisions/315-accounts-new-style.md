@@ -18,7 +18,7 @@ pages are #452.
 - **Folds in the cards**: the bank card never folds the consent-ended warning or *Renew*. In the investment card the value, put in, gain and
   percent stay visible and the deposits and withdrawals are folded (open when `flowError` is set). In the debt card the kind and the computed
   lines stay visible and the terms, the hint, the list and both forms are folded (open when `termsError` is set). `id="terms"` moved from the
-  `h3` to the `<summary>`, so a link to `#terms` opens the fold. The goals card is `goalBlock`, unchanged.
+  `h3` to the `<summary>` (browsers open the closed `<details>` around a fragment target; nothing in the code links to `#terms` today). The goals card is `goalBlock`, unchanged.
 - **Balance history** is a `<table class="balance-history">` (date, balance, a visually hidden actions column with *Correct* for a manual
   account that is not archived) inside `<details id="balance-history">`, the same markup as the `fold` fragment but with an id. Shortening the
   list for long daily histories stays in #267.

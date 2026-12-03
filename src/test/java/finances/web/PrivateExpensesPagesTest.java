@@ -187,6 +187,8 @@ class PrivateExpensesPagesTest {
         String page = get("/accounts/" + id).body();
         assertThat(page).contains("Private expenses (bookkeeping)").contains("This account is read-only").contains("Corner Grocery")
                 .contains("Bookkeeping tool").doesNotContain("Edit").doesNotContain("Archive").doesNotContain("Add balance");
+        assertThat(page).as("no key figure, no balance history and no form (issue #315)").doesNotContain("id=\"account-balance\"")
+                .doesNotContain("id=\"balance-history\"").doesNotContain("id=\"balance-new\"");
 
         HttpResponse<String> edit = get("/accounts/" + id + "/edit");
         assertThat(edit.statusCode()).isEqualTo(302);

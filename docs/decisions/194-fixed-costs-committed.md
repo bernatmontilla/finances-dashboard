@@ -19,6 +19,8 @@
   on spent, because they measure how fast money goes and committed money has not gone yet. The five-argument `of` is the one with nothing committed.
   Consequence: the overview notice can list a budget that is near or over because of what is committed (the M6 "budget passed" notification should
   follow the same figure).
+- **Arrived but not ticked.** A charge that arrived but is not matched or ticked (for example a fixed cost without a counterparty) counts as spent and as
+  committed until the owner ticks it; the folded list shows it with the "date passed, not marked as paid" flag.
 - **Page.** A budget with something committed shows "X committed ..." and, folded in a native `<details>`, the fixed costs with amount and expected
   date. A budget with nothing committed looks as before. A past month shows no committed line.
 - **Age (hard rule 9).** Committed rests on the same private accounts' deliveries as "still to come". `BudgetService.basis()` also includes the account a

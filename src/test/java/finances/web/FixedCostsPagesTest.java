@@ -808,4 +808,19 @@ class FixedCostsPagesTest {
         assertThat(response.body()).contains("This category is of the other scope.").contains("value=\"Example Telecom\"").contains("value=\"25.00\"");
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isZero();
     }
+
+    @Test
+    void theFormFromAProposalOffersTheCategoryOfItsNewestChargeAndStoresNothing() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        long newest = jdbc.sql("select id from transactions where reference = 'TEL-0'").query(Long.class).single();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-01-01T10:00:00Z')")
+                .params(newest, category("Shopping")).update();
+
+        String page = get("/fixed-costs/new?proposal=" + proposalId()).body();
+
+        assertThat(page).contains("<option value=\"" + category("Shopping") + "\" selected=\"selected\"").contains("id=\"category-offered\"");
+        assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isZero();
+    }
 }

@@ -3,6 +3,9 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.sync.FakeNtfy;
+import finances.sync.NotificationKind;
+import finances.sync.NotificationMessage;
+import finances.sync.NotificationService;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -84,6 +87,9 @@ class NotificationSettingsPagesTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    NotificationService notifications;
 
     private URI uri(String path) {
         return URI.create("http://127.0.0.1:" + port + path);
@@ -316,5 +322,21 @@ class NotificationSettingsPagesTest {
         assertThat(section).containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"consent_ending\"")
                 .containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"source_failed\"");
         assertThat(section.split("name=\"shown\"", -1).length - 1).isEqualTo(section.split("name=\"kind\"", -1).length - 1);
+    }
+
+    @Test
+    @Order(13)
+    void aMessageRefusedForLookingLikeAnIbanIsShownAsAFailedTryWithItsReasonAndSentNothing() throws Exception {
+        long requests = NTFY.requests().size();
+        long sent = jdbc.sql("select count(*) from notification_sent").query(Long.class).single();
+        NotificationMessage held = new NotificationMessage(NotificationKind.SOURCE_FAILED, "Source NL51XMPL0000000001", "Text", 3, "/settings");
+
+        assertThat(notifications.send(NotificationKind.SOURCE_FAILED, "source:iban-guard", held)).isEqualTo(NotificationService.Outcome.FAILED);
+
+        String page = get("/settings").body();
+        assertThat(section(page)).contains("Last try failed: the message looked like it held an IBAN, so it was not sent").contains("Stale");
+        assertThat(page).doesNotContain("NL51XMPL0000000001");
+        assertThat(NTFY.requests()).hasSize((int) requests);
+        assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).isEqualTo(sent);
     }
 }

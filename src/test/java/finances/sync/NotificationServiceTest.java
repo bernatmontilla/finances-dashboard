@@ -346,6 +346,85 @@ class NotificationServiceTest {
         assertThat(ntfy.requests()).as("the busy press sent nothing").hasSize(1);
     }
 
+    // ----- the IBAN guard (issue #406)
+
+    private static final String GUARD_IBAN = "NL51XMPL0000000001";
+
+    private NotificationMessage messageWith(String title, String text, String pagePath) {
+        return new NotificationMessage(NotificationKind.TEST, title, text, 3, pagePath);
+    }
+
+    private void assertRefusedAsIban(NotificationService service, NotificationMessage message) {
+        long attempts = count("notification_attempts");
+
+        assertThat(service.send(NotificationKind.TEST, "any", message)).isEqualTo(NotificationService.Outcome.FAILED);
+
+        assertThat(ntfy.requests()).isEmpty();
+        assertThat(count("notification_sent")).isZero();
+        assertThat(count("notification_attempts")).isEqualTo(attempts + 1);
+        NotificationService.Attempt newest = service.status().newest();
+        assertThat(newest.ok()).isFalse();
+        assertThat(newest.reason()).isEqualTo("iban");
+        assertThat(newest.status()).isNull();
+    }
+
+    @Test
+    void aMessageThatLooksLikeAnIbanIsRefusedInTheTitleTheTextOrThePagePath() {
+        assertRefusedAsIban(service(), messageWith("Budget " + GUARD_IBAN, "Text", "/budgets"));
+        assertRefusedAsIban(service(), messageWith("Title", "Pay " + GUARD_IBAN + " now", "/budgets"));
+        assertRefusedAsIban(service(), messageWith("Title", "Text", "/accounts/NL10SHOP0000000101"));
+    }
+
+    @Test
+    void groupedLowerCaseAndGluedIbansAreRefused() {
+        assertRefusedAsIban(service(), messageWith("NL51 XMPL 0000 0000 01", "Text", "/budgets"));
+        assertRefusedAsIban(service(), messageWith("nl51xmpl0000000001", "Text", "/budgets"));
+        assertRefusedAsIban(service(), messageWith("Title", "AccountNL51XMPL0000000001", "/budgets"));
+    }
+
+    @Test
+    void theGuardAppliesWithTheIncludeSwitchOnToo() {
+        NotificationService service = service();
+        service.save(true, Map.of());
+
+        assertRefusedAsIban(service, messageWith("Budget " + GUARD_IBAN, "Text", "/budgets"));
+    }
+
+    @Test
+    void anIbanThatWasRefusedIsRefusedAgainAndNeverStoredAsSent() {
+        NotificationService service = laterKind();
+        NotificationMessage held = messageWith("Budget " + GUARD_IBAN, "Text", "/budgets");
+
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", held)).isEqualTo(NotificationService.Outcome.FAILED);
+        assertThat(service.send(NotificationKind.TEST, "budget:1:2026-11", held)).isEqualTo(NotificationService.Outcome.FAILED);
+
+        assertThat(count("notification_attempts")).isEqualTo(2);
+        assertThat(count("notification_sent")).isZero();
+        assertThat(ntfy.requests()).isEmpty();
+    }
+
+    @Test
+    void theTestMessageIsNeverRefused() {
+        assertThat(service().sendTest()).isEqualTo(NotificationService.TestResult.SENT);
+        assertThat(ntfy.requests()).hasSize(1);
+    }
+
+    @Test
+    void aRefusalLogsTheKindAndTheCodeButNeitherTheIbanNorTheTitle() {
+        NotificationService service = service();
+        LogCapture appender = LogCapture.open();
+        try (appender) {
+            service.send(NotificationKind.TEST, "any", messageWith("Fictional title " + GUARD_IBAN, "Text", "/budgets"));
+        }
+
+        List<String> logged = new ArrayList<>();
+        for (ILoggingEvent event : appender.list) {
+            logged.add(event.getFormattedMessage());
+        }
+        assertThat(logged).anyMatch(line -> line.contains("test") && line.contains("iban"));
+        assertThat(String.join("\n", logged)).doesNotContain(GUARD_IBAN).doesNotContain("Fictional title");
+    }
+
     // ----- once per event
 
     @Test

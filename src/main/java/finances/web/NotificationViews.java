@@ -18,7 +18,7 @@ final class NotificationViews {
 
     static final int SENT_SHOWN = 10;
 
-    private static final Set<String> REASON_CODES = Set.of("not_configured", "token_unreadable", "timeout", "unreachable", "status", "unexpected");
+    private static final Set<String> REASON_CODES = Set.of("not_configured", "token_unreadable", "timeout", "unreachable", "status", "unexpected", "iban");
 
     private NotificationViews() {
     }

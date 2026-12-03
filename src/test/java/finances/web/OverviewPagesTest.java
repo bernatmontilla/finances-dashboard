@@ -245,7 +245,7 @@ class OverviewPagesTest {
         assertThat(budgets).as("the bars are drawn, not read out").contains("class=\"budget-bar\"").contains("aria-hidden=\"true\"");
         int basis = budgets.indexOf("Spending is read from transactions");
         assertThat(basis).isPositive();
-        assertThat(budgets.lastIndexOf("<details class=\"details\"", basis)).as("what it rests on is behind Details").isPositive();
+        assertThat(budgets).as("what the figures rest on, with its age, is not behind Details (hard rule 9)").doesNotContain("<details class=\"details\"");
     }
 
     private void spend(long account, long cents, long category, String reference) {

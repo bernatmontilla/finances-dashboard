@@ -110,10 +110,7 @@
               </svg>
             </li>
           </ul>
-          <details class="details" th:if="${budgetBasis != null}">
-            <summary th:text="#{details.label}"></summary>
-            <div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div>
-          </details>
+          <div th:if="${budgetBasis != null}" th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div>
         </div>
         <th:block th:if="${budgetAttention.empty}">
           <p th:text="#{overview.budgets.onTrack}"></p>
@@ -146,9 +143,10 @@
             <a th:href="@{/runway}" th:unless="${runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${runway.savings.shortKey}})}"></a>
             <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
           </p>
+          <div th:replace="~{fragments :: runwayAgeLine(${runway})}"></div>
           <details class="details">
             <summary th:text="#{details.label}"></summary>
-            <div th:replace="~{fragments :: runwayAge(${runway})}"></div>
+            <div th:replace="~{fragments :: runwayAgeMore(${runway})}"></div>
           </details>
         </div>
       </section>

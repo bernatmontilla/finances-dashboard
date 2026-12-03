@@ -2771,6 +2771,75 @@ class CategoryServiceTest {
         assertThat(small.suggestions(List.of(txId("INBOX"))).get(txId("INBOX")).categoryId()).isEqualTo(groceries);
     }
 
+    private CategoryService smallBatches() {
+        return new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), new TransferService(jdbc, CLOCK, manager), 3);
+    }
+
+    @Test
+    void theHistoryWindowEndsTwoYearsBeforeTheOldestPageRowAndTheFloorDayStillCounts() {
+        LocalDate floor = DAY.minusYears(2);
+        deliver(everyday, on(floor.minusDays(1), -1000, "Corner Grocery", "BEFORE"), on(floor, -1000, "Example Energy", "ONFLOOR"),
+                on(DAY, -1000, "Corner Grocery", "G"), on(DAY, -1000, "Example Energy", "E"));
+        categories.setHand(txId("BEFORE"), groceries);
+        categories.setHand(txId("ONFLOOR"), energy);
+
+        var found = categories.suggestions(List.of(txId("G"), txId("E")));
+
+        assertThat(found).as("one day before the floor is outside").doesNotContainKey(txId("G"));
+        assertThat(found.get(txId("E")).categoryId()).as("the floor day is inside").isEqualTo(energy);
+    }
+
+    @Test
+    void theFloorFollowsTheOldestPageRow() {
+        LocalDate oldest = DAY.minusDays(400);
+        deliver(everyday, on(oldest.minusYears(2), -1000, "Corner Grocery", "OLD"), on(DAY, -1000, "Corner Grocery", "NEW"),
+                on(oldest, -1000, "Corner Grocery", "MID"));
+        categories.setHand(txId("OLD"), groceries);
+
+        var found = categories.suggestions(List.of(txId("NEW"), txId("MID")));
+
+        assertThat(found.get(txId("NEW")).categoryId()).isEqualTo(groceries);
+        assertThat(found.get(txId("MID")).categoryId()).isEqualTo(groceries);
+    }
+
+    @Test
+    void batchesOfOnlyUncategorisedRowsDoNotEndTheScan() {
+        List<DeliveredTransaction> rows = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            rows.add(on(DAY.minusDays(i), -1000, "Example Telecom", "T" + i));
+        }
+        rows.add(on(DAY.minusDays(30), -1000, "Corner Grocery", "OLD"));
+        rows.add(on(DAY, -1000, "Corner Grocery", "INBOX"));
+        deliver(everyday, rows.toArray(new DeliveredTransaction[0]));
+        categories.setHand(txId("OLD"), groceries);
+
+        assertThat(smallBatches().suggestions(List.of(txId("INBOX"))).get(txId("INBOX")).categoryId()).isEqualTo(groceries);
+    }
+
+    @Test
+    void anArchivedCategoryInsideTheWindowIsPassedOverButTheScanNeverGoesPastTheFloor() {
+        LocalDate floor = DAY.minusYears(2);
+        deliver(everyday, on(floor.minusDays(1), -1000, "Corner Grocery", "BEYOND"), on(DAY.minusDays(10), -1000, "Corner Grocery", "ARCH"),
+                on(DAY, -1000, "Corner Grocery", "INBOX"));
+        categories.setHand(txId("BEYOND"), eatingOut);
+        categories.setHand(txId("ARCH"), energy);
+        categories.archive(energy);
+
+        Suggestions.Suggestion picked = smallBatches().suggestions(List.of(txId("INBOX"))).get(txId("INBOX"));
+
+        assertThat(picked == null || picked.categoryId() != eatingOut).as("a row beyond the floor is never read").isTrue();
+        categories.unarchive(energy);
+        assertThat(suggestion("INBOX").categoryId()).isEqualTo(energy);
+    }
+
+    @Test
+    void theScanStatementWorksOutTheCategoryOnce() throws Exception {
+        String source = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/finances/categories/CategoryService.java"));
+        int from = source.indexOf("public Map<Long, Suggestions.Suggestion> suggestions(");
+        int to = source.indexOf("acceptSuggestions", from);
+        assertThat(source.substring(from, to).split("SUGGESTION_CATEGORY", -1).length - 1).isEqualTo(1);
+    }
+
     // ----- accepting the suggestions of a page (issue #310)
 
     private java.util.Map<Long, Long> picks(Object... idAndCategory) {

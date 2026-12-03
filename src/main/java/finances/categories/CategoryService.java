@@ -1060,6 +1060,9 @@ public class CategoryService {
                      (select h.category_id from transaction_category h where h.transaction_id = t.id),
                      case when exists (select 1 from transaction_no_category m where m.transaction_id = t.id) then null else t.rule_category_id end)""";
 
+    /** How far back a suggestion looks, counted from the oldest booking date of the page: a yearly payment keeps two earlier rows. */
+    static final int SUGGESTION_HISTORY_YEARS = 2;
+
     private static String suggestionKey(String scope, String counterparty) {
         String folded = counterparty == null ? "" : RuleMatcher.fold(counterparty);
         return folded.isEmpty() ? null : scope + "|" + folded;
@@ -1069,9 +1072,10 @@ public class CategoryService {
      * What to suggest for each of these review-inbox rows: the category the newest earlier row of the same counterparty (equal after
      * {@link RuleMatcher#fold}, never empty) on an account of the same scope has, see {@link Suggestions}. A row that has no suggestion is not in
      * the result: a transfer between own accounts, a row without a counterparty, a counterparty with no usable categorised row. History is every
-     * booked row still reported, whatever its booking date; a category that is archived, or does not fit the scope, is passed over. Read in
-     * batches of newest first, outside any write transaction, until every counterparty of the page has two usable rows or the history runs out.
-     * Writes nothing (hard rule 10: a suggestion is not an entry).
+     * booked row still reported and booked on or after {@link #SUGGESTION_HISTORY_YEARS} years before the oldest booking date of the page rows that
+     * have a counterparty; a category that is archived, or does not fit the scope, is passed over. Read in batches of newest first (each row's
+     * category worked out once, rows without one skipped), outside any write transaction, until every counterparty of the page has two usable rows
+     * or the window runs out (docs/decisions/423-suggestion-scan.md). Writes nothing (hard rule 10: a suggestion is not an entry).
      */
     public Map<Long, Suggestions.Suggestion> suggestions(Collection<Long> inboxIds) {
         Map<Long, Suggestions.Suggestion> result = new HashMap<>();
@@ -1080,13 +1084,18 @@ public class CategoryService {
         }
         Map<Long, String> keyOfRow = new HashMap<>();
         Map<String, Scope> scopeOfKey = new HashMap<>();
-        jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer from transactions t join account a on a.id = t.account_id where t.id in (:ids)")
+        LocalDate[] oldest = new LocalDate[1];
+        jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer from transactions t join account a on a.id = t.account_id where t.id in (:ids)")
                 .param("ids", inboxIds)
                 .query((RowCallbackHandler) rs -> {
                     String key = rs.getInt("is_transfer") == 1 ? null : suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
                     if (key != null) {
                         keyOfRow.put(rs.getLong("id"), key);
                         scopeOfKey.put(key, Scope.parse(rs.getString("scope")));
+                        LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
+                        if (oldest[0] == null || booked.isBefore(oldest[0])) {
+                            oldest[0] = booked;
+                        }
                     }
                 });
         if (keyOfRow.isEmpty()) {
@@ -1096,6 +1105,7 @@ public class CategoryService {
         categories().forEach(c -> byId.put(c.id(), c));
         Map<String, List<Suggestions.Candidate>> candidates = new HashMap<>();
         Map<String, Integer> usable = new HashMap<>();
+        String floor = oldest[0].minusYears(SUGGESTION_HISTORY_YEARS).toString();
         String date = "9999-12-31";
         long after = Long.MAX_VALUE;
         boolean more = true;
@@ -1106,15 +1116,16 @@ public class CategoryService {
             String[] last = new String[2];
             jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, " + SUGGESTION_CATEGORY + " as category_id "
                             + "from transactions t join account a on a.id = t.account_id "
-                            + "where t.status = 'booked' and t.no_longer_reported_at is null and t.is_transfer = 0 and " + SUGGESTION_CATEGORY + " is not null "
+                            + "where t.status = 'booked' and t.no_longer_reported_at is null and t.is_transfer = 0 and t.booking_date >= ? "
                             + "and (t.booking_date < ? or (t.booking_date = ? and t.id < ?)) order by t.booking_date desc, t.id desc limit ?")
-                    .params(date, date, after, batchSize)
+                    .params(floor, date, date, after, batchSize)
                     .query((RowCallbackHandler) rs -> {
                         last[0] = rs.getString("booking_date");
                         last[1] = rs.getString("id");
                         String key = suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
-                        if (key != null && scopeOfKey.containsKey(key)) {
-                            hits.add(new Hit(key, rs.getLong("category_id")));
+                        long categoryId = rs.getLong("category_id");
+                        if (key != null && scopeOfKey.containsKey(key) && !rs.wasNull()) {
+                            hits.add(new Hit(key, categoryId));
                         }
                     });
             more = last[0] != null;

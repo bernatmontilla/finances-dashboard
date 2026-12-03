@@ -15,7 +15,8 @@ a confirm page of its own (it works without script) and stores a hand choice for
   counterparty, on an account of the same scope. The IBAN does not count. A row without a counterparty and a
   transfer get no suggestion.
 - **History** is every booked row still reported, not a transfer, of any booking date (also from before the
-  inbox start date). The inbox rows themselves have no category, so they are never history.
+  inbox start date). The inbox rows themselves have no category, so they are never history. Since #423 the history is bounded to a
+  two-year window (`docs/decisions/423-suggestion-scan.md`).
 - **A row's category** is read in the order the rest of the app reads it: the largest part of a split (ties:
   lowest position), else the hand choice, else the rule's category; a row marked "no category" (#144) or without
   any of these is passed over.

@@ -1207,7 +1207,7 @@ class FixedCostServiceTest {
         Account account = everyday();
         FixedCost cost = energy();
         long jan = paidEnergy(account, "2026-01-15", -10000, "U-JAN");
-        paidEnergy(account, "2026-02-15", -10000, "U-FEB");
+        long feb = paidEnergy(account, "2026-02-15", -10000, "U-FEB");
         paidTelecom(account, "2026-01-16", "U-T-JAN");
         fixedCosts.matchPayments();
         jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-01', '2026-03-01T00:00:00Z')")
@@ -1216,14 +1216,21 @@ class FixedCostServiceTest {
                 .param(cost.id()).update();
         jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-03', '2026-03-01T00:00:00Z')")
                 .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_price_kept (fixed_cost_id, transaction_id, kept_at, amount_cents) values (?, ?, '2026-03-01T00:00:00Z', 10000)")
+                .params(cost.id(), feb).update();
+        var ticks = fixedCosts.ticks();
+        var unticks = fixedCosts.unticks();
+        var skips = fixedCosts.skips();
 
         update(cost, cost.scope(), cost.counterpartyName(), TELECOM_IBAN, null);
 
         assertThat(linkedTransactions()).as("January keeps the unticked link, February's was dropped and is not linked again")
                 .containsExactly(jan);
-        assertThat(fixedCosts.ticks()).hasSize(1);
-        assertThat(fixedCosts.unticks()).hasSize(1);
-        assertThat(fixedCosts.skips()).hasSize(1);
+        assertThat(fixedCosts.ticks()).isEqualTo(ticks).hasSize(1);
+        assertThat(fixedCosts.unticks()).isEqualTo(unticks).hasSize(1);
+        assertThat(fixedCosts.skips()).isEqualTo(skips).hasSize(1);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_price_kept where fixed_cost_id = ? and transaction_id = ?")
+                .params(cost.id(), feb).query(Integer.class).single()).isEqualTo(1);
     }
 
     @Test

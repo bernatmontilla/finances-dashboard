@@ -368,10 +368,11 @@ public class FixedCostService {
         // nothing at all leaves every link): then the links of this month and later go and are worked out again. The owner's ticks and
         // unticks stay, so do the links of earlier months, and so does the link of a month the owner unticked: dropping it would let its
         // transaction match another fixed cost with the same counterparty (issue #22).
-        boolean matchingChanged = scope != current.scope() || !amount.equals(current.amount()) || rhythm != current.rhythm()
-                || !firstDue.equals(current.firstDue()) || !java.util.Objects.equals(cleanCounterparty, current.counterpartyName())
+        boolean termsChanged = scope != current.scope() || !java.util.Objects.equals(cleanCounterparty, current.counterpartyName())
                 || !java.util.Objects.equals(cleanIban, current.counterpartyIban())
                 || !java.util.Objects.equals(accountId, current.accountId());
+        boolean matchingChanged = termsChanged || !amount.equals(current.amount()) || rhythm != current.rhythm()
+                || !firstDue.equals(current.firstDue());
         if (matchingChanged) {
             jdbc.sql("""
                     delete from fixed_cost_match where fixed_cost_id = ? and month >= ?
@@ -380,9 +381,7 @@ public class FixedCostService {
         }
         // The links of earlier months stay when only a price or a date changed (issue #69), but a changed counterparty, account or scope
         // means they may belong to something else now: those that no longer fit go, and matchPayments below links the months again (#184).
-        if (scope != current.scope() || !java.util.Objects.equals(cleanCounterparty, current.counterpartyName())
-                || !java.util.Objects.equals(cleanIban, current.counterpartyIban())
-                || !java.util.Objects.equals(accountId, current.accountId())) {
+        if (termsChanged) {
             dropEarlierLinksThatNoLongerFit(get(id), YearMonth.from(today));
         }
         matchPayments();
@@ -396,6 +395,8 @@ public class FixedCostService {
      * (issue #22); ticks, unticks, skips and kept prices are never touched. One read, then one delete for all the months.
      */
     private void dropEarlierLinksThatNoLongerFit(FixedCost cost, YearMonth current) {
+        String wantedIban = cost.counterpartyIban();
+        String wantedName = TransactionService.normalise(cost.counterpartyName());
         List<String> gone = jdbc.sql("""
                 select m.month, t.account_id, a.scope, a.source, t.counterparty_name, t.counterparty_iban,
                        t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
@@ -406,7 +407,7 @@ public class FixedCostService {
                 .query((rs, row) -> {
                     boolean onAccount = cost.scope().code().equals(rs.getString("scope")) && !"bookkeeping".equals(rs.getString("source"))
                             && (cost.accountId() == null || cost.accountId() == rs.getLong("account_id"));
-                    return onAccount && isCounterparty(cost, rs) ? null : rs.getString("month");
+                    return onAccount && isCounterparty(wantedIban, wantedName, rs) ? null : rs.getString("month");
                 }).list().stream().filter(java.util.Objects::nonNull).toList();
         if (!gone.isEmpty()) {
             jdbc.sql("delete from fixed_cost_match where fixed_cost_id = ? and month in (" + "?,".repeat(gone.size() - 1) + "?)")
@@ -627,9 +628,11 @@ public class FixedCostService {
         if (cost.accountId() != null) {
             params.add(cost.accountId());
         }
+        String wantedIban = cost.counterpartyIban();
+        String wantedName = TransactionService.normalise(cost.counterpartyName());
         List<Charge> result = new ArrayList<>();
         jdbc.sql(sql).params(params).query((rs, row) -> {
-            boolean counterparty = isCounterparty(cost, rs);
+            boolean counterparty = isCounterparty(wantedIban, wantedName, rs);
             long cents = rs.getLong("amount_cents");
             if (counterparty && cents != Long.MIN_VALUE) {
                 result.add(new Charge(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), cents));
@@ -641,12 +644,10 @@ public class FixedCostService {
 
     /**
      * Whether a transactions row (with the columns counterparty_name, counterparty_iban, clean_counterparty, clean_counterparty_iban and
-     * clean_version) is the fixed cost's counterparty: by IBAN when the cost has one, otherwise by name. The one test, shared by the
-     * matching and by the clean-up of earlier links.
+     * clean_version) is the fixed cost's counterparty: by the wanted IBAN when it has one, otherwise by the wanted name (already
+     * normalised, worked out once per read by the caller). The one test, shared by the matching and by the clean-up of earlier links.
      */
-    private static boolean isCounterparty(FixedCost cost, java.sql.ResultSet rs) throws java.sql.SQLException {
-        String wantedIban = cost.counterpartyIban();
-        String wantedName = TransactionService.normalise(cost.counterpartyName());
+    private static boolean isCounterparty(String wantedIban, String wantedName, java.sql.ResultSet rs) throws java.sql.SQLException {
         boolean derived = rs.getObject("clean_version") != null;
         return wantedIban != null
                 ? wantedIban.equals(compactIban(rs.getString("counterparty_iban")))

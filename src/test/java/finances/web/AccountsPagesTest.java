@@ -105,6 +105,15 @@ class AccountsPagesTest {
         // Past the limit of a savings account (45 days) the last balance stops being carried: the picture says it is not known.
         assertThat(page).contains("not zero").doesNotContain("style=\"");
         assertThat(page).doesNotContain("A chart needs balances");
+        // The same values as a folded table (issue #306): without the script they stay readable.
+        assertThat(page).contains("<details class=\"details\">").contains("<table class=\"chart-details\">").contains("class=\"chart-readout\"")
+                .contains("data-label=\"" + days(60) + ": €1,000.00\"").contains("data-label=\"" + days(30) + ": €2,500.00\"")
+                .doesNotContain(": €0.00\"");
+        assertThat(count(page, "data-x=")).as("one row for each change").isEqualTo(2);
+    }
+
+    private static int count(String text, String part) {
+        return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
 
     @Test
@@ -124,7 +133,8 @@ class AccountsPagesTest {
         post("/accounts/" + loan + "/balances", Map.of("amount", "5000,00", "date", days(40)));
         post("/accounts/" + loan + "/balances", Map.of("amount", "4500,00", "date", days(5)));
 
-        assertThat(get("/accounts/" + loan).body()).contains("amount owed: lowest €4,500.00, highest €5,000.00").contains("class=\"line-chart owed\"");
+        assertThat(get("/accounts/" + loan).body()).contains("amount owed: lowest €4,500.00, highest €5,000.00").contains("class=\"line-chart owed\"")
+                .contains("Amount owed").contains(": €5,000.00 owed\"").contains(": €4,500.00 owed\"");
 
         assertThat(post("/accounts/" + loan + "/archive", Map.of()).statusCode()).isEqualTo(302);
         assertThat(get("/accounts/" + loan).body()).contains("<svg").contains("amount owed");
@@ -319,7 +329,8 @@ class AccountsPagesTest {
         assertThat(page).contains("Gain or loss at " + days(5) + ": €100.00");
         assertThat(page).contains("Simple return: 12.5%").contains("not per year");
         assertThat(page).contains("Since " + days(5) + ": €50.00 put in");
-        assertThat(page).contains("Deposit").contains("Withdrawal").contains("class=\"put-in\"").contains("Dashed line: amount put in.");
+        assertThat(page).contains("Deposit").contains("Withdrawal").contains("class=\"put-in\"").contains("Dashed line: amount put in.")
+                .contains("<th scope=\"col\">Put in</th>");
         assertThat(page).doesNotContain("style=\"");
     }
 

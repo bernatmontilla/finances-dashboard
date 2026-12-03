@@ -168,7 +168,7 @@ class LayoutPagesTest {
         assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "#menu-plan", "/budgets", "/reservations",
                 "/fixed-costs", "/income", "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/accounts", "/goals", "/runway", "/settings",
                 "#menu");
-        assertThat(get("/").body()).contains("<main id=\"content\">").doesNotContain("<script");
+        assertThat(get("/").body()).contains("<main id=\"content\">").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
     @Test

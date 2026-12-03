@@ -320,7 +320,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("from 2026-10-01").contains("to 2026-10-31");
         assertThat(page).contains("Clear filters").contains("href=\"/transactions\"");
         assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\" open=\"open\"");
-        assertThat(page).contains("This month").contains("Last month").contains("This year").doesNotContain("<script");
+        assertThat(page).contains("This month").contains("Last month").contains("This year").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
     @Test
@@ -398,7 +398,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("Example Gym Detail").contains("Membership August").contains("-€43.21").contains("2026-08-03").contains("2026-08-04")
                 .contains("Detail Account").contains("DETAIL-1").contains("NL53SHOP0000000103").contains("CSV import")
                 .contains("raw record DETAIL-1").contains("<details class=\"raw\"").contains("First seen").contains("Last seen");
-        assertThat(page).doesNotContain("Linked to").doesNotContain("Remove note").doesNotContain("<script");
+        assertThat(page).doesNotContain("Linked to").doesNotContain("Remove note").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page).contains("action=\"/transactions/" + id + "/note\"").contains("maxlength=\"1000\"");
         assertThat(get("/transactions").body()).as("the list links to it").contains("href=\"/transactions/" + id + "\"");
         assertThat(get("/transactions/99999999").statusCode()).isEqualTo(404);

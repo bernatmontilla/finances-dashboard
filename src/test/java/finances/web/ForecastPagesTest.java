@@ -136,7 +136,7 @@ class ForecastPagesTest {
                 .contains("id=\"forecast-lowest\"").contains("Lowest expected balance: -").contains("The balance is expected to go below zero.")
                 .contains("Example Landlord").contains("Fixed cost").contains("Holiday").contains("Reservation")
                 .contains("A budget stands in for everyday spending");
-        assertThat(page).as("each period opens on its own, without a script").contains("<details id=\"period-").doesNotContain("<script");
+        assertThat(page).as("each period opens on its own, without a script").contains("<details id=\"period-").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page).as("the age of what the figure rests on").contains("class=\"age muted headline-age\"");
 
         String overview = get("/").body();

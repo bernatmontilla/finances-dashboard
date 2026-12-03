@@ -46,6 +46,7 @@
       <section id="months">
         <h2 th:text="#{yearlyReview.months}"></h2>
         <p class="muted" th:text="#{yearlyReview.months.intro}"></p>
+        <p class="chart-readout" aria-hidden="true" hidden></p>
         <ul class="list rows year-months">
           <li th:each="month : ${view.months}">
             <a class="row-name" th:if="${month.counted}" th:href="${month.href}" th:text="${month.month}"></a>
@@ -55,7 +56,7 @@
               <span class="amount" th:text="#{yearlyReview.month.spent(${month.spent})}"></span>
             </span>
             <span class="row-detail muted" th:unless="${month.counted}" th:text="#{yearlyReview.month.noData}"></span>
-            <svg class="bars" th:if="${month.counted}" viewBox="0 0 100 9" width="100%" height="18" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <svg class="bars" th:if="${month.counted}" th:data-label="#{yearlyReview.month.bars(${month.month}, ${month.income}, ${month.spent})}" viewBox="0 0 100 9" width="100%" height="18" preserveAspectRatio="none" aria-hidden="true" focusable="false">
               <rect class="bar-income" th:if="${month.hasIncomeBar()}" x="0" y="0" height="4" th:attr="width=${month.incomeBar}"></rect>
               <rect class="bar-spent" th:if="${month.hasSpentBar()}" x="0" y="5" height="4" th:attr="width=${month.spentBar}"></rect>
             </svg>

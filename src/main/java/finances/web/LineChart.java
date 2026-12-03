@@ -8,6 +8,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeSet;
 
 /**
  * A line over time drawn on the server as inline SVG (issue #123): what the template needs to draw one step line, and nothing
@@ -21,9 +22,23 @@ import java.util.Optional;
  * @param zeroY the y of the line for zero when the values cross it, else -1
  * @param putInPaths the second line, the amount put in (issue #124), drawn on the same scale; empty when there is none
  * @param owed whether the figures are an amount owed (drawn in the colour of debts)
+ * @param points the values of the line as rows (issue #306): the Details table under the chart, and the texts the local script shows
+ *        on hover and focus; oldest first
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
-        String highest, boolean owed) {
+        String highest, boolean owed, List<Point> points) {
+
+    /**
+     * One row of the values of a chart: the value that stands from {@code date} on, until the next row. A step line has a row for each
+     * change and for the first day of each break.
+     *
+     * @param x the day, counted from the first day of the chart (the unit of the path data)
+     * @param date the day, ISO
+     * @param value the formatted value of the line, or null in a break (no current balance: never zero)
+     * @param putIn the formatted amount put in on that day, or null when the chart has none then
+     */
+    public record Point(int x, String date, String value, String putIn) {
+    }
 
     /** The y of the middle: a line that never changes has no scale. */
     static final int MIDDLE = 50;
@@ -32,6 +47,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
     public LineChart {
         paths = List.copyOf(paths);
         putInPaths = List.copyOf(putInPaths);
+        points = List.copyOf(points);
     }
 
     public boolean hasPutIn() {
@@ -83,7 +99,46 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         int width = (int) Math.max(1, ChronoUnit.DAYS.between(first, last));
         int zero = lowest < 0 && highest > 0 ? y(0, highest, range) : -1;
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
-                first.toString(), last.toString(), Money.eur(lowest).format(), Money.eur(highest).format(), owed));
+                first.toString(), last.toString(), Money.eur(lowest).format(), Money.eur(highest).format(), owed,
+                points(segments, putIn, first, last)));
+    }
+
+    /** The rows of the Details table: no arithmetic on amounts, only which step stands on a day. */
+    private static List<Point> points(List<Segment> segments, List<Segment> putIn, LocalDate first, LocalDate last) {
+        TreeSet<LocalDate> days = new TreeSet<>();
+        for (Segment segment : segments) {
+            segment.steps().forEach(step -> days.add(step.from()));
+            LocalDate after = segment.to().plusDays(1);
+            if (after.isBefore(last) && standing(segments, after).isEmpty()) {
+                days.add(after);
+            }
+        }
+        for (Segment segment : putIn) {
+            segment.steps().forEach(step -> days.add(step.from()));
+        }
+        List<Point> points = new ArrayList<>();
+        for (LocalDate day : days) {
+            points.add(new Point((int) ChronoUnit.DAYS.between(first, day), day.toString(),
+                    standing(segments, day).map(cents -> Money.eur(cents).format()).orElse(null),
+                    standing(putIn, day).map(cents -> Money.eur(cents).format()).orElse(null)));
+        }
+        return points;
+    }
+
+    /** The value of the step that stands on a day: the last step that has started, in the segment that covers the day. */
+    private static Optional<Long> standing(List<Segment> segments, LocalDate day) {
+        for (Segment segment : segments) {
+            if (!day.isBefore(segment.from()) && !day.isAfter(segment.to())) {
+                Long found = null;
+                for (Step step : segment.steps()) {
+                    if (!step.from().isAfter(day)) {
+                        found = step.cents();
+                    }
+                }
+                return Optional.ofNullable(found);
+            }
+        }
+        return Optional.empty();
     }
 
     private static List<String> paths(List<Segment> segments, LocalDate first, long highest, long range) {

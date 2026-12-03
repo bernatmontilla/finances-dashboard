@@ -152,7 +152,7 @@ class MonthlyReviewPagesTest {
         assertThat(page).as("the age line is there").contains("only as current as the latest delivery").contains("Read from transactions");
         assertThat(page).contains("id=\"income\"").contains("id=\"spending\"").contains("id=\"budgets\"").contains("id=\"savings\"")
                 .contains("id=\"changes\"").contains("id=\"todo\"");
-        assertThat(page).as("no script").doesNotContain("<script");
+        assertThat(page).as("no script").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
     @Test

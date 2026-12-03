@@ -197,7 +197,7 @@ class ReviewPagesTest {
         assertThat(page).contains("2026-10-10").contains("Review Account").contains("€25.00").contains("-€1.00")
                 .contains("href=\"/transactions/" + idOf("V1") + "\"").contains("action=\"/review/" + idOf("V1") + "/category\"")
                 .contains("action=\"/review/" + idOf("V1") + "/skip\"").contains("Leave uncategorised");
-        assertThat(page).doesNotContain("<script").doesNotContain("Remember this as a rule?");
+        assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("Remember this as a rule?");
         String overview = get("/").body();
         assertThat(overview).contains("id=\"review-inbox\"").contains("2 transactions to categorise").contains("href=\"/review\"");
         // Issue #303: the menu of every page shows the same count as the overview, with a text for a screen reader.
@@ -312,7 +312,7 @@ class ReviewPagesTest {
                 .doesNotContain("value=\"" + idOf("GP3") + "\"").doesNotContain("value=\"" + idOf("GP4") + "\"");
         assertThat(page.split("<label class=\"tick\">", -1).length - 1).isEqualTo(2);
         assertThat(page).contains("action=\"/review/counterparty/" + first + "/category\"").contains(">Groceries</option>")
-                .doesNotContain(">Business costs</option>").doesNotContain("<script");
+                .doesNotContain(">Business costs</option>").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(get("/review/counterparty/" + idOf("GP4")).body()).contains(">Business costs</option>").doesNotContain(">Groceries</option>");
     }
 

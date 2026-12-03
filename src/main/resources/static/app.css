@@ -540,3 +540,13 @@ details.help > summary::-webkit-details-marker { display: none; }
 details.help > summary::before { border-radius: 50%; inset: 0.5rem; }
 details.help[open] { display: block; }
 details.help > p { margin: 0 0 0.5rem; font-size: 0.875rem; color: var(--muted); }
+
+/* Values on hover and focus (issue #306): the readout is text the server wrote, shown by the one local script; without the script the
+   Details table under the chart has the same values. */
+.chart-readout { margin: 0.25rem 0; padding: 0.25rem 0.5rem; border-left: 3px solid var(--accent); background: var(--surface); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.line-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+table.chart-details { border-collapse: collapse; font-size: 0.875rem; width: 100%; }
+table.chart-details th, table.chart-details td { border-bottom: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; }
+table.chart-details td.amount { text-align: right; font-variant-numeric: tabular-nums; }
+table.chart-details thead th { font-weight: 600; }
+ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }

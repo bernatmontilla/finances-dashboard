@@ -369,7 +369,7 @@ class HeadlinePagesTest {
 
         assertThat(buildUp).contains("After-tax available over time").contains("<svg").contains("class=\"line-chart\"")
                 .contains("lowest €10,000.00, highest €12,000.00").contains("A break in the line means no current balance")
-                .doesNotContain("A chart needs values from two different days.").doesNotContain("style=").doesNotContain("<script");
+                .doesNotContain("A chart needs values from two different days.").doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(buildUp.indexOf("<svg")).isGreaterThan(buildUp.indexOf("After-tax available over time"));
     }
 

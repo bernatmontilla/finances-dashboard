@@ -6,7 +6,8 @@
 <body>
   <nav th:replace="~{fragments :: nav('forecast')}"></nav>
   <main id="content">
-    <h1><span th:text="#{forecast.title}"></span> <th:block th:replace="~{fragments :: help('forecast.intro.name', 'forecast.intro')}"></th:block></h1>
+    <h1 th:text="#{forecast.title}"></h1>
+    <div class="page-help"><th:block th:replace="~{fragments :: help('forecast.intro.name', 'forecast.intro')}"></th:block></div>
     <th:block th:unless="${page.shown()}">
       <th:block th:if="${page.hasHidden()}">
         <p class="headline-hidden" id="forecast-hidden" th:text="#{${page.hidden.textKey}}"></p>

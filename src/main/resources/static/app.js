@@ -97,6 +97,12 @@
       readout.hidden = false;
     }
 
+    list.addEventListener("pointerleave", function () {
+      if (!list.contains(document.activeElement)) {
+        readout.hidden = true;
+      }
+    });
+
     Array.prototype.forEach.call(list.querySelectorAll("li"), function (item) {
       if (!item.querySelector("svg.bars")) {
         return;

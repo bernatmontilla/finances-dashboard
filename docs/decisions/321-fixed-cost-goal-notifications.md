@@ -11,7 +11,7 @@ It covers the notification part of #286.
 - **`FixedCostGoalNotifier`** (`finances.sync`) does the check; everything it sends goes through `NotificationService.send`. Its inputs come through a
   small `Facts` interface, so every case is tested exactly; `FixedCostGoalFacts` reads the real services. It runs in `SyncScheduler` after
   `MoneyWarningNotifier.check()`, each in its own try, and each of its three steps (`price`, `missing`, `goals`) is tried on its own. Only the daily run
-  checks; checking after "Sync now" is #460.
+  checks; checking after "Sync now" is #413 (and #460, filed from the left-out list).
 - **"Fell behind" means under water**, not "the monthly amount needed went up by a set share". Under water exists already (`Saving.underWater`, shown
   as `SavingsGoalStanding.underWater()`) and decision 126 names it as #286's notification, so the page and the message use one rule. The other reading
   would need a stored baseline per goal and an owner-set share, which is owner-entered data (backup and export); it is left out (#457).

@@ -51,3 +51,9 @@ already do the same on every page read.
   charge it also writes the row; harmless, the skip wins in `standing`.
 - Two fixed costs with one counterparty and different amounts stay the known limit of #71 (left out in the spec): while one's charge is
   unlinked, the other can show paid by it too.
+- An untick made because of an arrived charge covers the whole month (`fixed_cost_unpaid`): a real charge that arrives later does not link
+  and does not flag, and the month stays "still to come" until it is ticked by hand. That overstates what is still to pay, the safe
+  direction.
+- After #313's restyle (the table of #435) the test `aChargeAtAnotherPriceThatWasNeverMatchedShowsTheMonthPaidWhileThePriceFlagStillAsks`
+  asserts on the row: the paid line in `col-date`, the flag word in `col-state`, and no "still to come" or overdue word. Same behaviour,
+  new markup.

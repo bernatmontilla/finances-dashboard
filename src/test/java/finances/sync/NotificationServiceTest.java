@@ -174,6 +174,58 @@ class NotificationServiceTest {
         assertThat(service().lastSent(10)).isEmpty();
     }
 
+    // ----- the failure the overview shows (issue #414)
+
+    private void attempt(String at, String kind, String outcome, String reason, Integer status) {
+        jdbc.sql("insert into notification_attempts (at, kind, outcome, reason, status) values (:at, :kind, :outcome, :reason, :status)")
+                .param("at", at).param("kind", kind).param("outcome", outcome).param("reason", reason).param("status", status).update();
+    }
+
+    @Test
+    void failureIsEmptyWithoutAChannelEvenWithAFailedRow() {
+        NotificationService none = new NotificationService(jdbc, client("", "", Duration.ofSeconds(5)), clock, manager);
+        attempt(NOW.toString(), "test", "failed", "status", 500);
+
+        assertThat(none.failure()).isEmpty();
+    }
+
+    @Test
+    void failureIsEmptyWithNoAttemptYet() {
+        assertThat(service().failure()).isEmpty();
+    }
+
+    @Test
+    void failureIsEmptyWhenTheNewestAttemptIsOkAfterAnOlderFailure() {
+        attempt(NOW.minusSeconds(60).toString(), "test", "failed", "status", 500);
+        attempt(NOW.toString(), "test", "ok", null, null);
+
+        assertThat(service().failure()).isEmpty();
+    }
+
+    @Test
+    void failureIsTheNewestAttemptWhenItFailedAfterAnOlderSuccessWhateverTheKind() {
+        attempt(NOW.minusSeconds(60).toString(), "test", "ok", null, null);
+        attempt(NOW.toString(), "consent_ending", "failed", "timeout", null);
+
+        assertThat(service().failure()).hasValueSatisfying(failure -> {
+            assertThat(failure.ok()).isFalse();
+            assertThat(failure.kind()).isEqualTo("consent_ending");
+            assertThat(failure.reason()).isEqualTo("timeout");
+            assertThat(failure.at()).isEqualTo(NOW);
+        });
+    }
+
+    @Test
+    void aFailedTestSendIsAFailureToo() {
+        ntfy.answer(500);
+        service().sendTest();
+
+        assertThat(service().failure()).hasValueSatisfying(failure -> {
+            assertThat(failure.kind()).isEqualTo("test");
+            assertThat(failure.status()).isEqualTo(500);
+        });
+    }
+
     // ----- failures
 
     private void assertFailedAttempt(NotificationService service, String reason, Integer status) {

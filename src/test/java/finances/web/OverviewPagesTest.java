@@ -215,6 +215,19 @@ class OverviewPagesTest {
     }
 
     @Test
+    void aFailedNotificationAttemptShowsNothingWhenNoChannelIsConfigured() throws Exception {
+        jdbc.sql("insert into notification_attempts (at, kind, outcome, reason, status) values (:at, 'test', 'failed', 'status', 500)")
+                .param("at", Instant.now().toString()).update();
+        try {
+            String needs = card(overview(), "needs-you");
+
+            assertThat(needs).doesNotContain("notification-channel").doesNotContain("could not be sent");
+        } finally {
+            jdbc.sql("delete from notification_attempts").update();
+        }
+    }
+
+    @Test
     void fixedCostsAndReservationsStillToComeSitInTheirCardAndTheNoteIsAHelp() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
         fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);

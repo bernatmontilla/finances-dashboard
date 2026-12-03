@@ -311,8 +311,8 @@ class NotificationSettingsPagesTest {
     void theSettingsPageHasOneHiddenShownInputPerSwitchRow() throws Exception {
         String section = section(get("/settings").body());
 
-        assertThat(section).containsPattern("<input type=\"hidden\" name=\"shown\" value=\"consent_ending\"")
-                .containsPattern("<input type=\"hidden\" name=\"shown\" value=\"source_failed\"");
+        assertThat(section).containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"consent_ending\"")
+                .containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"source_failed\"");
         assertThat(section.split("name=\"shown\"", -1).length - 1).isEqualTo(section.split("name=\"kind\"", -1).length - 1);
     }
 }

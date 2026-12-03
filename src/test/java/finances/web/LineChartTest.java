@@ -187,4 +187,12 @@ class LineChartTest {
 
         assertThat(LineChart.of(segments, false)).isEqualTo(LineChart.of(segments, List.of(), false));
     }
+
+    @Test
+    void aValueLineThatStoppedTheDayBeforeThePutInLineEndsHasABreakRowOnThatDay() {
+        LineChart chart = LineChart.of(List.of(segment(0, 29, 10_000)), List.of(segment(0, 30, 8_000)), false).orElseThrow();
+
+        assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 30);
+        assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", null);
+    }
 }

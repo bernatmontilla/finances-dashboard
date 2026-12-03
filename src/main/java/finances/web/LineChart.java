@@ -109,7 +109,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         for (Segment segment : segments) {
             segment.steps().forEach(step -> days.add(step.from()));
             LocalDate after = segment.to().plusDays(1);
-            if (after.isBefore(last) && standing(segments, after).isEmpty()) {
+            if (!after.isAfter(last) && standing(segments, after).isEmpty()) {
                 days.add(after);
             }
         }

@@ -34,6 +34,8 @@ Escape hides the readout.
 `ContentSecurityPolicyFilter` (highest precedence, so the 403 of `SameOriginFilter` carries it too) sets `Content-Security-Policy: script-src 'self'` on
 every response. Other directives are left out on purpose (#371).
 
+A break row keeps the amount put in as a column of the table, but its `data-label` ("no current balance") does not repeat it.
+
 ## Size
 
 A balance chart over two years of daily changes has up to about 730 rows. They sit in a closed fold, so the first view stays light; shortening the table

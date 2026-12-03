@@ -128,7 +128,7 @@ class GuardTest {
         if (rest.toLowerCase().contains("<script")) {
             found.add(file + ": holds a script (only " + THE_TAG + " in fragments.html is allowed)");
         }
-        if (Pattern.compile("(?i)<[^>]*\\s(th:)?on[a-z]+\\s*=").matcher(rest).find()) {
+        if (Pattern.compile("(?i)\\s(th:)?on[a-z]+\\s*=|th:attr=\"[^\"]*\\bon[a-z]+\\s*=").matcher(rest).find()) {
             found.add(file + ": holds an event-handler attribute (on...=)");
         }
         if (rest.toLowerCase().contains("javascript:")) {
@@ -167,6 +167,8 @@ class GuardTest {
         assertThat(scriptProblems("fragments.html", "<p>none</p>")).as("the tag is missing").isNotEmpty();
         assertThat(scriptProblems("page.html", "<button onclick=\"go()\">x</button>")).isNotEmpty();
         assertThat(scriptProblems("page.html", "<a th:onclick=\"x\">x</a>")).isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a th:if=\"${n > 1}\" onclick=\"x\">x</a>")).as("a > inside an attribute").isNotEmpty();
+        assertThat(scriptProblems("page.html", "<a th:attr=\"onclick='x'\">x</a>")).isNotEmpty();
         assertThat(scriptProblems("page.html", "<a href=\"javascript:void(0)\">x</a>")).isNotEmpty();
         assertThat(scriptProblems("page.html", "<a href=\"javascript:void(0)\">x</a>").getFirst()).startsWith("page.html");
     }

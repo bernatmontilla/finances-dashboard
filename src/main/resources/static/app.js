@@ -49,7 +49,12 @@
         hide();
       }
     });
-    figure.addEventListener("focus", function () { show(rows.length - 1); });
+    // A tap focuses the figure after pointerdown has chosen a day: keep that day, show the newest row only for the keyboard.
+    figure.addEventListener("focus", function () {
+      if (current < 0) {
+        show(rows.length - 1);
+      }
+    });
     figure.addEventListener("blur", hide);
     figure.addEventListener("keydown", function (event) {
       if (event.target !== figure) {

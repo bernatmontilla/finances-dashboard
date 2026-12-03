@@ -16,8 +16,9 @@ history on every `GET /review` and `GET /review/accept-all`, and each row worked
   date among the page rows that have a key (`LocalDate.minusYears`; 29 Feb goes to 28 Feb). The floor is
   `t.booking_date >= ?` in the scan. The scan ends on an empty batch or on the existing two-usable-rows stop.
   The oldest date comes from the first query (`t.booking_date` added to its select): no extra query.
-- **Why two years.** A yearly payment keeps two earlier rows inside the window, so it still gets a suggestion and a
-  "also" candidate. The window is anchored on the oldest page row, not on today, so an owner who moves the inbox
+- **Why two years.** A yearly payment normally keeps two earlier rows inside the window, so it still gets a suggestion
+  and an "also" candidate (if a payment drifts a few days later in the calendar, the older one can drop out and the
+  suggestion comes without the "also"). The window is anchored on the oldest page row, not on today, so an owner who moves the inbox
   start date far back still gets two years of history before each row.
 - **The only loss** is a suggestion whose only source is a categorised row older than the window.
 - **The owner can change it:** the constant `CategoryService.SUGGESTION_HISTORY_YEARS`. It is not a configuration

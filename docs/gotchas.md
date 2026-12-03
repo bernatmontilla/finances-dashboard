@@ -248,6 +248,10 @@ mention the test here.
   labelled): add `re-check` (remove it first if it is there) once the PR merges cleanly.
 - The labeler runs as `pull_request_target`, which uses `main`'s `labeler.yml`: a PR that adds a
   risky path labels only the PRs after it is merged, not itself.
+- The review in CI decides what is risky from the PR's changed paths and the base branch's
+  `labeler.yml` (`.github/scripts/risky-files.sh`), not from the `risk:*` label, which the labeler
+  may not have set yet when the review starts. The same list goes to the `risk-checker`, and the
+  post step refuses a review of risky files without a `risk-checker:` line.
 
 ## Git and GitHub from a Claude cloud session
 

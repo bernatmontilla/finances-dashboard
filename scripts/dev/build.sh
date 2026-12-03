@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 bash scripts/dev/test-update.sh
+bash scripts/dev/test-risky-files.sh
 
 ./mvnw -B -ntp verify
 

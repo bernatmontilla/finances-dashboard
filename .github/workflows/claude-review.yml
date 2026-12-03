@@ -2,10 +2,17 @@
 # they are ready (docs/workflow.md, step 3). Every other PR is reviewed by the worker's own
 # reviewer subagent only.
 #
+# Which files are risky is decided here, from the changed paths and main's labeler.yml
+# (.github/scripts/risky-files.sh), not from the label, which the labeler may not have set yet, and
+# not by the model. The risk-checker (Opus) runs only in this review (docs/decisions/process-one-risk-check.md),
+# so the post step refuses a review of risky files that has no "risk-checker:" line
+# (docs/decisions/360-risk-check-certain.md).
+#
 #   full review   when such a PR is opened as ready or a draft is marked ready, and when the label
 #                 re-check is added to any PR Claude has not reviewed yet.
 #   re-check      when re-check is added after a review: only checks that the blocking findings are
-#                 fixed or answered, plus anything the fixes broke. No new nitpicks.
+#                 fixed or answered, plus anything the fixes broke. No new nitpicks. The risky
+#                 files changed since the last reviewed commit go to the risk-checker again.
 #
 # Claude only reads and writes two files (the review and a one-word verdict). The step after it
 # posts the review and sets the labels, so the model never holds a write token.
@@ -47,6 +54,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
       ACTION: ${{ github.event.action }}
+      BASE: ${{ github.event.pull_request.base.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,9 +64,18 @@ jobs:
         id: skip
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pr"
           labels="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"
-          if [[ "$ACTION" != "labeled" ]] && ! grep -q '^risk:' <<<"$labels"; then
-            echo "No risk:* label: the worker's own review and the build are the check."
+          # The base branch's labeler.yml, like auto-merge.yml: a PR cannot loosen the globs it is
+          # judged by. Renamed files count under both names.
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GITHUB_REPOSITORY/contents/.github/labeler.yml?ref=$BASE" > "$RUNNER_TEMP/labeler.yml"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr/changed.txt"
+          bash .github/scripts/risky-files.sh "$RUNNER_TEMP/labeler.yml" \
+            < "$RUNNER_TEMP/pr/changed.txt" | sort -u > "$RUNNER_TEMP/pr/risky-all.txt"
+          if [[ "$ACTION" != "labeled" ]] && ! grep -q '^risk:' <<<"$labels" && [[ ! -s "$RUNNER_TEMP/pr/risky-all.txt" ]]; then
+            echo "No risk:* label and no risky file changed: the worker's own review and the build are the check."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -79,6 +96,25 @@ jobs:
           fi
           echo "MODE=$MODE" >> "$GITHUB_ENV"
 
+          # The files the risk-checker must see. Full: every risky file of the PR. Recheck: those that
+          # also differ between the commit of the last Claude review and the head (a tree diff, so a
+          # rebase works too); if that commit cannot be found, all of them, with a line saying so.
+          # Lines starting with # are notes, not files. An empty list means no risk-checker is needed.
+          risky="$RUNNER_TEMP/pr/risky-files.txt"
+          cp "$RUNNER_TEMP/pr/risky-all.txt" "$risky"
+          if [[ "$MODE" == recheck && -s "$risky" ]]; then
+            last="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" \
+              --jq '.[] | select(.body | startswith("**Claude review (")) | .commit_id' | tail -n 1)"
+            if [[ -n "$last" ]] && git fetch --quiet --depth=1 origin "$last" \
+                && git diff --no-renames --name-only "$last" HEAD > "$RUNNER_TEMP/pr/since.txt"; then
+              grep -Fx -f "$RUNNER_TEMP/pr/since.txt" "$RUNNER_TEMP/pr/risky-all.txt" > "$risky" || true
+            else
+              { echo "# The last reviewed commit could not be found: all risky files of the PR."
+                cat "$RUNNER_TEMP/pr/risky-all.txt"; } > "$risky"
+            fi
+          fi
+          echo "Risky files for the risk-checker:"; cat "$risky"
+
       - name: Claude reviews
         if: steps.skip.outputs.skip != 'true'
         uses: anthropics/claude-code-action@v1
@@ -93,17 +129,25 @@ jobs:
             Mode: ${{ env.MODE }}.
 
             Read the files in ${{ runner.temp }}/pr: diff.patch (the change), pr.json (title,
-            description, labels), conversation.txt (earlier reviews and answers). The repository is
-            checked out at the PR's head, so read surrounding code where you need context.
+            description, labels), conversation.txt (earlier reviews and answers), risky-files.txt
+            (the risky files, see below). The repository is checked out at the PR's head, so read
+            surrounding code where you need context.
             Rules: AGENTS.md. Checklist and order: docs/review-checklist.md.
             Follow the role description in .claude/agents/reviewer.md.
 
-            Mode full: review the whole change. Hand the changed files that match a risk:* path in
-            .github/labeler.yml to the risk-checker subagent, in the foreground, and wait for its
-            answer before you write anything (this run is not interactive: if you stop while a
-            subagent runs, nothing is written). Include its findings.
+            Mode full: review the whole change.
             Mode recheck: only check that every blocking finding of the earlier Claude review is
             fixed or answered with a convincing reason, and that the fixes broke nothing.
+
+            The risk-checker: ${{ runner.temp }}/pr/risky-files.txt lists the risky files (lines
+            starting with # are notes, not files). If it has any file, hand exactly those files to
+            the risk-checker subagent, in the foreground, and wait for its answer before you write
+            anything (this run is not interactive: if you stop while a subagent runs, nothing is
+            written). Do not choose the files yourself and do not skip it, also not in mode
+            recheck. Include its findings; in mode recheck a blocking finding of it means BLOCK.
+            Put one line in review.md that starts with "risk-checker:" followed by the first line
+            of its answer; without that line the review is rejected. If the file has no file, do
+            not run the risk-checker and write no such line.
 
             Write two files and nothing else:
             1. ${{ runner.temp }}/pr/review.md: first line "Ready to merge" or what blocks it, then
@@ -125,6 +169,13 @@ jobs:
           gh pr edit "$PR" --remove-label re-check >/dev/null 2>&1 || true
           if [[ ! -s "$dir/review.md" || ! "$verdict" =~ ^(PASS|BLOCK|OWNER)$ ]]; then
             echo "::error::The review did not finish: re-run it or add the label re-check"
+            exit 1
+          fi
+          # The risk-checker runs only here, so a review of risky files without its line is no
+          # review: post nothing and change no label. A missing list counts as risky.
+          if { [[ ! -f "$dir/risky-files.txt" ]] || grep -qvE '^(#|$)' "$dir/risky-files.txt"; } \
+              && ! grep -q '^risk-checker:' "$dir/review.md"; then
+            echo "::error::The review did not run the risk-checker on the risky files: re-run it or add the label re-check"
             exit 1
           fi
           { echo "**Claude review (${MODE:-full}): $verdict**"; echo; cat "$dir/review.md"; } > "$dir/post.md"

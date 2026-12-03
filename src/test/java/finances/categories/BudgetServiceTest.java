@@ -820,6 +820,26 @@ class BudgetServiceTest {
     }
 
     @Test
+    void aChargeThatArrivedWithoutBeingMatchedIsSpentAndNotAlsoCommitted() {
+        clock.set("2026-10-25");
+        budgets.set(groceries, 5000, "EUR");
+        FixedCost cost = telecom(groceries, "2026-10-20", "25.00");
+        assertThat(row(groceries, "2026-10").progress().leftCents()).as("overdue, not yet booked: committed").isEqualTo(2500);
+
+        long charge = deliver(everyday, "2026-10-21", -3000, TransactionStatus.BOOKED, "Example Telecom", "NL53SHOP0000000103");
+        categories.setHand(charge, groceries);
+
+        BudgetRow row = row(groceries, "2026-10");
+        assertThat(row.spentCents()).isEqualTo(3000);
+        assertThat(row.committedCents()).as("the charge has arrived: not committed again (issue #384)").isZero();
+        assertThat(row.progress().leftCents()).isEqualTo(2000);
+        assertThat(fixedCosts.links()).isEmpty();
+
+        fixedCosts.untick(cost.id());
+        assertThat(committed(groceries, "2026-10")).as("the owner's untick commits it again").isEqualTo(2500);
+    }
+
+    @Test
     void aBusinessFixedCostAndOneInAnUnbudgetedCategoryCommitNothing() {
         clock.set("2026-10-05");
         budgets.set(groceries, 10000, "EUR");

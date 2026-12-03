@@ -287,6 +287,27 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void aChargeAtAnotherPriceThatWasNeverMatchedShowsTheMonthPaidWhileThePriceFlagStillAsks() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        addEnergy();
+        long id = idOf("Example Energy");
+
+        deliverEnergy(account, today(), -13000, "REF-1");
+        fixedCosts.matchPayments();
+
+        String row = tableRow(get("/fixed-costs").body(), id);
+        assertThat(cell(row, "col-date")).as("paid by the booked charge, in the date column (issue #384)")
+                .contains("paid by a transaction booked " + today() + ": €130.00");
+        assertThat(cell(row, "col-state")).as("the flag word asks about the price; the month is not still to come")
+                .contains(">Price changed<").doesNotContain("Still to come").doesNotContain("date passed, not marked as paid");
+        assertThat(row).contains("Not paid after all").contains("Take over €130.00");
+        assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("a GET writes nothing").isZero();
+
+        assertThat(post("/fixed-costs/" + id + "/untick", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(tableRow(get("/fixed-costs").body(), id)).as("the owner's untick wins").doesNotContain("paid by a transaction booked");
+    }
+
+    @Test
     void stillToComeShowsTheAgeOfTheLatestDeliveryOnThePageAndOnTheOverview() throws Exception {
         long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         addEnergy();
@@ -830,6 +851,12 @@ class FixedCostsPagesTest {
     private static String tableRow(String page, long id) {
         Matcher matcher = Pattern.compile("<tr[^>]*id=\"fixed-cost-" + id + "\"[^>]*>.*?</tr>", Pattern.DOTALL).matcher(page);
         assertThat(matcher.find()).as("a table row for fixed cost " + id).isTrue();
+        return matcher.group();
+    }
+
+    private static String cell(String row, String cssClass) {
+        Matcher matcher = Pattern.compile("<td[^>]*class=\"" + cssClass + "\"[^>]*>.*?</td>", Pattern.DOTALL).matcher(row);
+        assertThat(matcher.find()).as("the " + cssClass + " cell").isTrue();
         return matcher.group();
     }
 

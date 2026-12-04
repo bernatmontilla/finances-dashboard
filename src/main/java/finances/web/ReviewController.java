@@ -340,13 +340,14 @@ class ReviewController {
         List<Account> all = accounts.everyAccount();
         all.forEach(a -> scopes.put(a.id(), a.scope()));
         Map<Long, Suggestions.Suggestion> suggested = categories.suggestions(found.items().stream().map(Transaction::id).toList());
+        Map<Long, Long> groupCounts = categories.inboxCountsOfCounterparty(found.items().stream().map(Transaction::id).toList());
         Map<Long, Long> used = categories.rowsPerCategory();
         Map<Scope, List<Category>> digits = new EnumMap<>(Scope.class);
         for (Scope scope : Scope.values()) {
             digits.put(scope, MostUsed.top(every, used, scope));
         }
         model.addAttribute("rows", found.items().stream()
-                .map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()), digits.get(scopes.get(t.accountId())))).toList());
+                .map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()), digits.get(scopes.get(t.accountId())), groupCounts.getOrDefault(t.id(), 0L))).toList());
         List<CategoryViews.ShortcutScope> shortcutScopes = new ArrayList<>();
         for (Scope scope : Scope.values()) {
             if (found.items().stream().anyMatch(t -> scopes.get(t.accountId()) == scope)) {

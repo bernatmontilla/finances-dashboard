@@ -333,7 +333,12 @@ final class CategoryViews {
 
     /** One transaction of the review inbox: what to recognise it by, and the categories it can be given (active ones that fit its account). */
     record InboxRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming,
-            List<Option> options, SuggestionView suggestion, String digits) {
+            List<Option> options, SuggestionView suggestion, String digits, long groupCount) {
+
+        /** The link to the group page is offered when the counterparty has at least one other row in the inbox (issue #263). */
+        public boolean showSeveral() {
+            return groupCount >= 2;
+        }
 
         public boolean hasSuggestion() {
             return suggestion != null;
@@ -354,10 +359,11 @@ final class CategoryViews {
     }
 
     /** {@code digits}: the ids of the categories the keys 1, 2, … stand for on this row, comma separated (issue #403); the script reads them, no text. */
-    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion, List<Category> digits) {
+    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion, List<Category> digits,
+            long groupCount) {
         return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion),
-                digits.stream().map(c -> String.valueOf(c.id())).collect(Collectors.joining(",")));
+                digits.stream().map(c -> String.valueOf(c.id())).collect(Collectors.joining(",")), groupCount);
     }
 
     // ----- keyboard shortcuts of the inbox (issue #403)

@@ -1063,6 +1063,46 @@ public class CategoryService {
     }
 
     /**
+     * For each of the given inbox rows, how many inbox rows its counterparty has on its scope: what {@link #inboxOfCounterparty} would find, before
+     * its page limit (issue #263). Two statements however many ids and however long the inbox: the shown rows, and one aggregate over the
+     * listed inbox grouped by scope and shown counterparty; the names are folded in Java ({@link RuleMatcher#fold}, which SQL cannot do) and
+     * summed. Transfers between own accounts are not counted, as in the group. An id that is unknown, not in the inbox or without a counterparty
+     * is not in the result. Reads only, outside any write transaction; logs nothing.
+     */
+    public Map<Long, Long> inboxCountsOfCounterparty(Collection<Long> inboxIds) {
+        Map<Long, Long> result = new HashMap<>();
+        if (inboxIds == null || inboxIds.isEmpty()) {
+            return result;
+        }
+        record Shown(long id, String scope, String counterparty) {
+        }
+        List<Long> ids = inboxIds.stream().distinct().toList();
+        String marks = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Shown> shown = jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty from transactions t join account a on a.id = t.account_id "
+                        + "where t.id in (" + marks + ") and " + TransactionService.INBOX_LISTED_WHERE)
+                .params(new ArrayList<Object>(ids))
+                .query((rs, i) -> new Shown(rs.getLong("id"), rs.getString("scope"), rs.getString("counterparty")))
+                .list();
+        Map<String, Long> counts = new HashMap<>();
+        jdbc.sql("select a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, count(*) as n from transactions t join account a on a.id = t.account_id "
+                        + "where t.is_transfer = 0 and " + TransactionService.INBOX_LISTED_WHERE + " group by a.scope, counterparty")
+                .query((rs, i) -> {
+                    String folded = RuleMatcher.fold(rs.getString("counterparty"));
+                    if (!folded.isEmpty()) {
+                        counts.merge(rs.getString("scope") + "\u0000" + folded, rs.getLong("n"), Long::sum);
+                    }
+                    return null;
+                }).list();
+        for (Shown row : shown) {
+            String folded = RuleMatcher.fold(row.counterparty());
+            if (!folded.isEmpty()) {
+                result.put(row.id(), counts.getOrDefault(row.scope() + "\u0000" + folded, 0L));
+            }
+        }
+        return result;
+    }
+
+    /**
      * The review-inbox rows that have the same counterparty (equal after {@link RuleMatcher#fold}, never empty) and the same account scope as
      * this one, the rows the owner can give one category in one step. Empty when the transaction is not in the inbox or has no counterparty.
      * A transfer between own accounts is left out: it has no category (issue #96). Read in batches outside any write transaction; writes nothing.

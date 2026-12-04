@@ -73,7 +73,7 @@
           <input type="hidden" name="page" th:value="${page}">
           <button type="submit" class="secondary" th:text="#{review.skip}"></button>
         </form>
-        <a th:if="${row.hasCounterparty()}" class="several" th:href="@{/review/counterparty/{id}(id=${row.id},page=${page})}" th:text="#{review.several.link}"></a>
+        <a th:if="${row.showSeveral()}" class="several" th:href="@{/review/counterparty/{id}(id=${row.id},page=${page})}"><span th:text="#{review.several.link}"></span> <span th:text="#{review.several.count(${row.groupCount})}"></span></a>
       </li>
     </ul>
     <p th:if="${hasPrevious or hasNext}" class="pager">

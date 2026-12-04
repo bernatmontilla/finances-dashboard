@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1107,6 +1108,29 @@ class CategoryServiceTest {
         assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2")), groceries)).isEqualTo(1);
         assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2")), groceries)).isZero();
         assertThat(categories.transfersAmong(List.of(txId("M1"), txId("M3")))).containsExactly(txId("M3"));
+    }
+
+    @Test
+    void theCountOfACounterpartyIsWhatItsGroupHoldsBeforeThePageLimitOneScopeAtATime() {
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            many.add(booked(-100 - i, "Corner Grocery", "row " + i, "C" + i));
+        }
+        deliver(everyday, many.toArray(new DeliveredTransaction[0]));
+        deliver(everyday, booked(-1, "corner  grocery", "spaced", "S1"), booked(-2, "CORNER GROCERY ", "upper", "S2"), booked(-3, "Example Gym", "alone", "ALONE"),
+                booked(-4, "Corner Grocery", "hand", "HAND"), booked(-5, "Corner Grocery", "transfer", "TR"),
+                new DeliveredTransaction(DAY, null, -6, "EUR", null, null, "no name", TransactionStatus.BOOKED, "NONAME", "raw"));
+        deliver(company, booked(-7, "Corner Grocery", "business", "B1"));
+        categories.setHand(txId("HAND"), groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("TR")).update();
+
+        Map<Long, Long> counts = categories.inboxCountsOfCounterparty(List.of(txId("C0"), txId("S1"), txId("S2"), txId("ALONE"), txId("B1"), txId("TR"), txId("HAND"),
+                txId("NONAME"), 99999L));
+
+        assertThat(counts).containsOnly(Map.entry(txId("C0"), 62L), Map.entry(txId("S1"), 62L), Map.entry(txId("S2"), 62L), Map.entry(txId("ALONE"), 1L),
+                Map.entry(txId("B1"), 1L), Map.entry(txId("TR"), 62L));
+        assertThat(categories.inboxOfCounterparty(txId("C0")).orElseThrow().ids()).hasSize(TransactionService.PAGE_SIZE);
+        assertThat(categories.inboxCountsOfCounterparty(List.of())).isEmpty();
     }
 
     // ----- transfers have no category (issue #96)

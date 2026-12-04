@@ -313,18 +313,34 @@ class ReviewPagesTest {
     void theInboxLinksEachRowWithACounterpartyToItsGroupPageAndAGroupPageOfAnUnknownOrUnnamedOrSetRowIsNotFound() throws Exception {
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),
-                row(TransactionStatus.BOOKED, null, -1100, null, "nameless", "GP2", DAY));
+                row(TransactionStatus.BOOKED, null, -1100, null, "nameless", "GP2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Group Shop", "three", "GP3", DAY.minusDays(1)));
         long named = idOf("GP1");
 
         String inbox = get("/review").body();
 
         assertThat(inbox).contains("href=\"/review/counterparty/" + named + "?page=0\"").contains("Choose several of this counterparty");
-        assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(1);
+        assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(2);
         assertThat(get("/review/counterparty/999999").statusCode()).isEqualTo(404);
         assertThat(get("/review/counterparty/" + idOf("GP2")).statusCode()).isEqualTo(404);
         categories.setHand(named, categoryByName("Groceries"));
         assertThat(get("/review/counterparty/" + named).statusCode()).isEqualTo(404);
         assertThat(post("/review/counterparty/" + named + "/category", Map.of("ids", String.valueOf(named), "category", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theInboxLinkShowsHowManyRowsTheCounterpartyHasAndIsLeftOutWhenItIsAloneIncludingOtherPagesAndOtherScopes() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Example Gym", "one", "CN1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "example  gym", "two", "CN2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Example Telecom", "three", "CN3", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1300, "Example Gym", "four", "CN4", DAY));
+
+        String inbox = get("/review").body();
+
+        assertThat(inbox.split("\\(2 in the inbox\\)", -1).length - 1).isEqualTo(2);
+        assertThat(inbox).doesNotContain("(3 in the inbox)");
+        assertThat(inbox).doesNotContain("href=\"/review/counterparty/" + idOf("CN3") + "?page=0\"").doesNotContain("href=\"/review/counterparty/" + idOf("CN4") + "?page=0\"");
+        assertThat(inbox).contains("href=\"/review/counterparty/" + idOf("CN1") + "?page=0\"").contains("<span>(2 in the inbox)</span>");
     }
 
     @Test

@@ -12,7 +12,7 @@
 <body>
 
   <!--
-    The header (issue #317) is the banner landmark: the skip link, then the navigation. It has no box of its own.
+    The header (issue #317) is the banner landmark around the navigation (its first link is the skip link). It has no box of its own.
     The navigation (issue #303): one grouped menu, plain links, no script. From 64rem it is the fixed sidebar on the left; below that it is a bar at the
     bottom (Home, Inbox, Transactions, Plan, More) and More opens the same menu as a full-screen sheet through :target. The current page carries
     aria-current="page" and a mark of shape (never colour alone); the label of its group carries aria-current="true".
@@ -24,8 +24,8 @@
                    reports=${current == 'monthlyReview' or current == 'yearlyReview'},
                    wealthGroup=${current == 'wealth' or current == 'accounts' or current == 'goals' or current == 'runway'},
                    inbox=${@menu.inboxCount()}">
-  <a class="skip-link" href="#content" th:text="#{nav.skip}"></a>
   <nav id="menu" class="menu" th:aria-label="#{nav.label}">
+    <a class="skip-link" href="#content" th:text="#{nav.skip}"></a>
     <a class="menu-close" href="#content" th:text="#{nav.close}"></a>
     <ul class="menu-list">
       <li class="menu-bar"><a th:href="@{/}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{nav.home}"></a></li>

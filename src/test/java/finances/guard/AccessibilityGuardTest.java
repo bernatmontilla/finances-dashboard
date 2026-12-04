@@ -113,8 +113,9 @@ class AccessibilityGuardTest {
         if (header < 0) {
             found.add("fragments.html: the nav(current) fragment is not a <header>");
         }
-        if (skip < 0 || skip < header || (nav >= 0 && skip > nav)) {
-            found.add("fragments.html: the skip link to #content is not the first thing in the header, before the <nav>");
+        int list = html.indexOf("class=\"menu-list\"");
+        if (skip < 0 || nav < 0 || skip < nav || (list >= 0 && skip > list)) {
+            found.add("fragments.html: the skip link to #content is not the first link of the <nav>, before the menu list");
         }
         if (html.replaceAll("(?s)<!--.*?-->", "").split("<nav[\\s>]", -1).length != 2) {
             found.add("fragments.html: exactly one <nav> is allowed (a second one is also picked by ~{fragments :: nav})");
@@ -177,9 +178,9 @@ class AccessibilityGuardTest {
                 "<footer th:replace=\"~{fragments :: footer}\"></footer></main>"))).as("a footer inside main").hasSize(1);
         assertThat(shellProblems("bad", page.replace("<main id=\"content\">", "<main>"))).as("main without the id").hasSize(1);
         assertThat(shellProblems("bad", page.replace("fragments :: nav('x')", "x"))).as("no header and menu").hasSize(1);
-        assertThat(fragmentProblems("<header th:fragment=\"nav(c)\"><a class=\"skip-link\" href=\"#content\"></a><nav id=\"menu\"></nav></header>")).isEmpty();
-        assertThat(fragmentProblems("<nav th:fragment=\"nav(c)\"><a class=\"skip-link\" href=\"#content\"></a></nav>")).as("no header").isNotEmpty();
-        assertThat(fragmentProblems("<header th:fragment=\"nav(c)\"><nav id=\"menu\"><a class=\"skip-link\" href=\"#content\"></a></nav></header>"))
-                .as("the skip link inside the nav").isNotEmpty();
+        assertThat(fragmentProblems("<header th:fragment=\"nav(c)\"><nav id=\"menu\"><a class=\"skip-link\" href=\"#content\"></a><ul class=\"menu-list\"></ul></nav></header>")).isEmpty();
+        assertThat(fragmentProblems("<nav th:fragment=\"nav(c)\" id=\"menu\"><a class=\"skip-link\" href=\"#content\"></a></nav>")).as("no header").isNotEmpty();
+        assertThat(fragmentProblems("<header th:fragment=\"nav(c)\"><nav id=\"menu\"><ul class=\"menu-list\"></ul><a class=\"skip-link\" href=\"#content\"></a></nav></header>"))
+                .as("the skip link after the menu list").isNotEmpty();
     }
 }

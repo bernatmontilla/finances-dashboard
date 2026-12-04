@@ -4,10 +4,8 @@ Part of M6 *simple and clear*. The rule is *Accessible* in `docs/product/PRODUCT
 
 ## The shell
 
-- The `nav(current)` fragment is now a `<header class="site-header">` (the banner landmark) that holds the skip link first and then the one
-  `<nav id="menu">`. Pages still write `<nav th:replace="~{fragments :: nav('…')}">`. The header has no box of its own; the menu stays fixed and
-  the skip link stays absolutely placed, so the bar and the sidebar look as before. The skip link is no longer inside `.menu`, so when it takes focus it gets
-  its own 44 px box (`.skip-link:focus`). There is still exactly one `<nav>` in `fragments.html` (a second one is picked by `~{fragments :: nav}` too).
+- The `nav(current)` fragment is now a `<header class="site-header">` (the banner landmark) that wraps the one
+  `<nav id="menu">`, whose first link stays the skip link (`LayoutPagesTest` reads the menu from `<nav` and expects it first). Pages still write `<nav th:replace="~{fragments :: nav('…')}">`. The header has no box of its own, so the bar and the sidebar look as before. The skip link, when it takes focus, gets its own 44 px box (`.skip-link:focus`). There is still exactly one `<nav>` in `fragments.html` (a second one is picked by `~{fragments :: nav}` too).
 - The footer moved from the end of `<main>` to right after `</main>` on all 48 pages, so it is the `contentinfo` landmark. `main` lost its 5.5rem
   bottom padding (room for the bar); the footer carries it now (below 64rem), with the same side margin as `main`.
 
@@ -15,8 +13,7 @@ Part of M6 *simple and clear*. The rule is *Accessible* in `docs/product/PRODUCT
 
 - `AccessibilityGuardTest` (templates, by reading): every `input` (not hidden, submit, button, image, reset), `select` and `textarea` has a label that
   names it (a `for`/`th:for` equal to its `id`/`th:id` in the same file, a wrapping `<label>`, `aria-label` or `aria-labelledby`); every page uses
-  `pageHead`, `nav(`, `<main id="content">` and has `fragments :: footer` after `</main>`; `fragments.html` has the skip link inside the header before
-  the `<nav>`, and one `<nav>`. Event-handler attributes stay with `GuardTest.scriptProblems`.
+  `pageHead`, `nav(`, `<main id="content">` and has `fragments :: footer` after `</main>`; `fragments.html` has the `<header>`, the skip link as the first link of the `<nav>` before the menu list, and one `<nav>`. Event-handler attributes stay with `GuardTest.scriptProblems`.
 - `DemoDataTest.everyPageHasOneHeadingTheLandmarksInOrderAndNoSkippedHeadingLevel` renders 41 pages of the demo set and the error page and applies
   `PageStructure` (tested on its own in `PageStructureTest`): one `h1`; one `header`, `nav`, `main`, `footer` in that order with the footer after `</main>`;
   no heading that goes down by more than one level; every `svg` is named (`role="img"` and a label), or hidden and then either a bar whose figures are

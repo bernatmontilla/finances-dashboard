@@ -50,13 +50,17 @@ class SyncScheduler {
     /** How much longer than the slowest source's own time limit the run waits for a fetch to end. */
     private static final Duration WAIT_EXTRA = Duration.ofSeconds(60);
 
+    /** The longest the daily run and the check after *Sync now* wait for the two fetches: the slower source's time limit plus {@link #WAIT_EXTRA}. */
+    static Duration fetchWaitCap(AfterTaxService afterTax, PrivateExpensesService privateExpenses) {
+        return afterTax.timeout().compareTo(privateExpenses.timeout()) >= 0 ? afterTax.timeout().plus(WAIT_EXTRA) : privateExpenses.timeout().plus(WAIT_EXTRA);
+    }
+
     @Autowired
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
             MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock, @Value("${finances.sync.enabled:true}") boolean enabled,
             @Value("${finances.sync.time:04:30}") String time) {
         this(sync, afterTax, privateExpenses, notifier, moneyWarnings, fixedCostGoals, clock, enabled, time,
-                afterTax.timeout().compareTo(privateExpenses.timeout()) >= 0 ? afterTax.timeout().plus(WAIT_EXTRA) : privateExpenses.timeout().plus(WAIT_EXTRA),
-                Duration.ofSeconds(1));
+                fetchWaitCap(afterTax, privateExpenses), Duration.ofSeconds(1));
     }
 
     /** Without a notifier: the run starts the fetches and the bank sync and checks nothing. */
@@ -167,7 +171,7 @@ class SyncScheduler {
         if (notifier == null && moneyWarnings == null && fixedCostGoals == null) {
             return;
         }
-        if (!waitUntil(() -> afterTax.idle() && privateExpenses.idle())) {
+        if (!waitUntil(() -> afterTax.idle() && privateExpenses.idle(), waitCap, poll)) {
             return;
         }
         if (notifier != null) {
@@ -193,8 +197,8 @@ class SyncScheduler {
         }
     }
 
-    /** False only when the thread was interrupted. */
-    private boolean waitUntil(BooleanSupplier done) {
+    /** Polls until {@code done} or {@code waitCap} has passed. False only when the thread was interrupted. */
+    static boolean waitUntil(BooleanSupplier done, Duration waitCap, Duration poll) {
         long deadline = System.nanoTime() + waitCap.toNanos();
         try {
             while (!done.getAsBoolean() && System.nanoTime() - deadline < 0) {

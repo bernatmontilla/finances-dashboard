@@ -1,0 +1,249 @@
+package finances.sync;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import finances.LogCapture;
+import finances.money.Freshness;
+import finances.outbound.AfterTaxClient;
+import finances.outbound.AfterTaxToken;
+import finances.outbound.NtfyClient;
+import finances.outbound.NtfyToken;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The data-problem check after *Sync now* (issue #413): it returns at once, runs in the background after the two fetches have ended (or the
+ * bounded wait is over), at most one is pending, a failure never reaches the caller and never leaves the flag set, and the messages stay once
+ * per episode together with the daily check. Fictional data only.
+ */
+class SyncNowCheckTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-26T12:00:00Z");
+
+    @TempDir
+    Path folder;
+
+    BankHarness h;
+    FakeAfterTaxSource source;
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+    @BeforeEach
+    void open() throws Exception {
+        h = new BankHarness(folder.resolve("data"), false);
+        source = new FakeAfterTaxSource();
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        source.close();
+        h.close();
+    }
+
+    private AfterTaxService afterTax(Duration timeout) {
+        return new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), timeout), new AfterTaxStore(h.jdbc),
+                Freshness.Limits.defaults(), h.clock, h.manager);
+    }
+
+    /** A notifier whose check only records that it ran and whether the after-tax fetch had ended by then. */
+    private DataProblemNotifier recording(AfterTaxService service) {
+        return new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("check, after-tax idle: " + service.idle() + ", private expenses idle: " + h.privateExpenses.idle());
+            }
+        };
+    }
+
+    private void awaitEvents(int count) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (events.size() < count && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    void itReturnsAtOnceAndChecksOnlyAfterBothFetchesHaveEnded() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        source.hang();
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        long started = System.nanoTime();
+        check.afterSyncNow();
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        assertThat(took).as("the caller is not held up by the hanging source").isLessThan(Duration.ofMillis(500));
+        assertThat(events).isEmpty();
+
+        awaitEvents(1);
+        assertThat(events).containsExactly("check, after-tax idle: true, private expenses idle: true");
+        check.stop();
+    }
+
+    @Test
+    void aFetchStillRunningWhenTheWaitIsOverDoesNotStopTheCheck() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(5));
+        source.hang();
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofMillis(200), Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        check.afterSyncNow();
+        awaitEvents(1);
+
+        assertThat(events).containsExactly("check, after-tax idle: false, private expenses idle: true");
+        check.stop();
+    }
+
+    @Test
+    void aSecondCallWhileOneCheckIsWaitingQueuesNothing() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        source.hang();
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        check.afterSyncNow();
+        check.afterSyncNow();
+        awaitEvents(1);
+        Thread.sleep(300);
+
+        assertThat(events).hasSize(1);
+        check.stop();
+    }
+
+    @Test
+    void aCallAfterTheEarlierCheckHasFinishedChecksAgain() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+
+        check.afterSyncNow();
+        awaitEvents(1);
+        waitUntilNotPending(check);
+        check.afterSyncNow();
+        awaitEvents(2);
+
+        assertThat(events).hasSize(2);
+        check.stop();
+    }
+
+    private static void waitUntilNotPending(SyncNowCheck check) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (check.pending() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    void aCheckThatThrowsNeverReachesTheCallerAndALaterCallStillChecks() throws Exception {
+        CountDownLatch ran = new CountDownLatch(1);
+        DataProblemNotifier throwing = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("check");
+                ran.countDown();
+                throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
+            }
+        };
+        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, throwing, Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        LogCapture logs = LogCapture.open();
+        try (logs) {
+            check.afterSyncNow();
+            assertThat(ran.await(10, TimeUnit.SECONDS)).isTrue();
+            waitUntilNotPending(check);
+            check.afterSyncNow();
+            awaitEvents(2);
+
+            assertThat(events).hasSize(2);
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).isNotEmpty()
+                    .allSatisfy(message -> assertThat(message).doesNotContain("NL51").doesNotContain("Everyday"));
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).anyMatch(message -> message.contains("IllegalStateException"));
+        }
+        check.stop();
+    }
+
+    @Test
+    void afterStopItDoesNothingAndDoesNotThrow() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(5), Duration.ofMillis(20));
+        check.stop();
+
+        check.afterSyncNow();
+        Thread.sleep(200);
+
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void anInterruptWhileWaitingSkipsTheCheck() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(5));
+        source.hang();
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        check.afterSyncNow();
+        Thread.sleep(100);
+        check.stop(); // shutdownNow interrupts the waiting thread
+        Thread.sleep(300);
+
+        assertThat(events).isEmpty();
+    }
+
+    // ----- once per episode, with the real notifier
+
+    @Test
+    void aCheckAfterSyncNowAndTheDailyCheckOnTheSameStreakSendOneMessage() throws Exception {
+        try (FakeNtfy ntfy = new FakeNtfy()) {
+            Clock clock = Clock.fixed(NOW, ZoneId.of("Europe/Amsterdam"));
+            NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), ntfy.url(), "", Duration.ofSeconds(5)),
+                    clock, h.manager);
+            DataProblemNotifierTest.FakeFacts facts = new DataProblemNotifierTest.FakeFacts();
+            facts.afterTax = List.of(new DataProblemNotifier.Attempt(Instant.parse("2026-11-26T04:30:00Z"), false),
+                    new DataProblemNotifier.Attempt(Instant.parse("2026-11-25T04:30:00Z"), false));
+            facts.consents = List.of(new DataProblemNotifier.ConsentFact(7, LocalDate.parse("2026-12-01"), 5, List.of("Everyday current account")));
+            DataProblemNotifier notifier = new DataProblemNotifier(notifications, facts, clock);
+            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, notifier, Duration.ofSeconds(5), Duration.ofMillis(20));
+
+            check.afterSyncNow();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (ntfy.requests().size() < 2 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            notifier.check(); // the daily run, same streak, same consent
+
+            assertThat(ntfy.requests()).as("one source-failed and one consent-ending message, never repeated").hasSize(2);
+            check.stop();
+        }
+    }
+
+    @Test
+    void withoutAChannelItSendsNothing() throws Exception {
+        try (FakeNtfy ntfy = new FakeNtfy()) {
+            Clock clock = Clock.fixed(NOW, ZoneId.of("Europe/Amsterdam"));
+            NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), "", "", Duration.ofSeconds(5)),
+                    clock, h.manager);
+            DataProblemNotifierTest.FakeFacts facts = new DataProblemNotifierTest.FakeFacts();
+            facts.consents = List.of(new DataProblemNotifier.ConsentFact(7, LocalDate.parse("2026-12-01"), 5, List.of("Everyday current account")));
+            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, new DataProblemNotifier(notifications, facts, clock),
+                    Duration.ofSeconds(5), Duration.ofMillis(20));
+
+            check.afterSyncNow();
+            Thread.sleep(300);
+
+            assertThat(ntfy.requests()).isEmpty();
+            check.stop();
+        }
+    }
+}

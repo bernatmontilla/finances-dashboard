@@ -14,6 +14,7 @@ import finances.sync.BankSyncService;
 import finances.sync.Consent;
 import finances.sync.LinkException;
 import finances.sync.LinkOutcome;
+import finances.sync.SyncNowCheck;
 import finances.sync.SyncSummary;
 import finances.sync.SyncTrigger;
 import jakarta.servlet.http.HttpServletRequest;
@@ -51,10 +52,12 @@ class BankController {
     private final BankStatus status;
     private final AccountService accounts;
     private final Clock clock;
+    private final SyncNowCheck syncNowCheck;
 
     BankController(BankLinkService links, BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BankStatus status,
-            AccountService accounts, Clock clock) {
+            AccountService accounts, Clock clock, SyncNowCheck syncNowCheck) {
         this.clock = clock;
+        this.syncNowCheck = syncNowCheck;
         this.links = links;
         this.sync = sync;
         this.afterTax = afterTax;
@@ -229,6 +232,7 @@ class BankController {
         afterTax.start(AfterTaxService.Trigger.USER); // first, and on its own thread: also without a bank, and never waited for
         privateExpenses.start(PrivateExpensesService.Trigger.USER); // the same
         SyncSummary summary = sync.syncAll(SyncTrigger.USER, BankViews.userHeaders(request));
+        syncNowCheck.afterSyncNow(); // whatever the summary: the fetches may have started without a bank; in the background, never waited for
         return "redirect:/?sync=" + (summary.state() == SyncSummary.State.DONE ? (summary.failed() > 0 ? "failed" : "done")
                 : summary.state() == SyncSummary.State.BUSY ? "busy" : "notConfigured")
                 + "&ok=" + summary.ok() + "&failed=" + summary.failed();

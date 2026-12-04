@@ -157,6 +157,23 @@ class FixedCostProposalServiceTest {
     }
 
     @Test
+    void aRunWhoseBookingDayDriftsIsConfirmedFromAChargeThatLeavesTheNewestOneLinked() {
+        clockAt("2026-05-20");
+        charge("2026-03-03", -2000, "Example Telecom", TELECOM_IBAN);
+        charge("2026-04-09", -2000, "Example Telecom", TELECOM_IBAN);
+        charge("2026-05-15", -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        FixedCostProposal proposal = proposals.proposals().stream().findFirst().orElseThrow();
+
+        assertThat(proposal.charges()).isEqualTo(3);
+        assertThat(proposal.firstDue()).as("not 03-03: May would be expected on 05-03, 12 days from the booking").isEqualTo(LocalDate.of(2026, 4, 9));
+
+        fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, proposal.firstDue(), null, TELECOM_IBAN, null);
+
+        assertThat(jdbc.sql("select month from fixed_cost_match order by month").query(String.class).list()).contains("2026-05");
+    }
+
+    @Test
     void aMonthAtAnotherPriceWithinATenthDoesNotBreakTheRunAndTheNewestAmountIsProposed() {
         monthly(8, 10, 5, -3000, "Example Gym", GYM_IBAN);
         charge("2026-11-05", -3100, "Example Gym", GYM_IBAN);

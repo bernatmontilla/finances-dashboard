@@ -303,8 +303,9 @@ public class FixedCostProposalService {
         for (Found item : found) {
             Group group = item.group();
             Charge newest = item.run().newest();
-            // Issue #182: the first due date offered is the oldest charge of the run, so confirming back-fills the whole run.
-            Charge oldest = item.run().charges().getLast();
+            // Issue #182: the first due date offered is the oldest charge of the run that the matching still accepts for every newer one,
+            // so confirming back-fills as much of the run as it can and never leaves the newest charge unlinked.
+            String firstDue = item.run().firstDue().toString();
             String name = group.name != null ? group.name : group.iban;
             kept.add(group.key);
             Long id = existing.get(group.key);
@@ -313,7 +314,7 @@ public class FixedCostProposalService {
                         insert into fixed_cost_proposal (group_key, scope, name, counterparty_name, counterparty_iban, name_key, amount_cents,
                             rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                         .params(group.key, group.scope.code(), name, group.name, group.iban, group.nameKey == null ? "" : group.nameKey,
-                                newest.cents(), item.run().rhythm().code(), oldest.booked().toString(), newest.booked().toString(), at)
+                                newest.cents(), item.run().rhythm().code(), firstDue, newest.booked().toString(), at)
                         .update();
                 id = jdbc.sql("select id from fixed_cost_proposal where group_key = ?").param(group.key).query(Long.class).single();
             } else {
@@ -321,7 +322,7 @@ public class FixedCostProposalService {
                         update fixed_cost_proposal set name = ?, counterparty_name = ?, counterparty_iban = ?, name_key = ?, amount_cents = ?,
                             rhythm = ?, first_due = ?, latest_booked = ? where id = ?""")
                         .params(name, group.name, group.iban, group.nameKey == null ? "" : group.nameKey, newest.cents(),
-                                item.run().rhythm().code(), oldest.booked().toString(), newest.booked().toString(), id).update();
+                                item.run().rhythm().code(), firstDue, newest.booked().toString(), id).update();
                 jdbc.sql("delete from fixed_cost_proposal_charge where proposal_id = ?").param(id).update();
             }
             for (Charge charge : item.run().charges()) {

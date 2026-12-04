@@ -39,6 +39,30 @@ class RepeatingChargesTest {
     }
 
     @Test
+    void theFirstDueIsTheOldestChargeWhenEveryNewerOneFitsTheScheduleFromIt() {
+        Run run = find(charge("2026-10-03", 2000), charge("2026-11-03", 2000), charge("2026-12-03", 2000)).orElseThrow();
+
+        assertThat(run.firstDue()).isEqualTo(LocalDate.parse("2026-10-03"));
+    }
+
+    @Test
+    void theFirstDueSkipsAnOldestChargeFromWhichTheNewestWouldFallOutsideTheWindow() {
+        // Each step is 6 days from the one before, so detection joins them, but counted from 03-03 May is expected on 05-03 (12 days off).
+        Run run = RepeatingCharges.find(List.of(charge("2026-03-03", 2000), charge("2026-04-09", 2000), charge("2026-05-15", 2000)),
+                LocalDate.parse("2026-05-20")).orElseThrow();
+
+        assertThat(run.charges()).hasSize(3);
+        assertThat(run.firstDue()).as("04-09 + 1 month = 05-09, 6 days from 05-15").isEqualTo(LocalDate.parse("2026-04-09"));
+    }
+
+    @Test
+    void theFirstDueIsTheNewestChargeWhenNoOlderOneFits() {
+        Run run = new Run(Rhythm.MONTHLY, List.of(charge("2026-05-25", 2000), charge("2026-04-12", 2000), charge("2026-03-01", 2000)));
+
+        assertThat(run.firstDue()).isEqualTo(LocalDate.parse("2026-05-25"));
+    }
+
+    @Test
     void theRunStartsAtTheNewestChargeAndWalksBackUntilOneDoesNotFit() {
         Run run = find(charge("2026-01-03", 9900), charge("2026-09-03", 2000), charge("2026-10-03", 2000), charge("2026-11-03", 2000),
                 charge("2026-12-03", 2000)).orElseThrow();

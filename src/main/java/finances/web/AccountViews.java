@@ -86,16 +86,23 @@ final class AccountViews {
         }
     }
 
-    /** When an account's transactions were last delivered, as a day and its age (hard rule 9). */
-    record DeliveryView(String date, String ageKey, long ageDays) {
+    /**
+     * When an account's transactions were last delivered, as a day and its age (hard rule 9). {@code time} is the time of day of the delivery
+     * ("07:10") for today and yesterday, which then say "today 07:10" (issue #160); null for an older one and where the time is not known.
+     */
+    record DeliveryView(String date, String ageKey, long ageDays, String time) {
+
+        DeliveryView(String date, String ageKey, long ageDays) {
+            this(date, ageKey, ageDays, null);
+        }
 
         public ShortAge shortAge() {
             return ShortAge.of(ageDays);
         }
 
-        /** The argument of the long age phrase: the number of days. */
+        /** The argument of the long age phrase: the time of day when it names one, else the number of days. */
         public Object ageArg() {
-            return ageDays;
+            return time != null ? time : ageDays;
         }
 
         /** A delivery has no note about where its age comes from. */
@@ -139,8 +146,9 @@ final class AccountViews {
     static DeliveryView delivery(Instant deliveredAt, ZoneId zone, LocalDate today) {
         LocalDate day = LocalDate.ofInstant(deliveredAt, zone);
         long days = Math.max(0, ChronoUnit.DAYS.between(day, today));
-        String ageKey = days == 0 ? "age.today" : days == 1 ? "age.yesterday" : "age.days";
-        return new DeliveryView(day.toString(), ageKey, days);
+        // Today and yesterday carry the time of day (issue #160), as a balance with a bank timestamp does ("today 07:10").
+        String ageKey = days == 0 ? "age.todayAt" : days == 1 ? "age.yesterdayAt" : "age.days";
+        return new DeliveryView(day.toString(), ageKey, days, days <= 1 ? BankViews.time(deliveredAt, zone) : null);
     }
 
     /**

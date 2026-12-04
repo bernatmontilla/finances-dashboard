@@ -118,12 +118,30 @@ class AccountViewsTest {
 
     @Test
     void aDeliveryIsAgedInDaysWithTodayAndYesterdayAsEdges() {
-        assertThat(AccountViews.delivery(Instant.parse("2026-11-26T08:00:00Z"), ZoneOffset.UTC, TODAY).ageKey()).isEqualTo("age.today");
-        assertThat(AccountViews.delivery(Instant.parse("2026-11-25T08:00:00Z"), ZoneOffset.UTC, TODAY).ageKey()).isEqualTo("age.yesterday");
+        // Issue #160: today and yesterday carry the time of day ("today 08:00"), an older one counts days.
+        AccountViews.DeliveryView today = AccountViews.delivery(Instant.parse("2026-11-26T08:00:00Z"), ZoneOffset.UTC, TODAY);
+        assertThat(today.ageKey()).isEqualTo("age.todayAt");
+        assertThat(today.ageArg()).isEqualTo("08:00");
+        AccountViews.DeliveryView yesterday = AccountViews.delivery(Instant.parse("2026-11-25T23:05:00Z"), ZoneOffset.UTC, TODAY);
+        assertThat(yesterday.ageKey()).isEqualTo("age.yesterdayAt");
+        assertThat(yesterday.ageArg()).isEqualTo("23:05");
         AccountViews.DeliveryView old = AccountViews.delivery(Instant.parse("2026-11-23T08:00:00Z"), ZoneOffset.UTC, TODAY);
         assertThat(old.ageKey()).isEqualTo("age.days");
         assertThat(old.ageDays()).isEqualTo(3);
+        assertThat(old.ageArg()).isEqualTo(3L);
+        assertThat(old.time()).isNull();
         assertThat(old.date()).isEqualTo("2026-11-23");
+    }
+
+    @Test
+    void theTimeOfADeliveryIsTheTimeInTheZoneOfTheInstallation() {
+        java.time.ZoneId amsterdam = java.time.ZoneId.of("Europe/Amsterdam");
+        // 23:30 UTC on 25 November is 00:30 on 26 November there: today, at half past midnight.
+        AccountViews.DeliveryView late = AccountViews.delivery(Instant.parse("2026-11-25T23:30:00Z"), amsterdam, TODAY);
+
+        assertThat(late.date()).isEqualTo("2026-11-26");
+        assertThat(late.ageKey()).isEqualTo("age.todayAt");
+        assertThat(late.ageArg()).isEqualTo("00:30");
     }
 
     @Test
@@ -150,7 +168,7 @@ class AccountViewsTest {
         AccountViews.DeliveryView delivery = AccountViews.delivery(Instant.parse("2026-11-25T08:00:00Z"), ZoneOffset.UTC, TODAY);
 
         assertThat(delivery.shortAge()).isEqualTo(new ShortAge("age.short.yesterday", 1));
-        assertThat(delivery.ageArg()).isEqualTo(1L);
+        assertThat(delivery.ageArg()).isEqualTo("08:00");
         assertThat(delivery.hasAgeNote()).isFalse();
     }
 

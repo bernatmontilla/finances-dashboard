@@ -341,8 +341,8 @@ class FixedCostsPagesTest {
 
         deliverEnergy(account, today().minusDays(30), -999, "REF-OLD");
 
-        assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + today()).contains("(today)");
-        assertThat(get("/").body()).contains("Transactions delivered " + today()).contains("(today)");
+        assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + today()).containsPattern("\\(today \\d\\d:\\d\\d\\)");
+        assertThat(get("/").body()).contains("Transactions delivered " + today()).containsPattern("\\(today \\d\\d:\\d\\d\\)");
         // The label, then the age as a badge (issues #110, #304); the sentence, the long phrase and the date open on tap.
         assertThat(get("/fixed-costs").body()).containsPattern("Matched against transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
                 .contains("only as current as the latest delivery");

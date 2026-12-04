@@ -213,7 +213,7 @@ class TransactionsPagesTest {
         assertThat(page.indexOf("Example Insurance")).isLessThan(page.indexOf("Example Client BV"));
         assertThat(page.indexOf("Example Client BV")).isLessThan(page.indexOf("Corner Grocery"));
         assertThat(page).containsOnlyOnce(">pending<");
-        assertThat(page).contains("Transactions delivered " + today).contains("(today)");
+        assertThat(page).contains("Transactions delivered " + today).containsPattern("\\(today \\d\\d:\\d\\d\\)");
         assertThat(get("/accounts").body()).contains("Transactions delivered " + today);
         // A label that names what is dated, then the age as a badge; the date opens on tap or hover (issues #110, #304).
         assertThat(page).containsPattern("Transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")

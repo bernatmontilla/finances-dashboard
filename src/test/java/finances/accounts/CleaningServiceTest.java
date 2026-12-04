@@ -360,6 +360,23 @@ class CleaningServiceTest {
         assertThat(transactions.get(5).nameCompleted()).isFalse();
     }
 
+    // ----- the private-expenses path (issue #203)
+
+    @Test
+    void anExpenseOfTheBookkeepingToolIsRepairedAtTheNextPassLikeAnyRowSoItNeedsNoCallOfItsOwn() {
+        jdbc.sql("insert into account (id, name, scope, kind, source, iban, created_at) values (3, 'Private expenses', 'private', 'current', "
+                + "'bookkeeping', null, '2026-06-01T10:00:00Z')").update();
+        insertOn(1, "Example Gym", GYM_IBAN, "Membership", "2026-06-01");
+        jdbc.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_name, counterparty_iban, description, status, "
+                + "source, reference, fingerprint, occurrence, raw, first_seen_at, last_seen_at) values (2, 3, '2026-06-02', 500, 'Example Gy', "
+                + "?, 'Day pass', 'booked', 'bookkeeping', 'exp-1', 'f2', 1, '{}', '2026-06-16T10:00:00Z', '2026-06-16T10:00:00Z')")
+                .param(GYM_IBAN).update();
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(shownName(2)).isEqualTo("Example Gym");
+    }
+
     @Test
     void aRowThatChangedBetweenTheReadAndTheWriteIsLeftAlone() {
         insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");

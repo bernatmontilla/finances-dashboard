@@ -39,6 +39,8 @@ import org.springframework.web.server.ResponseStatusException;
 class ReviewController {
 
     private static final String PATH = "/review";
+    /** The value of the select's "No category" option, the same word as on a transaction's page. */
+    private static final String NO_CATEGORY = "none";
 
     private final TransactionService transactions;
     private final CategoryService categories;
@@ -75,6 +77,11 @@ class ReviewController {
             Model model) {
         int number = TransactionViews.pageNumber(page);
         try {
+            if (NO_CATEGORY.equals(category.strip())) {
+                // "No category" chosen by hand (issues #144, #255): the row leaves the inbox and there is no category to offer a rule for.
+                categories.setNone(id);
+                return "redirect:" + PATH + "?page=" + number;
+            }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
             return show(model, number, "error.rule.unknown_category", null, null, null);
@@ -239,6 +246,7 @@ class ReviewController {
         Map<Long, Suggestions.Suggestion> suggested = categories.suggestions(found.items().stream().map(Transaction::id).toList());
         model.addAttribute("rows", found.items().stream().map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()))).toList());
         model.addAttribute("anySuggestion", !suggested.isEmpty());
+        model.addAttribute("noCategoryValue", NO_CATEGORY);
         model.addAttribute("acceptAllHref", PATH + "/accept-all?page=" + found.page());
         model.addAttribute("page", found.page());
         model.addAttribute("hasPrevious", found.hasPrevious());

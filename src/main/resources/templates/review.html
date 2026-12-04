@@ -49,6 +49,7 @@
           <select name="category" required th:aria-label="#{review.choose}">
             <option value="" th:text="#{transaction.category.placeholder}"></option>
             <option th:each="o : ${row.options}" th:value="${o.id}" th:text="${o.name}"></option>
+            <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
           </select>
           <button type="submit" th:text="#{review.set}"></button>
         </form>

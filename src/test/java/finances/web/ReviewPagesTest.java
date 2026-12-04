@@ -87,7 +87,7 @@ class ReviewPagesTest {
     /** Every test starts with an empty inbox: the application, and so its database, is shared by the tests of this class. */
     @BeforeEach
     void empty() {
-        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_review_skip", "transaction_note", "transactions",
+        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_note", "transactions",
                 "category_rule")) {
             jdbc.sql("delete from " + table).update();
         }
@@ -491,6 +491,26 @@ class ReviewPagesTest {
         assertThat(categories.assignment(idOf("RU1")).has()).isFalse();
         assertThat(post("/review/rule", Map.of("source", "999999", "counterparty", "x", "iban", "", "direction", "", "category", category)).statusCode())
                 .isEqualTo(404);
+    }
+
+    @Test
+    void everyInboxRowOffersNoCategoryAndChoosingItMarksTheRowTakesItOutAndOffersNoRule() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Nothing Shop", "one", "NC1", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Nothing Shop", "two", "NC2", DAY.minusDays(1)));
+        long first = idOf("NC1");
+
+        String page = get("/review").body();
+        assertThat(page).contains("<option value=\"none\">No category (rules leave it alone)</option>");
+        assertThat(Pattern.compile("value=\"none\"").matcher(page).results().count()).isEqualTo(2);
+
+        HttpResponse<String> set = post("/review/" + first + "/category", Map.of("category", "none", "page", "0"));
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+        assertThat(categories.assignment(first).how()).isEqualTo(finances.categories.Assignment.How.NONE_BY_HAND);
+        assertThat(get("/review").body()).doesNotContain("id=\"review-" + first + "\"").contains("id=\"review-" + idOf("NC2") + "\"");
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+        assertThat(post("/review/999999/category", Map.of("category", "none")).statusCode()).isEqualTo(404);
     }
 
     @Test

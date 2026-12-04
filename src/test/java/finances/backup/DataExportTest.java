@@ -1,6 +1,7 @@
 package finances.backup;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import finances.LogCapture;
@@ -78,17 +79,27 @@ class DataExportTest {
     private finances.sync.NotificationService notifications;
     private TransactionExport transactionExport;
     private JdbcClient jdbc;
+    private DatabaseGate gate;
+    private DataSourceTransactionManager manager;
+    private GatedDataSource dataSource;
+    /** A second, ungated route to the same file: what a sync or an import commits through while an export runs. */
+    private SQLiteDataSource other;
     private Account everyday;
 
     @BeforeEach
     void open(@TempDir Path folder) {
         SQLiteConfig config = new SQLiteConfig();
         config.enforceForeignKeys(true);
-        SQLiteDataSource dataSource = new SQLiteDataSource(config);
-        dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
+        config.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        config.setBusyTimeout(1000);
+        SQLiteDataSource raw = new SQLiteDataSource(config);
+        raw.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
+        other = raw;
+        gate = new DatabaseGate();
+        dataSource = new GatedDataSource(raw, gate);
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
-        DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
+        manager = new DataSourceTransactionManager(dataSource);
         accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
         transfers = new TransferService(jdbc, CLOCK, manager);
@@ -102,12 +113,16 @@ class DataExportTest {
         income = new IncomeService(jdbc, CLOCK, accounts, transactions);
         budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
         notifications = new finances.sync.NotificationService(jdbc, new finances.outbound.NtfyClient(null, "", ""), CLOCK, manager);
-        export = new DataExport(accounts, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
-                transactionExport, CLOCK);
+        export = exportOver(accounts);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
     // ----- helpers
+
+    private DataExport exportOver(AccountService over) {
+                return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+                transactionExport, CLOCK, manager);
+    }
 
     private byte[] zip() throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -116,8 +131,12 @@ class DataExportTest {
     }
 
     private Map<String, byte[]> entries() throws IOException {
+        return entriesOf(zip());
+    }
+
+    private static Map<String, byte[]> entriesOf(byte[] zip) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
-        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip()))) {
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
                 entries.put(entry.getName(), in.readAllBytes());
             }
@@ -948,5 +967,201 @@ class DataExportTest {
                 .doesNotContain("NL80SHOP").doesNotContain("SecretIncomeSource").doesNotContain("SecretIrregular").doesNotContain("SecretPayer")
                 .doesNotContain("SecretSplit").doesNotContain("SecretBudgetCategory").doesNotContain("888.02").doesNotContain("999.03")
                 .doesNotContain("444.04").doesNotContain("777.01").doesNotContain("77701").doesNotContain("987.65").doesNotContain("98765").doesNotContain("1234.56");
+    }
+
+    // ----- one snapshot (issue #217)
+
+    /** Collects the zip and runs a hook once, at the first write after the bytes seen so far satisfy a condition. */
+    private static final class Watching extends java.io.OutputStream {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        private final java.util.function.Predicate<String> when;
+        private final Runnable hook;
+        boolean fired;
+        String seenWhenFired = "";
+
+        Watching(java.util.function.Predicate<String> when, Runnable hook) {
+            this.when = when;
+            this.hook = hook;
+        }
+
+        @Override
+        public void write(int b) {
+            bytes.write(b);
+            check();
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            bytes.write(b, off, len);
+            check();
+        }
+
+        private void check() {
+            if (!fired) {
+                String seen = new String(bytes.toByteArray(), StandardCharsets.ISO_8859_1);
+                if (when.test(seen)) {
+                    fired = true;
+                    seenWhenFired = seen;
+                    hook.run();
+                }
+            }
+        }
+    }
+
+    /** The data descriptor that ends the first entry: after it the transactions file is whole and has been read. */
+    private static boolean firstEntryIsWhole(String seen) {
+        return seen.contains("PK\u0007\u0008");
+    }
+
+    private JdbcClient viaTheOtherConnection() {
+        return JdbcClient.create(other);
+    }
+
+    @Test
+    void aChangeCommittedWhileTheZipIsWrittenIsInEveryFileOrInNone() throws IOException {
+        accounts.addBalance(everyday.id(), Money.eur(12345), DAY);
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 11, 1), null, null, null).id();
+        insertMonthRow("fixed_cost_paid", "ticked_at", gym, "2026-11", "2026-11-02T08:00:00Z");
+
+        Watching out = new Watching(DataExportTest::firstEntryIsWhole, () -> {
+            JdbcClient second = viaTheOtherConnection();
+            long added = second.sql("insert into account (name, scope, kind, source, iban, created_at) values ('Sample Savings', 'private', 'savings', 'manual', 'NL24XMPL0000000002', '2026-11-01T08:00:00Z') returning id")
+                    .query(Long.class).single();
+            second.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, 777, 'EUR', '2026-11-01', '2026-11-01T08:00:00Z')")
+                    .param(added).update();
+            second.sql("delete from fixed_cost where id = ?").param(gym).update();
+        });
+        export.write(out);
+        Map<String, byte[]> files = entriesOf(out.bytes.toByteArray());
+        String accountsFile = new String(files.get("accounts.csv"), StandardCharsets.UTF_8);
+        String balancesFile = new String(files.get("balances.csv"), StandardCharsets.UTF_8);
+
+        assertThat(out.fired).isTrue();
+        assertThat(accountsFile).contains("Everyday").doesNotContain("Sample Savings").doesNotContain("NL24XMPL");
+        assertThat(balancesFile).contains("12345").doesNotContain("7.77");
+        assertThat(new String(files.get("fixed_costs.csv"), StandardCharsets.UTF_8)).contains("Example Gym");
+        assertThat(new String(files.get("fixed_cost_paid.csv"), StandardCharsets.UTF_8)).contains("Example Gym").contains("2026-11");
+        // The commit did go through: the next export shows the new state, everywhere.
+        Map<String, byte[]> next = entries();
+        assertThat(new String(next.get("accounts.csv"), StandardCharsets.UTF_8)).contains("Sample Savings");
+        assertThat(new String(next.get("fixed_costs.csv"), StandardCharsets.UTF_8)).doesNotContain("Example Gym");
+        assertThat(new String(next.get("fixed_cost_paid.csv"), StandardCharsets.UTF_8)).doesNotContain("Example Gym");
+    }
+
+    @Test
+    void aChangeCommittedBetweenTwoBatchesOfTheBalancesFileDoesNotShowInALaterBatch() throws IOException {
+        for (int i = 0; i < 2000; i++) {
+            insertBalance(everyday.id(), 100_00L + (i * 37L) % 9973, DAY.minusDays(i % 400));
+        }
+
+        AccountService spied = Mockito.spy(accounts);
+        int[] batches = {0};
+        Mockito.doAnswer(call -> {
+            Object batch = call.callRealMethod();
+            if (++batches[0] == 2) {
+                JdbcClient second = viaTheOtherConnection();
+                for (int i = 0; i < 50; i++) {
+                    second.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, 424242, 'EUR', '2026-11-01', '2026-11-01T08:00:00Z')")
+                            .param(everyday.id()).update();
+                }
+            }
+            return batch;
+        }).when(spied).balanceBatch(Mockito.any(), Mockito.anyInt());
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        exportOver(spied).write(out);
+        Map<String, byte[]> files = entriesOf(out.toByteArray());
+
+        assertThat(batches[0]).isGreaterThan(2);
+        List<List<String>> records = CsvWriterTest.parse(new String(files.get("balances.csv"), StandardCharsets.UTF_8).substring(1));
+        assertThat(records).hasSize(1 + 2000);
+        assertThat(records.stream().flatMap(List::stream)).doesNotContain("4242.42");
+        assertThat(rows("balances.csv")).hasSize(2050);
+    }
+
+    @Test
+    void theExportWritesNothingAndTakesNoWriteLock() throws IOException {
+        accounts.addBalance(everyday.id(), Money.eur(12345), DAY);
+        java.util.List<Long> changes = new ArrayList<>();
+        Watching out = new Watching(DataExportTest::firstEntryIsWhole, () -> { });
+        java.io.OutputStream observed = new java.io.FilterOutputStream(out) {
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                out.write(b, off, len);
+            }
+
+            @Override
+            public void flush() throws IOException {
+                try {
+                    changes.add(JdbcClient.create(dataSource).sql("select total_changes()").query(Long.class).single());
+                } catch (RuntimeException e) {
+                    throw new IOException(e);
+                }
+            }
+        };
+        long rowsBefore = viaTheOtherConnection().sql("select (select count(*) from balance) + (select count(*) from account) + (select count(*) from transactions)").query(Long.class).single();
+
+        export.write(observed);
+
+        assertThat(changes).isNotEmpty().containsOnly(0L);
+        long rowsAfter = viaTheOtherConnection().sql("select (select count(*) from balance) + (select count(*) from account) + (select count(*) from transactions)").query(Long.class).single();
+        assertThat(rowsAfter).isEqualTo(rowsBefore);
+        assertThat(zip()).isEqualTo(zip());
+    }
+
+    @Test
+    void aFailureWhileWritingThrowsAnIoExceptionAndLeavesNoTransactionOpen() throws Exception {
+        accounts.addBalance(everyday.id(), Money.eur(12345), DAY);
+        int[] writes = {0};
+        java.io.OutputStream failing = new java.io.OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                if (++writes[0] == 10) {
+                    throw new IOException("the browser went away");
+                }
+            }
+        };
+
+        assertThatThrownBy(() -> export.write(failing)).isInstanceOf(IOException.class).hasMessage("the browser went away");
+
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+        // No reader is left holding the write-ahead log: it can be reset completely.
+        assertThat(viaTheOtherConnection().sql("pragma wal_checkpoint(TRUNCATE)").query((rs, i) -> rs.getInt(1)).single()).isZero();
+        assertThat(entries()).hasSize(35);
+    }
+
+    @Test
+    void whileTheZipIsWrittenARestoreIsToldItIsBusyAndAfterwardsItMayRun() throws Exception {
+        accounts.addBalance(everyday.id(), Money.eur(12345), DAY);
+        java.util.concurrent.CountDownLatch blocked = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Watching out = new Watching(DataExportTest::firstEntryIsWhole, () -> {
+            blocked.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<?> running = pool.submit(() -> {
+                export.write(out);
+                return null;
+            });
+            assertThat(blocked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            boolean[] ran = {false};
+
+            assertThatThrownBy(() -> gate.exclusive(java.time.Duration.ofMillis(100), () -> ran[0] = true))
+                    .isInstanceOfSatisfying(BackupException.class, e -> assertThat(e.reason()).isEqualTo(BackupException.Reason.BUSY));
+            assertThat(ran[0]).isFalse();
+
+            release.countDown();
+            running.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(gate.exclusive(java.time.Duration.ofSeconds(5), () -> "ran")).isEqualTo("ran");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
     }
 }

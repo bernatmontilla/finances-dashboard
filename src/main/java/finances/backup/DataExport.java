@@ -44,6 +44,7 @@ import finances.sync.AfterTaxService;
 import finances.sync.AfterTaxValue;
 import finances.sync.NotificationService;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
@@ -60,6 +61,8 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Everything the owner can see as CSV, one file per table, in one zip (issue #163, {@code docs/contracts/data-export-csv.md}). It is for
@@ -236,10 +239,11 @@ public class DataExport {
     private final TransferService transfers;
     private final TransactionExport transactions;
     private final Clock clock;
+    private final TransactionTemplate snapshot;
 
     public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
-            TransferService transfers, TransactionExport transactions, Clock clock) {
+            TransferService transfers, TransactionExport transactions, Clock clock, PlatformTransactionManager manager) {
         this.accounts = accounts;
         this.investments = investments;
         this.savingsGoals = savingsGoals;
@@ -257,14 +261,34 @@ public class DataExport {
         this.transfers = transfers;
         this.transactions = transactions;
         this.clock = clock;
+        this.snapshot = new TransactionTemplate(manager);
     }
 
     public String fileName() {
         return "finances-export-" + accounts.today() + ".zip";
     }
 
-    /** Writes the zip to {@code out} and flushes it; does not close {@code out}. A failure half way leaves a broken zip, never a whole one. */
+    /**
+     * Writes the zip to {@code out} and flushes it; does not close {@code out}. All files are read inside one transaction, so they show one
+     * committed state of the database (WAL: a reader never blocks a writer). A failure half way leaves a broken zip, never a whole one. */
     public void write(OutputStream out) throws IOException {
+        try {
+            snapshot.executeWithoutResult(status -> {
+                try {
+                    writeSnapshot(out);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                } finally {
+                    // Nothing is written; the transaction only holds one committed state to read from.
+                    status.setRollbackOnly();
+                }
+            });
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private void writeSnapshot(OutputStream out) throws IOException {
         FileTime now = FileTime.from(Instant.now(clock));
         ZipOutputStream zip = new ZipOutputStream(out);
 

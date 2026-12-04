@@ -181,7 +181,8 @@ mention the test here.
   `ExportContractTest`): columns only added at the end, entries never removed. Each entry's `OutputStreamWriter` is flushed, never closed (closing it closes the zip).
   Balances are read in keyset batches (`AccountService.balanceBatch`); a new table is read through its service, not raw SQL in `finances.backup`. Stored columns only,
   no worked-out figure without its age (`docs/decisions/163-data-export-zip.md`). A new file goes at the end of the zip and of `ENTRIES`, with its
-  section in the contract; a table without an `id` is ordered by its key (#212).
+  section in the contract; a table without an `id` is ordered by its key (#212). The whole zip is written inside one transaction (#217, WAL: one
+  committed state, writers not blocked), so a new file is read inside `DataExport.write` through a service and never through `REQUIRES_NEW` or a second data source.
 
 - Income sources (#118): `income_source`, `income_expected` and `income_choice` are written only by `IncomeService`; what was received is never stored but worked out on read
   from booked incoming rows of private accounts (`t.is_transfer = 0`), and which source and month a row counts for is `IncomeAttribution` only (the owner's choice, then the payer

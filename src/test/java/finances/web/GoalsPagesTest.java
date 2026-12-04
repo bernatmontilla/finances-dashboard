@@ -152,6 +152,22 @@ class GoalsPagesTest {
     }
 
     @Test
+    void theUnderWaterMarkAndThePastDateMarkHaveTheirOwnClasses() throws Exception {
+        post("/goals", goal(savings, "New bike", "1000.00", today().plusMonths(7).toString(), "500.00"));
+        post("/goals", goal(savings, "Late", "100.00", today().plusDays(30).toString(), "10.00"));
+        assertThat(get("/goals").body()).doesNotContain("goal-mark");
+
+        jdbc.sql("update savings_goal set target_date = ? where id = ?").params(today().minusDays(20).toString(), idOf("Late")).update();
+        String page = get("/goals").body();
+        assertThat(page).contains("class=\"goal-mark past-date\"").contains("Past its target date (" + today().minusDays(20) + ")")
+                .doesNotContain("goal-mark under-water");
+
+        accounts.addBalance(savings.id(), Money.parse("100.00"), today());
+        page = get("/goals").body();
+        assertThat(page).contains("class=\"goal-mark under-water\"").contains("class=\"goal-mark past-date\"");
+    }
+
+    @Test
     void aGoalOnAnInvestmentAccountCanBeAdded() throws Exception {
         Account fund = accounts.addManual("Example fund", Scope.PRIVATE, Kind.INVESTMENT, null);
         accounts.addBalance(fund.id(), Money.parse("2000.00"), today());

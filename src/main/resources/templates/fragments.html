@@ -103,8 +103,8 @@
     <span class="muted" th:if="${row.hasTargetDate()}" th:text="#{goals.targetDate(${row.targetDate})}"></span>
     <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
     <strong th:if="${row.reached()}" th:text="#{goals.reachedOn(${row.reachedOn})}"></strong>
-    <strong th:if="${row.underWater}" class="goal-mark" th:text="#{goals.underWater}"></strong>
-    <strong th:if="${row.pastDate}" class="goal-mark" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
+    <strong th:if="${row.underWater}" class="goal-mark under-water" th:text="#{goals.underWater}"></strong>
+    <strong th:if="${row.pastDate}" class="goal-mark past-date" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
     <th:block th:if="${!row.reached()}">
       <span class="amount" th:if="${row.hasProgress()}" th:text="#{goals.progress(${row.progress}, ${row.target})}"></span>
       <span class="muted" th:if="${row.hasPercent()}" th:text="#{goals.percent(${row.percent})}"></span>

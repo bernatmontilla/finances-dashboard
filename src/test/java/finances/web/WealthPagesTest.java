@@ -448,6 +448,7 @@ class WealthPagesTest {
         String goalsSection = section(get("/wealth").body());
 
         assertThat(goalsSection).contains("Under water").contains("Past its target date (" + today().minusDays(20) + ")");
+        assertThat(goalsSection).contains("class=\"goal-mark under-water\"").contains("class=\"goal-mark past-date\"");
     }
 
     @Test

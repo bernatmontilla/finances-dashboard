@@ -132,6 +132,8 @@ public final class DemoApplication {
                 "--server.port=" + port,
                 "--server.address=127.0.0.1",
                 "--finances.sync.enabled=false",
+                // The folder is new and empty, so there is nothing to catch up; the thread would race DemoData.fill (issue #573).
+                "--finances.start-up-catch-up.enabled=false",
                 "--finances.outbound.enable-banking.base-url=http://127.0.0.1:9",
                 "--finances.outbound.after-tax.url=" + afterTaxUrl,
                 "--finances.outbound.ntfy.url=" + ntfyUrl,

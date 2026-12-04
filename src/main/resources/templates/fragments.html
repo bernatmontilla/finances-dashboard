@@ -64,6 +64,7 @@
         <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
         <ul>
           <li><a th:href="@{/categories}" th:text="#{nav.settings.categories}"></a></li>
+          <li><a th:href="@{/categories#inbox-start}" th:text="#{nav.settings.inboxStart}"></a></li>
           <li><a th:href="@{/history-cleanup}" th:text="#{nav.settings.historyCleanup}"></a></li>
           <li><a th:href="@{/transfers/own-ibans}" th:text="#{nav.settings.transfers}"></a></li>
           <li><a th:href="@{/settings#bank}" th:text="#{nav.settings.bank}"></a></li>

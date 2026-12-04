@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * The page of all transactions across accounts, newest first, paged, with search and filters in the address (issue #84), and the page of
@@ -243,7 +244,7 @@ class TransactionsController {
             }
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return "redirect:" + PATH + "/" + id;
+        return redirectOne(id, "", "");
     }
 
     @PostMapping(PATH + "/{id}/category")
@@ -252,7 +253,7 @@ class TransactionsController {
             if (NO_CATEGORY.equals(category.strip())) {
                 // "No category" chosen by hand (issue #144): there is no category to offer a rule for.
                 categories.setNone(id);
-                return "redirect:" + PATH + "/" + id + "#category";
+                return redirectOne(id, "", "#category");
             }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
@@ -265,13 +266,13 @@ class TransactionsController {
             showOne(id, model, null, null, CategoryViews.errorKey(e));
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id + "?offer=1#category";
+        return redirectOne(id, "offer=1", "#category");
     }
 
     @PostMapping(PATH + "/{id}/category/remove")
     String removeCategory(@PathVariable long id) {
         categories.removeHand(id);
-        return "redirect:" + PATH + "/" + id;
+        return redirectOne(id, "", "");
     }
 
     @PostMapping(PATH + "/{id}/transfer")
@@ -318,7 +319,7 @@ class TransactionsController {
             });
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id + anchor;
+        return redirectOne(id, "", anchor);
     }
 
     /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
@@ -329,7 +330,7 @@ class TransactionsController {
         } catch (CategoryException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return "redirect:" + PATH + "/" + id + "#category";
+        return redirectOne(id, "", "#category");
     }
 
     // ----- a split over several categories (issue #99)
@@ -373,7 +374,7 @@ class TransactionsController {
             model.addAttribute("splitError", CategoryViews.errorKey(e));
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id + "#category";
+        return redirectOne(id, "", "#category");
     }
 
     // ----- money paid back for an advance (issue #156)
@@ -447,7 +448,38 @@ class TransactionsController {
         showOne(id, model, error, typedNote, null);
     }
 
+    /**
+     * Goes back to the page of the transaction after something was saved on it, keeping the list it was opened from (issue #137): the forms of
+     * that page post {@code back} along, and it is put in the address again.
+     */
+    private static String redirectOne(long id, String query, String anchor) {
+        String back = currentBack();
+        String joined = query.isEmpty() ? "" : query;
+        if (back != null) {
+            joined = (joined.isEmpty() ? "" : joined + "&") + UriComponentsBuilder.newInstance().queryParam("back", back).build().encode().getQuery();
+        }
+        return "redirect:" + PATH + "/" + id + (joined.isEmpty() ? "" : "?" + joined) + anchor;
+    }
+
+    /** The list the current request says it came from, as the normal query of that list; null when it has none or it is the plain list. */
+    private static String currentBack() {
+        if (!(org.springframework.web.context.request.RequestContextHolder.getRequestAttributes()
+                instanceof org.springframework.web.context.request.ServletRequestAttributes attributes)) {
+            return null;
+        }
+        String raw = attributes.getRequest().getParameter("back");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        TransactionViews.ListContext context = TransactionViews.listContext(raw);
+        return TransactionViews.backQuery(context.form(), context.sort(), context.page());
+    }
+
     private void showOne(long id, Model model, String error, String typedNote, String categoryError) {
+        String back = currentBack();
+        TransactionViews.ListContext listContext = TransactionViews.listContext(back);
+        model.addAttribute("back", back);
+        model.addAttribute("backHref", listContext.href(PATH));
         Transaction transaction;
         String raw;
         try {

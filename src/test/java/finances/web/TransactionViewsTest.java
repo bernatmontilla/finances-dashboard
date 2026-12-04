@@ -228,4 +228,34 @@ class TransactionViewsTest {
         assertThat(out.account()).isEqualTo("Savings");
         assertThat(out.notTransfer()).isFalse();
     }
+
+    // ----- the list a transaction was opened from (issue #137)
+
+    @Test
+    void aRowRemembersTheFiltersTheOrderAndThePageOfItsListAndAPlainListRemembersNothing() {
+        TransactionViews.FilterForm filtered = form("corner & co", "7,9", "private", "2026-10-01", "", "", "", "");
+
+        assertThat(TransactionViews.backQuery(TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT, 0)).isNull();
+        assertThat(TransactionViews.backQuery(filtered, TransactionSort.parse("amount", "asc"), 2))
+                .isEqualTo("q=corner%20%26%20co&account=7,9&scope=private&from=2026-10-01&sort=amount&order=asc&page=2");
+        assertThat(TransactionViews.backQuery(TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT, 3)).isEqualTo("page=3");
+    }
+
+    @Test
+    void aBackValueIsReadLikeTheQueryOfTheListAndNothingElseSurvives() {
+        TransactionViews.FilterForm filtered = form("corner & co", "7,9", "private", "2026-10-01", "", "", "", "");
+        TransactionSort sort = TransactionSort.parse("amount", "asc");
+        String back = TransactionViews.backQuery(filtered, sort, 2);
+
+        TransactionViews.ListContext context = TransactionViews.listContext(back);
+
+        assertThat(context.form()).isEqualTo(filtered);
+        assertThat(context.sort()).isEqualTo(sort);
+        assertThat(context.page()).isEqualTo(2);
+        assertThat(context.href("/transactions")).isEqualTo("/transactions?" + back);
+        // Anything else, or nothing, leads to the plain list, never to another address.
+        assertThat(TransactionViews.listContext("next=https://example.com/x&q=a").href("/transactions")).isEqualTo("/transactions?q=a");
+        assertThat(TransactionViews.listContext(null).href("/transactions")).isEqualTo("/transactions");
+        assertThat(TransactionViews.listContext("page=abc&sort=bogus").href("/transactions")).isEqualTo("/transactions");
+    }
 }

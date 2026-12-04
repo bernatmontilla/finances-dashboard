@@ -664,7 +664,7 @@
             <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
           </td>
           <td role="cell" class="col-who">
-            <a th:href="@{/transactions/{id}(id=${row.id})}">
+            <a th:href="${row.href()}">
               <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
               <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
             </a>

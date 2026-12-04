@@ -424,6 +424,29 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aTransactionOpenedFromAFilteredListGoesBackToThatListEvenAfterSavingANote() throws Exception {
+        long id = accounts.addManual("Back Link Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -100, "Capybara Shop", "Capybara one", "BL1")));
+        long one = idOf(id, "BL1");
+
+        String list = get("/transactions?q=capybara&sort=amount&order=asc").body();
+        String href = "/transactions/" + one + "?back=q%3Dcapybara%26sort%3Damount%26order%3Dasc";
+        assertThat(list).contains("href=\"" + href + "\"");
+        assertThat(get("/transactions").body()).contains("href=\"/transactions/" + one + "\"");
+
+        String detail = get(href).body();
+        assertThat(detail).contains("href=\"/transactions?q=capybara&amp;sort=amount&amp;order=asc\"").contains("Back to the list")
+                .contains("name=\"back\" value=\"q=capybara&amp;sort=amount&amp;order=asc\"");
+        assertThat(get("/transactions/" + one).body()).contains("All transactions").doesNotContain("name=\"back\"");
+
+        HttpResponse<String> saved = post("/transactions/" + one + "/note", Map.of("note", "kept", "back", "q=capybara&sort=amount&order=asc"));
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith(href);
+        HttpResponse<String> hostile = post("/transactions/" + one + "/note", Map.of("note", "kept", "back", "next=https://example.com/&q=x"));
+        assertThat(hostile.headers().firstValue("Location").orElseThrow()).endsWith("/transactions/" + one + "?back=q%3Dx");
+        assertThat(get("/transactions/" + one + "?back=%2F%2Fexample.com").body()).contains("href=\"/transactions\"").doesNotContain("example.com");
+    }
+
+    @Test
     void withoutFiltersThePageSaysSoAndTheOtherFiltersAreFolded() throws Exception {
         String page = get("/transactions").body();
 

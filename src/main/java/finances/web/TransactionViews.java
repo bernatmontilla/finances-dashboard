@@ -41,7 +41,16 @@ final class TransactionViews {
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
-            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer) {
+            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back) {
+
+        /**
+         * Where the row leads: the page of the transaction, which remembers the list it was opened from (issue #137) in {@code back}, the query
+         * of that list. Null for a list that has nothing to remember (no filter, the default order, the first page).
+         */
+        public String href() {
+            return back == null ? "/transactions/" + id
+                    : UriComponentsBuilder.fromPath("/transactions/" + id).queryParam("back", back).build().encode().toUriString();
+        }
 
         /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
         public boolean hasTransfer() {
@@ -173,10 +182,14 @@ final class TransactionViews {
     }
 
     static Row row(Transaction t, Assignment assignment, Transfer transfer) {
+        return row(t, assignment, transfer, null);
+    }
+
+    static Row row(Transaction t, Assignment assignment, Transfer transfer, String back) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
-                transferView(transfer, isIncoming(t.amount()), true));
+                transferView(transfer, isIncoming(t.amount()), true), back);
     }
 
     /** A page of transactions with the category of each and how it was set (issue #88). */
@@ -192,9 +205,45 @@ final class TransactionViews {
     /** The same in the order of {@code sort}, with the pager links keeping it; {@code sortable} gives the table headers that choose the order (issue #397). */
     static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
             Map<Long, Transfer> transfers, boolean sortable) {
-        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()))).toList(), page.page(), page.hasPrevious(),
+        // The rows of the transactions page remember the list they are in (issue #137); the page of an account has no list to go back to.
+        String back = sortable ? backQuery(form, sort, page.page()) : null;
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back)).toList(), page.page(), page.hasPrevious(),
                 page.hasNext(), href(path, form, sort, page.page() - 1), href(path, form, sort, page.page() + 1), !form.equals(FilterForm.EMPTY),
                 sortable ? sortView(path, form, sort) : null);
+    }
+
+    // ----- the list a transaction was opened from (issue #137)
+
+    /** The list a page of one transaction goes back to: its filters, order and page. */
+    record ListContext(FilterForm form, TransactionSort sort, int page) {
+
+        /** The address of the list. */
+        String href(String path) {
+            return TransactionViews.href(path, form, sort, page);
+        }
+    }
+
+    /** The query that tells the page of a transaction which list it was opened from; null for the plain first page of everything. */
+    static String backQuery(FilterForm form, TransactionSort sort, int page) {
+        String href = href("/transactions", form, sort, page);
+        int mark = href.indexOf('?');
+        return mark < 0 ? null : href.substring(mark + 1);
+    }
+
+    /**
+     * The list that a {@code back} value stands for. It is read like the query of the list itself, so only the known filters, the order and the page
+     * survive and the address is rebuilt from them: whatever else a link carried is dropped, and the result always leads to the list page.
+     */
+    static ListContext listContext(String back) {
+        var params = back == null || back.isBlank() ? new org.springframework.util.LinkedMultiValueMap<String, String>()
+                : UriComponentsBuilder.fromUriString("?" + back).build().getQueryParams();
+        java.util.function.Function<String, String> get = name -> {
+            List<String> values = params.get(name);
+            return values == null || values.isEmpty() ? "" : org.springframework.web.util.UriUtils.decode(values.get(0), java.nio.charset.StandardCharsets.UTF_8);
+        };
+        FilterForm form = new FilterForm(get.apply("q"), get.apply("account"), get.apply("scope"), get.apply("from"), get.apply("to"),
+                get.apply("direction"), get.apply("min"), get.apply("max"), get.apply("category"), get.apply("income"));
+        return new ListContext(form, TransactionSort.parse(get.apply("sort"), get.apply("order")), pageNumber(get.apply("page").isEmpty() ? "0" : get.apply("page")));
     }
 
     // ----- the order (issue #397)

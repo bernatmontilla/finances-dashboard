@@ -18,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
@@ -161,6 +162,37 @@ class DemoDataTest {
         assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"").contains("id=\"wealth-investments\"").contains("id=\"wealth-debts\"")
                 .contains("id=\"wealth-runway\"").contains("New bike").contains("Holiday fund").contains("Pension top-up").doesNotContain("Winter tyres");
         page("/settings");
+    }
+
+    /** Issue #317: what a rendered page must have for a screen reader and a keyboard; the rules are in {@code docs/decisions/317-accessibility-pass.md}. */
+    @Test
+    void everyPageHasOneHeadingTheLandmarksInOrderAndNoSkippedHeadingLevel() throws Exception {
+        fillOnce();
+        long account = jdbc.sql("select min(id) from account").query(Long.class).single();
+        long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
+        long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
+        long incomeSource = jdbc.sql("select min(id) from income_source").query(Long.class).single();
+        long reservation = jdbc.sql("select min(id) from reservation").query(Long.class).single();
+        long goal = jdbc.sql("select min(id) from savings_goal").query(Long.class).single();
+        long category = jdbc.sql("select min(id) from category").query(Long.class).single();
+        long rule = jdbc.sql("select min(id) from category_rule").query(Long.class).single();
+        List<String> paths = List.of("/", "/build-up/private", "/build-up/business", "/accounts", "/accounts/new", "/accounts/" + account,
+                "/accounts/" + account + "/edit", "/accounts/" + account + "/import", "/transactions", "/transactions/" + transaction,
+                "/transactions/" + transaction + "/split", "/transactions/" + transaction + "/payback", "/review", "/review/accept-all", "/reservations", "/reservations/new",
+                "/reservations/" + reservation + "/edit", "/reservations/" + reservation + "/close", "/fixed-costs", "/fixed-costs/new",
+                "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets",
+                "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
+                "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
+                "/transfers/proposals", "/transfers/own-ibans", "/settings");
+        List<String> found = new ArrayList<>();
+        for (String path : paths) {
+            found.addAll(PageStructure.problems(path, page(path)));
+        }
+        HttpResponse<String> missing = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/no-such-page"))
+                .header("Accept", "text/html").build(),
+                HttpResponse.BodyHandlers.ofString());
+        found.addAll(PageStructure.problems("the error page", missing.body()));
+        assertThat(found).as("pages that break the landmarks, the headings or a text alternative").isEmpty();
     }
 
     @Test

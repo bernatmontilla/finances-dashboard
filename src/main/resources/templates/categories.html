@@ -32,7 +32,7 @@
             <span th:if="${row.hasFixedCosts()}" class="muted" th:text="#{categories.usage.fixedcosts(${row.fixedCosts})}"></span>
           </span>
         </span>
-        <details class="details category-menu">
+        <details class="details category-menu fold-marker">
           <summary><span th:text="#{categories.menu}"></span><span class="visually-hidden" th:text="${' ' + row.name}"></span></summary>
           <div class="category-changes">
             <form method="post" th:action="@{/categories/{id}/rename(id=${row.id})}" class="rename">

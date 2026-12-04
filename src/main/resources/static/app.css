@@ -894,3 +894,6 @@ details.category-menu > summary { display: inline-flex; align-items: center; min
 details.category-menu > .category-changes { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.25rem 0 0.5rem; }
 details.category-menu .rename { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
 details.category-menu .rename .field { margin: 0; }
+/* A fold with a flex summary loses the browser's triangle: show one, so it is clear that the line opens (issue #316). */
+details.fold-marker > summary::after { content: "\25BE"; margin-left: 0.5rem; color: var(--accent); }
+details.fold-marker[open] > summary::after { content: "\25B4"; }

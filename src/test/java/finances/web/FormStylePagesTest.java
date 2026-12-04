@@ -205,7 +205,7 @@ class FormStylePagesTest {
         long id = categories.categories().get(0).id();
         String page = get("/categories").body();
 
-        assertThat(page).containsPattern(Pattern.compile("(?s)<li id=\"category-" + id + "\">.*?<span class=\"dot cat-\\d\" aria-hidden=\"true\"></span>.*?<details class=\"details category-menu\">"));
+        assertThat(page).containsPattern(Pattern.compile("(?s)<li id=\"category-" + id + "\">.*?<span class=\"dot cat-\\d\" aria-hidden=\"true\"></span>.*?<details class=\"details category-menu fold-marker\">"));
         assertThat(page).contains("/categories/" + id + "/rename").contains("/categories/" + id + "/merge");
     }
 
@@ -223,7 +223,7 @@ class FormStylePagesTest {
         }
         String page = get("/settings").body();
 
-        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"details\">\\s*<summary>Show 3 entries</summary>\\s*<ul class=\"list runs\">"));
+        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"details fold-marker\">\\s*<summary>Show 3 entries</summary>\\s*<ul class=\"list runs\">"));
         jdbc.sql("delete from sync_run").update();
     }
 }

@@ -73,7 +73,7 @@
 
       <h3 th:text="#{bank.runs}"></h3>
       <p th:unless="${bank.hasRuns()}" class="muted" th:text="#{bank.noRuns}"></p>
-      <details class="details" th:if="${bank.hasRuns()}">
+      <details class="details fold-marker" th:if="${bank.hasRuns()}">
       <summary th:text="#{settings.history.show(${#lists.size(bank.runs)})}"></summary>
       <ul class="list runs">
         <li th:each="run : ${bank.runs}" class="bank-row">
@@ -121,7 +121,7 @@
 
         <h3 th:text="#{aftertax.fetches}"></h3>
         <p th:unless="${afterTax.hasFetches()}" class="muted" th:text="#{aftertax.noFetches}"></p>
-        <details class="details" th:if="${afterTax.hasFetches()}">
+        <details class="details fold-marker" th:if="${afterTax.hasFetches()}">
         <summary th:text="#{settings.history.show(${#lists.size(afterTax.fetches)})}"></summary>
         <ul class="list runs">
           <li th:each="fetch : ${afterTax.fetches}" class="bank-row">
@@ -186,7 +186,7 @@
 
         <h3 th:text="#{privateexpenses.fetches}"></h3>
         <p th:unless="${privateExpenses.hasFetches()}" class="muted" th:text="#{privateexpenses.noFetches}"></p>
-        <details class="details" th:if="${privateExpenses.hasFetches()}">
+        <details class="details fold-marker" th:if="${privateExpenses.hasFetches()}">
         <summary th:text="#{settings.history.show(${#lists.size(privateExpenses.fetches)})}"></summary>
         <ul class="list runs">
           <li th:each="fetch : ${privateExpenses.fetches}" class="bank-row">
@@ -314,7 +314,7 @@
 
         <h3 th:text="#{notifications.sent}"></h3>
         <p th:unless="${notification.hasSent()}" class="muted" th:text="#{notifications.noneSent}"></p>
-        <details class="details" th:if="${notification.hasSent()}">
+        <details class="details fold-marker" th:if="${notification.hasSent()}">
         <summary th:text="#{settings.history.show(${#lists.size(notification.sent)})}"></summary>
         <ul class="list runs">
           <li th:each="row : ${notification.sent}" class="bank-row">

@@ -659,7 +659,7 @@ class ReviewPagesTest {
     }
 
     @Test
-    void aRefusedAcceptAllShowsTheConfirmPageAgainWithTheErrorAndStoresNothingAndAnUnknownRowIsNotFound() throws Exception {
+    void aRefusedAcceptAllShowsTheConfirmPageAgainWithTheErrorAndStoresNothing() throws Exception {
         history("Corner Grocery", "RF-H1", DAY.minusDays(40), "Groceries");
         deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "RF-A", DAY));
         long hand = jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
@@ -673,7 +673,43 @@ class ReviewPagesTest {
         assertThat(malformed.body()).contains("choose a category").contains("Accept all suggestions on this page");
         assertThat(nothing.body()).contains("No transaction is ticked");
         assertThat(business.body()).contains("does not fit here");
-        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(unknown.statusCode()).isEqualTo(200);
+        assertThat(unknown.body()).contains("no longer exists").contains("Accept all suggestions on this page").contains("Corner Grocery");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(hand);
+    }
+
+    @Test
+    void aRowDeletedAfterTheConfirmPageWasShownGivesTheConfirmPageAgainWithoutItAndStoresNothing() throws Exception {
+        history("Corner Grocery", "RF-H2", DAY.minusDays(40), "Groceries");
+        history("Example Energy", "RF-H3", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "RF-B", DAY),
+                row(TransactionStatus.BOOKED, null, -2345, "Example Energy", "monthly", "RF-C", DAY));
+        long hand = jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+        String groceries = String.valueOf(categoryByName("Groceries"));
+        String body = "page=0&pick=" + idOf("RF-B") + ":" + groceries + "&pick=" + idOf("RF-C") + ":" + groceries;
+        assertThat(get("/review/accept-all?page=0").body()).contains("Corner Grocery").contains("Example Energy");
+        jdbc.sql("delete from transaction_category where transaction_id = ?").param(idOf("RF-C")).update();
+        jdbc.sql("delete from transactions where reference = 'RF-C'").update();
+
+        HttpResponse<String> again = postRaw("/review/accept-all", body);
+
+        assertThat(again.statusCode()).isEqualTo(200);
+        assertThat(again.body()).contains("no longer exists").contains("Nothing was saved").contains("Corner Grocery").doesNotContain("Example Energy");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(hand);
+    }
+
+    @Test
+    void whenTheOnlyRowWithASuggestionIsGoneTheConfirmGoesBackToTheInboxAndStoresNothing() throws Exception {
+        history("Corner Grocery", "RF-H4", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "RF-D", DAY));
+        long hand = jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
+        String body = "page=0&pick=" + idOf("RF-D") + ":" + categoryByName("Groceries");
+        jdbc.sql("delete from transactions where reference = 'RF-D'").update();
+
+        HttpResponse<String> gone = postRaw("/review/accept-all", body);
+
+        assertThat(gone.statusCode()).isEqualTo(302);
+        assertThat(gone.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
         assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(hand);
     }
 

@@ -189,7 +189,7 @@ class ReviewController {
             set = categories.acceptSuggestions(picks);
         } catch (CategoryException e) {
             if (e.reason() == CategoryException.Reason.NOT_FOUND) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                return acceptAgain(model, number, "error.review.acceptAll.gone");
             }
             return acceptAgain(model, number, CategoryViews.errorKey(e));
         }

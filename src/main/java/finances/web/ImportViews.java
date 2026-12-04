@@ -37,7 +37,7 @@ final class ImportViews {
     record Preview(Account account, String token, String delimiter, String encoding, boolean header, String dateFormat,
             String decimal, List<Field> fields, int columns, List<String> headers, List<List<String>> rows, boolean complete,
             int read, int importable, int refusedCount, List<Refused> refused, String balance, String balanceDate,
-            boolean balanceUndeterminable, int storedInRange, boolean allIncoming, CsvMapping mapping) {
+            boolean balanceUndeterminable, int balanceDays, int storedInRange, boolean allIncoming, CsvMapping mapping) {
 
         /** What the ticked box stands for: the mapping that was warned about, so another one needs its own tick. */
         public String confirmKey() {
@@ -55,6 +55,11 @@ final class ImportViews {
 
         public boolean hasBalance() {
             return balance != null;
+        }
+
+        /** The file gives the balance of more than one day: the page says how many days will be looked at. */
+        public boolean hasBalanceDays() {
+            return balanceDays > 1;
         }
 
         public boolean isEmpty() {
@@ -75,6 +80,11 @@ final class ImportViews {
 
         public boolean hasBalanceResult() {
             return report.balance() != finances.importing.BalanceResult.NONE;
+        }
+
+        /** Some days of the file's balances were looked at: the report says how many were added and how many left alone. */
+        public boolean hasBalanceDays() {
+            return report.balanceDaysAdded() + report.balanceDaysKept() > 0;
         }
 
         public boolean hasMoreRefused() {
@@ -175,6 +185,7 @@ final class ImportViews {
         String balance = null;
         String balanceDate = null;
         boolean undeterminable = false;
+        int balanceDays = 0;
         if (parsed != null) {
             read = parsed.rows();
             importable = parsed.transactions().size();
@@ -185,10 +196,11 @@ final class ImportViews {
                 balanceDate = parsed.balance().date().toString();
             }
             undeterminable = parsed.balanceUndeterminable();
+            balanceDays = parsed.dailyBalances().size();
         }
         return new Preview(account, token, delimiterCode(m.delimiter()), encodingCode(m.encoding()), m.header(), m.dateFormat(),
                 decimalCode(m.decimal()), fields, columns, headers, rows, parsed != null, read, importable, refusedCount, refused,
-                balance, balanceDate, undeterminable, check.storedInRange(), check.allIncoming(), m);
+                balance, balanceDate, undeterminable, balanceDays, check.storedInRange(), check.allIncoming(), m);
     }
 
     static Refused refused(RefusedRow row) {

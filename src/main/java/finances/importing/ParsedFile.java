@@ -14,11 +14,13 @@ import java.util.List;
  * @param columns the most columns seen in the first records
  * @param balance the balance after the newest row, when there is one and it can be told which row that is
  * @param balanceUndeterminable the file has a balance column but which row is the newest one cannot be told: rows were refused, or its newest date holds rows with different balances in an order that cannot be told
+ * @param dailyBalances the end-of-day balance of every booking date whose balance can be told, oldest day first (empty when rows were refused); {@code balance} is the newest of them
  */
 public record ParsedFile(int rows, List<DeliveredTransaction> transactions, List<RefusedRow> refused,
-        List<List<String>> head, int columns, Balance balance, boolean balanceUndeterminable) {
+        List<List<String>> head, int columns, Balance balance, boolean balanceUndeterminable,
+        List<Balance> dailyBalances) {
 
-    /** The balance after the newest row and the date of that row. */
+    /** The balance at the end of a booking date (the balance after its last row) and that date. */
     public record Balance(long cents, LocalDate date) {
     }
 }

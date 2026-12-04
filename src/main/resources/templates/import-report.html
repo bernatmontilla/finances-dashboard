@@ -17,6 +17,7 @@
       <li th:text="#{import.report.refused(${view.report.refused})}"></li>
     </ul>
     <p th:if="${view.hasBalanceResult()}" th:text="#{${view.balanceKey}}"></p>
+    <p th:if="${view.hasBalanceDays()}" th:text="#{import.report.balanceDays(${view.report.balanceDaysAdded}, ${view.report.balanceDaysKept})}"></p>
     <th:block th:if="${view.hasRefused()}">
       <h2 th:text="#{import.report.refusedRows}"></h2>
       <ul class="list">

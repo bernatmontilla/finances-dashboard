@@ -7,9 +7,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -448,15 +452,23 @@ public class AccountService {
         jdbc.sql("delete from balance where id = ? and account_id = ?").params(entryId, accountId).update();
     }
 
-    /**
-     * Records the balance a CSV file ended with (the balance-after column of its newest row), as one more
-     * entry in the history: nothing the owner typed is changed or removed. Importing the same file again
-     * finds the same date and amount and adds nothing; when the history already has an entry from the same
-     * or a later date (typed or corrected by the owner, or imported) the file's one is left out, so an
-     * import never pushes a figure the owner entered out of sight.
-     */
+    /** The balance a CSV file ended with, as one day: see {@link #recordImportedBalances(long, List)}. */
     @Transactional
     public ImportedBalance recordImportedBalance(long accountId, Money amount, LocalDate date) {
+        return recordImportedBalances(accountId, List.of(new ImportedBalances.Day(amount, date))).newest();
+    }
+
+    /**
+     * Records the end-of-day balances of a CSV file (the balance-after column), oldest day first, as more entries in the
+     * history. A day is added only when the history has no entry on that date, whoever made it, so nothing the owner typed
+     * or corrected is changed or removed, importing the same file again adds nothing, and a file that overlaps an earlier
+     * one adds only the new days. An older day may fill in behind a newer typed balance: the latest balance stays the
+     * latest. When any day is in the future, or negative on a debt, none is stored.
+     *
+     * @param days at least one day, oldest first, each date once
+     */
+    @Transactional
+    public ImportedBalances recordImportedBalances(long accountId, List<ImportedBalances.Day> days) {
         Account account = get(accountId);
         if (account.source() != Source.CSV) {
             throw new AccountException(AccountException.Reason.NOT_CSV);
@@ -464,27 +476,39 @@ public class AccountService {
         if (account.archived()) {
             throw new AccountException(AccountException.Reason.ARCHIVED);
         }
-        if (date.isAfter(today()) || (account.kind() == Kind.DEBT && amount.isNegative())) {
-            return ImportedBalance.REFUSED;
+        LocalDate today = today();
+        boolean debt = account.kind() == Kind.DEBT;
+        if (days.stream().anyMatch(d -> d.date().isAfter(today) || (debt && d.amount().isNegative()))) {
+            return new ImportedBalances(ImportedBalance.REFUSED, 0, 0);
         }
-        int same = jdbc.sql("select count(*) from balance where account_id = ? and balance_date = ? and amount_cents = ?")
-                .params(accountId, date.toString(), amount.cents())
-                .query(Integer.class)
-                .single();
-        if (same > 0) {
-            return ImportedBalance.UNCHANGED;
+        Map<String, Set<Long>> existing = new HashMap<>();
+        jdbc.sql("select balance_date, amount_cents from balance where account_id = ?")
+                .param(accountId)
+                .query((rs, n) -> {
+                    existing.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getLong(2));
+                    return 0;
+                })
+                .list();
+        String entered = Instant.now(clock).toString();
+        int added = 0;
+        int kept = 0;
+        ImportedBalance newest = ImportedBalance.UPDATED;
+        for (int i = 0; i < days.size(); i++) {
+            ImportedBalances.Day day = days.get(i);
+            Set<Long> there = existing.get(day.date().toString());
+            if (there == null) {
+                jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, ?, ?, ?, ?)")
+                        .params(accountId, day.amount().cents(), day.amount().currency(), day.date().toString(), entered)
+                        .update();
+                added++;
+            } else {
+                kept++;
+                if (i == days.size() - 1) {
+                    newest = there.contains(day.amount().cents()) ? ImportedBalance.UNCHANGED : ImportedBalance.OLDER;
+                }
+            }
         }
-        int newer = jdbc.sql("select count(*) from balance where account_id = ? and balance_date >= ?")
-                .params(accountId, date.toString())
-                .query(Integer.class)
-                .single();
-        if (newer > 0) {
-            return ImportedBalance.OLDER;
-        }
-        jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, ?, ?, ?, ?)")
-                .params(accountId, amount.cents(), amount.currency(), date.toString(), Instant.now(clock).toString())
-                .update();
-        return ImportedBalance.UPDATED;
+        return new ImportedBalances(newest, added, kept);
     }
 
     // ----- rules

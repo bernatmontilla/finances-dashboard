@@ -212,10 +212,12 @@ class ImportPagesTest {
         form.put("dateFormat", "dd/MM/yyyy");
         form.put("decimal", "point");
         HttpResponse<String> fixed = post("/accounts/" + id + "/import/preview", form);
-        assertThat(fixed.body()).contains("3 rows read: 3 can be imported, 0 cannot be read.").contains("€2,480.00").contains("2026-06-03");
+        assertThat(fixed.body()).contains("3 rows read: 3 can be imported, 0 cannot be read.").contains("€2,480.00").contains("2026-06-03")
+                .contains("The file gives a balance for 3 days.");
 
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", form);
-        assertThat(report.body()).contains("Added: 3").contains("added to the balance history");
+        assertThat(report.body()).contains("Added: 3").contains("added to the balance history")
+                .contains("Balance days added to the history: 3. Left alone because the history already had a balance on that date: 0.");
         assertThat(get("/accounts/" + id).body()).contains("€2,480.00").contains("as of 2026-06-03");
     }
 

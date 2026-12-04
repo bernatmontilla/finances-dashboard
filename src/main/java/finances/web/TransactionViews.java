@@ -234,9 +234,14 @@ final class TransactionViews {
 
     /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
     record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max,
-            String category) {
+            String category, String income) {
 
-        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "");
+        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "", "");
+
+        /** A form without an income source part (issue #248). */
+        FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max, String category) {
+            this(q, account, scope, from, to, direction, min, max, category, "");
+        }
 
         /** A form without a category part. */
         FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max) {
@@ -253,16 +258,17 @@ final class TransactionViews {
             min = tidy(min);
             max = tidy(max);
             category = tidy(category);
+            income = tidy(income);
         }
 
         FilterForm between(LocalDate first, LocalDate last) {
-            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category);
+            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income);
         }
 
         /** Something other than the search phrase is set: the other filters are shown open at phone width. */
         public boolean hasMore() {
             return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
-                    && max.isEmpty() && category.isEmpty());
+                    && max.isEmpty() && category.isEmpty() && income.isEmpty());
         }
 
         private static String tidy(String text) {
@@ -271,7 +277,11 @@ final class TransactionViews {
     }
 
     /** The filter read from the form, or the message keys of what could not be read: then no list and no totals are shown. */
-    record Parsed(TransactionFilter filter, List<String> errors) {
+    record Parsed(TransactionFilter filter, List<String> errors, Long incomeSourceId) {
+
+        Parsed(TransactionFilter filter, List<String> errors) {
+            this(filter, errors, null);
+        }
 
         public boolean valid() {
             return errors.isEmpty();
@@ -326,8 +336,21 @@ final class TransactionViews {
         // One account is the single account of the filter, two or more are the several accounts (issue #136).
         Long accountId = accountIds.size() == 1 ? accountIds.get(0) : null;
         List<Long> moreAccountIds = accountIds.size() > 1 ? accountIds : List.of();
+        // The income source is only the choice here: the rows it counts are worked out by the caller (issue #248).
+        Long incomeSourceId = null;
+        if (!form.income().isEmpty()) {
+            try {
+                incomeSourceId = Long.parseLong(form.income());
+                if (incomeSourceId <= 0) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException e) {
+                incomeSourceId = null;
+                errors.add("transactions.filter.error.income");
+            }
+        }
         return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds),
-                List.copyOf(errors));
+                List.copyOf(errors), incomeSourceId);
     }
 
     /** The accounts of the {@code account} parameter: one id, or several separated by commas (a repeated parameter arrives like that). */
@@ -400,6 +423,7 @@ final class TransactionViews {
         param(builder, "min", form.min());
         param(builder, "max", form.max());
         param(builder, "category", form.category());
+        param(builder, "income", form.income());
         if (!sort.isDefault()) {
             builder.queryParam("sort", sort.code());
             builder.queryParam("order", sort.orderCode());
@@ -447,6 +471,11 @@ final class TransactionViews {
 
     /** The same, with the name of the category of the filter, when there is one. */
     static List<Chip> summary(TransactionFilter filter, String accountName, String categoryName) {
+        return summary(filter, accountName, categoryName, null);
+    }
+
+    /** The same, with the name of the income source of the filter, when there is one (issue #248). */
+    static List<Chip> summary(TransactionFilter filter, String accountName, String categoryName, String incomeName) {
         List<Chip> chips = new ArrayList<>();
         if (filter.text() != null) {
             chips.add(new Chip("transactions.filter.summary.q", filter.text()));
@@ -470,6 +499,9 @@ final class TransactionViews {
             chips.add(filter.categoryId() == TransactionFilter.TRANSFERS ? new Chip("transactions.filter.summary.transfers", "")
                     : filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
                     : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
+        }
+        if (filter.incomeRows() != null) {
+            chips.add(new Chip("transactions.filter.summary.income", incomeName == null ? "#" + filter.incomeRows().sourceId() : incomeName));
         }
         if (filter.minCents() != null) {
             chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));
@@ -608,6 +640,16 @@ final class TransactionViews {
 
     private static String moment(Instant instant, ZoneId zone) {
         return MOMENT.format(instant.atZone(zone));
+    }
+
+    /** One entry of the income source choice (issue #248). */
+    record IncomeOption(long id, String name, boolean selected) {
+    }
+
+    /** The income sources to choose from; the one the dashboard keeps itself has no payer rows of its own and is not offered. */
+    static List<IncomeOption> incomeOptions(List<finances.accounts.IncomeSource> sources, String selected) {
+        return sources.stream().filter(source -> !source.builtIn())
+                .map(source -> new IncomeOption(source.id(), source.name(), String.valueOf(source.id()).equals(selected))).toList();
     }
 
     /** One entry of the account choice: archived accounts are in it, because the list includes their history. */

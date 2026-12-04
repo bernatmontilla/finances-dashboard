@@ -729,6 +729,11 @@ public class TransactionService {
                 params.add(filter.categoryId());
             }
         }
+        if (filter.incomeRows() != null) {
+            // The rows an income source counts (issue #248): one bound JSON list, however many rows, never a list of marks joined into the text.
+            conditions.add("t.id in (select value from json_each(?))");
+            params.add(filter.incomeRows().rowIds().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",", "[", "]")));
+        }
         if (filter.minCents() != null) {
             conditions.add("abs(t.amount_cents) >= ?");
             params.add(filter.minCents());

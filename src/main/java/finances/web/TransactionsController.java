@@ -3,6 +3,9 @@ package finances.web;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCostService;
+import finances.accounts.IncomeService;
+import finances.accounts.IncomeSource;
+import finances.accounts.TransactionFilter;
 import finances.accounts.ReservationService;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
@@ -57,11 +60,13 @@ class TransactionsController {
     private final TransferService transfers;
     private final TransactionExport export;
     private final PrivateExpensesService privateExpenses;
+    private final IncomeService income;
     private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
             FixedCostService fixedCosts, CategoryService categories, AdvanceService advances, TransferService transfers,
-            TransactionExport export, PrivateExpensesService privateExpenses, Clock clock) {
+            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, Clock clock) {
+        this.income = income;
         this.advances = advances;
         this.export = export;
         this.privateExpenses = privateExpenses;
@@ -79,11 +84,13 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
-            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String sort,
-            @RequestParam(defaultValue = "") String order, @RequestParam(defaultValue = "0") String page, Model model) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
+            @RequestParam(defaultValue = "0") String page, Model model) {
         LocalDate today = accounts.today();
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
-        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
+        List<IncomeSource> incomeSources = this.income.sources();
         TransactionSort sorted = TransactionSort.parse(sort, order);
         List<Account> everyAccount = accounts.everyAccount();
         model.addAttribute("form", form);
@@ -92,6 +99,7 @@ class TransactionsController {
         model.addAttribute("quick", TransactionViews.quickChoices(form, sorted, today));
         List<Category> everyCategory = categories.categories();
         model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
+        model.addAttribute("incomeOptions", TransactionViews.incomeOptions(incomeSources, form.income()));
         model.addAttribute("clearPath", PATH);
         model.addAttribute("filtersOpen", form.hasMore());
         model.addAttribute("sortInForm", !sorted.isDefault());
@@ -106,7 +114,9 @@ class TransactionsController {
             Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
             model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, true));
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
-            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
+            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName,
+                    incomeSources.stream().filter(source -> parsed.filter().incomeRows() != null && source.id() == parsed.filter().incomeRows().sourceId())
+                            .map(IncomeSource::name).findFirst().orElse(null)));
         }
         model.addAttribute("privateExpenses", PrivateExpensesViews.line(privateExpenses, clock));
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
@@ -122,9 +132,10 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
-            @RequestParam(defaultValue = "") String category, HttpServletResponse response) throws IOException {
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
-        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            HttpServletResponse response) throws IOException {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
         if (!parsed.valid()) {
             response.sendRedirect(TransactionViews.href(PATH, form, 0));
             return;
@@ -134,6 +145,23 @@ class TransactionsController {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         export.write(parsed.filter(), response.getOutputStream());
         response.flushBuffer();
+    }
+
+    /**
+     * Adds the rows of the income source of the filter (issue #248): they come from the income attribution, so the page, its totals and the
+     * export all list what the income page counts. A source that does not exist is an error, never "no filter".
+     */
+    private TransactionViews.Parsed withIncomeRows(TransactionViews.Parsed parsed) {
+        if (!parsed.valid() || parsed.incomeSourceId() == null) {
+            return parsed;
+        }
+        TransactionFilter filter = parsed.filter();
+        if (income.find(parsed.incomeSourceId()).filter(source -> !source.builtIn()).isEmpty()) {
+            return new TransactionViews.Parsed(filter, List.of("transactions.filter.error.income"), null);
+        }
+        List<Long> rows = income.rowsOfSource(parsed.incomeSourceId(), filter.from(), filter.to());
+        return new TransactionViews.Parsed(filter.withIncomeRows(new TransactionFilter.IncomeRows(parsed.incomeSourceId(), rows)), List.of(),
+                parsed.incomeSourceId());
     }
 
     @GetMapping(PATH + "/{id}")

@@ -89,6 +89,9 @@ class TransactionsPagesTest {
     @Autowired
     CategoryService categories;
 
+    @Autowired
+    finances.accounts.IncomeService income;
+
     private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
@@ -360,6 +363,31 @@ class TransactionsPagesTest {
 
         assertThat(page).contains("Ibantest second").doesNotContain("Ibantest third");
         assertThat(get("/transactions").body()).contains("Search counterparty, description or IBAN");
+    }
+
+    @Test
+    void anIncomeSourceFilterListsTheRowsTheIncomePageCountsForItAndKeepsItInTheLinksAndTheExport() throws Exception {
+        long id = accounts.addManual("Income Filter Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        finances.accounts.IncomeSource source = income.create("Wombat Grant", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null,
+                "Wombat Foundation", "NL90XMPL0000000777");
+        transactions.deliver(id, Source.CSV, List.of(
+                bookedWithout("NL90XMPL0000000777", 12500, "Wombat Foundation", "Wombat grant October", "IF1"),
+                bookedWithout("NL90XMPL0000000777", 2500, "Wombat Foundation", "Wombat grant November", "IF2"),
+                bookedWithout("NL10SHOP0000000101", 700, "Corner Wombat Shop", "Wombat refund", "IF3")));
+
+        String page = get("/transactions?income=" + source.id()).body();
+
+        assertThat(page).contains("Wombat grant October").contains("Wombat grant November").doesNotContain("Wombat refund");
+        assertThat(page).contains("2 transactions").contains("In: €150.00").contains("income source Wombat Grant");
+        assertThat(page).contains("<option value=\"" + source.id() + "\" selected=\"selected\">Wombat Grant</option>")
+                .contains("<details class=\"filters\" open=\"open\"");
+        assertThat(page).contains("name=\"income\" value=\"" + source.id() + "\"");
+        assertThat(get("/transactions?income=" + source.id() + "&q=november").body()).contains("1 transaction").contains("Wombat grant November")
+                .doesNotContain("Wombat grant October");
+        assertThat(get("/transactions?income=abc").body()).contains("Income source: this is not an income source.");
+        assertThat(get("/transactions?income=999999").body()).contains("Income source: this is not an income source.").doesNotContain("Wombat grant");
+        HttpResponse<String> csv = post("/transactions/export", Map.of("income", String.valueOf(source.id())));
+        assertThat(csv.body()).contains("Wombat grant October").contains("Wombat grant November").doesNotContain("Wombat refund");
     }
 
     @Test

@@ -66,6 +66,13 @@
                       th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
             </select>
           </div>
+          <div class="field" th:unless="${incomeOptions.empty}">
+            <label for="income" th:text="#{transactions.filter.income}"></label>
+            <select id="income" name="income">
+              <option value="" th:text="#{transactions.filter.any}"></option>
+              <option th:each="o : ${incomeOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
+            </select>
+          </div>
           <div class="field">
             <label for="min" th:text="#{transactions.filter.min}"></label>
             <input id="min" name="min" type="text" inputmode="decimal" autocomplete="off" th:value="${form.min}">
@@ -115,6 +122,7 @@
           <input type="hidden" name="min" th:value="${form.min}">
           <input type="hidden" name="max" th:value="${form.max}">
           <input type="hidden" name="category" th:value="${form.category}">
+          <input type="hidden" name="income" th:value="${form.income}">
           <p class="actions">
             <button type="submit" class="secondary" th:text="#{transactions.export}"></button>
             <span class="muted" th:text="#{transactions.export.hint}"></span>

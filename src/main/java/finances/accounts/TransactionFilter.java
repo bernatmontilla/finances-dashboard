@@ -21,9 +21,21 @@ import java.util.regex.Pattern;
  *     for the ones that have none, or {@link #TRANSFERS} for the transfers between own accounts (issue #96), which have no category
  * @param accountIds several accounts (issue #136), archived ones included; a row of any of them matches. Together with {@code accountId}
  *     a row of any of the accounts of both matches. The page sets {@code accountId} for one account and this for two or more.
+ * @param incomeRows the rows of one income source (issue #248), already worked out by {@link IncomeService#rowsOfSource}: only those rows match
  */
 public record TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction,
-        Long minCents, Long maxCents, Long categoryId, List<Long> accountIds) {
+        Long minCents, Long maxCents, Long categoryId, List<Long> accountIds, IncomeRows incomeRows) {
+
+    /**
+     * The incoming rows an income source counts (issue #248), as {@link IncomeAttribution} gives them: the source and the ids of its rows.
+     * The attribution is Java code, not SQL, so the ids are read once by the caller and the filter only holds them.
+     */
+    public record IncomeRows(long sourceId, List<Long> rowIds) {
+
+        public IncomeRows {
+            rowIds = List.copyOf(rowIds);
+        }
+    }
 
     /** What reads as the start of an IBAN: two letters and two digits, then letters and digits (spaces are taken out first). */
     private static final Pattern IBAN_START = Pattern.compile("[A-Za-z]{2}[0-9]{2}[A-Za-z0-9]*");
@@ -48,6 +60,12 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
         this(text, accountId, scope, from, to, direction, minCents, maxCents, null, List.of());
     }
 
+    /** A filter without a part for an income source. */
+    public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
+            Long maxCents, Long categoryId, List<Long> accountIds) {
+        this(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, null);
+    }
+
     /** A filter for one account at most. */
     public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
             Long maxCents, Long categoryId) {
@@ -60,6 +78,11 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
         if (text != null && text.isEmpty()) {
             text = null;
         }
+    }
+
+    /** The same filter that lists only the rows of an income source (issue #248). */
+    public TransactionFilter withIncomeRows(IncomeRows rows) {
+        return new TransactionFilter(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, rows);
     }
 
     public static TransactionFilter none() {
@@ -80,7 +103,7 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
     }
 
     public boolean isEmpty() {
-        return text == null && accountId == null && accountIds.isEmpty() && scope == null && from == null && to == null && direction == null
+        return text == null && accountId == null && accountIds.isEmpty() && incomeRows == null && scope == null && from == null && to == null && direction == null
                 && minCents == null && maxCents == null && categoryId == null;
     }
 

@@ -40,7 +40,7 @@
       <p th:unless="${form.hasError()}" th:text="#{payback.none}"></p>
       <p><a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{payback.cancel}"></a></p>
     </th:block>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

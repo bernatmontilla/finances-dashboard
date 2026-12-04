@@ -30,7 +30,7 @@
     <form method="post" th:action="@{/accounts/{id}/terms/{terms}/remove(id=${account.id}, terms=${terms.id})}">
       <p><button type="submit" class="danger" th:text="#{debt.terms.remove}"></button></p>
     </form>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

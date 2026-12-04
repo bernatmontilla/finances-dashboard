@@ -245,6 +245,8 @@ mention the test here.
   or `FixedCostService`, and the owner's `fixed_cost` table is never touched by it. A new sum that reads it must say why it does not count the same cost twice (the after-tax
   amount already counts them). `Freshness.Limits` has eight components now; the older constructors keep the defaults of the later ones (`docs/decisions/175-business-fixed-costs.md`).
 
+- Page shell (#317): `fragments :: nav` is a `<header>` (skip link first, then the one `<nav>`) and the footer sits after `</main>`; `AccessibilityGuardTest` checks labels and the shell, `DemoDataTest` the rendered landmarks, one `h1` and heading order. A new control needs a label, a new chart a caption or `role="img"`, and a link or summary on its own line 44 px (`docs/decisions/317-accessibility-pass.md`).
+
 ## The target machine
 
 - Low memory, possibly shared with other services: the heap cap is real. Stream large result sets.

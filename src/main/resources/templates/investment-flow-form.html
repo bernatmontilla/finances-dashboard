@@ -32,7 +32,7 @@
     <form method="post" th:action="@{/accounts/{id}/flows/{flow}/remove(id=${account.id}, flow=${flow.id})}">
       <p><button type="submit" class="danger" th:text="#{investment.flow.remove}"></button></p>
     </form>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

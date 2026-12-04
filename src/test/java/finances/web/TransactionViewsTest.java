@@ -257,5 +257,6 @@ class TransactionViewsTest {
         assertThat(TransactionViews.listContext("next=https://example.com/x&q=a").href("/transactions")).isEqualTo("/transactions?q=a");
         assertThat(TransactionViews.listContext(null).href("/transactions")).isEqualTo("/transactions");
         assertThat(TransactionViews.listContext("page=abc&sort=bogus").href("/transactions")).isEqualTo("/transactions");
+        assertThat(TransactionViews.listContext("q=%zz").href("/transactions")).as("a broken escape").isEqualTo("/transactions");
     }
 }

@@ -241,6 +241,15 @@ final class TransactionViews {
      * survive and the address is rebuilt from them: whatever else a link carried is dropped, and the result always leads to the list page.
      */
     static ListContext listContext(String back) {
+        try {
+            return readListContext(back);
+        } catch (IllegalArgumentException e) {
+            // A hand-edited address with a broken escape: the plain list, never an error page.
+            return readListContext(null);
+        }
+    }
+
+    private static ListContext readListContext(String back) {
         var params = back == null || back.isBlank() ? new org.springframework.util.LinkedMultiValueMap<String, String>()
                 : UriComponentsBuilder.fromUriString("?" + back).build().getQueryParams();
         java.util.function.Function<String, String> get = name -> {

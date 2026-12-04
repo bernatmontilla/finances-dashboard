@@ -9,6 +9,7 @@ import finances.accounts.Source;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionPage;
+import finances.accounts.TransactionSort;
 import finances.accounts.TransactionTotals;
 import finances.accounts.Transfer;
 import finances.categories.Assignment;
@@ -90,7 +91,17 @@ final class TransactionViews {
     }
 
     /** The links of the pager are ready-made, with the filters in them (issue #84). */
-    record PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, String newerHref, String olderHref, boolean filtered) {
+    record PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, String newerHref, String olderHref, boolean filtered,
+            SortView sort) {
+
+        /** A page without sortable headers (the page of an account): the table shows plain headers. */
+        PageView(List<Row> rows, int page, boolean hasPrevious, boolean hasNext, String newerHref, String olderHref, boolean filtered) {
+            this(rows, page, hasPrevious, hasNext, newerHref, olderHref, filtered, null);
+        }
+
+        public boolean hasSort() {
+            return sort != null;
+        }
 
         public boolean isEmpty() {
             return rows.isEmpty();
@@ -175,8 +186,39 @@ final class TransactionViews {
 
     /** The same, with which of them are transfers between own accounts (issue #96). */
     static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return page(page, path, form, TransactionSort.DEFAULT, assignments, transfers, false);
+    }
+
+    /** The same in the order of {@code sort}, with the pager links keeping it; {@code sortable} gives the table headers that choose the order (issue #397). */
+    static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
+            Map<Long, Transfer> transfers, boolean sortable) {
         return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()))).toList(), page.page(), page.hasPrevious(),
-                page.hasNext(), href(path, form, page.page() - 1), href(path, form, page.page() + 1), !form.equals(FilterForm.EMPTY));
+                page.hasNext(), href(path, form, sort, page.page() - 1), href(path, form, sort, page.page() + 1), !form.equals(FilterForm.EMPTY),
+                sortable ? sortView(path, form, sort) : null);
+    }
+
+    // ----- the order (issue #397)
+
+    /** One sortable header: where choosing it leads, whether it is the current order, its {@code aria-sort} value and the words of the order. */
+    record SortHeader(String href, boolean current, String ariaSort, String orderKey) {
+    }
+
+    /** The three sortable headers of the transactions table. */
+    record SortView(SortHeader date, SortHeader counterparty, SortHeader amount) {
+    }
+
+    static SortView sortView(String path, FilterForm form, TransactionSort sort) {
+        return new SortView(header(path, form, sort, TransactionSort.Column.DATE), header(path, form, sort, TransactionSort.Column.COUNTERPARTY),
+                header(path, form, sort, TransactionSort.Column.AMOUNT));
+    }
+
+    private static SortHeader header(String path, FilterForm form, TransactionSort sort, TransactionSort.Column column) {
+        boolean current = sort.column() == column;
+        TransactionSort.Order shown = current ? sort.order() : column.firstOrder();
+        String ariaSort = !current ? "none" : sort.order() == TransactionSort.Order.ASC ? "ascending" : "descending";
+        // The words say what the order is now (current) or what choosing the header gives (not yet current): both read as "newest first" and so on.
+        return new SortHeader(href(path, form, sort.choose(column), 0), current, ariaSort,
+                current ? "transactions.sort." + column.code() + "." + shown.code() : null);
     }
 
     /** The page of an account: no filters. */
@@ -323,6 +365,11 @@ final class TransactionViews {
 
     /** The address of a page with these filters. The page number is left out for the first page. */
     static String href(String path, FilterForm form, int page) {
+        return href(path, form, TransactionSort.DEFAULT, page);
+    }
+
+    /** The same in an order: {@code sort} and {@code order} come after the filters and before the page, and are left out for the default order. */
+    static String href(String path, FilterForm form, TransactionSort sort, int page) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
         param(builder, "q", form.q());
         param(builder, "account", form.account());
@@ -333,6 +380,10 @@ final class TransactionViews {
         param(builder, "min", form.min());
         param(builder, "max", form.max());
         param(builder, "category", form.category());
+        if (!sort.isDefault()) {
+            builder.queryParam("sort", sort.code());
+            builder.queryParam("order", sort.orderCode());
+        }
         if (page > 0) {
             builder.queryParam("page", page);
         }
@@ -351,13 +402,18 @@ final class TransactionViews {
 
     /** This month, last month and this year, each keeping the other filters (the dates are whole periods). */
     static List<Quick> quickChoices(FilterForm form, LocalDate today) {
+        return quickChoices(form, TransactionSort.DEFAULT, today);
+    }
+
+    /** The same, keeping the order (issue #397). */
+    static List<Quick> quickChoices(FilterForm form, TransactionSort sort, LocalDate today) {
         LocalDate monthStart = today.withDayOfMonth(1);
         LocalDate lastMonthStart = monthStart.minusMonths(1);
         return List.of(
-                new Quick("transactions.filter.thisMonth", href("/transactions", form.between(monthStart, monthStart.plusMonths(1).minusDays(1)), 0)),
-                new Quick("transactions.filter.lastMonth", href("/transactions", form.between(lastMonthStart, monthStart.minusDays(1)), 0)),
+                new Quick("transactions.filter.thisMonth", href("/transactions", form.between(monthStart, monthStart.plusMonths(1).minusDays(1)), sort, 0)),
+                new Quick("transactions.filter.lastMonth", href("/transactions", form.between(lastMonthStart, monthStart.minusDays(1)), sort, 0)),
                 new Quick("transactions.filter.thisYear", href("/transactions", form.between(today.withDayOfYear(1),
-                        today.withDayOfYear(today.lengthOfYear())), 0)));
+                        today.withDayOfYear(today.lengthOfYear())), sort, 0)));
     }
 
     /** One line of the summary of the filters that the totals cover: a message key and its value. */

@@ -14,6 +14,10 @@
         <input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${form.q}">
         <button type="submit" th:text="#{transactions.filter.apply}"></button>
       </p>
+      <th:block th:if="${sortInForm}">
+        <input type="hidden" name="sort" th:value="${sortCode}">
+        <input type="hidden" name="order" th:value="${orderCode}">
+      </th:block>
       <details class="filters" th:attr="open=${filtersOpen} ? 'open'">
         <summary th:text="#{transactions.filter.more}"></summary>
         <div class="filter-fields">

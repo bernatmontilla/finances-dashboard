@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.Scope;
 import finances.accounts.TransactionFilter;
+import finances.accounts.TransactionSort;
 import finances.accounts.TransactionTotals;
 import finances.money.Money;
 import java.time.LocalDate;
@@ -68,6 +69,43 @@ class TransactionViewsTest {
         assertThat(TransactionViews.href("/transactions", both, 2)).isEqualTo("/transactions?q=corner%20%26%20co&scope=private&from=2026-10-01&page=2");
         assertThat(TransactionViews.href("/accounts/5", TransactionViews.FilterForm.EMPTY, 1)).isEqualTo("/accounts/5?page=1");
         assertThat(TransactionViews.href("/transactions", TransactionViews.FilterForm.EMPTY, 0)).isEqualTo("/transactions");
+    }
+
+    @Test
+    void theAddressKeepsTheOrderAfterTheFiltersAndBeforeThePageAndLeavesItOutForTheDefault() {
+        TransactionViews.FilterForm form = form("", "", "private", "", "", "", "", "");
+        TransactionSort amountAsc = new TransactionSort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC);
+
+        assertThat(TransactionViews.href("/transactions", form, TransactionSort.DEFAULT, 2)).isEqualTo("/transactions?scope=private&page=2");
+        assertThat(TransactionViews.href("/transactions", form, amountAsc, 2)).isEqualTo("/transactions?scope=private&sort=amount&order=asc&page=2");
+        assertThat(TransactionViews.href("/transactions", form, amountAsc, 0)).isEqualTo("/transactions?scope=private&sort=amount&order=asc");
+    }
+
+    @Test
+    void theSortHeadersFlipTheCurrentColumnMarkItAndKeepTheFiltersButNotThePage() {
+        TransactionViews.FilterForm form = form("", "", "private", "", "", "", "", "");
+        TransactionViews.SortView view = TransactionViews.sortView("/transactions", form,
+                new TransactionSort(TransactionSort.Column.AMOUNT, TransactionSort.Order.DESC));
+
+        assertThat(view.amount().ariaSort()).isEqualTo("descending");
+        assertThat(view.amount().orderKey()).isEqualTo("transactions.sort.amount.desc");
+        assertThat(view.amount().href()).isEqualTo("/transactions?scope=private&sort=amount&order=asc");
+        assertThat(view.date().ariaSort()).isEqualTo("none");
+        assertThat(view.date().orderKey()).isNull();
+        assertThat(view.date().href()).isEqualTo("/transactions?scope=private");
+        assertThat(view.counterparty().ariaSort()).isEqualTo("none");
+        assertThat(view.counterparty().href()).isEqualTo("/transactions?scope=private&sort=counterparty&order=asc");
+        TransactionViews.SortView standard = TransactionViews.sortView("/transactions", TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT);
+        assertThat(standard.date().ariaSort()).isEqualTo("descending");
+        assertThat(standard.date().href()).isEqualTo("/transactions?sort=date&order=asc");
+    }
+
+    @Test
+    void theQuickChoicesKeepTheOrder() {
+        List<TransactionViews.Quick> choices = TransactionViews.quickChoices(TransactionViews.FilterForm.EMPTY,
+                new TransactionSort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC), LocalDate.of(2026, 11, 20));
+
+        assertThat(choices).allSatisfy(c -> assertThat(c.href()).contains("sort=amount&order=asc").doesNotContain("page="));
     }
 
     @Test

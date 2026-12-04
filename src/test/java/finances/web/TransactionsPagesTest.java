@@ -369,6 +369,43 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void theTransactionsTableSortsByAColumnAndTheAddressKeepsTheOrderEverywhere() throws Exception {
+        long id = accounts.addManual("Sorted Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        List<DeliveredTransaction> many = new ArrayList<>();
+        many.add(booked(LocalDate.of(2026, 2, 1), -1234, "Narwhal Alpha", "Sortable small", "SO-S"));
+        many.add(booked(LocalDate.of(2026, 2, 2), -123456, "Narwhal Beta", "Sortable large", "SO-L"));
+        for (int i = 0; i < TransactionService.PAGE_SIZE; i++) {
+            many.add(booked(LocalDate.of(2026, 3, 1).plusDays(i % 20), -100, "Narwhal Gamma", "Sortable filler " + i, "SO-" + i));
+        }
+        transactions.deliver(id, Source.CSV, many);
+        String base = "/transactions?q=narwhal&account=" + id + "&scope=private";
+
+        String plain = get(base).body();
+        assertThat(plain).containsOnlyOnce("aria-sort=\"descending\"").contains("newest first")
+                .contains("href=\"" + base.replace("&", "&amp;") + "&amp;sort=date&amp;order=asc\"")
+                .doesNotContain("name=\"sort\"");
+
+        String byAmount = get(base + "&sort=amount&order=desc").body();
+        assertThat(byAmount).contains("largest first").containsOnlyOnce("aria-sort=\"descending\"").contains("aria-sort=\"none\"")
+                .contains("href=\"" + base.replace("&", "&amp;") + "&amp;sort=amount&amp;order=asc\"")
+                .contains("name=\"sort\" value=\"amount\"").contains("name=\"order\" value=\"desc\"")
+                .contains("sort=amount&amp;order=desc&amp;page=1");
+        assertThat(byAmount.indexOf("Sortable large")).isPositive().isLessThan(byAmount.indexOf("Sortable small"));
+        assertThat(byAmount.indexOf("Sortable small")).isLessThan(byAmount.indexOf("Sortable filler"));
+        // The quick choices keep the order; the export form never has it.
+        assertThat(byAmount).containsPattern("href=\"[^\"]*from=[^\"]*sort=amount&amp;order=desc\"");
+        String exportForm = byAmount.substring(byAmount.indexOf("class=\"export-form\""), byAmount.indexOf("</form>", byAmount.indexOf("class=\"export-form\"")));
+        assertThat(exportForm).doesNotContain("name=\"sort\"").doesNotContain("name=\"order\"");
+
+        String second = get(base + "&sort=amount&order=desc&page=1").body();
+        assertThat(second).contains("sort=amount&amp;order=desc").contains("Newer transactions");
+
+        String bogus = get(base + "&sort=bogus&order=x").body();
+        assertThat(bogus).contains("newest first").doesNotContain("name=\"sort\"");
+        assertThat(get(base + "&sort=counterparty&order=asc").body()).contains("A to Z");
+    }
+
+    @Test
     void aFilterThatCannotBeReadShowsItsErrorAndNeitherListNorTotals() throws Exception {
         for (String query : List.of("from=2026-13-01", "min=abc", "from=2026-10-31&to=2026-10-01", "min=50&max=10", "scope=other",
                 "direction=sideways", "account=abc", "max=-3")) {

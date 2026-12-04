@@ -622,6 +622,13 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table { display: block; width: 100%; margin: 0.5rem 0; }
 .transactions-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .transactions-table tbody { display: block; }
+/* The sortable headers (issue #397): one copy of the header row. Below 64rem the three sortable headers show as one wrapping line, the others stay hidden. */
+.transactions-table thead:has(th.sortable) { position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; }
+.transactions-table thead:has(th.sortable) tr { display: flex; flex-wrap: wrap; gap: 0 1rem; padding: 0; border: 0; }
+.transactions-table thead:has(th.sortable) th { display: block; font-weight: 600; font-size: 0.875rem; text-align: left; }
+.transactions-table thead:has(th.sortable) th:not(.sortable) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.transactions-table th.sortable a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.transactions-table th.sortable .sort-order { margin-left: 0.5rem; font-weight: 400; color: var(--muted); }
 .transactions-table tr {
   display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline;
   padding: 0.625rem 0 0.625rem 0.5rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
@@ -667,7 +674,11 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 
 @media (min-width: 64rem) {
   .transactions-table { display: table; border-collapse: collapse; }
-  .transactions-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
+  .transactions-table thead, .transactions-table thead:has(th.sortable) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
+  .transactions-table thead:has(th.sortable) tr { display: table-row; }
+  .transactions-table thead:has(th.sortable) th { display: table-cell; }
+  .transactions-table thead:has(th.sortable) th:not(.sortable) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: nowrap; }
+  .transactions-table th.sortable a { min-height: 0; }
   .transactions-table tbody { display: table-row-group; }
   .transactions-table tr { display: table-row; padding: 0; border: 0; }
   .transactions-table th { padding: 0.5rem 0.75rem; text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }

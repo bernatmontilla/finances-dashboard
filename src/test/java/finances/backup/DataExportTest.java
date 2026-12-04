@@ -120,7 +120,7 @@ class DataExportTest {
     // ----- helpers
 
     private DataExport exportOver(AccountService over) {
-                return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+        return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
                 transactionExport, CLOCK, manager);
     }
 

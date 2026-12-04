@@ -10,7 +10,7 @@ Follow-up of #163, which read each table on its own ("no shared snapshot", same 
   `setRollbackOnly`; a test proves the export writes nothing (`total_changes()` stays 0).
 - **The trade-off this reverses:** #103 and #163 held no connection while bytes go to the browser. Now one connection (one `DatabaseGate`
   permit) is held until the zip is written. A restore started meanwhile waits up to its 30 s and then says *busy, nothing changed*, which
-  `DatabaseGate.exclusive` already does safely. The WAL file cannot be reset while the export runs and is checkpointed afterwards. Writers are
+  `DatabaseGate.exclusive` already does safely. The gate's semaphore is fair, so while a restore waits, other new connections (page views, *Sync now*) queue behind it for the same time; bounded, and rare for one user. A stalled download keeps the connection and the WAL reader until the server times the write out; #523 would remove that. The WAL file cannot be reset while the export runs and is checkpointed afterwards. Writers are
   not blocked. One user on a private network, a zip of a few MB: acceptable.
 - **Unchanged:** the 35 entries, their order, the columns, the batches of 200 (memory stays low inside the transaction) and the stream
   straight to the response. A failure half way still leaves a broken zip; the `IOException` is wrapped inside the callback and unwrapped

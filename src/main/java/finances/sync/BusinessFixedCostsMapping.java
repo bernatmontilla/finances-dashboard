@@ -119,6 +119,14 @@ public final class BusinessFixedCostsMapping {
             }
             costs.add(cost(item, ids));
         }
+        // The pages add the costs up (per year, exactly): an answer whose year does not fit a long is refused here, not when a page is drawn.
+        BigInteger perYear = BigInteger.ZERO;
+        for (BusinessFixedCost cost : costs) {
+            perYear = perYear.add(BigInteger.valueOf(cost.amountCents()).multiply(BigInteger.valueOf(cost.rhythm().perYear())));
+        }
+        if (perYear.bitLength() > 63) {
+            throw new Refused(BusinessFixedCostsReason.INVALID_FIELD, "amount_cents");
+        }
         return new Answer(moment, List.copyOf(costs));
     }
 

@@ -94,7 +94,7 @@ Unknown extra fields are ignored. Amounts are JSON integers, never strings or de
 ### Refusal
 
 - Anything invalid changes nothing: no answer, a status other than 200, invalid JSON or a duplicate key, a missing required
-  field, a decimal, negative or out-of-range amount, another currency or version, an unknown `rhythm`, a `next_due` that is not a date, a
+  field, a decimal, negative or out-of-range amount, another currency or version, an unknown `rhythm`, a list whose total per year does not fit a 64-bit integer, a `next_due` that is not a date, a
   duplicate `id`, an `id` over 100 characters, an `as_of` more than 5 minutes ahead. What is stored stays and is shown as **stale**,
   with the reason.
 - The reason names only the rule and the field that failed. No token, URL, `id`, name, counterparty or amount appears in logs or

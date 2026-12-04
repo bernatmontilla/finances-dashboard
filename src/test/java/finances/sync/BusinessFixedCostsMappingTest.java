@@ -139,6 +139,18 @@ class BusinessFixedCostsMappingTest {
     }
 
     @Test
+    void aListWhoseYearDoesNotFitALongIsRefusedAndOneThatFitsIsAccepted() {
+        String big = "9007199254740991";
+        String[] many = new String[110];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = cost("c" + i, "Thing", big, "monthly", "2026-02-01");
+        }
+
+        refused(answer(list(many)), BusinessFixedCostsReason.INVALID_FIELD, "amount_cents");
+        assertThat(parse(answer(list(java.util.Arrays.copyOf(many, 50)))).valid()).as("50 x 12 x 2^53 fits").isTrue();
+    }
+
+    @Test
     void anIdOfOneHundredCharactersIsAccepted() {
         assertThat(parse(answer(list(cost("x".repeat(100), "Rent", "100", "monthly", "2026-02-01")))).valid()).isTrue();
     }

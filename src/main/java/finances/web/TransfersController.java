@@ -88,6 +88,7 @@ class TransfersController {
         model.addAttribute("name", name);
         model.addAttribute("scope", scope);
         model.addAttribute("error", error);
+        model.addAttribute("errorField", FieldErrors.field(error));
         return "own-ibans";
     }
 

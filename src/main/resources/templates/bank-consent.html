@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="${consent.bankName}"></h1>
+    <p class="purpose" th:text="#{bank.consent.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}}"></p>
     <p th:if="${reattached gt 0}" class="notice" role="status" th:text="#{bank.consent.reattached(${reattached})}"></p>
@@ -37,34 +38,42 @@
         <p><strong th:text="${row.suggestedName}"></strong> <span class="muted" th:if="${row.hasIban}" th:text="${row.iban}"></span></p>
         <form method="post" th:action="@{/settings/bank/consents/{id}/accounts/{link}/create(id=${consent.id}, link=${row.id})}">
           <h3 th:text="#{bank.offer.create}"></h3>
-          <p>
-            <label th:for="'name-' + ${row.id}" th:text="#{account.field.name}"></label>
+          <div class="field">
+            <div class="field-head">
+              <label th:for="'name-' + ${row.id}" th:text="#{account.field.name}"></label>
+            </div>
             <input th:id="'name-' + ${row.id}" name="name" type="text" maxlength="100" required th:value="${row.suggestedName}">
-          </p>
-          <p>
-            <label th:for="'scope-' + ${row.id}" th:text="#{account.field.scope}"></label>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label th:for="'scope-' + ${row.id}" th:text="#{account.field.scope}"></label>
+            </div>
             <select th:id="'scope-' + ${row.id}" name="scope">
               <option th:each="code : ${scopes}" th:value="${code}" th:text="#{'scope.' + ${code}}"></option>
             </select>
-          </p>
-          <p>
-            <label th:for="'kind-' + ${row.id}" th:text="#{account.field.kind}"></label>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label th:for="'kind-' + ${row.id}" th:text="#{account.field.kind}"></label>
+            </div>
             <select th:id="'kind-' + ${row.id}" name="kind">
               <option th:each="code : ${kinds}" th:value="${code}" th:selected="${code == row.kind}" th:text="#{'kind.' + ${code}}"></option>
             </select>
-          </p>
+          </div>
           <p class="actions"><button type="submit" th:text="#{bank.offer.createButton}"></button></p>
         </form>
         <form method="post" th:if="${!attachable.empty}" th:action="@{/settings/bank/consents/{id}/accounts/{link}/attach(id=${consent.id}, link=${row.id})}">
           <h3 th:text="#{bank.offer.attach}"></h3>
-          <p class="muted" th:text="#{bank.offer.attachHint}"></p>
-          <p>
-            <label th:for="'account-' + ${row.id}" th:text="#{bank.offer.attachTo}"></label>
+          <div class="field">
+            <div class="field-head">
+              <label th:for="'account-' + ${row.id}" th:text="#{bank.offer.attachTo}"></label>
+              <details th:replace="~{fragments :: help('bank.offer.attachTo', 'bank.offer.attachHint')}"></details>
+            </div>
             <select th:id="'account-' + ${row.id}" name="account">
               <option th:each="candidate : ${attachable}" th:value="${candidate.id}"
                       th:selected="${row.hasIban and candidate.iban == row.iban}" th:text="${candidate.name}"></option>
             </select>
-          </p>
+          </div>
           <p class="actions"><button type="submit" class="secondary" th:text="#{bank.offer.attachButton}"></button></p>
         </form>
       </section>

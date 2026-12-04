@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="#{settings.title}"></h1>
+    <p class="purpose" th:text="#{settings.purpose}"></p>
     <ul class="hub" th:aria-label="#{settings.hub.label}">
       <li><a th:href="@{/categories}" th:text="#{settings.hub.categories}"></a></li>
       <li><a th:href="@{/rules}" th:text="#{settings.hub.rules}"></a></li>
@@ -25,7 +26,8 @@
 
     <section id="theme">
       <h2 th:text="#{theme.title}"></h2>
-      <p th:text="#{theme.intro}"></p>
+      <p class="purpose" th:text="#{theme.purpose}"></p>
+      <details th:replace="~{fragments :: help('theme.title', 'theme.intro')}"></details>
       <p th:if="${themeSaved}" class="notice" role="status" th:text="#{theme.saved}"></p>
       <form method="post" th:action="@{/settings/theme}">
         <fieldset>
@@ -45,7 +47,8 @@
 
     <section id="bank">
       <h2 th:text="#{bank.title}"></h2>
-      <p th:text="#{bank.intro}"></p>
+      <p class="purpose" th:text="#{bank.purpose}"></p>
+      <details th:replace="~{fragments :: help('bank.title', 'bank.intro')}"></details>
       <p th:if="${bank.configured}" th:text="#{bank.configured}"></p>
       <p th:unless="${bank.configured}" class="notice" th:text="#{bank.notConfigured}"></p>
       <p th:if="${bank.configured and !bank.redirectConfigured}" class="notice" th:text="#{bank.noRedirect}"></p>
@@ -70,7 +73,9 @@
 
       <h3 th:text="#{bank.runs}"></h3>
       <p th:unless="${bank.hasRuns()}" class="muted" th:text="#{bank.noRuns}"></p>
-      <ul class="list runs" th:if="${bank.hasRuns()}">
+      <details class="details fold-marker" th:if="${bank.hasRuns()}">
+      <summary th:text="#{settings.history.show(${#lists.size(bank.runs)})}"></summary>
+      <ul class="list runs">
         <li th:each="run : ${bank.runs}" class="bank-row">
           <span class="muted" th:text="${run.when}"></span>
           <a th:href="@{/accounts/{id}(id=${run.accountId})}" th:text="${run.accountName}"></a>
@@ -82,11 +87,13 @@
                 th:text="#{bank.run.pending(${run.pendingRemoved}, ${run.pendingKept})}"></span>
         </li>
       </ul>
+      </details>
     </section>
 
     <section id="after-tax">
       <h2 th:text="#{aftertax.title}"></h2>
-      <p th:text="#{aftertax.intro}"></p>
+      <p class="purpose" th:text="#{aftertax.purpose}"></p>
+      <details th:replace="~{fragments :: help('aftertax.title', 'aftertax.intro')}"></details>
       <p th:if="${afterTax.hasNotice()}" class="notice" role="status" th:text="#{${afterTax.noticeKey}}"></p>
       <p th:unless="${afterTax.configured}" class="muted" th:text="#{aftertax.notConfigured}"></p>
       <th:block th:if="${afterTax.configured}">
@@ -114,7 +121,9 @@
 
         <h3 th:text="#{aftertax.fetches}"></h3>
         <p th:unless="${afterTax.hasFetches()}" class="muted" th:text="#{aftertax.noFetches}"></p>
-        <ul class="list runs" th:if="${afterTax.hasFetches()}">
+        <details class="details fold-marker" th:if="${afterTax.hasFetches()}">
+        <summary th:text="#{settings.history.show(${#lists.size(afterTax.fetches)})}"></summary>
+        <ul class="list runs">
           <li th:each="fetch : ${afterTax.fetches}" class="bank-row">
             <span class="muted" th:text="${fetch.when}"></span>
             <span class="muted" th:text="#{${fetch.triggerKey}}"></span>
@@ -124,6 +133,7 @@
             <span th:if="${fetch.hasStatus()}" class="muted" th:text="#{aftertax.fetch.status(${fetch.status})}"></span>
           </li>
         </ul>
+        </details>
 
         <form method="post" th:action="@{/settings/after-tax/test}">
           <p class="actions">
@@ -135,7 +145,8 @@
 
     <section id="private-expenses">
       <h2 th:text="#{privateexpenses.title}"></h2>
-      <p th:text="#{privateexpenses.intro}"></p>
+      <p class="purpose" th:text="#{privateexpenses.purpose}"></p>
+      <details th:replace="~{fragments :: help('privateexpenses.title', 'privateexpenses.intro')}"></details>
       <p th:if="${privateExpenses.hasNotice()}" class="notice" role="status" th:text="#{${privateExpenses.noticeKey}}"></p>
       <p th:unless="${privateExpenses.configured}" class="muted" th:text="#{privateexpenses.notConfigured}"></p>
       <th:block th:if="${privateExpenses.configured}">
@@ -175,7 +186,9 @@
 
         <h3 th:text="#{privateexpenses.fetches}"></h3>
         <p th:unless="${privateExpenses.hasFetches()}" class="muted" th:text="#{privateexpenses.noFetches}"></p>
-        <ul class="list runs" th:if="${privateExpenses.hasFetches()}">
+        <details class="details fold-marker" th:if="${privateExpenses.hasFetches()}">
+        <summary th:text="#{settings.history.show(${#lists.size(privateExpenses.fetches)})}"></summary>
+        <ul class="list runs">
           <li th:each="fetch : ${privateExpenses.fetches}" class="bank-row">
             <span class="muted" th:text="${fetch.when}"></span>
             <span class="muted" th:text="#{${fetch.triggerKey}}"></span>
@@ -186,6 +199,7 @@
             <span th:if="${fetch.failed() and fetch.hasField()}" class="muted" th:text="#{privateexpenses.fetch.field(${fetch.field})}"></span>
           </li>
         </ul>
+        </details>
 
         <form method="post" th:action="@{/settings/private-expenses/test}">
           <p class="actions">
@@ -208,7 +222,8 @@
 
     <section id="notifications">
       <h2 th:text="#{notifications.title}"></h2>
-      <p th:text="#{notifications.intro}"></p>
+      <p class="purpose" th:text="#{notifications.purpose}"></p>
+      <details th:replace="~{fragments :: help('notifications.title', 'notifications.intro')}"></details>
       <p th:if="${notification.hasNotice()}" class="notice" role="status" th:text="#{${notification.noticeKey}}"></p>
       <p th:unless="${notification.configured}" class="muted" th:text="#{notifications.notConfigured}"></p>
       <th:block th:if="${notification.configured}">
@@ -237,40 +252,51 @@
 
         <h3 th:text="#{notifications.settings}"></h3>
         <form method="post" th:action="@{/settings/notifications}">
-          <p>
-            <label class="check">
-              <input type="checkbox" name="include" th:checked="${notification.include}">
-              <span th:text="#{notifications.include}"></span>
-            </label>
-          </p>
-          <p class="muted" th:text="#{notifications.include.help}"></p>
+          <div class="field">
+            <div class="field-head">
+              <label class="check">
+                <input type="checkbox" name="include" th:checked="${notification.include}">
+                <span th:text="#{notifications.include}"></span>
+              </label>
+              <details th:replace="~{fragments :: help('notifications.include', 'notifications.include.help')}"></details>
+            </div>
+          </div>
           <p class="muted" th:text="#{notifications.labels.note}"></p>
           <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
-          <p>
-            <label for="free-to-spend-below" th:text="#{notifications.threshold.label}"></label>
-            <input id="free-to-spend-below" name="freeToSpendBelow" type="text" inputmode="decimal" autocomplete="off" aria-describedby="free-to-spend-below-help"
+          <div class="field">
+            <div class="field-head">
+              <label for="free-to-spend-below" th:text="#{notifications.threshold.label}"></label>
+              <details th:replace="~{fragments :: help('notifications.threshold.label', 'notifications.threshold.help')}"></details>
+            </div>
+            <input id="free-to-spend-below" name="freeToSpendBelow" type="text" inputmode="decimal" autocomplete="off"
                    th:value="${thresholdError} ? ${typedThreshold} : ${notification.thresholdPlain}"
-                   th:attr="autofocus=${thresholdError} ? 'autofocus',aria-invalid=${thresholdError} ? 'true',aria-describedby=${thresholdError} ? 'free-to-spend-below-help free-to-spend-below-error' : 'free-to-spend-below-help'">
-          </p>
-          <p th:if="${thresholdError}" id="free-to-spend-below-error" class="error" role="alert" th:text="#{notifications.threshold.invalid}"></p>
-          <p id="free-to-spend-below-help" class="muted" th:text="#{notifications.threshold.help}"></p>
-          <p>
-            <label for="digest-day" th:text="#{notifications.digest.day}"></label>
-            <select id="digest-day" name="digestDay" aria-describedby="digest-help"
-                    th:attr="autofocus=${digestDayError} ? 'autofocus',aria-invalid=${digestDayError} ? 'true',aria-describedby=${digestDayError} ? 'digest-help digest-day-error' : 'digest-help'">
+                   th:attr="autofocus=${thresholdError} ? 'autofocus',aria-invalid=${thresholdError} ? 'true',aria-describedby=${thresholdError} ? 'free-to-spend-below-error'">
+            <p th:if="${thresholdError}" id="free-to-spend-below-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+              <span th:text="#{notifications.threshold.invalid}"></span></p>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="digest-day" th:text="#{notifications.digest.day}"></label>
+              <details th:replace="~{fragments :: help('notifications.digest.day', 'notifications.digest.help')}"></details>
+            </div>
+            <select id="digest-day" name="digestDay"
+                    th:attr="autofocus=${digestDayError} ? 'autofocus',aria-invalid=${digestDayError} ? 'true',aria-describedby=${digestDayError} ? 'digest-day-error'">
               <option th:each="d : ${#numbers.sequence(1, 7)}" th:value="${d}" th:text="#{'notifications.digest.day.' + ${d}}"
                       th:selected="${digestDayError} ? false : ${d == notification.digestDay}"></option>
             </select>
-          </p>
-          <p th:if="${digestDayError}" id="digest-day-error" class="error" role="alert" th:text="#{notifications.digest.day.invalid}"></p>
-          <p>
-            <label for="digest-time" th:text="#{notifications.digest.time}"></label>
-            <input id="digest-time" name="digestTime" type="time" aria-describedby="digest-help"
+            <p th:if="${digestDayError}" id="digest-day-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+              <span th:text="#{notifications.digest.day.invalid}"></span></p>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="digest-time" th:text="#{notifications.digest.time}"></label>
+            </div>
+            <input id="digest-time" name="digestTime" type="time"
                    th:value="${digestTimeError} ? ${typedDigestTime} : ${notification.digestTime}"
-                   th:attr="autofocus=${digestTimeError} ? 'autofocus',aria-invalid=${digestTimeError} ? 'true',aria-describedby=${digestTimeError} ? 'digest-help digest-time-error' : 'digest-help'">
-          </p>
-          <p th:if="${digestTimeError}" id="digest-time-error" class="error" role="alert" th:text="#{notifications.digest.time.invalid}"></p>
-          <p id="digest-help" class="muted" th:text="#{notifications.digest.help}"></p>
+                   th:attr="autofocus=${digestTimeError} ? 'autofocus',aria-invalid=${digestTimeError} ? 'true',aria-describedby=${digestTimeError} ? 'digest-time-error'">
+            <p th:if="${digestTimeError}" id="digest-time-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+              <span th:text="#{notifications.digest.time.invalid}"></span></p>
+          </div>
           <fieldset th:if="${notification.hasSwitches()}">
             <legend th:text="#{notifications.kinds}"></legend>
             <p th:each="row : ${notification.switches}">
@@ -288,18 +314,22 @@
 
         <h3 th:text="#{notifications.sent}"></h3>
         <p th:unless="${notification.hasSent()}" class="muted" th:text="#{notifications.noneSent}"></p>
-        <ul class="list runs" th:if="${notification.hasSent()}">
+        <details class="details fold-marker" th:if="${notification.hasSent()}">
+        <summary th:text="#{settings.history.show(${#lists.size(notification.sent)})}"></summary>
+        <ul class="list runs">
           <li th:each="row : ${notification.sent}" class="bank-row">
             <span class="muted" th:text="${row.when}"></span>
             <span th:text="#{${row.kindKey}}"></span>
           </li>
         </ul>
+        </details>
       </th:block>
     </section>
 
     <section id="backup">
       <h2 th:text="#{backup.title}"></h2>
-      <p th:text="#{backup.intro}"></p>
+      <p class="purpose" th:text="#{backup.purpose}"></p>
+      <details th:replace="~{fragments :: help('backup.title', 'backup.intro')}"></details>
       <p class="notice" th:text="#{backup.secrets}"></p>
 
       <h3 th:text="#{backup.download.title}"></h3>
@@ -320,10 +350,14 @@
       <h3 th:text="#{backup.restore.title}"></h3>
       <p th:text="#{backup.restore.intro}"></p>
       <form method="post" th:action="@{/settings/backup/check}" enctype="multipart/form-data">
-        <p>
-          <label for="file" th:text="#{backup.restore.file}"></label>
-          <input id="file" name="file" type="file" accept=".zip,application/zip" required>
-        </p>
+        <div class="field">
+          <div class="field-head">
+            <label for="file" th:text="#{backup.restore.file}"></label>
+          </div>
+          <input id="file" name="file" type="file" accept=".zip,application/zip" required
+                 th:attr="aria-invalid=${errorField == 'file'} ? 'true', aria-describedby=${errorField == 'file'} ? 'file-error'">
+          <p th:replace="~{fragments :: fieldError('file')}"></p>
+        </div>
         <p class="actions">
           <button type="submit" class="secondary" th:text="#{backup.restore.check}"></button>
         </p>
@@ -333,10 +367,14 @@
         <h3 th:text="#{backup.undo.title}"></h3>
         <p th:text="#{backup.undo.intro(${previousFrom})}"></p>
         <form method="post" th:action="@{/settings/backup/undo}">
-          <p>
-            <label for="undo-confirm" th:text="#{backup.undo.type(${undoWord})}"></label>
-            <input id="undo-confirm" name="confirm" type="text" autocomplete="off" required>
-          </p>
+          <div class="field">
+            <div class="field-head">
+              <label for="undo-confirm" th:text="#{backup.undo.type(${undoWord})}"></label>
+            </div>
+            <input id="undo-confirm" name="confirm" type="text" autocomplete="off" required
+                   th:attr="aria-invalid=${errorField == 'undo-confirm'} ? 'true', aria-describedby=${errorField == 'undo-confirm'} ? 'undo-confirm-error'">
+            <p th:replace="~{fragments :: fieldError('undo-confirm')}"></p>
+          </div>
           <p class="actions">
             <button type="submit" class="danger" th:text="#{backup.undo}"></button>
           </p>

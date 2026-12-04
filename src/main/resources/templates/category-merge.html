@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content" class="narrow">
     <h1 th:text="#{merge.title}"></h1>
+    <p class="purpose" th:text="#{merge.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:text="#{merge.intro(${category.name})}"></p>
     <ul class="list">
@@ -20,13 +21,15 @@
     <p class="notice warning" th:text="#{merge.warning(${category.name})}"></p>
     <p th:if="${targets.empty}" th:text="#{merge.noTarget}"></p>
     <form th:unless="${targets.empty}" method="post" th:action="@{/categories/{id}/merge(id=${category.id})}">
-      <p>
-        <label for="target" th:text="#{merge.target}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="target" th:text="#{merge.target}"></label>
+          <details th:replace="~{fragments :: help('merge.target', 'merge.scopeHint')}"></details>
+        </div>
         <select id="target" name="target" required>
           <option th:each="option : ${targets}" th:value="${option.id}" th:text="${option.name}"></option>
         </select>
-        <span class="muted" th:text="#{merge.scopeHint}"></span>
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" class="danger" th:text="#{merge.confirm}"></button>
         <a th:href="@{/categories}" th:text="#{merge.cancel}"></a>

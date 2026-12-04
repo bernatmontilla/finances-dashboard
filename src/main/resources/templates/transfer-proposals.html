@@ -7,7 +7,8 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="#{transfers.proposals.title}"></h1>
-    <p class="muted" th:text="#{transfers.proposals.intro}"></p>
+    <p class="purpose" th:text="#{transfers.proposals.purpose}"></p>
+    <details th:replace="~{fragments :: help('transfers.proposals.title', 'transfers.proposals.intro')}"></details>
     <p th:replace="~{fragments :: error}"></p>
 
     <p th:if="${proposals.empty}" th:text="#{transfers.proposals.empty}"></p>

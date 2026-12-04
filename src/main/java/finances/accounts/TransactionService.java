@@ -454,8 +454,13 @@ public class TransactionService {
      * values bound as parameters: nothing is loaded that is not on the page.
      */
     public TransactionPage search(TransactionFilter filter, int page) {
+        return search(filter, TransactionSort.DEFAULT, page);
+    }
+
+    /** The same in the order of {@code sort} (issue #397); ties end with the newest booking date and the highest id. */
+    public TransactionPage search(TransactionFilter filter, TransactionSort sort, int page) {
         Where where = where(filter);
-        return page(where.sql(), where.params(), page);
+        return page(where.sql(), where.params(), orderPage(sort), page);
     }
 
     /**
@@ -588,11 +593,16 @@ public class TransactionService {
 
     /** The database's plan for the page query of a filter, for the test that says it uses an index and sorts nothing. */
     List<String> queryPlan(TransactionFilter filter) {
+        return queryPlan(filter, TransactionSort.DEFAULT);
+    }
+
+    /** The same for a sort (issue #397). */
+    List<String> queryPlan(TransactionFilter filter, TransactionSort sort) {
         Where where = where(filter);
         List<Object> params = new ArrayList<>(where.params());
         params.add(PAGE_SIZE + 1);
         params.add(0L);
-        return jdbc.sql("explain query plan " + SELECT + where.sql() + PAGE_ORDER)
+        return jdbc.sql("explain query plan " + SELECT + where.sql() + orderPage(sort))
                 .params(params)
                 .query((rs, row) -> rs.getString("detail"))
                 .list();
@@ -645,6 +655,11 @@ public class TransactionService {
     }
 
     private static final String PAGE_ORDER = " order by t.booking_date desc, t.id desc limit ? offset ?";
+
+    /** The {@code order by} of a page in the order of the sort; the default is {@link #PAGE_ORDER} as it always was. */
+    private static String orderPage(TransactionSort sort) {
+        return sort.isDefault() ? PAGE_ORDER : " order by " + sort.orderBy() + " limit ? offset ?";
+    }
 
     /** The one {@code where} of the page and of the totals: every part of the filter bound as a parameter, never joined into the text. */
     private static Where where(TransactionFilter filter) {
@@ -708,11 +723,15 @@ public class TransactionService {
     }
 
     private TransactionPage page(String where, List<Object> filter, int page) {
+        return page(where, filter, PAGE_ORDER, page);
+    }
+
+    private TransactionPage page(String where, List<Object> filter, String orderAndLimit, int page) {
         int number = Math.max(0, page);
         List<Object> params = new ArrayList<>(filter);
         params.add(PAGE_SIZE + 1);
         params.add((long) number * PAGE_SIZE);
-        List<Transaction> rows = jdbc.sql(SELECT + where + PAGE_ORDER)
+        List<Transaction> rows = jdbc.sql(SELECT + where + orderAndLimit)
                 .params(params)
                 .query((rs, row) -> transaction(rs))
                 .list();

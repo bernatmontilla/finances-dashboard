@@ -238,6 +238,138 @@ class TransactionSearchTest {
         assertThat(transactions.forAccount(everyday.id(), 0).items()).hasSize(1);
     }
 
+    // ----- the order (issue #397)
+
+    private List<String> order(TransactionSort sort) {
+        return transactions.search(TransactionFilter.none(), sort, 0).items().stream().map(Transaction::shownDescription).toList();
+    }
+
+    private static TransactionSort sort(TransactionSort.Column column, TransactionSort.Order order) {
+        return new TransactionSort(column, order);
+    }
+
+    @Test
+    void theDefaultSortIsTheOrderThePageAlwaysHad() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "a", "S1"),
+                booked(LocalDate.of(2026, 10, 3), -200, "Example Energy", "b", "S2"),
+                booked(LocalDate.of(2026, 10, 3), -300, "Example Telecom", "c", "S3"));
+
+        assertThat(order(TransactionSort.DEFAULT)).containsExactly("c", "b", "a");
+        assertThat(transactions.search(TransactionFilter.none(), 0).items()).isEqualTo(transactions.search(TransactionFilter.none(), TransactionSort.DEFAULT, 0).items());
+    }
+
+    @Test
+    void amountSortsBySizeAndTiesGoNewestDateThenHighestId() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -10000, "Corner Grocery", "hundred", "A1"),
+                booked(LocalDate.of(2026, 10, 2), 1234, "Example Client BV", "in", "A2"),
+                booked(LocalDate.of(2026, 10, 3), -123456, "Example Energy", "big", "A3"),
+                booked(LocalDate.of(2026, 10, 4), -1234, "Example Gym", "tie-new", "A4"),
+                booked(LocalDate.of(2026, 10, 2), -1234, "Example Telecom", "tie-same-day-late", "A5"));
+
+        assertThat(order(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.DESC)))
+                .containsExactly("big", "hundred", "tie-new", "tie-same-day-late", "in");
+        assertThat(order(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC)))
+                .containsExactly("tie-new", "tie-same-day-late", "in", "hundred", "big");
+    }
+
+    @Test
+    void counterpartySortsWithoutCaseAndRowsWithoutOneComeLastBothWays() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "Example Telecom", "t", "C1"),
+                booked(LocalDate.of(2026, 10, 2), -100, null, "none", "C2"),
+                booked(LocalDate.of(2026, 10, 3), -100, "corner grocery", "g", "C3"),
+                booked(LocalDate.of(2026, 10, 4), -100, "Example Energy", "e", "C4"),
+                booked(LocalDate.of(2026, 10, 5), -100, "", "empty", "C5"));
+
+        assertThat(order(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.ASC))).containsExactly("g", "e", "t", "empty", "none");
+        assertThat(order(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.DESC))).containsExactly("t", "e", "g", "empty", "none");
+    }
+
+    @Test
+    void counterpartySortReadsTheCleanCounterpartyWhenTheRowIsDerivedAndTheDeliveredOneWhenNot() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "ZZZ RAW", "derived", "D1"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Beta Shop", "plain", "D2"));
+        jdbc.sql("update transactions set clean_counterparty = 'Alpha Shop', clean_description = 'derived' where reference = 'D1'").update();
+
+        assertThat(order(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.ASC))).containsExactly("derived", "plain");
+        jdbc.sql("update transactions set clean_description = null where reference = 'D1'").update();
+        assertThat(order(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.ASC))).containsExactly("plain", "derived");
+    }
+
+    @Test
+    void dateAscendingGivesTheOldestFirstAndTheLowestIdFirstOnTheSameDay() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "late", "E1"),
+                booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "first-id", "E2"),
+                booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "second-id", "E3"));
+
+        assertThat(order(sort(TransactionSort.Column.DATE, TransactionSort.Order.ASC))).containsExactly("first-id", "second-id", "late");
+        assertThat(order(sort(TransactionSort.Column.DATE, TransactionSort.Order.DESC))).containsExactly("late", "second-id", "first-id");
+    }
+
+    @Test
+    void pagingInAnotherOrderHoldsEveryRowExactlyOnce() {
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i < TransactionService.PAGE_SIZE + 5; i++) {
+            many.add(booked(LocalDate.of(2026, 1, 1).plusDays(i % 7), -(100 + i % 4), "Corner Grocery", "item " + i, "P" + i));
+        }
+        deliver(everyday, many.toArray(new DeliveredTransaction[0]));
+
+        for (TransactionSort.Column column : TransactionSort.Column.values()) {
+            TransactionSort sorted = sort(column, TransactionSort.Order.ASC);
+            List<String> both = new ArrayList<>(transactions.search(TransactionFilter.none(), sorted, 0).items().stream().map(Transaction::shownDescription).toList());
+            both.addAll(transactions.search(TransactionFilter.none(), sorted, 1).items().stream().map(Transaction::shownDescription).toList());
+            assertThat(both).as(column.code()).hasSize(TransactionService.PAGE_SIZE + 5).doesNotHaveDuplicates();
+        }
+    }
+
+    @Test
+    void theDefaultSortStillSortsNothingButAnotherOneMayUseATemporaryTree() {
+        TransactionFilter byAccount = new TransactionFilter(null, everyday.id(), null, LocalDate.of(2026, 10, 1), null, null, null, null);
+
+        assertThat(String.join("; ", transactions.queryPlan(byAccount, TransactionSort.DEFAULT))).contains("transactions_by_account_date").doesNotContain("TEMP B-TREE");
+        assertThat(String.join("; ", transactions.queryPlan(byAccount, sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.DESC)))).isNotEmpty();
+    }
+
+    @Test
+    void aPageOfAnotherOrderIsFastWithManyRows() {
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i < 20_000; i++) {
+            many.add(booked(LocalDate.of(2020, 1, 1).plusDays(i % 2000), -(100 + i % 9000), "Shop " + i % 300, "item " + i, "F" + i));
+        }
+        deliver(everyday, many.toArray(new DeliveredTransaction[0]));
+
+        for (TransactionSort.Column column : List.of(TransactionSort.Column.AMOUNT, TransactionSort.Column.COUNTERPARTY)) {
+            long start = System.nanoTime();
+            TransactionPage page = transactions.search(TransactionFilter.none(), sort(column, TransactionSort.Order.DESC), 0);
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            assertThat(page.items()).hasSize(TransactionService.PAGE_SIZE);
+            assertThat(millis).as(column.code()).isLessThan(1000);
+        }
+    }
+
+    @Test
+    void parseReadsTheColumnAndOrderAndFallsBackWithoutAnError() {
+        assertThat(TransactionSort.parse("amount", "asc")).isEqualTo(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC));
+        assertThat(TransactionSort.parse("counterparty", null)).isEqualTo(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.ASC));
+        assertThat(TransactionSort.parse("amount", "x")).isEqualTo(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.DESC));
+        assertThat(TransactionSort.parse(null, null)).isEqualTo(TransactionSort.DEFAULT);
+        assertThat(TransactionSort.parse("", "")).isEqualTo(TransactionSort.DEFAULT);
+        assertThat(TransactionSort.parse("bogus", "asc")).isEqualTo(TransactionSort.DEFAULT);
+        assertThat(TransactionSort.DEFAULT.isDefault()).isTrue();
+        assertThat(TransactionSort.parse("amount", "asc").isDefault()).isFalse();
+    }
+
+    @Test
+    void choosingTheCurrentColumnFlipsItAndAnotherColumnStartsAtItsFirstOrder() {
+        assertThat(TransactionSort.DEFAULT.choose(TransactionSort.Column.DATE)).isEqualTo(sort(TransactionSort.Column.DATE, TransactionSort.Order.ASC));
+        assertThat(TransactionSort.DEFAULT.choose(TransactionSort.Column.AMOUNT)).isEqualTo(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.DESC));
+        assertThat(TransactionSort.DEFAULT.choose(TransactionSort.Column.COUNTERPARTY)).isEqualTo(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.ASC));
+    }
+
     // ----- the database does the work, with its indexes
 
     @Test

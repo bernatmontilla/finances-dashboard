@@ -7,6 +7,7 @@ import finances.accounts.ReservationService;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
 import finances.accounts.TransactionService;
+import finances.accounts.TransactionSort;
 import finances.accounts.Transfer;
 import finances.accounts.TransferException;
 import finances.accounts.TransferService;
@@ -73,28 +74,33 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
-            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "0") String page, Model model) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String sort,
+            @RequestParam(defaultValue = "") String order, @RequestParam(defaultValue = "0") String page, Model model) {
         LocalDate today = accounts.today();
         TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
         TransactionViews.Parsed parsed = TransactionViews.parse(form);
+        TransactionSort sorted = TransactionSort.parse(sort, order);
         List<Account> everyAccount = accounts.everyAccount();
         model.addAttribute("form", form);
         model.addAttribute("errors", parsed.errors());
         model.addAttribute("accountOptions", TransactionViews.accountOptions(everyAccount, form.account()));
-        model.addAttribute("quick", TransactionViews.quickChoices(form, today));
+        model.addAttribute("quick", TransactionViews.quickChoices(form, sorted, today));
         List<Category> everyCategory = categories.categories();
         model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
         model.addAttribute("clearPath", PATH);
         model.addAttribute("filtersOpen", form.hasMore());
+        model.addAttribute("sortInForm", !sorted.isDefault());
+        model.addAttribute("sortCode", sorted.code());
+        model.addAttribute("orderCode", sorted.orderCode());
         if (parsed.valid()) {
             String accountName = everyAccount.stream().filter(a -> parsed.filter().accountId() != null && a.id() == parsed.filter().accountId())
                     .map(Account::name).findFirst().orElse(null);
             String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
                     .map(Category::name).findFirst().orElse(null);
-            var found = transactions.search(parsed.filter(), TransactionViews.pageNumber(page));
+            var found = transactions.search(parsed.filter(), sorted, TransactionViews.pageNumber(page));
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
             Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
-            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, assignments, transferViews));
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, true));
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
             model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
         }

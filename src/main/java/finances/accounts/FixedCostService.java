@@ -178,6 +178,42 @@ public class FixedCostService {
     }
 
     /**
+     * The ids of the fixed costs that only move money between the given accounts (issue #453): the counterparty IBAN is that of one of
+     * {@code accountIds} (compared compact and upper case) and not the IBAN of the fixed cost's own account. The forecast passes the
+     * accounts it counts, so such a cost does not change the counted total. The IBAN is the only evidence; an account without an IBAN
+     * never matches. Worked out on read, nothing is stored (hard rule 10).
+     */
+    public Set<Long> transfersWithin(Set<Long> accountIds) {
+        Set<Long> ids = new HashSet<>();
+        if (accountIds.isEmpty()) {
+            return ids;
+        }
+        Map<Long, String> accountIbans = new HashMap<>();
+        jdbc.sql("select id, iban from account").query((RowCallbackHandler) rs ->
+                accountIbans.put(rs.getLong("id"), compactIban(rs.getString("iban"))));
+        Set<String> within = new HashSet<>();
+        for (long account : accountIds) {
+            String iban = accountIbans.get(account);
+            if (iban != null && !iban.isEmpty()) {
+                within.add(iban);
+            }
+        }
+        if (within.isEmpty()) {
+            return ids;
+        }
+        jdbc.sql("select id, counterparty_iban, account_id from fixed_cost where counterparty_iban is not null")
+                .query((RowCallbackHandler) rs -> {
+                    String iban = compactIban(rs.getString("counterparty_iban"));
+                    long account = rs.getLong("account_id");
+                    String leavesFrom = rs.wasNull() ? null : accountIbans.get(account);
+                    if (iban != null && within.contains(iban) && !iban.equals(leavesFrom)) {
+                        ids.add(rs.getLong("id"));
+                    }
+                });
+        return ids;
+    }
+
+    /**
      * The category to offer for a fixed cost that has none (issue #194): that of its newest matched transaction. Only an offer for the
      * form, never stored (hard rule 10). Empty when it has no match, or when the offer would not be accepted: see
      * {@link #offeredCategoryOf(long, Scope)}.

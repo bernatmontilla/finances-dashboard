@@ -457,6 +457,115 @@ class ForecastServiceTest {
         assertThat(events(estimate, Forecast.Kind.FIXED_COST)).extracting(e -> e.label() + " " + e.amount().format()).contains("Monthly saving -€25.00");
     }
 
+    // ----- a fixed cost between two counted accounts (issue #453)
+
+    private static final String CURRENT_A = "NL51XMPL0000000001";
+    private static final String CURRENT_B = "NL12XMPL0000000005";
+
+    private Account withIban(String name, Kind kind, String iban, long cents) {
+        Account account = h.accounts.addManual(name, Scope.PRIVATE, kind, iban);
+        h.accounts.addBalance(account.id(), Money.eur(cents), LocalDate.parse("2027-03-10"));
+        return account;
+    }
+
+    private FixedCost monthlyTransfer(Long from, String counterpartyIban, Long category) {
+        return h.fixedCosts.create("Monthly move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account",
+                counterpartyIban, from, category);
+    }
+
+    private void assertNoMoveEvent(ForecastService.Estimate estimate) {
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).extracting(Forecast.Event::label).doesNotContain("Monthly move");
+    }
+
+    private void assertMoveLeavesInFull(ForecastService.Estimate estimate) {
+        for (int month = 3; month <= 6; month++) {
+            assertThat(fixedCents(estimate, YearMonth.of(2027, month))).as("leaves in full in month " + month).isEqualTo(-2_500);
+        }
+    }
+
+    @Test
+    void aFixedCostBetweenTwoCountedAccountsLeavesNothingEvenWhenTheIbanIsTypedWithSpacesAndLowerCase() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        monthlyTransfer(a.id(), "nl12 xmpl 0000 0000 05", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertNoMoveEvent(estimate);
+        assertThat(points(estimate)).as("nothing leaves the counted total").containsExactly("2027-03-17 €1,800.00", "2027-03-24 €1,800.00",
+                "2027-03-31 €1,800.00", "2027-04-30 €1,800.00", "2027-05-31 €1,800.00", "2027-06-30 €1,800.00");
+    }
+
+    @Test
+    void aFixedCostWithNoAccountPaidToACountedAccountLeavesNothing() {
+        withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        monthlyTransfer(null, CURRENT_B, null);
+
+        assertNoMoveEvent(estimate());
+    }
+
+    @Test
+    void aFixedCostToASavingsBusinessArchivedOrListedOwnAccountStillLeavesInFull() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        Account business = h.accounts.addManual("Example business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        h.accounts.addBalance(business.id(), Money.eur(10_000), LocalDate.parse("2027-03-10"));
+        Account archived = withIban("Old current", Kind.CURRENT, CURRENT_B, 10_000);
+        h.accounts.archive(archived.id());
+        h.jdbc.sql("insert into own_iban (iban, name, scope, created_at) values ('NL10SHOP0000000101', 'Listed', 'private', '2027-01-01T10:00:00Z')")
+                .update();
+
+        for (String iban : List.of("NL24XMPL0000000002", "NL94XMPL0000000003", CURRENT_B, "NL10SHOP0000000101")) {
+            FixedCost move = monthlyTransfer(a.id(), iban, null);
+            assertMoveLeavesInFull(estimate());
+            h.fixedCosts.remove(move.id());
+        }
+    }
+
+    @Test
+    void aFixedCostToTheIbanOfItsOwnAccountStillLeavesInFull() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        monthlyTransfer(a.id(), CURRENT_A, null);
+
+        assertMoveLeavesInFull(estimate());
+    }
+
+    @Test
+    void aTransferBetweenCountedAccountsTakesNothingOutOfABudgetsSpreadAndAddsNoEvent() {
+        long sport = sport();
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account b = withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        h.fixedCosts.create("Monthly move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account", CURRENT_A, b.id(), sport);
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-16", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertNoMoveEvent(estimate);
+        for (int month = 3; month <= 6; month++) {
+            assertThat(fixedCents(estimate, YearMonth.of(2027, month))).as("only the gym leaves in month " + month).isEqualTo(-5_000);
+            assertThat(budgetCents(estimate, YearMonth.of(2027, month))).as("only the gym comes out of the spread in month " + month)
+                    .isEqualTo(-5_000);
+        }
+        assertThat(a.id()).isNotEqualTo(b.id());
+    }
+
+    @Test
+    void theFigureFollowsTheNextReadAndNothingIsStored() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account b = withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        monthlyTransfer(a.id(), CURRENT_B, null);
+        List<Integer> before = rowCounts();
+
+        assertNoMoveEvent(estimate());
+        assertThat(rowCounts()).isEqualTo(before);
+
+        h.accounts.archive(b.id());
+        assertMoveLeavesInFull(estimate());
+        h.accounts.unarchive(b.id());
+        assertNoMoveEvent(estimate());
+        assertThat(rowCounts()).isEqualTo(before);
+    }
+
     @Test
     void thisMonthWhatWasSpentAndWhatIsStillToComeAreBothTakenOutOfTheLimit() {
         long sport = sport();

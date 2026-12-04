@@ -2617,6 +2617,65 @@ class CategoryServiceTest {
     }
 
     @Test
+    void aScopeChangeInTheGapRefusesTheHandChoiceOfTheOldScope() {
+        deliver(everyday, booked(-100, "Corner Grocery", "one", "H1"));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThatThrownBy(() -> categories.setHand(txId("H1"), groceries)).isInstanceOf(CategoryException.class)
+                .extracting(e -> ((CategoryException) e).reason()).isEqualTo(Reason.SCOPE_CONFLICT);
+
+        assertThat(shown("H1")).isEqualTo("-|NONE");
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+    }
+
+    @Test
+    void aScopeChangeInTheGapRefusesTheSplitPartOfTheOldScope() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "H1"));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThatThrownBy(() -> categories.setSplit(txId("H1"), List.of(part(groceries, "5.00"), part(eatingOut, ""))))
+                .isInstanceOf(CategoryException.class).extracting(e -> ((CategoryException) e).reason()).isEqualTo(Reason.SCOPE_CONFLICT);
+
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+        assertThat(jdbc.sql("select count(*) from transaction_split_part").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aScopeChangeInTheGapLeavesTheRowsOfTheOldScopeAloneForTheBulkHandWrites() {
+        deliver(everyday, booked(-100, "Corner Grocery", "one", "H1"), booked(-200, "Corner Grocery", "two", "H2"));
+        long first = txId("H1");
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThat(categories.setHandForCounterparty(first, List.of(first, txId("H2")), groceries)).isZero();
+
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+        jdbc.sql("update account set scope = 'private' where id = ?").param(everyday.id()).update();
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThat(categories.acceptSuggestions(java.util.Map.of(first, groceries, txId("H2"), groceries))).isZero();
+
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+    }
+
+    @Test
+    void aCategoryForBothScopesIsStillSetAfterAScopeChangeInTheGap() {
+        long both = categories.add("Both scopes", null).id();
+        deliver(everyday, booked(-100, "Corner Grocery", "one", "H1"), booked(-200, "Corner Grocery", "two", "H2"));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        categories.setHand(txId("H1"), both);
+        assertThat(categories.setHandForCounterparty(txId("H2"), List.of(txId("H2")), both)).isEqualTo(1);
+
+        assertThat(shown("H1")).isEqualTo("Both scopes|HAND");
+        assertThat(shown("H2")).isEqualTo("Both scopes|HAND");
+    }
+
+    @Test
     void aScopeChangeInTheGapStopsTheRuleWriteOfRemoveHand() {
         deliver(everyday, bookedFrom(null, -100, "Corner Grocery", "rule row", "G1"));
         categories.addRule(byCounterparty("corner grocery", groceries));

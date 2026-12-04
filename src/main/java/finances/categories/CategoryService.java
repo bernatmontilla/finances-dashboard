@@ -481,6 +481,18 @@ public class CategoryService {
     // ----- what the owner chose by hand
 
     /**
+     * Binds a hand-choice write to the scope of the row's account as it is when the write runs (issue #501): the category is for both scopes
+     * ({@code ? is null}) or its scope is the account's now. The scope the caller read before the write transaction can be one change old;
+     * this is checked in the statement itself, so a scope change that committed in between lets nothing of the old scope in. Two parameters
+     * follow the others, both the scope code of the category (null for both scopes), see {@link #scopeCode}.
+     */
+    private static final String FITS_SCOPE_NOW = " and (? is null or ? = (select a.scope from account a where a.id = t.account_id))";
+
+    private static String scopeCode(Category category) {
+        return category.scope() == null ? null : category.scope().code();
+    }
+
+    /**
      * Sets the category of one transaction by hand: from then on it wins over every rule, and nothing but {@link #removeHand} takes it away
      * (hard rule 10). The category must exist, be active and fit the scope of the transaction's account.
      */
@@ -506,13 +518,21 @@ public class CategoryService {
             throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
         }
         String now = Instant.now(clock).toString();
+        String code = scopeCode(category);
         inTransaction.executeWithoutResult(status -> {
-            jdbc.sql("""
-                            insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
+            int written = jdbc.sql("""
+                            insert into transaction_category (transaction_id, category_id, set_at)
+                            select t.id, ?, ? from transactions t where t.id = ?""" + FITS_SCOPE_NOW + """
+
                             on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
                             """)
-                    .params(transactionId, categoryId, now)
+                    .params(categoryId, now, transactionId, code, code)
                     .update();
+            if (written == 0) {
+                // The account's scope changed since it was read (issue #501), or the row is gone: nothing was written, so the rollback is empty.
+                boolean exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Long.class).single() > 0;
+                throw new CategoryException(exists ? CategoryException.Reason.SCOPE_CONFLICT : CategoryException.Reason.NOT_FOUND, exists ? "category" : "transaction");
+            }
             // A transaction with a category is not "left uncategorised" any more (issue #92).
             jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
             // A category chosen by hand replaces "no category" chosen by hand (issue #144).
@@ -776,6 +796,13 @@ public class CategoryService {
                             """)
                     .params(transactionId, target.amountCents(), now)
                     .update();
+            // The first write holds the database's write lock, so the scope read here cannot change again before the commit (issue #501): if it is
+            // not the one the parts were checked against, nothing is kept (the rollback undoes the write above).
+            String scopeNow = jdbc.sql("select a.scope from transactions t join account a on a.id = t.account_id where t.id = ?").param(transactionId)
+                    .query(String.class).optional().orElse(null);
+            if (!target.scope().equals(scopeNow)) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
             for (int i = 0; i < parts.size(); i++) {
                 SplitParts.Part part = parts.get(i);
                 int changed = jdbc.sql("update transaction_split_part set amount_cents = ?, category_id = ?, note = ? where transaction_id = ? and position = ?")
@@ -1125,8 +1152,8 @@ public class CategoryService {
             for (long id : chosen) {
                 // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
                 count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
-                                + TransactionService.INBOX_LISTED_WHERE)
-                        .params(categoryId, now, id)
+                                + TransactionService.INBOX_LISTED_WHERE + FITS_SCOPE_NOW)
+                        .params(categoryId, now, id, scopeCode(category), scopeCode(category))
                         .update();
             }
             return count;
@@ -1444,9 +1471,10 @@ public class CategoryService {
             int count = 0;
             for (Map.Entry<Long, Long> pick : picks.entrySet()) {
                 // Only a row still in the inbox that is not a transfer by now: it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                String code = scopeCode(checked.get(pick.getValue()));
                 count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
-                                + TransactionService.INBOX_LISTED_WHERE)
-                        .params(pick.getValue(), now, pick.getKey())
+                                + TransactionService.INBOX_LISTED_WHERE + FITS_SCOPE_NOW)
+                        .params(pick.getValue(), now, pick.getKey(), code, code)
                         .update();
             }
             return count;

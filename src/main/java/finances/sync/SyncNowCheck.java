@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>{@link #afterSyncNow()} returns at once: the check runs on its own thread, after the same bounded wait as the daily run for the two fetches
  * <em>Sync now</em> started, and it runs even when that wait ran out (a fetch still running is judged later). At most one check is pending: a
- * second <em>Sync now</em> while one waits queues nothing, because the pending check polls {@code idle()} and so covers its fetches too.
+ * second <em>Sync now</em> while one is still waiting queues nothing, because the pending check polls {@code idle()} and so covers its fetches too; once the wait is over and the check itself is running, the next *Sync now* queues the next check.
  * Every message still goes through {@link NotificationService#send}, which sends an event once, so a check after *Sync now* and the daily one
  * on the same failure streak send one message. It does not depend on {@code finances.sync.enabled}: that switch is for the daily run only.
  * A failure logs only the class of the exception (hard rule 11) and never reaches the caller.
@@ -66,14 +66,21 @@ public class SyncNowCheck {
     }
 
     private void run() {
+        boolean waited = false;
         try {
-            if (SyncScheduler.waitUntil(() -> afterTax.idle() && privateExpenses.idle(), waitCap, poll)) {
-                notifier.check();
-            }
+            waited = SyncScheduler.waitUntil(() -> afterTax.idle() && privateExpenses.idle(), waitCap, poll);
+        } finally {
+            // Cleared before the check runs, not after: a Sync now that starts a fetch while the check is running queues the next check, which
+            // judges that fetch (the single thread keeps the checks one after the other).
+            pending.set(false);
+        }
+        if (!waited) {
+            return;
+        }
+        try {
+            notifier.check();
         } catch (RuntimeException e) {
             LOG.warn("The data-problem check after Sync now failed ({}).", e.getClass().getSimpleName());
-        } finally {
-            pending.set(false);
         }
     }
 

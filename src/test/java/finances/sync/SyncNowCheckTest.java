@@ -138,6 +138,34 @@ class SyncNowCheckTest {
         check.stop();
     }
 
+    @Test
+    void aCallWhileTheCheckItselfIsRunningQueuesTheNextCheck() throws Exception {
+        CountDownLatch inCheck = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        DataProblemNotifier slow = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("check");
+                inCheck.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, slow, Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        check.afterSyncNow();
+        assertThat(inCheck.await(10, TimeUnit.SECONDS)).isTrue();
+        check.afterSyncNow(); // a fetch started now would otherwise be judged only by the daily run
+        release.countDown();
+        awaitEvents(2);
+
+        assertThat(events).hasSize(2);
+        check.stop();
+    }
+
     private static void waitUntilNotPending(SyncNowCheck check) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (check.pending() && System.nanoTime() < deadline) {

@@ -10,7 +10,7 @@ per episode. #460 does the same for the fixed-cost and goal checks.
 - It returns at once. The check runs on its own daemon thread (`sync-now-check`): the same bounded wait as the daily run for the two fetches
   (`SyncScheduler.fetchWaitCap` and `SyncScheduler.waitUntil`, now shared), then `DataProblemNotifier.check()`. The check runs even when the
   wait ran out; an interrupt (the application stopping) skips it.
-- At most one check is pending (an `AtomicBoolean`): it polls `idle()`, so it covers fetches a second click started.
+- At most one check is pending (an `AtomicBoolean`): it polls `idle()`, so it covers fetches a second click started while it waits. The flag is cleared when the wait is over, before the check runs, so a click during the check queues the next one (the single thread keeps them in turn) and no fetch goes unjudged.
 - Independent of `finances.sync.enabled`: *Sync now* works with the daily run off.
 - A failing check logs only the class of the exception (hard rule 11) and never reaches the controller.
 - Once per episode needs nothing new: every message goes through `NotificationService.send`, which sends an event once.

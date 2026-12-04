@@ -901,6 +901,34 @@ public class CategoryService {
         jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
     }
 
+    // ----- the splits whose amount changed (issue #154)
+
+    /**
+     * One split whose transaction no longer has the amount it was made for: the figures as read now, nothing adjusted ({@code madeForCents} is what
+     * the owner split, {@code currentCents} what the transaction says now, both signed like the transaction).
+     */
+    public record SplitReviewRow(long transactionId, LocalDate bookingDate, String counterparty, long accountId, String accountName, long madeForCents,
+            long currentCents) {
+    }
+
+    /** The splits that need review ({@link Split#needsReview()}): newest booking first. Read-only; nothing here logs. */
+    public List<SplitReviewRow> splitsNeedingReview() {
+        return jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty, t.account_id, a.name as account_name, "
+                        + "s.amount_cents as made, t.amount_cents as now_cents "
+                        + "from transaction_split s join transactions t on t.id = s.transaction_id join account a on a.id = t.account_id "
+                        + "where s.amount_cents <> t.amount_cents order by t.booking_date desc, t.id desc")
+                .query((rs, i) -> new SplitReviewRow(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")),
+                        rs.getString("counterparty") == null ? "" : rs.getString("counterparty").strip(), rs.getLong("account_id"),
+                        rs.getString("account_name"), rs.getLong("made"), rs.getLong("now_cents")))
+                .list();
+    }
+
+    /** How many splits need review: the same rule as {@link #splitsNeedingReview()}, for the overview. */
+    public long splitReviewCount() {
+        return jdbc.sql("select count(*) from transaction_split s join transactions t on t.id = s.transaction_id where s.amount_cents <> t.amount_cents")
+                .query(Long.class).single();
+    }
+
     // ----- a transaction split over several categories (issue #99, docs/decisions/99-splits.md)
 
     /**

@@ -10,6 +10,7 @@ import finances.accounts.Scope;
 import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
 import finances.categories.BudgetService;
+import finances.categories.CategoryService;
 import finances.money.BalanceSeries;
 import finances.money.Freshness;
 import finances.sync.AfterTaxService;
@@ -58,13 +59,15 @@ class OverviewController {
     private final NetWorthService netWorth;
     private final NotificationService notifications;
     private final BusinessFixedCostsService businessFixedCosts;
+    private final CategoryService categories;
     private final Clock clock;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
-            NotificationService notifications, BusinessFixedCostsService businessFixedCosts, Clock clock) {
+            NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, Clock clock) {
+        this.categories = categories;
         this.businessFixedCosts = businessFixedCosts;
         this.clock = clock;
         this.accounts = accounts;
@@ -138,6 +141,8 @@ class OverviewController {
         model.addAttribute("reviewInbox", transactions.reviewInboxCount());
         // The pairs of transactions that look like a transfer but have no IBAN to say so (issue #148): a count of rows, no age either.
         model.addAttribute("transferProposals", transfers.proposalCount());
+        // The splits whose transaction has another amount now than the one they were made for (issue #154): a count of rows, no age either.
+        model.addAttribute("splitReview", categories.splitReviewCount());
         // The budgets of this month that are near or over their limit (issue #119), with the age of what they rest on (hard rule 9).
         var budgetMonth = budgets.month(budgets.thisMonth());
         var budgetAttention = BudgetViews.attention(budgetMonth);

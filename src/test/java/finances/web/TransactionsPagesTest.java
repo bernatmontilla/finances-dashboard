@@ -1050,6 +1050,29 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void theSplitReviewListShowsEverySplitWhoseAmountChangedAndTheOverviewSaysSoUntilTheyAreSavedAgain() throws Exception {
+        assertThat(get("/splits/review").body()).contains("No split needs checking.").doesNotContain("split-review-ages");
+        assertThat(get("/").body()).doesNotContain("id=\"split-review\"");
+        long changed = groceryPayment("SP-R1");
+        long same = groceryPayment("SP-R2");
+        postSplit(changed, "60.00", "30.00");
+        postSplit(same, "60.00", "30.00");
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(changed).update();
+
+        String list = get("/splits/review").body();
+
+        assertThat(list).contains("id=\"split-" + changed + "\"").doesNotContain("id=\"split-" + same + "\"").contains("Made for -€100.00, now -€100.50")
+                .contains("href=\"/transactions/" + changed + "#split\"").contains("Transactions delivered");
+        assertThat(get("/").body()).contains("id=\"split-review\"").contains("1 split needs checking").contains("href=\"/splits/review\"")
+                .doesNotContain("Nothing needs you");
+
+        assertThat(postSplit(changed, "60.00", "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/splits/review").body()).contains("No split needs checking.");
+        assertThat(get("/").body()).doesNotContain("id=\"split-review\"");
+    }
+
+    @Test
     void aTransactionOfZeroOffersNoSplitForm() throws Exception {
         long account = accounts.addManual("Zero Split Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, 0, "Example Gym", "free", "SP-0")));

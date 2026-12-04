@@ -70,7 +70,7 @@
     <form th:if="${cost != null}" method="post" th:action="@{/fixed-costs/{id}/remove(id=${cost.id})}">
       <p><button type="submit" class="danger" th:text="#{fixedcost.remove}"></button></p>
     </form>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

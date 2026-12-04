@@ -32,7 +32,7 @@
       <a class="button" th:href="@{/accounts/{id}(id=${view.account.id})}" th:text="#{import.report.back}"></a>
       <a th:href="@{/accounts/{id}/import(id=${view.account.id})}" th:text="#{import.another}"></a>
     </p>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

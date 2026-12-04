@@ -211,6 +211,13 @@
     <div th:replace="${body}"></div>
   </details>
 
+  <!-- `helpWith(nameKey, textKey, body)`: the same "?" with a fragment (a list, for example) after the sentence (issue #403). -->
+  <details th:fragment="helpWith(nameKey, textKey, body)" class="help">
+    <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{${nameKey}})}"></span></summary>
+    <p th:text="#{${textKey}}"></p>
+    <div th:replace="${body}"></div>
+  </details>
+
   <details th:fragment="help(nameKey, textKey)" class="help">
     <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{${nameKey}})}"></span></summary>
     <p th:text="#{${textKey}}"></p>

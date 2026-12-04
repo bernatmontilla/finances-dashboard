@@ -514,6 +514,52 @@ class ReviewPagesTest {
     }
 
     @Test
+    void theInboxHelpListsWhichDigitMeansWhichCategoryForEachScopeOnThePageAndEachRowCarriesItsDigits() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Digit Shop", "one", "DG1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Digit Done", "two", "DG2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Digit Done", "three", "DG3", DAY),
+                row(TransactionStatus.BOOKED, null, -1300, "Digit Done", "four", "DG4", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Digit Company", "five", "DG5", DAY));
+        long energy = categoryByName("Energy");
+        long groceries = categoryByName("Groceries");
+        categories.setHand(idOf("DG2"), energy);
+        categories.setHand(idOf("DG3"), energy);
+        categories.setHand(idOf("DG4"), groceries);
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("About the keyboard shortcuts of the review inbox").contains("press Enter to accept its suggestion")
+                .contains("s to leave it uncategorised");
+        String help = page.substring(page.indexOf("class=\"help\""), page.indexOf("</details>", page.indexOf("class=\"help\"")));
+        assertThat(help).contains("<strong>Private</strong>").contains("<strong>Business</strong>");
+        String privateList = help.substring(help.indexOf("<strong>Private</strong>"), help.indexOf("<strong>Business</strong>"));
+        assertThat(privateList).containsSubsequence("<kbd>1</kbd>", "Energy", "<kbd>2</kbd>", "Groceries", "<kbd>3</kbd>");
+        assertThat(privateList).doesNotContain("<kbd>10</kbd>");
+        assertThat(Pattern.compile("<kbd>").matcher(privateList).results().count()).isEqualTo(9);
+        assertThat(page).contains("id=\"review-" + idOf("DG1") + "\"").contains("tabindex=\"0\"")
+                .contains("data-digits=\"" + energy + "," + groceries + ",");
+        // A business row's digits are the categories that fit the business scope: the private-only ones are not among them.
+        Matcher business = Pattern.compile("id=\"review-" + idOf("DG5") + "\"[^>]*data-digits=\"([^\"]*)\"").matcher(page);
+        assertThat(business.find()).isTrue();
+        List<String> ids = List.of(business.group(1).split(","));
+        assertThat(ids).hasSizeLessThanOrEqualTo(9).doesNotHaveDuplicates();
+        for (String id : ids) {
+            assertThat(categories.category(Long.parseLong(id)).appliesTo(Scope.BUSINESS)).isTrue();
+        }
+        PageAssertions.assertScriptOnlyFromTheApp(page);
+    }
+
+    @Test
+    void theInboxHelpOnlyListsTheScopesOfTheRowsOnThePageAndAnEmptyInboxHasNoHelp() throws Exception {
+        assertThat(get("/review").body()).doesNotContain("keyboard shortcuts");
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Digit Company", "five", "DG5", DAY));
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("<strong>Business</strong>").doesNotContain("<strong>Private</strong>");
+    }
+
+    @Test
     void leavingARowUncategorisedTakesItOutOfTheInboxAndTheCountAndPendingOrCategorisedRowsAreRefused() throws Exception {
         deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Skipper Shop", "skip me", "SK1", DAY),
                 row(TransactionStatus.BOOKED, null, -100, "Skipper Other", "keep", "SK2", DAY),

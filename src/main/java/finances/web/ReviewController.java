@@ -11,9 +11,12 @@ import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
+import finances.categories.MostUsed;
 import finances.categories.RuleOffer;
 import finances.categories.Suggestions;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -244,7 +247,20 @@ class ReviewController {
         List<Account> all = accounts.everyAccount();
         all.forEach(a -> scopes.put(a.id(), a.scope()));
         Map<Long, Suggestions.Suggestion> suggested = categories.suggestions(found.items().stream().map(Transaction::id).toList());
-        model.addAttribute("rows", found.items().stream().map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()))).toList());
+        Map<Long, Long> used = categories.rowsPerCategory();
+        Map<Scope, List<Category>> digits = new EnumMap<>(Scope.class);
+        for (Scope scope : Scope.values()) {
+            digits.put(scope, MostUsed.top(every, used, scope));
+        }
+        model.addAttribute("rows", found.items().stream()
+                .map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()), digits.get(scopes.get(t.accountId())))).toList());
+        List<CategoryViews.ShortcutScope> shortcutScopes = new ArrayList<>();
+        for (Scope scope : Scope.values()) {
+            if (found.items().stream().anyMatch(t -> scopes.get(t.accountId()) == scope)) {
+                shortcutScopes.add(new CategoryViews.ShortcutScope("scope." + scope.code(), CategoryViews.digitViews(digits.get(scope))));
+            }
+        }
+        model.addAttribute("shortcutScopes", shortcutScopes);
         model.addAttribute("anySuggestion", !suggested.isEmpty());
         model.addAttribute("noCategoryValue", NO_CATEGORY);
         model.addAttribute("acceptAllHref", PATH + "/accept-all?page=" + found.page());

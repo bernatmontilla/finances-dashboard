@@ -876,6 +876,25 @@ class CategoryServiceTest {
     }
 
     @Test
+    void rowsPerCategoryCountsWhatShowsAHandChoiceARuleResultAndSplitPartsButNotWhatIsHidden() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "hand", "R1"), booked(-1100, "Corner Grocery", "rule", "R2"),
+                booked(-1200, "Corner Grocery", "rule under hand", "R3"), booked(-1300, "Corner Grocery", "rule under none", "R4"),
+                booked(-1400, "Corner Grocery", "split", "R5"), booked(-1500, "Corner Grocery", "rule under split", "R6"));
+        categories.setHand(txId("R1"), groceries);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R2")).update();
+        categories.setHand(txId("R3"), energy);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R3")).update();
+        categories.setNone(txId("R4"));
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R4")).update();
+        categories.setSplit(txId("R5"), List.of(part(energy, "5.00"), part(eatingOut, "")));
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R6")).update();
+        categories.setSplit(txId("R6"), List.of(part(energy, "5.00"), part(eatingOut, "")));
+
+        assertThat(categories.rowsPerCategory()).containsOnly(java.util.Map.entry(groceries, 2L), java.util.Map.entry(energy, 3L),
+                java.util.Map.entry(eatingOut, 2L));
+    }
+
+    @Test
     void aRowWithoutACounterpartyOrOutsideTheInboxHasNoGroup() {
         deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
                 new DeliveredTransaction(DAY, null, -1200, "EUR", null, null, "no name", TransactionStatus.BOOKED, "G3", "raw"));

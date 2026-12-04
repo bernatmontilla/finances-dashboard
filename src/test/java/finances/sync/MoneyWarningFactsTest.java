@@ -11,6 +11,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionStatus;
 import finances.categories.BudgetService;
+import finances.categories.SpendingService;
 import finances.categories.Category;
 import finances.money.Freshness;
 import finances.money.Money;
@@ -56,7 +57,9 @@ class MoneyWarningFactsTest {
         AfterTaxClient client = new AfterTaxClient(new AfterTaxToken(h.dataFolder), "", Duration.ofSeconds(5));
         AfterTaxService afterTax = new AfterTaxService(client, new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
         headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
-        forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, "0");
+        SpendingService spending = new SpendingService(h.jdbc, income);
+        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
+        forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, "0");
         facts = new MoneyWarningFacts(budgets, headlines, forecast, freshness);
         everyday = h.accounts.addManual("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }

@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import finances.LogCapture;
 import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
 import finances.money.Money;
 import finances.money.Rhythm;
 import java.io.IOException;
@@ -78,6 +82,9 @@ class ForecastPagesTest {
 
     @Autowired
     ReservationService reservations;
+
+    @Autowired
+    TransactionService transactions;
 
     @Autowired
     Clock clock;
@@ -231,6 +238,35 @@ class ForecastPagesTest {
         int assumed = page.indexOf("id=\"forecast-assumed\"");
         assertThat(page.indexOf("<details", assumed)).as("the assumptions sit behind Details").isLessThan(page.indexOf("A budget stands in for everyday spending"));
         assertThat(page.indexOf("Every open reservation is paid in full")).isGreaterThan(page.indexOf("<details", assumed));
+    }
+
+    // ----- categories without a budget (issue #207)
+
+    @Test
+    void withoutAFullMonthOfHistoryThePageSaysSpendingWithoutABudgetIsNotIncluded() throws Exception {
+        everyday(100_000, today());
+
+        String page = get("/forecast").body();
+
+        assertThat(page).contains("There is no full month of history yet, so spending in categories without a budget is not included.")
+                .doesNotContain("Spending in a category without a budget is not included.").doesNotContain("Average spending");
+    }
+
+    @Test
+    void anAverageOfSpendingWithoutACategoryIsOneLabelledLineAndTheAssumptionNamesTheMonths() throws Exception {
+        long account = everyday(100_000, today());
+        java.time.YearMonth thisMonth = java.time.YearMonth.from(today());
+        for (int back = 1; back <= 3; back++) {
+            String reference = "ref-" + back;
+            transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(thisMonth.minusMonths(back).atDay(5), null, -6_000, "EUR",
+                    "Corner Grocery", "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        }
+
+        String page = get("/forecast").body();
+
+        assertThat(page).contains("No category").contains("Average spending").contains("spread over the days of the period")
+                .contains("is expected to spend its average of the last 3 full months")
+                .doesNotContain("There is no full month of history yet");
     }
 
     @Test

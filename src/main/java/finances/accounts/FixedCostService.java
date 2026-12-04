@@ -435,6 +435,18 @@ public class FixedCostService {
         return links;
     }
 
+    /**
+     * The transactions that count as the payment of a fixed cost (issue #207): every match whose month the owner did not untick, the
+     * same rule as "a match that was not unticked means paid". Read only; the forecast leaves these rows out of the average of a category,
+     * because the fixed cost already leaves once.
+     */
+    public Set<Long> matchedTransactions() {
+        return new HashSet<>(jdbc.sql("""
+                select transaction_id from fixed_cost_match m
+                where not exists (select 1 from fixed_cost_unpaid u where u.fixed_cost_id = m.fixed_cost_id and u.month = m.month)""")
+                .query(Long.class).list());
+    }
+
     private boolean rowExists(String table, long id, YearMonth month) {
         return jdbc.sql("select count(*) from " + table + " where fixed_cost_id = ? and month = ?").params(id, month.toString())
                 .query(Integer.class).single() > 0;

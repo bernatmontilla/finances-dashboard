@@ -180,4 +180,19 @@ class ForecastTest {
         assertThat(result.days()).isEmpty();
         assertThat(result.segment()).isNull();
     }
+
+    @Test
+    void theAverageOfACategoryIsOneLineAndStaysApartFromABudgetOfTheSameName() {
+        List<Event> events = new java.util.ArrayList<>();
+        for (Money part : Forecast.spreadDaily(eur("30.00"), day("2027-03-10"), day("2027-03-12"))) {
+            events.add(new Event(day("2027-03-10"), Kind.AVERAGE, "Eating out", part.negate(), false));
+            events.add(new Event(day("2027-03-10"), Kind.BUDGET, "Eating out", part.negate(), false));
+        }
+        Forecast.Result result = Forecast.of(day("2027-03-10"), eur("100.00"), events, ends("2027-03-12"));
+
+        assertThat(result.periods().getFirst().lines()).extracting(Forecast.Line::kind, l -> l.amount().format())
+                .containsExactlyInAnyOrder(org.assertj.core.api.Assertions.tuple(Kind.BUDGET, "-€30.00"),
+                        org.assertj.core.api.Assertions.tuple(Kind.AVERAGE, "-€30.00"));
+        assertThat(result.periods().getFirst().balance().format()).isEqualTo("€40.00");
+    }
 }

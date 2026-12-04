@@ -295,4 +295,24 @@ class SpendingServiceTest {
         assertThat(jdbc.sql("select count(*) || '/' || coalesce(sum(amount_cents), 0) from transactions").query(String.class).single())
                 .isEqualTo(before);
     }
+
+    @Test
+    void rowsInTheLeaveOutSetAreLeftOutWithAllTheirPartsAndNothingElseChanges() {
+        long plain = book(everyday, "2026-11-03", -5000, groceries);
+        long kept = book(everyday, "2026-11-04", -700, groceries);
+        long split = book(everyday, "2026-11-05", -10001, groceries);
+        categories.setSplit(split, List.of(new SplitParts.Row(String.valueOf(groceries), "50.01", ""),
+                new SplitParts.Row(String.valueOf(shopping), "50.00", "")));
+
+        Spending all = spending.spending(NOVEMBER, NOVEMBER);
+        Spending without = spending.spending(NOVEMBER, NOVEMBER, java.util.Set.of(plain, split));
+
+        assertThat(spending.spending(NOVEMBER, NOVEMBER, java.util.Set.of()).spent()).as("an empty set is the plain reading")
+                .isEqualTo(all.spent());
+        assertThat(all.spent(NOVEMBER)).containsOnly(java.util.Map.entry(groceries, 5000L + 700 + 5001),
+                java.util.Map.entry(shopping, 5000L));
+        assertThat(without.spent(NOVEMBER)).as("the plain row and every part of the split row are gone")
+                .containsOnly(java.util.Map.entry(groceries, 700L));
+        assertThat(kept).isPositive();
+    }
 }

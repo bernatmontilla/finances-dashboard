@@ -43,7 +43,8 @@
           <p th:unless="${period.hasLines()}" class="muted" th:text="#{forecast.period.none}"></p>
           <ul th:if="${period.hasLines()}" class="list">
             <li th:each="line : ${period.lines}">
-              <strong th:text="${line.label}"></strong>
+              <strong th:unless="${line.noCategory}" th:text="${line.label}"></strong>
+              <strong th:if="${line.noCategory}" th:text="#{forecast.noCategory}"></strong>
               <span class="muted" th:text="#{${line.kindKey}}"></span>
               <span class="muted nowrap" th:text="#{forecast.line(${line.date}, ${line.amount})}"></span>
               <span th:if="${line.late}" class="pending" th:text="#{forecast.line.late}"></span>
@@ -64,6 +65,8 @@
           <li th:text="#{forecast.assumed.income}"></li>
           <li th:text="#{forecast.assumed.fixedCosts}"></li>
           <li th:text="#{forecast.assumed.budgets}"></li>
+          <li th:if="${page.hasAverage()}" th:text="#{forecast.assumed.average(${page.averageMonths})}"></li>
+          <li th:unless="${page.hasAverage()}" th:text="#{forecast.assumed.average.none}"></li>
           <li th:text="#{forecast.assumed.day}"></li>
         </ul>
         <p class="muted" th:unless="${page.hasThreshold()}" th:text="#{forecast.basis.zero}"></p>

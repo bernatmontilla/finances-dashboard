@@ -628,6 +628,12 @@ class FixedCostsPagesTest {
         return page.split("id=\"proposals\"")[1].split("id=\"rejections\"|</main>")[0];
     }
 
+    /** One proposal's row out of the list, by its name. */
+    private static String proposalRow(String rows, String name) {
+        return java.util.Arrays.stream(rows.split("class=\"fixed-cost-proposal\"")).filter(row -> row.contains(">" + name + "<")).findFirst()
+                .orElseThrow();
+    }
+
     @Test
     void everyChargeOfAProposalLinksToItsTransaction() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
@@ -640,6 +646,23 @@ class FixedCostsPagesTest {
         for (long id : ids) {
             assertThat(rows).contains("href=\"/transactions/" + id + "\"");
         }
+    }
+
+    @Test
+    void aProposalRowShowsTheCounterpartyIbanAndOnlyWhenThereIsOne() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        for (int back = 2; back >= 0; back--) {
+            transactions.deliver(everyday, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(back), null, -3000, "EUR",
+                    "Example Gym", null, "Fictional membership", TransactionStatus.BOOKED, "GYM-" + back, "raw GYM-" + back)));
+        }
+        proposals.detect();
+
+        String rows = proposalRows(get("/fixed-costs").body());
+        String telecom = proposalRow(rows, "Example Telecom");
+        String gym = proposalRow(rows, "Example Gym");
+        assertThat(telecom).contains("IBAN NL80SHOP0000000102");
+        assertThat(gym).doesNotContain("IBAN ");
     }
 
     @Test

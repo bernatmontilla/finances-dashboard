@@ -154,10 +154,14 @@ final class FixedCostViews {
      * age (hard rule 9); {@code scopeKey} is the message key of its scope.
      */
     record ProposalRow(long id, String name, String amount, String rhythmKey, String scopeKey, int charges, String latestBooked,
-            List<ChargeRow> chargeList) {
+            String counterpartyIban, List<ChargeRow> chargeList) {
 
         public boolean hasChargeList() {
             return !chargeList.isEmpty();
+        }
+
+        public boolean hasCounterpartyIban() {
+            return counterpartyIban != null;
         }
     }
 
@@ -171,7 +175,7 @@ final class FixedCostViews {
 
     static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges) {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
-                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(),
+                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(), proposal.counterpartyIban(),
                 charges.stream().map(c -> new ChargeRow(c.transactionId(), c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
     }
 

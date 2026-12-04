@@ -92,6 +92,7 @@
           <span class="row-detail">
             <span th:text="#{fixedcosts.proposal.seen(#{${proposal.scopeKey}}, ${proposal.charges})}"></span>
             <span class="nowrap" th:text="#{fixedcosts.proposal.latest(${proposal.latestBooked})}"></span>
+            <span th:if="${proposal.hasCounterpartyIban()}" class="nowrap" th:text="#{fixedcosts.proposal.iban(${proposal.counterpartyIban})}"></span>
           </span>
           <details th:if="${proposal.hasChargeList()}" class="proposal-charges">
             <summary th:text="#{fixedcosts.proposal.charges}"></summary>

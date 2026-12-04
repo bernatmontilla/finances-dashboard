@@ -161,8 +161,8 @@ final class FixedCostViews {
         }
     }
 
-    /** One charge of a proposal's run (issue #74): its booking date, the amount paid and the account it was booked on. */
-    record ChargeRow(String booked, String amount, String account) {
+    /** One charge of a proposal's run (issue #74): the transaction (issue #131), its booking date, the amount paid and the account it was booked on. */
+    record ChargeRow(long transactionId, String booked, String amount, String account) {
     }
 
     /** A rejected proposal, kept until the owner undoes it. */
@@ -172,7 +172,7 @@ final class FixedCostViews {
     static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges) {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
                 "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(),
-                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
+                charges.stream().map(c -> new ChargeRow(c.transactionId(), c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
     }
 
     static RejectionRow rejectionRow(finances.accounts.FixedCostRejection rejection) {

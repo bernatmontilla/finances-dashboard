@@ -97,7 +97,7 @@
             <summary th:text="#{fixedcosts.proposal.charges}"></summary>
             <ul>
               <li th:each="charge : ${proposal.chargeList}">
-                <span class="nowrap" th:text="${charge.booked}"></span>
+                <a class="nowrap" th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
                 <span class="amount" th:text="${charge.amount}"></span>
                 <span class="muted" th:text="${charge.account}"></span>
               </li>

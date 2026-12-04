@@ -623,6 +623,25 @@ class FixedCostsPagesTest {
         assertThat(page).doesNotContain("<details open");
     }
 
+    /** The part of the page that is one proposal's row, up to the end of the proposals' list. */
+    private static String proposalRows(String page) {
+        return page.split("id=\"proposals\"")[1].split("id=\"rejections\"|</main>")[0];
+    }
+
+    @Test
+    void everyChargeOfAProposalLinksToItsTransaction() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+
+        String rows = proposalRows(get("/fixed-costs").body());
+        List<Long> ids = jdbc.sql("select id from transactions where reference like 'TEL-%'").query(Long.class).list();
+        assertThat(ids).hasSize(3);
+        for (long id : ids) {
+            assertThat(rows).contains("href=\"/transactions/" + id + "\"");
+        }
+    }
+
     @Test
     void confirmingAProposalFillsTheAddFormInAndPostingItMakesTheFixedCostAndHidesTheProposal() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();

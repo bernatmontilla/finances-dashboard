@@ -66,13 +66,14 @@
       <p class="purpose" th:text="#{categories.inboxStart.purpose}"></p>
       <details th:replace="~{fragments :: help('categories.inboxStart.title', 'categories.inboxStart.intro')}"></details>
       <p th:if="${inboxStartSaved}" class="notice" role="status" th:text="#{categories.inboxStart.saved}"></p>
-      <p th:if="${inboxStartError != null}" id="inbox-start-error" class="error" role="alert" th:text="#{${inboxStartError}}"></p>
       <form method="post" th:action="@{/categories/inbox-start}">
         <div class="field">
           <div class="field-head">
             <label for="inbox-start-date" th:text="#{categories.inboxStart.label}"></label>
           </div>
           <input id="inbox-start-date" name="date" type="date" required th:max="${today}" th:autofocus="${inboxStartError != null}" th:attr="aria-invalid=${inboxStartError != null} ? 'true', aria-describedby=${inboxStartError != null} ? 'inbox-start-error'" th:value="${typedInboxStart != null} ? ${typedInboxStart} : ${inboxStartDate}">
+          <p th:if="${inboxStartError != null}" id="inbox-start-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+            <span th:text="#{${inboxStartError}}"></span></p>
         </div>
         <p class="actions">
           <button type="submit" th:text="#{categories.inboxStart.save}"></button>

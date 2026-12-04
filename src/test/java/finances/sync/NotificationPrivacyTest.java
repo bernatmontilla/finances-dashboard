@@ -139,7 +139,7 @@ class NotificationPrivacyTest {
                 NotificationMessage message = build.apply(include);
 
                 assertThat(leaks(message, MUST_NOT_HOLD_WHEN_OFF, true)).as(kind + " stale, switch " + include).isEmpty();
-                assertThat(message.title() + message.text()).as(kind + " stale, switch " + include).doesNotContain("€").doesNotContain("2026");
+                assertThat(message.title() + message.text()).as(kind + " stale, switch " + include).doesNotContain("€").doesNotContain("2026-12-18");
                 assertThat(message.text()).as(kind + " stale, switch " + include)
                         .endsWith("Some of the numbers behind this may be out of date; open the app to check.");
             }

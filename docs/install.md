@@ -377,6 +377,8 @@ nothing is sent and the section says so.
    no amount, counterparty, fixed-cost or account name, and never the name of a person or an IBAN. Your labels are sent as you typed them, so
    keep amounts and names out of them. The switch *include amounts and names* adds amounts and the names of fixed costs, accounts and
    counterparties; it is meant for a ntfy server of your own, and Settings warns when it is on and the server is not on a private network. A
+   money warning whose figure has a stale part (an old balance, a failed source) is sent without its amount, whatever the switch says, and
+   says the numbers may be out of date. A
    message is never sent twice for the same event.
 
 **Trying it without a phone.** Any server that accepts a `POST` works. Listening on this machine with `nc` shows the one request:

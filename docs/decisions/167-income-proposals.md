@@ -52,6 +52,6 @@ nothing to show until the next sync or import (or an undo of a rejection, which 
 
 ## Left out (own issues)
 
-Detection after a restore or an undo (#527), the data export zip (#528), the overview's "needs me" line (#529) and an irregular source
+Detection after a restore (#527; an undo of a rejection already detects at once), the data export zip (#528), the overview's "needs me" line (#529) and an irregular source
 with an expected amount (#530). `storedProposals()` and `storedCharges()` of the spec are not written: nothing reads them until the
 export (#528) exists.

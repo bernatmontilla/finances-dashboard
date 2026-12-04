@@ -78,6 +78,22 @@ class NotificationPrivacyTest {
     }
 
     @Test
+    void looksLikeIbanFindsTheShapesAndLeavesOrdinaryTextAlone() {
+        for (String held : List.of("NL51XMPL0000000001", "NL51 XMPL 0000 0000 01", "nl51xmpl0000000001", "AccountNL51XMPL0000000001",
+                "Pay NL10SHOP0000000101 now", "/accounts/NL10SHOP0000000101")) {
+            assertThat(NotificationService.looksLikeIban(held)).as(held).isTrue();
+        }
+        for (String clean : List.of("Budget Groceries 2026-11 is over", "Example Telecom", "1,234.56", "AB12CDEFGHIJKLMNO", "ab12 over then that", "",
+                NotificationMessages.test().title(), NotificationMessages.test().text(), NotificationMessages.test().pagePath())) {
+            assertThat(NotificationService.looksLikeIban(clean)).as(clean).isFalse();
+        }
+        assertThat(NotificationService.looksLikeIban(null)).isFalse();
+        String decoy = "ß".repeat(60) + " AB12CDEFGHIJKLMNO ";
+        assertThat(NotificationService.looksLikeIban(decoy + "NL51XMPL0000000001")).as("upper-casing lengthens the text").isTrue();
+        assertThat(NotificationService.looksLikeIban(decoy)).isFalse();
+    }
+
+    @Test
     void everyKindHasAFixtureSoNoKindCanBeSentUnchecked() {
         for (NotificationKind kind : NotificationKind.values()) {
             assertThat(FIXTURES).as("a privacy fixture for " + kind + " (add one to FIXTURES)").containsKey(kind);

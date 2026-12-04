@@ -72,6 +72,11 @@ final class CategoryViews {
             case SPLIT_SUM_OVER -> "error.split.sum_over";
             case SPLIT_TRANSACTION_ZERO -> "error.split.transaction_zero";
             case SPLIT_NOTE_TOO_LONG -> "error.split.note_too_long";
+            case SPLIT_PART_BOTH -> "error.split.part_both";
+            case ADVANCE_PERSON_TOO_LONG -> "error.split.person_too_long";
+            case ADVANCE_NOT_ALLOWED -> "error.split.advance_not_allowed";
+            case ADVANCE_SETTLED -> "error.split.advance_settled";
+            case REPAYMENT -> "error.split.payback";
         };
     }
 

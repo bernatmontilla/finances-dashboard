@@ -13,6 +13,7 @@ import finances.accounts.CleaningService;
 import finances.accounts.TransferService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
+import finances.accounts.Removal;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionFilter;
@@ -3026,5 +3027,139 @@ class CategoryServiceTest {
         assertThat(categories.outOfScopeRules(everyday.id(), Scope.PRIVATE)).isEmpty();
         assertThat(jdbc.sql("select group_concat(id || position || coalesce(account_id, '') || coalesce(scope, '') || category_id) from category_rule")
                 .query(String.class).single()).isEqualTo(before);
+    }
+
+    // ----- advances: a part of a split advanced for a person (issue #156)
+
+    private static SplitParts.Row advanced(String person, String amount) {
+        return new SplitParts.Row("", person, amount, "");
+    }
+
+    /** A dinner of -90.00 for three: 30.00 under Eating out and 30.00 advanced for each of two people. */
+    private long dinner() {
+        deliver(everyday, booked(-9000, "Corner Grocery", "Dinner", "D1"));
+        long id = txId("D1");
+        categories.setSplit(id, List.of(part(eatingOut, "30.00"), advanced("Robin Example", "30.00"), advanced("Alex Sample", "")));
+        return id;
+    }
+
+    private long advanceRows() {
+        return jdbc.sql("select count(*) from split_advance").query(Long.class).single();
+    }
+
+    private void settle(long advanceId, long incomingTransaction, long cents) {
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, ?, '2026-11-01T10:00:00Z')")
+                .params(advanceId, incomingTransaction, cents).update();
+    }
+
+    @Test
+    void aSplitWithOneCategoryPartAndTwoAdvancesStoresOnePartAndTwoAdvancesAndReturnsBothLists() {
+        long id = dinner();
+
+        Split split = categories.split(id).orElseThrow();
+
+        assertThat(split.parts()).extracting(Split.Part::categoryName).containsExactly("Eating out");
+        assertThat(split.advances()).extracting(Split.AdvancePart::person).containsExactly("Robin Example", "Alex Sample");
+        assertThat(split.advances()).extracting(Split.AdvancePart::amountCents).containsExactly(-3000L, -3000L);
+        assertThat(split.advances()).extracting(Split.AdvancePart::position).containsExactly(1, 2);
+        assertThat(jdbc.sql("select count(*) from transaction_split_part").query(Long.class).single()).isEqualTo(1);
+        assertThat(advanceRows()).isEqualTo(2);
+        assertThat(categories.splits(List.of(id)).get(id).advances()).hasSize(2);
+        assertThat(categories.storedAdvances()).extracting(StoredAdvance::person).containsExactly("Robin Example", "Alex Sample");
+        assertThat(categories.storedSettlements()).isEmpty();
+    }
+
+    @Test
+    void editingAnUnsettledAdvanceKeepsItsIdWhileItsPositionStaysAndDroppingOneRemovesIt() {
+        long id = dinner();
+        long robin = categories.split(id).orElseThrow().advances().getFirst().id();
+
+        categories.setSplit(id, List.of(part(eatingOut, "50.00"), advanced("Robin Example", "40.00")));
+
+        Split edited = categories.split(id).orElseThrow();
+        assertThat(edited.advances()).hasSize(1);
+        assertThat(edited.advances().getFirst().id()).isEqualTo(robin);
+        assertThat(edited.advances().getFirst().amountCents()).isEqualTo(-4000);
+        assertThat(advanceRows()).isEqualTo(1);
+    }
+
+    @Test
+    void anAdvancedPartIsRefusedOnAnIncomingRowAPendingRowABusinessAccountAndTheBookkeepingAccountAndNothingIsStored() {
+        deliver(everyday, booked(9000, "Example Client BV", "Incoming", "I1"));
+        deliver(everyday, new DeliveredTransaction(DAY, null, -9000, "EUR", "Corner Grocery", "NL10SHOP0000000101", "Pending", TransactionStatus.PENDING,
+                "P1", "raw"));
+        deliver(company, booked(-9000, "Corner Grocery", "Business dinner", "B1"));
+        Account bookkeeping = accounts.ensureBookkeepingAccount();
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(new DeliveredTransaction(DAY, null, -9000, "EUR", "Corner Grocery", null, "Expense",
+                TransactionStatus.BOOKED, "K1", "raw")), DAY.withDayOfMonth(1), Removal.GUARDED);
+        long before = splitRows();
+
+        for (String reference : List.of("I1", "P1", "B1")) {
+            long id = txId(reference);
+            assertThatThrownBy(() -> categories.setSplit(id, List.of(advanced("Robin Example", "30.00"), advanced("Alex Sample", ""))))
+                    .as(reference).isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ADVANCE_NOT_ALLOWED));
+        }
+        long expense = jdbc.sql("select id from transactions where account_id = ?").param(bookkeeping.id()).query(Long.class).single();
+        assertThatThrownBy(() -> categories.setSplit(expense, List.of(advanced("Robin Example", "30.00"), advanced("Alex Sample", ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ADVANCE_NOT_ALLOWED));
+
+        assertThat(splitRows()).isEqualTo(before);
+        assertThat(advanceRows()).isZero();
+    }
+
+    @Test
+    void aTransferCannotCarryAnAdvance() {
+        deliver(everyday, booked(-9000, "Corner Grocery", "Dinner", "T1"));
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'T1'").update();
+
+        assertThatThrownBy(() -> categories.setSplit(txId("T1"), List.of(advanced("Robin Example", "30.00"), part(eatingOut, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.TRANSFER));
+        assertThat(advanceRows()).isZero();
+    }
+
+    @Test
+    void aSplitWithASettledAdvanceIsLockedUntilTheRepaymentIsUnlinked() {
+        long id = dinner();
+        deliver(everyday, booked(3000, "Robin Example", "Back", "R1"));
+        settle(categories.split(id).orElseThrow().advances().getFirst().id(), txId("R1"), 3000);
+        long before = splitRows() + advanceRows();
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(eatingOut, "60.00"), advanced("Alex Sample", ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ADVANCE_SETTLED));
+        assertThatThrownBy(() -> categories.removeSplit(id))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ADVANCE_SETTLED));
+
+        assertThat(splitRows() + advanceRows()).isEqualTo(before);
+        assertThat(categories.split(id).orElseThrow().advances()).extracting(Split.AdvancePart::person).containsExactly("Robin Example", "Alex Sample");
+        jdbc.sql("delete from advance_settlement").update();
+        categories.removeSplit(id);
+        assertThat(advanceRows()).isZero();
+        assertThat(categories.split(id)).isEmpty();
+    }
+
+    @Test
+    void aRowThatIsLinkedAsARepaymentCannotBeSplit() {
+        long id = dinner();
+        deliver(everyday, booked(3000, "Robin Example", "Back", "R1"));
+        settle(categories.split(id).orElseThrow().advances().getFirst().id(), txId("R1"), 3000);
+
+        assertThatThrownBy(() -> categories.setSplit(txId("R1"), List.of(part(groceries, "10.00"), part(energy, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.REPAYMENT));
+        assertThat(categories.split(txId("R1"))).isEmpty();
+    }
+
+    @Test
+    void savingASplitLogsACountAndNoNameOrAmount() {
+        deliver(everyday, booked(-9000, "Corner Grocery", "Dinner", "L1"));
+        try (LogCapture log = LogCapture.open()) {
+            categories.setSplit(txId("L1"), List.of(part(eatingOut, "30.00"), advanced("Robin Example", "30.00"), advanced("Alex Sample", "")));
+            try {
+                categories.setSplit(txId("L1"), List.of(part(eatingOut, "30.00"), advanced("Robin Example", "31.00")));
+            } catch (CategoryException expected) {
+                assertThat(expected.getMessage()).doesNotContain("Robin");
+            }
+            assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).contains("Saved a split of 3 parts")
+                    .noneMatch(m -> m.contains("Robin") || m.contains("Alex") || m.contains("30.00") || m.contains("3000"));
+        }
     }
 }

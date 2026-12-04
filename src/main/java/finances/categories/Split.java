@@ -9,8 +9,10 @@ import java.util.List;
  *
  * @param madeForCents the amount of the transaction when the split was saved
  * @param currentCents the amount of the transaction now
+ * @param parts the parts that have a category
+ * @param advances the parts that are advanced for a person (issue #156): they are in no category and count in no spending
  */
-public record Split(long transactionId, long madeForCents, long currentCents, List<Part> parts) {
+public record Split(long transactionId, long madeForCents, long currentCents, List<Part> parts, List<AdvancePart> advances) {
 
     /**
      * One part: its amount has the sign of the transaction and is never 0.
@@ -25,8 +27,21 @@ public record Split(long transactionId, long madeForCents, long currentCents, Li
         }
     }
 
+    /**
+     * One part advanced for a person (issue #156): its amount has the sign of the transaction and is never 0; its position is its own, from 1.
+     *
+     * @param note null when there is none
+     */
+    public record AdvancePart(long id, int position, long amountCents, String person, String note) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+    }
+
     public Split {
         parts = List.copyOf(parts);
+        advances = List.copyOf(advances);
     }
 
     /** The transaction's amount is no longer the one the split was made for. */

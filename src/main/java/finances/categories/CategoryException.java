@@ -40,6 +40,16 @@ public class CategoryException extends RuntimeException {
         SPLIT_SUM_OVER,
         SPLIT_TRANSACTION_ZERO,
         SPLIT_NOTE_TOO_LONG,
+        /** A row of a split has both a category and a person it is advanced for (issue #156). */
+        SPLIT_PART_BOTH,
+        /** The name a part is advanced for is longer than {@link SplitParts#MAX_PERSON_LENGTH} (issue #156). */
+        ADVANCE_PERSON_TOO_LONG,
+        /** An advanced part on a row that is not an outgoing, booked, non-transfer row of a private account that is not the bookkeeping one (issue #156). */
+        ADVANCE_NOT_ALLOWED,
+        /** An advance of the transaction has a repayment linked: unlink it before the split changes (issue #156). */
+        ADVANCE_SETTLED,
+        /** A split on a transaction that is linked as the repayment of an advance (issue #156). */
+        REPAYMENT,
         /** A transfer between the owner's own accounts has no category (issue #96). */
         TRANSFER,
         /** Archiving a category a budget limit applies to this month (issue #119): the owner removes the budget first. */

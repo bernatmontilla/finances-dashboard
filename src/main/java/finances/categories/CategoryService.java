@@ -638,18 +638,21 @@ public class CategoryService {
      * anything is wrong. Nothing here logs an amount, a note or a category name.
      */
     public synchronized void setSplit(long transactionId, List<SplitParts.Row> rows) {
-        record Target(String scope, long amountCents) {
+        record Target(String scope, String source, String status, long amountCents) {
         }
-        Target target = jdbc.sql("select a.scope, t.amount_cents from transactions t join account a on a.id = t.account_id where t.id = ?")
+        Target target = jdbc.sql("select a.scope, a.source, t.status, t.amount_cents from transactions t join account a on a.id = t.account_id where t.id = ?")
                 .param(transactionId)
-                .query((rs, row) -> new Target(rs.getString("scope"), rs.getLong("amount_cents")))
+                .query((rs, row) -> new Target(rs.getString("scope"), rs.getString("source"), rs.getString("status"), rs.getLong("amount_cents")))
                 .optional()
                 .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
         // A transfer between own accounts has no category and so no split (issue #96).
         if (jdbc.sql("select is_transfer from transactions where id = ?").param(transactionId).query(Integer.class).single() == 1) {
             throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
         }
-        List<SplitParts.Part> parts = SplitParts.build(target.amountCents(), rows);
+        checkNotSettled(transactionId);
+        List<SplitParts.Part> all = SplitParts.build(target.amountCents(), rows);
+        List<SplitParts.Part> parts = all.stream().filter(p -> !p.isAdvance()).toList();
+        List<SplitParts.Part> advances = all.stream().filter(SplitParts.Part::isAdvance).toList();
         Scope scope = Scope.parse(target.scope());
         List<Long> held = jdbc.sql("select category_id from transaction_split_part where transaction_id = ?").param(transactionId).query(Long.class).list();
         Map<Long, Category> byId = new HashMap<>();
@@ -665,6 +668,12 @@ public class CategoryService {
             if (!category.appliesTo(scope) && !held.contains(category.id())) {
                 throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
             }
+        }
+        // An advance only on money that went out, booked, of a private account that is not the bookkeeping one (issue #156): a pending row may be
+        // replaced at booking, business spending is not the owner's own, and a bookkeeping expense is also income from the business (issue #296).
+        if (!advances.isEmpty() && (target.amountCents() >= 0 || !"booked".equals(target.status()) || scope != Scope.PRIVATE
+                || "bookkeeping".equals(target.source()))) {
+            throw new CategoryException(CategoryException.Reason.ADVANCE_NOT_ALLOWED, "person");
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> {
@@ -686,8 +695,36 @@ public class CategoryService {
                 }
             }
             jdbc.sql("delete from transaction_split_part where transaction_id = ? and position > ?").params(transactionId, parts.size()).update();
+            // The advanced parts keep their own positions and ids the same way (issue #156).
+            for (int i = 0; i < advances.size(); i++) {
+                SplitParts.Part part = advances.get(i);
+                int changed = jdbc.sql("update split_advance set amount_cents = ?, person = ?, note = ? where transaction_id = ? and position = ?")
+                        .params(part.amountCents(), part.person(), part.note(), transactionId, i + 1)
+                        .update();
+                if (changed == 0) {
+                    jdbc.sql("insert into split_advance (transaction_id, position, amount_cents, person, note) values (?, ?, ?, ?, ?)")
+                            .params(transactionId, i + 1, part.amountCents(), part.person(), part.note())
+                            .update();
+                }
+            }
+            jdbc.sql("delete from split_advance where transaction_id = ? and position > ?").params(transactionId, advances.size()).update();
         });
-        LOG.info("Saved a split of {} parts", parts.size());
+        LOG.info("Saved a split of {} parts", all.size());
+    }
+
+    /**
+     * A transaction that pays an advance back has no split (it counts wholly as that repayment), and while an advance of the transaction has
+     * a repayment linked its split cannot change, so a repayment never points at an advance that changed under it (issue #156).
+     */
+    private void checkNotSettled(long transactionId) {
+        if (jdbc.sql("select count(*) from advance_settlement where transaction_id = ?").param(transactionId).query(Long.class).single() > 0) {
+            throw new CategoryException(CategoryException.Reason.REPAYMENT, "transaction");
+        }
+        if (jdbc.sql("""
+                select count(*) from advance_settlement s join split_advance a on a.id = s.advance_id where a.transaction_id = ?
+                """).param(transactionId).query(Long.class).single() > 0) {
+            throw new CategoryException(CategoryException.Reason.ADVANCE_SETTLED, "transaction");
+        }
     }
 
     /** Takes the split away: the transaction has the category it had before (the owner's choice, else what the rules gave it for its current fields, issue #271). */
@@ -696,8 +733,10 @@ public class CategoryService {
         if (exists == 0) {
             throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
         }
+        checkNotSettled(transactionId);
         inTransaction.executeWithoutResult(status -> {
             jdbc.sql("delete from transaction_split_part where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from split_advance where transaction_id = ?").param(transactionId).update();
             jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
         });
         LOG.info("Removed a split");
@@ -735,6 +774,22 @@ public class CategoryService {
                 .list();
     }
 
+    /** Every advanced part, by transaction then position, the owner's order (the CSV export, issue #156). */
+    public List<StoredAdvance> storedAdvances() {
+        return jdbc.sql("select id, transaction_id, position, person, amount_cents, note from split_advance order by transaction_id, position")
+                .query((rs, row) -> new StoredAdvance(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"), rs.getString("person"),
+                        Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                .list();
+    }
+
+    /** Every repayment linked to an advance, by advance then transaction (the CSV export, issue #156). */
+    public List<StoredAdvanceSettlement> storedSettlements() {
+        return jdbc.sql("select advance_id, transaction_id, amount_cents, set_at from advance_settlement order by advance_id, transaction_id")
+                .query((rs, row) -> new StoredAdvanceSettlement(rs.getLong("advance_id"), rs.getLong("transaction_id"),
+                        Money.eur(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
     /** The split of a transaction, with the parts in order; empty when it has none. */
     public Optional<Split> split(long transactionId) {
         record Header(long madeFor, long current) {
@@ -758,12 +813,19 @@ public class CategoryService {
                 .query((rs, row) -> new Split.Part(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getLong("category_id"),
                         rs.getString("name"), rs.getInt("archived") == 1, rs.getString("note")))
                 .list();
-        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts));
+        List<Split.AdvancePart> advances = jdbc.sql("""
+                        select id, position, amount_cents, person, note from split_advance where transaction_id = ? order by position
+                        """)
+                .param(transactionId)
+                .query((rs, row) -> new Split.AdvancePart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("person"),
+                        rs.getString("note")))
+                .list();
+        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts, advances));
     }
 
     /**
-     * The splits of these transactions that have one, parts in order (two queries for a whole batch; pass a batch's ids, not thousands). A
-     * transaction without a split is not in the result.
+     * The splits of these transactions that have one, parts in order (three queries for a whole batch: the headers, the parts and the
+     * advanced parts; pass a batch's ids, not thousands). A transaction without a split is not in the result.
      */
     public Map<Long, Split> splits(Collection<Long> transactionIds) {
         Map<Long, Split> found = new HashMap<>();
@@ -794,7 +856,18 @@ public class CategoryService {
                         .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
                         .add(new Split.Part(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getLong("category_id"),
                                 rs.getString("name"), rs.getInt("archived") == 1, rs.getString("note"))));
-        headers.forEach((id, h) -> found.put(id, new Split(id, h.madeFor(), h.current(), parts.getOrDefault(id, List.of()))));
+        Map<Long, List<Split.AdvancePart>> advances = new HashMap<>();
+        jdbc.sql("""
+                        select transaction_id, id, position, amount_cents, person, note from split_advance
+                        where transaction_id in (:ids) order by transaction_id, position
+                        """)
+                .param("ids", headers.keySet())
+                .query((RowCallbackHandler) rs -> advances
+                        .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
+                        .add(new Split.AdvancePart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("person"),
+                                rs.getString("note"))));
+        headers.forEach((id, h) -> found.put(id, new Split(id, h.madeFor(), h.current(), parts.getOrDefault(id, List.of()),
+                advances.getOrDefault(id, List.of()))));
         return found;
     }
 

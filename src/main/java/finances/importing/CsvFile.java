@@ -13,6 +13,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
@@ -141,7 +142,7 @@ public final class CsvFile {
         private LocalDate previousDate;
         private boolean wentBack; // a row is dated before the row above it
         private boolean wentForward; // a row is dated after the row above it
-        private final TreeMap<LocalDate, List<Long>> balancesByDay = new TreeMap<>(); // per booking date, in file order
+        private final TreeMap<LocalDate, List<Long>> balancesByDay = new TreeMap<>(); // per booking date, one entry per row in file order (null: no balance cell)
 
         private final Predicate<DeliveredTransaction> conflicts;
         private final int maxRows; // 0: the whole file
@@ -224,9 +225,8 @@ public final class CsvFile {
                 wentForward |= date.isAfter(previousDate);
             }
             previousDate = date;
-            if (balance != null) {
-                balancesByDay.computeIfAbsent(date, d -> new ArrayList<>()).add(balance);
-            }
+            // Empty rows are kept too: the row that ends a day may be one of them (result() decides).
+            balancesByDay.computeIfAbsent(date, d -> new ArrayList<>()).add(balance);
         }
 
         private String required(List<String> cells, int column) {
@@ -274,27 +274,45 @@ public final class CsvFile {
         }
 
         /**
-         * One end-of-day balance per booking date that has a balance. A day whose rows agree takes that value; when they
-         * differ, the order of the file tells which row is the last of the day, but only when the dates of the whole file
-         * are in one order. A day that cannot be told is left out; when that is the newest day, the file's newest balance
-         * is undeterminable. When a row was refused, no day is used: the refused row may be the last of any day.
+         * One end-of-day balance per booking date that has a balance. A day whose rows all have the same balance takes
+         * it. Otherwise the order of the file tells which row is the last of the day, but only when the dates of the whole
+         * file are in one order; the balance of that row is the day's, and when that row has none the day is left out (the
+         * balance of another row of the day is not the end of the day). A day that cannot be told is left out; when that is
+         * the newest day, the file's newest balance is undeterminable. When a row was refused, no day is used: the
+         * refused row may be the last of any day.
          */
         ParsedFile result() {
             List<ParsedFile.Balance> days = new ArrayList<>();
             boolean undeterminable = false;
-            if (!balancesByDay.isEmpty() && !refused.isEmpty()) {
+            LocalDate newestDay = null;
+            for (var day : balancesByDay.entrySet()) {
+                if (day.getValue().stream().anyMatch(Objects::nonNull)) {
+                    newestDay = day.getKey();
+                }
+            }
+            if (newestDay != null && !refused.isEmpty()) {
                 undeterminable = true;
-            } else if (!balancesByDay.isEmpty()) {
+            } else if (newestDay != null) {
                 boolean newestFirst = firstDate.isAfter(lastDate) && !wentForward;
                 boolean oldestFirst = firstDate.isBefore(lastDate) && !wentBack;
                 for (var day : balancesByDay.entrySet()) {
                     List<Long> values = day.getValue();
-                    boolean agree = new HashSet<>(values).size() == 1;
-                    if (agree || newestFirst) {
-                        days.add(new ParsedFile.Balance(values.get(0), day.getKey()));
+                    if (values.stream().allMatch(Objects::isNull)) {
+                        continue;
+                    }
+                    Long end;
+                    if (!values.contains(null) && new HashSet<>(values).size() == 1) {
+                        end = values.get(0);
+                    } else if (newestFirst) {
+                        end = values.get(0);
                     } else if (oldestFirst) {
-                        days.add(new ParsedFile.Balance(values.get(values.size() - 1), day.getKey()));
-                    } else if (day.getKey().equals(balancesByDay.lastKey())) {
+                        end = values.get(values.size() - 1);
+                    } else {
+                        end = null;
+                    }
+                    if (end != null) {
+                        days.add(new ParsedFile.Balance(end, day.getKey()));
+                    } else if (day.getKey().equals(newestDay)) {
                         undeterminable = true;
                     }
                 }

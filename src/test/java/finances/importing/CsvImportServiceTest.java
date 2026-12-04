@@ -633,11 +633,37 @@ class CsvImportServiceTest {
     }
 
     @Test
-    void aRowWithoutABalanceTakesTheBalanceOfTheOtherRowsOfItsDay() {
+    void aDayWhoseLastRowHasNoBalanceIsLeftOutInAnOldestFirstFile() {
+        // the row that ends 01-06 is the second one and has no balance: 99,00 is not the end of that day
         importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;99,00\n01-06-2026;-1,00;\n02-06-2026;-1,00;\n03-06-2026;-1,00;96,00\n"),
                 balanceMapping());
 
+        assertThat(days(csv.id())).containsExactly("2026-06-03=9600");
+    }
+
+    @Test
+    void aDayWhoseLastRowHasNoBalanceIsLeftOutInANewestFirstFile() {
+        // newest first: the row that ends 02-06 is the first of the two, the one without a balance
+        importing.importFile(csv.id(), text(M + "03-06-2026;-1,00;96,00\n02-06-2026;-1,00;\n02-06-2026;-1,00;97,00\n01-06-2026;-1,00;99,00\n"),
+                balanceMapping());
+
         assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-03=9600");
+    }
+
+    @Test
+    void aDayWhoseLastRowHasABalanceTakesItWhenAnEarlierRowHasNone() {
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;\n01-06-2026;-1,00;99,00\n03-06-2026;-1,00;96,00\n"), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-03=9600");
+    }
+
+    @Test
+    void whenTheNewestDayEndsWithoutABalanceTheResultIsNotDeterminableAndOlderDaysStay() {
+        ImportReport report = importing.importFile(csv.id(),
+                text(M + "01-06-2026;-1,00;99,00\n03-06-2026;-1,00;96,00\n03-06-2026;-1,00;\n"), balanceMapping());
+
+        assertThat(report.balance()).isEqualTo(BalanceResult.NOT_DETERMINABLE);
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900");
     }
 
     @Test

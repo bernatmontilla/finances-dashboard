@@ -13,10 +13,12 @@ a typed balance, never twice on re-import.
   skipping every taken day is the safe reading of "never over a typed balance" (hard rule 10). The same
   file again adds nothing; an overlapping file adds its new days; an older file fills in behind a newer
   typed balance without changing the latest one (it sorts by date).
-- A day's value: the rows that have a balance; if they agree, that value; if not, the first row of the
-  day in a newest-first file, the last row in an oldest-first file, and only when the dates of the whole
-  file never go against that order. Otherwise the day is left out. When the left-out day is the newest,
-  the result is `NOT_DETERMINABLE`, and the other days that could be told are still stored.
+- A day's value: if every row of the day has a balance and they agree, that value; if not, the balance of the
+  row that ends the day: the first row of the day in a newest-first file, the last row in an oldest-first file,
+  and only when the dates of the whole file never go against that order. When the row that ends the day has no
+  balance, or the order cannot be told, the day is left out: another row's balance is not the end of the day.
+  When the left-out day is the newest, the result is `NOT_DETERMINABLE`, and the other days that could be told
+  are still stored. A day on which no row has a balance is not a day of the history.
 - A file with a refused row stores no day (the refused row may be the last of any day).
 - On a debt, one negative balance refuses the whole list (`REFUSED`): the sign convention of the file does
   not fit the amount owed, and storing some days only would be a guess.

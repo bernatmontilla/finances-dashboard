@@ -44,6 +44,11 @@ final class ForecastViews {
             List<PeriodView> periods, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold,
             int averageMonths) {
 
+        /** Whether the average of categories without a budget rests on at least one full month. */
+        public boolean hasAverage() {
+            return averageMonths > 0;
+        }
+
         /** The line of the expected balance with its lowest day marked; false when nothing could be drawn. */
         public boolean hasChart() {
             return chart != null;

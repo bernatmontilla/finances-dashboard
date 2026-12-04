@@ -65,8 +65,8 @@
           <li th:text="#{forecast.assumed.income}"></li>
           <li th:text="#{forecast.assumed.fixedCosts}"></li>
           <li th:text="#{forecast.assumed.budgets}"></li>
-          <li th:if="${page.averageMonths > 0}" th:text="#{forecast.assumed.average(${page.averageMonths})}"></li>
-          <li th:unless="${page.averageMonths > 0}" th:text="#{forecast.assumed.average.none}"></li>
+          <li th:if="${page.hasAverage()}" th:text="#{forecast.assumed.average(${page.averageMonths})}"></li>
+          <li th:unless="${page.hasAverage()}" th:text="#{forecast.assumed.average.none}"></li>
           <li th:text="#{forecast.assumed.day}"></li>
         </ul>
         <p class="muted" th:unless="${page.hasThreshold()}" th:text="#{forecast.basis.zero}"></p>

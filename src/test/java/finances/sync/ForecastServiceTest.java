@@ -777,10 +777,11 @@ class ForecastServiceTest {
         assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 3))).as("this month's matched 80.00 is not spent either")
                 .isEqualTo(-(2_000 - 2_000));
 
-        h.fixedCosts.untick(h.fixedCosts.all().getFirst().id());
+        h.jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-12', '2026-12-20T08:00:00Z')")
+                .param(h.fixedCosts.all().getFirst().id()).update();
 
-        assertThat(averageCents(estimate(), "Groceries", YearMonth.of(2027, 4))).as("the unticked month is ordinary spending again")
-                .isLessThan(-2_000);
+        assertThat(averageCents(estimate(), "Groceries", YearMonth.of(2027, 4))).as("December's unticked 80.00 is spending again: (100 + 20 + 20) / 3")
+                .isEqualTo(-4_667);
     }
 
     @Test

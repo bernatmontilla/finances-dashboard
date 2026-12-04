@@ -295,19 +295,25 @@ public class ForecastService {
         for (Map.Entry<Long, String> entry : labels.entrySet()) {
             long sum = 0;
             for (int back = 1; back <= months; back++) {
-                sum = Math.addExact(sum, spent.spent(thisMonth.minusMonths(back)).getOrDefault(entry.getKey(), 0L));
+                sum = Math.addExact(sum, spentIn(spent, thisMonth.minusMonths(back), entry.getKey()));
             }
             long average = MonthlyReview.average(sum, months);
             if (average <= 0) {
                 continue;
             }
-            long left = Math.max(0, Math.subtractExact(average, spent.spent(thisMonth).getOrDefault(entry.getKey(), 0L)));
+            long left = Math.max(0, Math.subtractExact(average, spentIn(spent, thisMonth, entry.getKey())));
             spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(left), today, thisMonth.atEndOfMonth());
             for (int i = 1; i <= MONTHS_AHEAD; i++) {
                 YearMonth month = thisMonth.plusMonths(i);
                 spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(average), month.atDay(1), month.atEndOfMonth());
             }
         }
+    }
+
+    /** What was spent in a month in a category ({@code null}: none); an empty month is an immutable map that refuses a null key. */
+    private static long spentIn(SpendingService.Spending spent, YearMonth month, Long category) {
+        Map<Long, Long> inMonth = spent.spent(month);
+        return inMonth.isEmpty() ? 0L : inMonth.getOrDefault(category, 0L);
     }
 
     /** The sum of the counted charges of one category whose event falls in {@code month} (a late charge falls on today). */

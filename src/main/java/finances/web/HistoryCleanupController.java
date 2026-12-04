@@ -11,12 +11,15 @@ import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
 import finances.categories.RuleOffer;
 import java.time.LocalDate;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
@@ -78,6 +81,95 @@ class HistoryCleanupController {
             return show(model, order, number, CategoryViews.errorKey(e), null, null, null, null);
         }
         return "redirect:" + href(order, number) + "&set=" + done.count() + (done.count() > 0 ? "&offer=" + done.newestId() + "#offer" : "#set");
+    }
+
+    /**
+     * Give every old row of several ticked groups one category by hand (issue #418): no rule is made and none is offered. A group is posted as
+     * {@code group=<scope>:<key>}, split at the first colon; a value that cannot be read is a bad request.
+     */
+    @PostMapping(PATH + "/several")
+    String setSeveral(@RequestParam(name = "group", required = false) List<String> groups, @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page, Model model) {
+        CategoryService.OlderSort order = CategoryService.OlderSort.parse(sort);
+        int number = TransactionViews.pageNumber(page);
+        List<CategoryService.OlderRef> refs = new java.util.ArrayList<>();
+        Set<String> ticked = new LinkedHashSet<>();
+        if (groups != null) {
+            for (String value : groups) {
+                int colon = value.indexOf(':');
+                if (colon < 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                }
+                refs.add(new CategoryService.OlderRef(scope(value.substring(0, colon)), value.substring(colon + 1)));
+                ticked.add(value);
+            }
+        }
+        Long chosen = number(category);
+        model.addAttribute("tickedGroups", ticked);
+        if (chosen == null) {
+            return show(model, order, number, "error.rule.unknown_category", null, null, null, null);
+        }
+        model.addAttribute("severalSelected", chosen);
+        int set;
+        try {
+            set = categories.setHandForOlderGroups(refs, chosen);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return show(model, order, number, CategoryViews.errorKey(e), null, null, null, null);
+        }
+        return "redirect:" + href(order, number) + "&set=" + set + "#set";
+    }
+
+    /** The old rows of one group, all ticked: the owner unticks the exceptions and sets one category on the rest (issue #418). */
+    @GetMapping(PATH + "/group/{id}")
+    String group(@PathVariable long id, @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page, Model model) {
+        return showGroup(model, id, CategoryService.OlderSort.parse(sort), TransactionViews.pageNumber(page), null, null, null);
+    }
+
+    @PostMapping(PATH + "/group/{id}/category")
+    String setGroupRows(@PathVariable long id, @RequestParam(name = "ids", required = false) List<String> ids, @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page, Model model) {
+        CategoryService.OlderSort order = CategoryService.OlderSort.parse(sort);
+        int number = TransactionViews.pageNumber(page);
+        Set<Long> ticked = new LinkedHashSet<>();
+        if (ids != null) {
+            for (String text : ids) {
+                Long value = number(text);
+                if (value != null) {
+                    ticked.add(value);
+                }
+            }
+        }
+        Long chosen = number(category);
+        if (chosen == null) {
+            return showGroup(model, id, order, number, "error.rule.unknown_category", ticked, null);
+        }
+        int set;
+        try {
+            set = categories.setHandForOlderRows(id, ticked, chosen);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return showGroup(model, id, order, number, CategoryViews.errorKey(e), ticked, chosen);
+        }
+        return "redirect:" + href(order, number) + "&set=" + set + "#set";
+    }
+
+    private String showGroup(Model model, long id, CategoryService.OlderSort order, int number, String error, Set<Long> ticked, Long selected) {
+        CategoryService.OlderRows group = categories.olderGroupRows(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        List<Transaction> rows = group.ids().stream().map(this::transaction).toList();
+        model.addAttribute("view", CategoryViews.group(new CategoryService.CounterpartyGroup(group.scope(), group.name(), group.ids(), group.more()), id,
+                rows, ticked, categories.categories(), selected, number));
+        model.addAttribute("sort", order.code());
+        model.addAttribute("rowsAction", PATH + "/group/" + id + "/category");
+        model.addAttribute("backHref", href(order, number));
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        return "history-cleanup-group";
     }
 
     /** Leave every old row of one group out of the list. */
@@ -148,6 +240,11 @@ class HistoryCleanupController {
         model.addAttribute("newerHref", href(sort, number - 1));
         model.addAttribute("pageOlderHref", href(sort, number + 1));
         model.addAttribute("ruleAction", PATH + "/rule?sort=" + sort.code());
+        model.addAttribute("severalAction", PATH + "/several");
+        model.addAttribute("severalOptions", CategoryViews.ruleOptions(every, model.getAttribute("severalSelected") == null ? null : String.valueOf(model.getAttribute("severalSelected"))));
+        if (!model.containsAttribute("tickedGroups")) {
+            model.addAttribute("tickedGroups", Set.of());
+        }
         model.addAttribute("offer", offer);
         model.addAttribute("caught", caught);
         model.addAttribute("handSet", set);

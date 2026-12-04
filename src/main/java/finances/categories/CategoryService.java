@@ -19,6 +19,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -1332,14 +1333,140 @@ public class CategoryService {
             if (newest == null) {
                 return new OlderSet(0, 0);
             }
-            int count = jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ?" + where)
-                    .params(categoryId, now, scope.code(), key)
-                    .update();
+            int count = insertOlderGroup(scope, key, categoryId, now);
             return new OlderSet(count, count == 0 ? 0 : newest);
         });
         OlderSet result = done == null ? new OlderSet(0, 0) : done;
         LOG.info("Set a category by hand on {} old transactions of one counterparty", result.count());
         return result;
+    }
+
+    /** The one statement every group write uses: the old-row where of the group, never a list of ids from the page (docs/gotchas.md, #311). */
+    private int insertOlderGroup(Scope scope, String key, long categoryId, String now) {
+        return jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t join account a on a.id = t.account_id "
+                        + "where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS)
+                .params(categoryId, now, scope.code(), key)
+                .update();
+    }
+
+    /** One group of the clean-up as the page posts it: its scope and its key. */
+    public record OlderRef(Scope scope, String key) {
+    }
+
+    /**
+     * Gives every old uncategorised row of several groups the same category by hand, without a rule (issue #418). All is checked before anything is
+     * written and one refusal stores nothing: the category ({@code UNKNOWN_CATEGORY}, {@code ARCHIVED}), no group ({@code NOTHING_CHOSEN}), more than
+     * {@link TransactionService#PAGE_SIZE} groups ({@code TOO_MANY_CHOSEN}), a blank key ({@code NOT_FOUND}), a category that does not fit the scope
+     * of one chosen group ({@code SCOPE_CONFLICT}). Each group is then written as {@link #setHandForOlderGroup} writes one; a group that was dealt with
+     * in the meantime adds nothing. Returns how many rows were set; logs the count only.
+     */
+    public synchronized int setHandForOlderGroups(List<OlderRef> groups, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        List<OlderRef> chosen = groups == null ? List.of() : groups.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "groups");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "groups");
+        }
+        for (OlderRef group : chosen) {
+            if (group.key() == null || group.key().isBlank()) {
+                throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+            }
+            if (!category.appliesTo(group.scope())) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        Integer total = inTransaction.execute(status -> {
+            int count = 0;
+            for (OlderRef group : chosen) {
+                count += insertOlderGroup(group.scope(), group.key(), categoryId, now);
+            }
+            return count;
+        });
+        int done = total == null ? 0 : total;
+        LOG.info("Set a category by hand on {} old transactions of {} counterparties", done, chosen.size());
+        return done;
+    }
+
+    /**
+     * The old rows of one group, found by any row of it: its scope, its key, the counterparty as that row shows it, and the ids of the rows still
+     * in the clean-up, newest first, at most {@link TransactionService#PAGE_SIZE}.
+     *
+     * @param more there are rows beyond those listed
+     */
+    public record OlderRows(Scope scope, String key, String name, List<Long> ids, boolean more) {
+    }
+
+    /** Empty when the row is unknown or has no counterparty (it is in no group). Reads only. */
+    public Optional<OlderRows> olderGroupRows(long sourceId) {
+        record Found(String scope, String key, String name) {
+        }
+        Optional<Found> found = jdbc.sql("select a.scope, " + OLDER_KEY + " as k, " + SHOWN_COUNTERPARTY + " as n from transactions t join account a on a.id = t.account_id where t.id = ?")
+                .param(sourceId)
+                .query((rs, i) -> new Found(rs.getString("scope"), rs.getString("k"), rs.getString("n")))
+                .optional()
+                .filter(f -> !f.key().isEmpty());
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Scope scope = Scope.parse(found.get().scope());
+        List<Long> ids = jdbc.sql("select t.id from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS
+                        + " order by t.booking_date desc, t.id desc limit ?")
+                .params(scope.code(), found.get().key(), TransactionService.PAGE_SIZE + 1)
+                .query(Long.class)
+                .list();
+        boolean more = ids.size() > TransactionService.PAGE_SIZE;
+        return Optional.of(new OlderRows(scope, found.get().key(), found.get().name().strip(), more ? ids.subList(0, TransactionService.PAGE_SIZE) : ids, more));
+    }
+
+    /**
+     * Gives the ticked old rows of one group a category by hand, without a rule (issue #418). The group is the one of {@code sourceId}; the category
+     * is checked as {@link #setHandForOlderGroup} checks it against the group's scope. The posted ids can only narrow the old-row where of the
+     * group, never widen it: an id that is unknown, of another group, a transfer, booked on or after the start date or already dealt with is not
+     * written and not counted (hard rule 10). Returns how many rows were set.
+     */
+    public synchronized int setHandForOlderRows(long sourceId, Collection<Long> ids, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        OlderRows group = olderGroupRows(sourceId).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        if (!category.appliesTo(group.scope())) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+        List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
+        }
+        String now = Instant.now(clock).toString();
+        String marks = String.join(",", Collections.nCopies(chosen.size(), "?"));
+        List<Object> params = new ArrayList<>(List.of(categoryId, now));
+        params.addAll(chosen);
+        params.add(group.scope().code());
+        params.add(group.key());
+        Integer set = inTransaction.execute(status -> jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t "
+                        + "join account a on a.id = t.account_id where t.id in (" + marks + ") and a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS)
+                .params(params)
+                .update());
+        int done = set == null ? 0 : set;
+        LOG.info("Set a category by hand on {} ticked old transactions of one counterparty", done);
+        return done;
     }
 
     /**

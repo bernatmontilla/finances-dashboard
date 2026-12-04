@@ -28,6 +28,10 @@
     <ul th:unless="${groups.empty}" class="list history-groups">
       <li th:each="group : ${groups}" th:classappend="${group.incoming} ? 'incoming'">
         <span class="who">
+          <label class="group-tick">
+            <input type="checkbox" form="several" name="group" th:value="${group.checkValue()}" th:checked="${tickedGroups.contains(group.checkValue())}">
+            <span class="visually-hidden" th:text="#{history.several.tick(${group.name})}"></span>
+          </label>
           <strong th:text="${group.name}"></strong>
           <span class="chip" th:text="#{'scope.' + ${group.scopeCode}}"></span>
         </span>
@@ -67,8 +71,19 @@
           <input type="hidden" name="page" th:value="${page}">
           <button type="submit" class="secondary" th:attr="aria-label=#{history.leave.label(${group.name})}" th:text="#{history.leave}"></button>
         </form>
+        <a class="several" th:href="@{/history-cleanup/group/{id}(id=${group.newestId},sort=${sort},page=${page})}" th:attr="aria-label=#{history.rows.link.label(${group.name})}" th:text="#{history.rows.link}"></a>
       </li>
     </ul>
+    <form th:unless="${groups.empty}" id="several" method="post" th:action="${severalAction}" class="several-form pick">
+      <input type="hidden" name="sort" th:value="${sort}">
+      <input type="hidden" name="page" th:value="${page}">
+      <select name="category" required th:aria-label="#{history.several.choose}">
+        <option value="" th:text="#{transaction.category.placeholder}"></option>
+        <option th:each="o : ${severalOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
+      </select>
+      <button type="submit" th:text="#{history.several.set}"></button>
+      <span class="muted" th:text="#{history.several.hint}"></span>
+    </form>
     <p th:if="${hasPrevious or hasNext}" class="pager">
       <a th:if="${hasPrevious}" th:href="${newerHref}" th:text="#{history.previous}"></a>
       <a th:if="${hasNext}" th:href="${pageOlderHref}" th:text="#{history.next}"></a>

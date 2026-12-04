@@ -146,6 +146,8 @@ a { color: var(--accent); }
 .skip-link:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
 .skip-link:focus { z-index: 20; display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); border-radius: 0.375rem; background: var(--surface); color: var(--text); box-shadow: 0 0 0 3px var(--accent); }
 .menu-close { display: none !important; }
+/* Below 64rem the menu is the bar at the bottom: a focused skip link goes to the top of the screen instead of covering the bar. */
+@media (max-width: 63.999rem) { .skip-link:focus { position: fixed; top: var(--space-2); left: var(--space-2); } }
 
 /* Phone: the bar shows Home, Inbox, Transactions, Plan and More; the rest of the menu waits in the sheet. Labels may wrap and the count sits in the
    corner of its cell, so nothing is cut off at 360 px. */
@@ -974,3 +976,6 @@ summary { min-height: 2.75rem; padding-block: 0.625rem; }
 label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; }
 .needs-list a, .attention a, .reservations-glance h3 a, a.amount, .who a, .category a, .cat-name a, td a, th a, .actions a, .pager a, a.row-name, .row-name a,
 button.link { display: inline-flex; align-items: center; min-height: 2.75rem; }
+/* A link that is the whole line (a heading, a paragraph, a list item) gets its 44 px from padding, which grows the target without moving the text; a link
+   in the middle of a sentence is exempt and the padding only reaches into the line gaps. */
+main p > a, main h2 > a, main h3 > a, main li > a { padding-block: var(--space-3); }

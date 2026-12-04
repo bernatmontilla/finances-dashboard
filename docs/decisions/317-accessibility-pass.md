@@ -34,7 +34,9 @@ Found, and fixed here:
 - Links on their own line (needs list, rows, counterparty and category cells, sort links, `.actions` links, pagers, link buttons) were 21 to 37 px: 44 px.
 - At 64rem and up, the dense tables (transactions, review, advances) keep compact cells (about 31 px, links padded) because a mouse is the likely device
   there and WCAG 2.2 AA asks 24 px (2.5.8); the sort links in the header were 21 px and now have padding (31 px). Below 64rem every one is 44 px.
-- Focus: nothing found missing; the skip link was shown without padding and is now a boxed 44 px link.
+- Links that are a whole heading, paragraph or list item ("Back to …", the headline titles) were 20 px: `padding-block` of one step (the target grows, the text does not move).
+- Focus: nothing found missing; the skip link was shown without padding and is now a boxed 44 px link, and below 64rem it shows at the top of the screen instead of over the bottom bar.
+- The footer lines up with the reading width of a form page (`main.narrow + .footer`), and keeps its room for the bar only below 64rem.
 - Colour alone: nothing new found (stale marks, "near the limit", the current page and amounts keep a sign or a word).
 
 Left for the owner after deploy: tab through the overview, the inbox and one form on the phone and the laptop, and with a real screen reader.

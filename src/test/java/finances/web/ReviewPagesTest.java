@@ -264,7 +264,8 @@ class ReviewPagesTest {
         categories.setHand(idOf("SPL-2"), categoryByName("Groceries"));
 
         assertThat(categories.assignment(split).how()).isEqualTo(finances.categories.Assignment.How.SPLIT);
-        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_category_id is null").param(split).query(Long.class).single())
+        // The hidden rule column under the split is refreshed by Apply (issue #352 changes this assertion: it used to stay empty).
+        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_category_id = ?").params(split, categoryByName("Energy")).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
     }

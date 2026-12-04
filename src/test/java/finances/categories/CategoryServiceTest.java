@@ -1175,6 +1175,28 @@ class CategoryServiceTest {
         assertThat(categories.categories()).anyMatch(c -> c.id() == other);
     }
 
+    @Test
+    void applyingTheRulesRefreshesTheHiddenRuleColumnsUnderAHandChoiceAndASplitButCountsOnlyWhatChangesWhatShows() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "split", "A1"), booked(-300, "Corner Grocery", "hand", "A2"), booked(-400, "Corner Grocery", "plain", "A3"),
+                booked(-500, "Corner Grocery", "none", "A4"));
+        categories.categoriseNew();
+        categories.setSplit(txId("A1"), List.of(part(groceries, "60.00"), part(shopping(), "")));
+        categories.setHand(txId("A2"), eatingOut);
+        categories.setNone(txId("A4"));
+        categories.addRule(byCounterparty("corner grocery", energy));
+
+        ApplyPreview preview = categories.preview();
+
+        assertThat(preview.total()).as("only the plain row changes what shows").isEqualTo(1);
+        assertThat(categories.apply(preview.fingerprint()).changed()).isEqualTo(1);
+        assertThat(jdbc.sql("select rule_category_id from transactions where id in (?, ?, ?)").params(txId("A1"), txId("A2"), txId("A3")).query(Long.class).list())
+                .containsOnly(energy);
+        assertThat(ruleColumns("A4")).isEqualTo("1|-|-");
+        assertThat(shown("A2")).isEqualTo("Eating out|HAND");
+        assertThat(categories.assignment(txId("A1")).how()).isEqualTo(Assignment.How.SPLIT);
+        assertThat(categories.preview().total()).isZero();
+    }
+
     // ----- transfers have no category (issue #96)
 
     @Test
@@ -1760,8 +1782,11 @@ class CategoryServiceTest {
         long caught = categories.rememberRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, shopping()), txId("S2"));
 
         assertThat(caught).isZero();
-        assertThat(jdbc.sql("select rule_category_id, rule_id, rules_checked from transactions where id = ?").param(id).query().singleRow().toString())
-                .isEqualTo(before);
+        // Apply now refreshes the hidden rule columns under a split (issue #352 changes this assertion: they were left as they were); the split,
+        // its parts and what shows stay as they are, and the refreshed row was not counted in the preview.
+        assertThat(jdbc.sql("select rule_category_id from transactions where id = ?").param(id).query(Long.class).single()).isEqualTo(energy);
+        assertThat(jdbc.sql("select rules_checked from transactions where id = ?").param(id).query(Long.class).single()).isEqualTo(1);
+        assertThat(before).isNotEmpty();
         assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
         assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.SPLIT);
     }

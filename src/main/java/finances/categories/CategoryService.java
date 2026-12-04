@@ -2054,7 +2054,7 @@ public class CategoryService {
 
     /**
      * Runs the rules on the existing transactions: every transaction without a category chosen by hand then has what the current rules
-     * give. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
+     * give. The rule columns under a hand choice or a split are refreshed as well (issue #352) but not counted: what shows does not change. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
      * written. Written in batches, each in its own transaction, and a row the owner set by hand in between is left alone, and so is a row whose
      * counterparty, description, IBAN or direction a delivery changed since it was read: it stays unchecked and is not counted (issue #344).
      */
@@ -2079,9 +2079,7 @@ public class CategoryService {
             }
             List<Row> batch = jdbc.sql(ROW_SELECT + """
                             where t.id > ? and t.clean_version is not null
-                              and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
                               and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
-                              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                             order by t.id limit ?
                             """)
                     .params(after, batchSize)
@@ -2090,6 +2088,13 @@ public class CategoryService {
             if (batch.isEmpty()) {
                 return;
             }
+            // A row under a hand choice or a split (issue #352) has its rule columns refreshed like any other, but its visible category does not
+            // change, so it is written and never counted. A "no category" row keeps its columns empty and is not read at all.
+            Set<Long> hidden = new HashSet<>(jdbc.sql("select t.id from transactions t where t.id in (" + String.join(",", Collections.nCopies(batch.size(), "?"))
+                            + ") and (exists (select 1 from transaction_category h where h.transaction_id = t.id)"
+                            + " or exists (select 1 from transaction_split sp where sp.transaction_id = t.id))")
+                    .params(new ArrayList<Object>(batch.stream().map(Row::id).toList()))
+                    .query(Long.class).list());
             record Change(Row row, Long category, Long rule, int kind) {
             }
             List<Change> changes = new ArrayList<>();
@@ -2102,7 +2107,7 @@ public class CategoryService {
                     continue;
                 }
                 int kind = -1;
-                if (!same) {
+                if (!same && !hidden.contains(row.id())) {
                     kind = row.ruleCategoryId() == null ? 0 : category == null ? 2 : category.equals(row.ruleCategoryId()) ? 3 : 1;
                 }
                 changes.add(new Change(row, category, rule, kind));
@@ -2112,13 +2117,16 @@ public class CategoryService {
                     for (Change change : changes) {
                         // Bound to the old rule columns and, as #273 does, to the four values read (issue #344): a delivery that changed one of
                         // them has reset the row to 0, and this write must not set it back to 1.
+                        // A row that showed its rule result when read is left alone, and not counted, when the owner chose by hand or split it in
+                        // between; a row that was already under a choice or a split only has its hidden columns refreshed.
+                        String visibleGuard = hidden.contains(change.row().id()) ? ""
+                                : " and not exists (select 1 from transaction_category h where h.transaction_id = t.id)"
+                                        + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)";
                         int done = jdbc.sql("""
                                         update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1
                                         where t.id = ? and t.rule_category_id is ? and t.rule_id is ?
-                                          and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
                                           and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
-                                          and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
-                                          and\s""" + READ_VALUES_UNCHANGED)
+                                        """ + visibleGuard + " and " + READ_VALUES_UNCHANGED)
                                 .params(concat(new Object[] {change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(),
                                         change.row().ruleId()}, readValues(change.row().subject())))
                                 .update();

@@ -1202,7 +1202,7 @@ class DataExportTest {
         assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         // No reader is left holding the write-ahead log: it can be reset completely.
         assertThat(viaTheOtherConnection().sql("pragma wal_checkpoint(TRUNCATE)").query((rs, i) -> rs.getInt(1)).single()).isZero();
-        assertThat(entries()).hasSize(35);
+        assertThat(entries()).hasSize(37);
     }
 
     @Test

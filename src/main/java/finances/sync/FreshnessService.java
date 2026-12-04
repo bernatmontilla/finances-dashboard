@@ -4,6 +4,7 @@ import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.AccountSummary;
 import finances.accounts.BalanceEntry;
+import finances.accounts.FixedCostBasis;
 import finances.accounts.Source;
 import finances.money.Freshness;
 import java.time.Clock;
@@ -62,6 +63,31 @@ public class FreshnessService {
             standing(summary.account(), summary.latest().orElse(null)).ifPresent(reason -> stale.put(summary.account().id(), reason));
         }
         return stale;
+    }
+
+    /**
+     * The stale reason of every account in use and every archived one (hard rule 9): a fixed cost may be tied to an account that was archived
+     * since, and its figures must still carry the stale mark. The overview's line at the top keeps counting accounts in use only.
+     */
+    public Map<Long, Freshness.Stale> staleOfAll() {
+        Map<Long, Freshness.Stale> stale = new HashMap<>(stale(accounts.list(false)));
+        stale.putAll(stale(accounts.list(true)));
+        return stale;
+    }
+
+    /**
+     * The stale reason of every account the budgets and the forecast rest on, by account id: {@link #staleOfAll()} and the account of the
+     * private-expenses source, whose standing is the source's own (issue #117) and which {@code staleOfAll} leaves out.
+     */
+    public Map<Long, Freshness.Stale> staleOfBasis() {
+        Map<Long, Freshness.Stale> stale = new HashMap<>(staleOfAll());
+        accounts.bookkeepingAccount().ifPresent(account -> standing(account, null).ifPresent(reason -> stale.put(account.id(), reason)));
+        return stale;
+    }
+
+    /** The first stale account (lowest id) of what a figure rests on, or null when none is stale or there is no basis. */
+    public static Freshness.Stale firstStale(Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
+        return basis.flatMap(b -> b.accountIds().stream().sorted().map(stale::get).filter(java.util.Objects::nonNull).findFirst()).orElse(null);
     }
 
     /** The stale reason of one account given its newest balance (null when it has none), or empty when it is fresh. */

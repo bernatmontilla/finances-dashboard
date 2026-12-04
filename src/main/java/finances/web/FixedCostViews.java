@@ -11,10 +11,10 @@ import finances.money.Freshness;
 import finances.sync.FreshnessService;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.LongFunction;
 
 /**
@@ -236,14 +236,9 @@ final class FixedCostViews {
                 flag.booked().map(Object::toString).orElse(null));
     }
 
-    /**
-     * The stale reason of every account in use and every archived one (hard rule 9): a fixed cost may be tied to an account that was
-     * archived since, and its figures must still carry the stale mark. The overview's line at the top keeps counting accounts in use only.
-     */
+    /** The stale reason of every account in use and every archived one: {@link FreshnessService#staleOfAll()}. */
     static Map<Long, Freshness.Stale> staleOfAll(AccountService accounts, FreshnessService freshness) {
-        Map<Long, Freshness.Stale> stale = new HashMap<>(freshness.stale(accounts.list(false)));
-        stale.putAll(freshness.stale(accounts.list(true)));
-        return stale;
+        return freshness.staleOfAll();
     }
 
     /** What was paid, as a positive amount: the transaction is spending, so its amount is negative. */
@@ -254,8 +249,7 @@ final class FixedCostViews {
     /** The age and the stale mark of what a summary rests on; null when none of its fixed costs can be matched. */
     static Basis basis(FixedCostSummary summary, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         return summary.basis().map(basis -> {
-            Freshness.Stale first = basis.accountIds().stream().sorted().map(stale::get).filter(java.util.Objects::nonNull).findFirst()
-                    .orElse(null);
+            Freshness.Stale first = FreshnessService.firstStale(Optional.of(basis), stale);
             return new Basis(basis.oldestDelivery().map(at -> AccountViews.delivery(at, zone, today)).orElse(null), AccountViews.stale(first));
         }).orElse(null);
     }

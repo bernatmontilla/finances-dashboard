@@ -42,6 +42,7 @@
     <th:block th:if="${view.complete}">
       <p th:text="#{import.summary(${view.read}, ${view.importable}, ${view.refusedCount})}"></p>
       <p th:if="${view.hasBalance()}" th:text="#{import.balanceFound(${view.balance}, ${view.balanceDate})}"></p>
+      <p th:if="${view.hasBalanceDays()}" th:text="#{import.balanceDays(${view.balanceDays})}"></p>
       <p th:if="${view.balanceUndeterminable}" class="notice" th:text="#{import.balance.not_determinable}"></p>
       <p th:if="${view.needsConfirmation()}" class="notice warning" role="alert">
         <span th:text="#{import.warning.duplicates}"></span>

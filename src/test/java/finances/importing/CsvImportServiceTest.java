@@ -273,16 +273,17 @@ class CsvImportServiceTest {
         ImportReport first = importing.importFile(csv.id(), bytes, mapping);
         assertThat(first).extracting(ImportReport::added, ImportReport::refused).containsExactly(3, 0);
         assertThat(first.balance()).isEqualTo(BalanceResult.UPDATED);
-        List<BalanceEntry> history = accounts.history(csv.id());
-        assertThat(history).hasSize(1);
+        List<BalanceEntry> history = accounts.history(csv.id()); // newest first: one entry per day of the file (#266)
+        assertThat(history).hasSize(3);
         assertThat(history.get(0).amount().cents()).isEqualTo(248000);
         assertThat(history.get(0).date()).isEqualTo(LocalDate.of(2026, 6, 3));
 
         ImportReport second = importing.importFile(csv.id(), bytes, mapping);
         assertThat(second).extracting(ImportReport::added, ImportReport::known).containsExactly(0, 3);
         assertThat(second.balance()).isEqualTo(BalanceResult.UNCHANGED);
+        assertThat(second).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(0, 3);
         assertThat(stored()).isEqualTo(3);
-        assertThat(accounts.history(csv.id())).hasSize(1);
+        assertThat(accounts.history(csv.id())).hasSize(3);
     }
 
     // ----- bad rows
@@ -480,7 +481,7 @@ class CsvImportServiceTest {
 
         // Newest first, two rows on the newest day: the first of them is the last of the day.
         importing.importFile(csv.id(), text("Date;Amount;Balance\n03-06-2026;-1,00;90,00\n03-06-2026;-5,00;91,00\n02-06-2026;-1,00;96,00\n"), mapping);
-        assertThat(accounts.history(csv.id())).extracting(e -> e.amount().cents()).containsExactly(9000L);
+        assertThat(accounts.history(csv.id())).extracting(e -> e.amount().cents()).containsExactly(9000L, 9600L);
     }
 
     @Test
@@ -488,13 +489,14 @@ class CsvImportServiceTest {
         CsvMapping mapping = new CsvMapping(';', CsvMapping.UTF_8, true, "dd-MM-yyyy", ',', 0, 1, -1, -1, -1, -1, -1, -1, 2);
         accounts.addBalance(csv.id(), finances.money.Money.eur(5000), LocalDate.of(2026, 6, 10));
 
+        // #266: an older day fills in behind the newer typed balance; the latest figure stays the typed one.
         ImportReport older = importing.importFile(csv.id(), text("Date;Amount;Balance\n01-06-2026;-1,00;42,00\n"), mapping);
-        assertThat(older.balance()).isEqualTo(BalanceResult.OLDER);
-        assertThat(accounts.history(csv.id())).extracting(e -> e.amount().cents()).containsExactly(5000L);
+        assertThat(older.balance()).isEqualTo(BalanceResult.UPDATED);
+        assertThat(accounts.history(csv.id())).extracting(e -> e.amount().cents()).containsExactly(5000L, 4200L);
 
         ImportReport newer = importing.importFile(csv.id(), text("Date;Amount;Balance\n12-06-2026;-1,00;77,00\n"), mapping);
         assertThat(newer.balance()).isEqualTo(BalanceResult.UPDATED);
-        assertThat(accounts.history(csv.id())).extracting(e -> e.amount().cents()).containsExactly(7700L, 5000L);
+        assertThat(accounts.history(csv.id())).extracting(e -> e.amount().cents()).containsExactly(7700L, 5000L, 4200L);
     }
 
     @Test
@@ -525,6 +527,160 @@ class CsvImportServiceTest {
 
         assertThat(report.refusedRows()).containsExactly(new RefusedRow(2, RefusalReason.BALANCE_INVALID));
         assertThat(report.added()).isEqualTo(1);
+    }
+
+    // ----- a balance for every day of the file (#266)
+
+    private static final String M = "Date;Amount;Balance\n";
+
+    private CsvMapping balanceMapping() {
+        return new CsvMapping(';', CsvMapping.UTF_8, true, "dd-MM-yyyy", ',', 0, 1, -1, -1, -1, -1, -1, -1, 2);
+    }
+
+    private List<String> days(long accountId) { // oldest first: "date=cents"
+        return accounts.history(accountId).stream().sorted(java.util.Comparator.comparing(BalanceEntry::date))
+                .map(e -> e.date() + "=" + e.amount().cents()).toList();
+    }
+
+    private static final String OLDEST_FIRST = M + "01-06-2026;-1,00;99,00\n01-06-2026;-1,00;98,00\n02-06-2026;-1,00;97,00\n03-06-2026;-1,00;96,00\n";
+    private static final String NEWEST_FIRST = M + "03-06-2026;-1,00;96,00\n02-06-2026;-1,00;97,00\n01-06-2026;-1,00;98,00\n01-06-2026;-1,00;99,00\n";
+
+    @Test
+    void everyDayOfAnOldestFirstFileGetsItsEndOfDayBalance() {
+        ImportReport report = importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-02=9700", "2026-06-03=9600");
+        assertThat(report.balance()).isEqualTo(BalanceResult.UPDATED);
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(3, 0);
+    }
+
+    @Test
+    void everyDayOfANewestFirstFileGetsItsEndOfDayBalance() {
+        importing.importFile(csv.id(), text(NEWEST_FIRST), balanceMapping());
+
+        // two rows on 01-06 with different balances: the first of them in the file is the last of the day
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-02=9700", "2026-06-03=9600");
+    }
+
+    @Test
+    void theSameFileAgainStoresNothingAndAnOverlappingFileOnlyItsNewDays() {
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        ImportReport again = importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+        assertThat(again.balance()).isEqualTo(BalanceResult.UNCHANGED);
+        assertThat(again).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(0, 3);
+
+        ImportReport next = importing.importFile(csv.id(), text(M + "03-06-2026;-1,00;96,00\n04-06-2026;-1,00;95,00\n"), balanceMapping());
+        assertThat(next).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(1, 1);
+        assertThat(days(csv.id())).hasSize(4);
+    }
+
+    @Test
+    void aTypedBalanceOnADayOfTheFileStaysTheOnlyEntryOfThatDay() {
+        accounts.addBalance(csv.id(), finances.money.Money.eur(5000), LocalDate.of(2026, 6, 2));
+
+        ImportReport report = importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-02=5000", "2026-06-03=9600");
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(2, 1);
+        assertThat(report.balance()).isEqualTo(BalanceResult.UPDATED);
+    }
+
+    @Test
+    void theLatestBalanceStaysTheTypedOneWhenOlderDaysFillInBehindIt() {
+        accounts.addBalance(csv.id(), finances.money.Money.eur(5000), LocalDate.of(2026, 6, 10));
+
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(accounts.history(csv.id()).get(0).amount().cents()).isEqualTo(5000L);
+        assertThat(accounts.history(csv.id())).hasSize(4);
+    }
+
+    @Test
+    void whenTheDatesOfTheFileAreInNoOrderADayWithDifferentBalancesIsLeftOutAndTheOthersStay() {
+        // 02-06 has two different balances and the file goes 01, 03, 02, 02: no order can be told for it
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;99,00\n03-06-2026;-1,00;96,00\n02-06-2026;-1,00;97,00\n02-06-2026;-1,00;95,00\n"),
+                balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-03=9600");
+    }
+
+    @Test
+    void whenOnlyTheNewestDayCannotBeToldTheOlderDaysAreStoredAndTheResultIsNotDeterminable() {
+        // 03-06 has two different balances and the file goes 02, 03, 01, 03: no order can be told
+        ImportReport report = importing.importFile(csv.id(),
+                text(M + "02-06-2026;-1,00;97,00\n03-06-2026;-1,00;96,00\n01-06-2026;-1,00;99,00\n03-06-2026;-1,00;94,00\n"), balanceMapping());
+
+        assertThat(report.balance()).isEqualTo(BalanceResult.NOT_DETERMINABLE);
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(2, 0);
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-02=9700");
+    }
+
+    @Test
+    void aSingleDayFileWithDifferentBalancesStoresNothing() {
+        ImportReport report = importing.importFile(csv.id(), text(M + "03-06-2026;-1,00;90,00\n03-06-2026;-5,00;91,00\n"), balanceMapping());
+
+        assertThat(report.balance()).isEqualTo(BalanceResult.NOT_DETERMINABLE);
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(0, 0);
+        assertThat(accounts.history(csv.id())).isEmpty();
+    }
+
+    @Test
+    void aRefusedRowMeansNoDayIsStored() {
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;99,00\n02-06-2026;1,234;97,00\n03-06-2026;-1,00;96,00\n"), balanceMapping());
+
+        assertThat(accounts.history(csv.id())).isEmpty();
+    }
+
+    @Test
+    void aDayWhoseLastRowHasNoBalanceIsLeftOutInAnOldestFirstFile() {
+        // the row that ends 01-06 is the second one and has no balance: 99,00 is not the end of that day
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;99,00\n01-06-2026;-1,00;\n02-06-2026;-1,00;\n03-06-2026;-1,00;96,00\n"),
+                balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-03=9600");
+    }
+
+    @Test
+    void aDayWhoseLastRowHasNoBalanceIsLeftOutInANewestFirstFile() {
+        // newest first: the row that ends 02-06 is the first of the two, the one without a balance
+        importing.importFile(csv.id(), text(M + "03-06-2026;-1,00;96,00\n02-06-2026;-1,00;\n02-06-2026;-1,00;97,00\n01-06-2026;-1,00;99,00\n"),
+                balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-03=9600");
+    }
+
+    @Test
+    void aDayWhoseLastRowHasABalanceTakesItWhenAnEarlierRowHasNone() {
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;\n01-06-2026;-1,00;99,00\n03-06-2026;-1,00;96,00\n"), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-03=9600");
+    }
+
+    @Test
+    void whenTheNewestDayEndsWithoutABalanceTheResultIsNotDeterminableAndOlderDaysStay() {
+        ImportReport report = importing.importFile(csv.id(),
+                text(M + "01-06-2026;-1,00;99,00\n03-06-2026;-1,00;96,00\n03-06-2026;-1,00;\n"), balanceMapping());
+
+        assertThat(report.balance()).isEqualTo(BalanceResult.NOT_DETERMINABLE);
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900");
+    }
+
+    @Test
+    void aNegativeBalanceOnADebtStoresNoDay() {
+        Account debt = accounts.addCsv("Loan", Scope.PRIVATE, Kind.DEBT, null);
+
+        ImportReport report = importing.importFile(debt.id(), text(M + "01-06-2026;-1,00;100,00\n02-06-2026;-1,00;-5,00\n"), balanceMapping());
+
+        assertThat(report.balance()).isEqualTo(BalanceResult.REFUSED);
+        assertThat(accounts.history(debt.id())).isEmpty();
+    }
+
+    @Test
+    void theDailyHistoryHasOnePointPerImportedDay() {
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(accounts.dailyHistory(csv.id())).hasSize(3);
     }
 
     // ----- accounts
@@ -771,9 +927,11 @@ class CsvImportServiceTest {
             importDetectedConfirmed(file("comma-signed.csv"));
             importDetectedConfirmed(file("two-bad-rows.csv"));
             importDetectedConfirmed(text("Date;Amount\n31-02-2026;-123,45\n"));
+            importDetectedConfirmed(file("tab-balance.csv")); // a balance for several days
+            importDetectedConfirmed(file("tab-balance.csv"));
         }
         String everything = log.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
-        assertThat(everything).doesNotContain("Corner Grocery", "Example Landlord", "NL10SHOP", "NL80SHOP", "1,234.56", "123,45", "REF-00", "Rent");
+        assertThat(everything).doesNotContain("Corner Grocery", "Example Landlord", "NL10SHOP", "NL80SHOP", "1,234.56", "123,45", "REF-00", "Rent", "2,480.00", "980.00");
     }
 
     // ----- transfers between own accounts (issue #96)

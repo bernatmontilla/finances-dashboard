@@ -1,6 +1,6 @@
 package finances.importing;
 
-/** What an import did with the balance-after column. */
+/** What an import did with the balance-after column, described for the newest day of the file. */
 public enum BalanceResult {
     /** The mapping has no balance column, or no row had a balance. */
     NONE,
@@ -9,7 +9,7 @@ public enum BalanceResult {
     UPDATED,
     /** The same balance on the same date was already recorded. */
     UNCHANGED,
-    /** A balance from the same or a later date is already in the history (typed, corrected or imported); the file's one is left out. */
+    /** The history already has another balance on the newest day's date (typed, corrected or imported); the file's one is left out. */
     OLDER,
     /** The account's rules refuse it (a debt cannot hold a negative amount owed). */
     REFUSED

@@ -56,7 +56,7 @@ file* shows a preview and how the file is read (separator, encoding, header row,
 separator, which column is which), all of which can be corrected. The mapping is kept per account for
 the next upload. Importing the same file twice adds nothing; rows that cannot be read are listed and the
 others are imported. The file is held in memory for the preview only and is not kept. A *balance after*
-column updates the balance from the newest row.
+column adds one balance per day of the file to the balance history; a day that already has a balance (typed or imported) is left alone.
 
 Every balance is shown with its age in words ("today 07:10", "yesterday", "12 days ago"), and a
 balance that may be out of date carries a *Stale* mark; tap it (or hover it) for the reason: *sync

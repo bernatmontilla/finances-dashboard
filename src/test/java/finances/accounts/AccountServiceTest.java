@@ -424,4 +424,36 @@ class AccountServiceTest {
 
         assertThat(accounts.get(account.id()).source()).isEqualTo(Source.MANUAL);
     }
+
+    @Test
+    void importedDaysAreAddedOnlyWhereTheHistoryHasNoEntryOnThatDate() {
+        Account csv = accounts.addCsv("Imported", Scope.PRIVATE, Kind.CURRENT, null);
+        accounts.addBalance(csv.id(), Money.eur(50), LocalDate.of(2026, 6, 2));
+        List<ImportedBalances.Day> days = List.of(new ImportedBalances.Day(Money.eur(10), LocalDate.of(2026, 6, 1)),
+                new ImportedBalances.Day(Money.eur(20), LocalDate.of(2026, 6, 2)),
+                new ImportedBalances.Day(Money.eur(30), LocalDate.of(2026, 6, 3)));
+
+        ImportedBalances first = accounts.recordImportedBalances(csv.id(), days);
+        assertThat(first).isEqualTo(new ImportedBalances(ImportedBalance.UPDATED, 2, 1));
+        assertThat(accounts.dailyHistory(csv.id())).extracting(e -> e.amount().cents()).containsExactly(10L, 50L, 30L);
+
+        assertThat(accounts.recordImportedBalances(csv.id(), days)).isEqualTo(new ImportedBalances(ImportedBalance.UNCHANGED, 0, 3));
+
+        List<ImportedBalances.Day> other = List.of(new ImportedBalances.Day(Money.eur(31), LocalDate.of(2026, 6, 3)));
+        assertThat(accounts.recordImportedBalances(csv.id(), other)).isEqualTo(new ImportedBalances(ImportedBalance.OLDER, 0, 1));
+        assertThat(accounts.history(csv.id())).hasSize(3);
+    }
+
+    @Test
+    void importedDaysAreRefusedAsAWholeWhenOneIsInTheFutureOrNegativeOnADebt() {
+        Account csv = accounts.addCsv("Imported", Scope.PRIVATE, Kind.CURRENT, null);
+        Account debt = accounts.addCsv("Loan", Scope.PRIVATE, Kind.DEBT, null);
+
+        assertThat(accounts.recordImportedBalances(csv.id(), List.of(new ImportedBalances.Day(Money.eur(1), LocalDate.of(2026, 6, 1)),
+                new ImportedBalances.Day(Money.eur(2), TODAY.plusDays(1))))).isEqualTo(new ImportedBalances(ImportedBalance.REFUSED, 0, 0));
+        assertThat(accounts.recordImportedBalances(debt.id(), List.of(new ImportedBalances.Day(Money.eur(1), LocalDate.of(2026, 6, 1)),
+                new ImportedBalances.Day(Money.eur(-2), LocalDate.of(2026, 6, 2))))).isEqualTo(new ImportedBalances(ImportedBalance.REFUSED, 0, 0));
+        assertThat(accounts.history(csv.id())).isEmpty();
+        assertThat(accounts.history(debt.id())).isEmpty();
+    }
 }

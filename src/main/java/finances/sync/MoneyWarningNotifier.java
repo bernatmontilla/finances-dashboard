@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Tells the owner when money needs attention (issue #320, covers #195), after each daily sync run: a budget near its limit or past it, Private free to
- * spend below zero or below the owner's threshold, and the forecast's lowest point below the overview's warning line. Every message goes through
+ * spend and Business available below zero or below the owner's thresholds (issue #439), and the forecast's lowest point below the overview's warning line. Every message goes through
  * {@link NotificationService#send}, which never throws, checks the owner's switch and sends an event once. The facts, and so the rules (what
  * "over" and "warns" mean), come from the same services the budgets page and the overview use, so a page and a message cannot disagree.
  *
@@ -68,6 +68,9 @@ public class MoneyWarningNotifier {
 
         Figure freeToSpend();
 
+        /** Business available (issue #439): shown only with an after-tax source, as on the overview. */
+        Figure businessAvailable();
+
         Forecast forecast();
     }
 
@@ -93,6 +96,7 @@ public class MoneyWarningNotifier {
         step("budgets", this::budgets);
         step("budgets-near", this::nearBudgets);
         step("free-to-spend", this::freeToSpend);
+        step("business-available", this::businessAvailable);
         step("forecast", this::forecast);
     }
 
@@ -133,6 +137,21 @@ public class MoneyWarningNotifier {
                     NotificationMessages.freeToSpendLow(figure.total(), notifications.includeAmountsAndNames() && !figure.stale(), figure.stale()));
         } else {
             notifications.closeEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+        }
+    }
+
+    private void businessAvailable() {
+        Figure figure = facts.businessAvailable();
+        if (!figure.shown()) {
+            return;
+        }
+        long cents = figure.total().cents();
+        if (cents < 0 || cents < notifications.businessAvailableBelow().cents()) {
+            notifications.send(NotificationKind.BUSINESS_AVAILABLE_LOW,
+                    "business_available:" + notifications.openEpisode(NotificationKind.BUSINESS_AVAILABLE_LOW),
+                    NotificationMessages.businessAvailableLow(figure.total(), notifications.includeAmountsAndNames() && !figure.stale(), figure.stale()));
+        } else {
+            notifications.closeEpisode(NotificationKind.BUSINESS_AVAILABLE_LOW);
         }
     }
 

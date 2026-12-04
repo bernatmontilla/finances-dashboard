@@ -107,6 +107,21 @@ public final class NotificationMessages {
     }
 
     /**
+     * The message of {@link NotificationKind#BUSINESS_AVAILABLE_LOW} (issue #439): the title says whether Business available is below zero or below the
+     * owner's threshold. The figure is added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9), and the
+     * threshold's amount never.
+     */
+    public static NotificationMessage businessAvailableLow(Money figure, boolean include, boolean stale) {
+        String body = text("notification.businessAvailable.text");
+        if (include && !stale) {
+            body = body + " " + format("notification.businessAvailable.figure", figure.format());
+        }
+        body = withStaleNote(body, stale);
+        return message(NotificationKind.BUSINESS_AVAILABLE_LOW,
+                text(figure.isNegative() ? "notification.businessAvailable.title.zero" : "notification.businessAvailable.title.threshold"), body, 4, "/");
+    }
+
+    /**
      * The message of {@link NotificationKind#FORECAST_LOW} (issue #320): the title says whether the forecast's lowest point is below zero or
      * below the warning line. The lowest point and its date are added only with the switch on and only when no part of the forecast is
      * {@code stale} (issue #463, hard rule 9).

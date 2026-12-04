@@ -488,7 +488,8 @@ class NotificationServiceTest {
         assertThat(NotificationKind.TEST.switchable()).isFalse();
         assertThat(NotificationKind.TEST.oncePerEvent()).isFalse();
         assertThat(NotificationKind.switchableKinds()).containsExactly(NotificationKind.CONSENT_ENDING, NotificationKind.SOURCE_FAILED,
-                NotificationKind.BUDGET_PASSED, NotificationKind.BUDGET_NEAR, NotificationKind.FREE_TO_SPEND_LOW, NotificationKind.FORECAST_LOW,
+                NotificationKind.BUDGET_PASSED, NotificationKind.BUDGET_NEAR, NotificationKind.FREE_TO_SPEND_LOW, NotificationKind.BUSINESS_AVAILABLE_LOW,
+                NotificationKind.FORECAST_LOW,
                 NotificationKind.FIXED_COST_PRICE_CHANGED, NotificationKind.FIXED_COST_MISSING, NotificationKind.GOAL_UNDER_WATER,
                 NotificationKind.GOAL_PAST_DATE, NotificationKind.WEEKLY_DIGEST);
     }
@@ -534,6 +535,36 @@ class NotificationServiceTest {
         assertThat(service.freeToSpendBelow().cents()).as("a save that does not name it keeps it").isEqualTo(2500);
         service.save(false, 0L, Map.of());
         assertThat(service.freeToSpendBelow().cents()).isZero();
+    }
+
+    @Test
+    void theBusinessThresholdIsZeroUntilSavedHasItsOwnValueAndIsKeptByASaveWithoutIt() {
+        NotificationService service = service();
+        assertThat(service.businessAvailableBelow().cents()).isZero();
+
+        service.save(true, 2500L, 7500L, null, null, Map.of());
+
+        assertThat(service.businessAvailableBelow().cents()).isEqualTo(7500);
+        assertThat(service.freeToSpendBelow().cents()).as("the private threshold is its own").isEqualTo(2500);
+        service.save(false, 3000L, Map.of());
+        assertThat(service.businessAvailableBelow().cents()).as("a save that does not name it keeps it").isEqualTo(7500);
+        service.save(false, null, 0L, null, null, Map.of());
+        assertThat(service.businessAvailableBelow().cents()).isZero();
+        assertThat(service.freeToSpendBelow().cents()).isEqualTo(3000);
+    }
+
+    @Test
+    void aBusinessThresholdBelowZeroOrAboveOneMillionEuroIsRefusedAndNothingIsStored() {
+        NotificationService service = service();
+        service.save(true, null, 2500L, null, null, Map.of());
+
+        assertThatThrownBy(() -> service.save(false, 100L, -1L, null, null, Map.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.save(false, 100L, 100_000_001L, null, null, Map.of())).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(service.businessAvailableBelow().cents()).isEqualTo(2500);
+        assertThat(service.freeToSpendBelow().cents()).isZero();
+        service.save(false, null, 100_000_000L, null, null, Map.of());
+        assertThat(service.businessAvailableBelow().cents()).isEqualTo(100_000_000L);
     }
 
     @Test

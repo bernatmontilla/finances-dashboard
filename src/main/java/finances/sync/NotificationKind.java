@@ -30,6 +30,9 @@ public enum NotificationKind {
     /** Private free to spend went below zero or below the owner's threshold (issue #320); once until it is back above. */
     FREE_TO_SPEND_LOW("free_to_spend_low", true, true),
 
+    /** Business available went below zero or below the owner's threshold (issue #439); once until it is back above. */
+    BUSINESS_AVAILABLE_LOW("business_available_low", true, true),
+
     /** The forecast's lowest point went below the overview's warning line (issue #320); once until it is back above. */
     FORECAST_LOW("forecast_low", true, true),
 

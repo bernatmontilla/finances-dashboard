@@ -60,6 +60,13 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
     }
 
     @Override
+    public MoneyWarningNotifier.Figure businessAvailable() {
+        finances.money.BuildUp.Result result = headlines.headlines().business().result();
+        // As on the overview's card: hidden without an after-tax source, stale when a part it rests on is stale.
+        return new MoneyWarningNotifier.Figure(result.shown(), result.total(), result.isStale());
+    }
+
+    @Override
     public MoneyWarningNotifier.Forecast forecast() {
         ForecastService.Estimate estimate = forecasts.estimate(headlines.headlines());
         if (!estimate.shown()) {

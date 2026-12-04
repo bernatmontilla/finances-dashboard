@@ -238,25 +238,31 @@ class SettingsController {
      * Stores the include switch, the free-to-spend threshold (issue #320) and the kinds the form showed: {@code shown} lists the switch rows the page
      * had, {@code kind} the ones that are ticked. A kind that is not in {@code shown} keeps what is stored (a page opened before an upgrade that adds
      * a kind does not switch it off). A code that is not a switchable kind, a ticked one that was not shown, or a threshold that is not an amount from
-     * 0 to 1,000,000.00 euro stores nothing and answers 400 with the settings page. A form without the threshold field keeps the stored threshold.
+     * 0 to 1,000,000.00 euro stores nothing and answers 400 with the settings page. A form without the threshold field keeps the stored threshold. The
+     * same holds for the Business available threshold (issue #439), field {@code businessAvailableBelow}.
      */
     @PostMapping("/settings/notifications")
     String saveNotifications(@RequestParam(name = "include", required = false) String include,
             @RequestParam(name = "freeToSpendBelow", required = false) String freeToSpendBelow,
+            @RequestParam(name = "businessAvailableBelow", required = false) String businessAvailableBelow,
             @RequestParam(name = "digestDay", required = false) String digestDay,
             @RequestParam(name = "digestTime", required = false) String digestTime,
             @RequestParam(name = "shown", required = false) List<String> shown,
             @RequestParam(name = "kind", required = false) List<String> kinds, Model model, HttpServletResponse response) {
         Long below = null; // a form without the field keeps the stored threshold; an empty field is zero
         if (freeToSpendBelow != null) {
-            try {
-                below = freeToSpendBelow.isBlank() ? 0L : Money.parse(freeToSpendBelow).cents();
-            } catch (AmountFormatException e) {
-                below = -1L;
-            }
+            below = threshold(freeToSpendBelow);
             if (below < 0 || below > NotificationService.MAX_THRESHOLD_CENTS) {
                 model.addAttribute("thresholdError", true); // shown next to the field, which keeps what was typed and takes the focus
                 model.addAttribute("typedThreshold", freeToSpendBelow);
+            }
+        }
+        Long businessBelow = null; // the same for Business available (issue #439)
+        if (businessAvailableBelow != null) {
+            businessBelow = threshold(businessAvailableBelow);
+            if (businessBelow < 0 || businessBelow > NotificationService.MAX_THRESHOLD_CENTS) {
+                model.addAttribute("businessThresholdError", true);
+                model.addAttribute("typedBusinessThreshold", businessAvailableBelow);
             }
         }
         Integer day = null; // a form without the digest fields keeps the stored day and time
@@ -270,7 +276,7 @@ class SettingsController {
             model.addAttribute("digestTimeError", true);
             model.addAttribute("typedDigestTime", digestTime);
         }
-        if (model.containsAttribute("thresholdError") || model.containsAttribute("digestDayError") || model.containsAttribute("digestTimeError")) {
+        if (model.containsAttribute("thresholdError") || model.containsAttribute("businessThresholdError") || model.containsAttribute("digestDayError") || model.containsAttribute("digestTimeError")) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return settingsPage(model, null, null);
         }
@@ -295,11 +301,20 @@ class SettingsController {
         Map<NotificationKind, Boolean> switches = new LinkedHashMap<>();
         shownKinds.forEach(kind -> switches.put(kind, on.contains(kind)));
         NotificationService.DigestSchedule before = notifications.digestSchedule();
-        notifications.save(include != null, below, day, digestTime, switches);
+        notifications.save(include != null, below, businessBelow, day, digestTime, switches);
         if (!before.equals(notifications.digestSchedule())) {
             digestScheduler.reschedule();
         }
         return "redirect:/settings?notification=saved#notifications";
+    }
+
+    /** A threshold as typed: empty is zero, an amount in euro is its cents, anything else is -1 (refused by the caller). */
+    private static long threshold(String typed) {
+        try {
+            return typed.isBlank() ? 0L : Money.parse(typed).cents();
+        } catch (AmountFormatException e) {
+            return -1L;
+        }
     }
 
     // ----- download

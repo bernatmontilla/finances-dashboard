@@ -362,6 +362,7 @@ class DataExportTest {
     @Test
     void theDigestDayAndTimeAreTheLastTwoColumnsOfTheNotificationSettingsSundayEveningByDefault() throws IOException {
         assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS.subList(3, 5)).containsExactly("digest_day", "digest_time");
+        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS.getLast()).as("the Business available threshold (issue #439) is last").isEqualTo("business_available_below_cents");
         assertThat(rows("notification_settings.csv").getFirst()).containsEntry("digest_day", "7").containsEntry("digest_time", "19:00");
 
         notifications.save(false, null, 3, "08:00", Map.of());
@@ -375,7 +376,7 @@ class DataExportTest {
     @Test
     void theFreeToSpendThresholdIsTheThirdColumnOfTheNotificationSettingsZeroByDefaultAndTheWholeCentsAfterSaving() throws IOException {
         assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS).containsExactly("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day",
-                "digest_time");
+                "digest_time", "business_available_below_cents");
         assertThat(rows("notification_settings.csv").getFirst()).containsEntry("free_to_spend_below_cents", "0");
 
         notifications.save(false, 2500L, Map.of());
@@ -383,6 +384,17 @@ class DataExportTest {
         assertThat(rows("notification_settings.csv")).hasSize(1);
         assertThat(rows("notification_settings.csv").getFirst()).containsEntry("free_to_spend_below_cents", "2500");
         assertThat(new String(entries().get("notification_settings.csv"), StandardCharsets.UTF_8)).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents");
+    }
+
+    @Test
+    void theBusinessAvailableThresholdIsTheLastColumnOfTheNotificationSettingsZeroByDefaultAndTheWholeCentsAfterSaving() throws IOException {
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("business_available_below_cents", "0");
+
+        notifications.save(false, null, 7500L, null, null, Map.of());
+
+        assertThat(rows("notification_settings.csv")).hasSize(1);
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("business_available_below_cents", "7500").containsEntry("free_to_spend_below_cents", "0");
+        assertThat(new String(entries().get("notification_settings.csv"), StandardCharsets.UTF_8)).contains("digest_day,digest_time,business_available_below_cents");
     }
 
     @Test

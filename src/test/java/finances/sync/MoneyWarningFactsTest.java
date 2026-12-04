@@ -142,6 +142,42 @@ class MoneyWarningFactsTest {
     }
 
     @Test
+    void businessAvailableIsHiddenWithoutAnAfterTaxSourceAndOtherwiseTheOverviewsBusinessNumber() {
+        h.accounts.addBalance(everyday.id(), Money.eur(-2500), LocalDate.parse("2027-03-10"));
+
+        MoneyWarningNotifier.Figure figure = facts.businessAvailable();
+
+        assertThat(figure.shown()).as("no after-tax source in this setup, so there is no business number").isEqualTo(headlines.headlines().business().result().shown())
+                .isFalse();
+        assertThat(figure.total()).isNull();
+    }
+
+    @Test
+    void businessAvailableIsTheAfterTaxAmountWithTheOverviewsStaleRule() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            AfterTaxService afterTax = new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), Duration.ofSeconds(5)),
+                    new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
+            FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
+            HeadlineService withSource = new HeadlineService(h.accounts, freshness, afterTax,
+                    new ReservationService(h.jdbc, h.clock, h.accounts, h.transactions));
+            MoneyWarningFacts business = new MoneyWarningFacts(budgets, withSource, forecast, freshness);
+            assertThat(business.businessAvailable().shown()).as("a source is set, but no value was fetched yet").isFalse();
+
+            source.answer(FakeAfterTaxSource.available(h.clock.instant(), -4200));
+            afterTax.test();
+
+            MoneyWarningNotifier.Figure fresh = business.businessAvailable();
+            assertThat(fresh.shown()).isTrue();
+            assertThat(fresh.total()).isEqualTo(Money.eur(-4200)).isEqualTo(withSource.headlines().business().result().total());
+            assertThat(fresh.stale()).isEqualTo(withSource.headlines().business().result().isStale()).isFalse();
+
+            h.clock.set(Instant.parse("2027-04-20T12:00:00Z")); // far beyond the after-tax value's age limit
+            MoneyWarningNotifier.Figure old = business.businessAvailable();
+            assertThat(old.stale()).as("as the overview's card").isEqualTo(withSource.headlines().business().result().isStale()).isTrue();
+        }
+    }
+
+    @Test
     void theForecastWarnsExactlyWhenTheOverviewDoesAndIsHiddenWithoutABalance() {
         assertThat(facts.forecast().shown()).isFalse();
         assertThat(facts.forecast().warns()).isFalse();

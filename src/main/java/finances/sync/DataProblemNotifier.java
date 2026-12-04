@@ -13,7 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Tells the owner about a data problem that would otherwise go unnoticed (issue #319, covers #43), after each daily sync run: a bank consent
+ * Tells the owner about a data problem that would otherwise go unnoticed (issue #319, covers #43), after the daily sync run and after *Sync now* (issue #413, never at start-up): a bank consent
  * that ends within {@value #CONSENT_DAYS} days, and a source (the bank sync of an account, the after-tax source, the private-expenses source)
  * that failed two days in a row. Every message goes through {@link NotificationService#send}, which never throws, checks the owner's switch
  * and sends an event once; the subject of an event is ids and moments only, so a name never reaches a table. This class decides nothing about

@@ -45,10 +45,10 @@
           <strong class="amount" th:text="#{fixedcosts.perMonth(${fromTool.perMonth})}"></strong>
           <span class="muted" th:text="#{fixedcosts.perYear(${fromTool.perYear})}"></span>
         </p>
-        <p class="muted fixed-basis">
+        <div class="muted fixed-basis">
           <span th:replace="~{fragments :: sourceAge(${fromTool.age})}"></span>
           <th:block th:replace="~{fragments :: stale(${fromTool.stale})}"></th:block>
-        </p>
+        </div>
         <ul class="list fixed-costs rows">
           <li th:each="row : ${fromTool.rows}">
             <span class="row-name" th:text="${row.name}"></span>

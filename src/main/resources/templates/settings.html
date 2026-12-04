@@ -233,10 +233,10 @@
 
         <h3 th:text="#{businessfixedcosts.list}"></h3>
         <p th:unless="${businessFixedCosts.hasAge()}" class="muted" th:text="#{businessfixedcosts.noList}"></p>
-        <p th:if="${businessFixedCosts.hasAge()}">
+        <div th:if="${businessFixedCosts.hasAge()}">
           <span th:replace="~{fragments :: sourceAge(${businessFixedCosts.age})}"></span>
           <th:block th:replace="~{fragments :: stale(${businessFixedCosts.stale})}"></th:block>
-        </p>
+        </div>
 
         <h3 th:text="#{businessfixedcosts.last}"></h3>
         <p th:unless="${businessFixedCosts.hasLast()}" class="muted" th:text="#{businessfixedcosts.noFetches}"></p>

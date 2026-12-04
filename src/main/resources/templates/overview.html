@@ -101,10 +101,10 @@
             <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
             <p><a th:href="@{/fixed-costs#business-fixed-costs}" th:text="#{overview.fixedCostsAll}"></a></p>
           </details>
-          <p class="muted fixed-basis">
+          <div class="muted fixed-basis">
             <span th:replace="~{fragments :: sourceAge(${businessComing.age})}"></span>
             <th:block th:replace="~{fragments :: stale(${businessComing.stale})}"></th:block>
-          </p>
+          </div>
         </div>
         <div th:each="group : ${reservationGroups}" class="reservations-glance">
           <h3><a th:href="@{/reservations}" th:text="#{overview.reservations(#{${group.labelKey}})}"></a></h3>

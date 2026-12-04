@@ -139,7 +139,7 @@ class BusinessFixedCostsPagesTest {
         assertNoSecretsIn(empty);
         assertThat(SOURCE.requests()).as("a page never calls the source").isEmpty();
         assertThat(get("/fixed-costs").body()).doesNotContain("From the bookkeeping tool");
-        assertThat(get("/").body()).doesNotContain("from the bookkeeping tool");
+        assertThat(get("/").body()).doesNotContain("bookkeeping tool)");
         assertThat(SOURCE.requests()).isEmpty();
     }
 
@@ -174,7 +174,7 @@ class BusinessFixedCostsPagesTest {
     void theOverviewListsOnlyTheCostsStillToComeThisMonthWithTheirTotalAndAge() throws Exception {
         String page = get("/").body();
 
-        assertThat(page).contains("id=\"business-fixed-costs-coming\"").contains("Business fixed costs still to come this month, from the bookkeeping tool: "
+        assertThat(page).contains("id=\"business-fixed-costs-coming\"").contains("Business fixed costs still to come (bookkeeping tool): "
                 + Money.eur(102500).format()).contains("Office rent").contains("Business phone").doesNotContain("Liability insurance")
                 .contains("date passed, not marked as paid").contains("The list is as of").doesNotContain("No fixed costs or reservations are open.");
         assertNoSecretsIn(page);
@@ -237,7 +237,7 @@ class BusinessFixedCostsPagesTest {
         assertThat(settings).contains("fetched").contains("nothing stored").doesNotContain("Stale");
         assertThat(get("/fixed-costs").body()).doesNotContain("From the bookkeeping tool").doesNotContain("Office rent");
         String overview = get("/").body();
-        assertThat(overview).doesNotContain("from the bookkeeping tool").contains("No fixed costs or reservations are open.");
+        assertThat(overview).doesNotContain("bookkeeping tool)").contains("No fixed costs or reservations are open.");
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Integer.class).single()).as("the owner's own fixed costs were never touched").isZero();
     }
 }

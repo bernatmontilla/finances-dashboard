@@ -145,7 +145,7 @@ class DemoDataTest {
                 .contains("Past its target date").contains("Reached goals");
         assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym").contains("From the bookkeeping tool").contains("Office rent")
                 .contains("Example Telecom").contains("Liability insurance");
-        assertThat(overview).contains("id=\"business-fixed-costs-coming\"").contains("from the bookkeeping tool").contains("Office rent");
+        assertThat(overview).contains("id=\"business-fixed-costs-coming\"").contains("(bookkeeping tool)").contains("Office rent");
         assertThat(page("/income")).contains("Salary");
         assertThat(page("/budgets")).contains("Groceries").contains("Eating out").contains("Subscriptions").contains("Near the limit");
         assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries:");

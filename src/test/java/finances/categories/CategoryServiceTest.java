@@ -3008,4 +3008,23 @@ class CategoryServiceTest {
         assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "70.00"), part(shopping(), ""))))
                 .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.SCOPE_CONFLICT));
     }
+
+    // ----- rules that an account's new scope would leave in contradiction (issue #359)
+
+    @Test
+    void outOfScopeRulesListsExactlyTheContradictingRulesOfTheAccountInRuleOrderAndWritesNothing() {
+        long first = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, everyday.id(), null, null, groceries)).id();
+        categories.addRule(new CategoryService.RuleInput("example client", null, null, company.id(), null, null, income)); // another account
+        categories.addRule(byCounterparty("example energy", energy)); // no account limit
+        long third = categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), Scope.PRIVATE, null, income)).id();
+        categories.addRule(new CategoryService.RuleInput("example telecom", null, null, everyday.id(), null, null, income)); // both scopes: fits
+        String before = jdbc.sql("select group_concat(id || position || coalesce(account_id, '') || coalesce(scope, '') || category_id) from category_rule")
+                .query(String.class).single();
+
+        assertThat(categories.outOfScopeRules(everyday.id(), Scope.BUSINESS))
+                .containsExactly(new CategoryService.OutOfScopeRule(first, 1, "Groceries"), new CategoryService.OutOfScopeRule(third, 4, "Income"));
+        assertThat(categories.outOfScopeRules(everyday.id(), Scope.PRIVATE)).isEmpty();
+        assertThat(jdbc.sql("select group_concat(id || position || coalesce(account_id, '') || coalesce(scope, '') || category_id) from category_rule")
+                .query(String.class).single()).isEqualTo(before);
+    }
 }

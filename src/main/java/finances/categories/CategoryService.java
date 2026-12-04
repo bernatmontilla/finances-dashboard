@@ -605,6 +605,28 @@ public class CategoryService {
         return new OutOfScopeChoices(total, rows);
     }
 
+    /** A rule limited to an account that its limits no longer fit: {@code number} is its place in the rules page (not the stored position). */
+    public record OutOfScopeRule(long ruleId, int number, String categoryName) {
+    }
+
+    /**
+     * The rules limited to {@code accountId} that could never match it once it has {@code newScope} (issue #359), in rule order, for the warning
+     * before a scope change. Read-only: no rule is changed or deleted (hard rule 10). Nothing here logs.
+     */
+    public List<OutOfScopeRule> outOfScopeRules(long accountId, Scope newScope) {
+        List<CategoryRule> all = rules();
+        Map<Long, String> names = new HashMap<>();
+        jdbc.sql("select id, name from category").query((RowCallbackHandler) rs -> names.put(rs.getLong("id"), rs.getString("name")));
+        List<OutOfScopeRule> found = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            CategoryRule rule = all.get(i);
+            if (rule.accountId() != null && rule.accountId() == accountId && RuleMatcher.contradicts(rule, newScope)) {
+                found.add(new OutOfScopeRule(rule.id(), i + 1, names.getOrDefault(rule.categoryId(), "")));
+            }
+        }
+        return found;
+    }
+
     // ----- a transaction split over several categories (issue #99, docs/decisions/99-splits.md)
 
     /**

@@ -136,8 +136,10 @@ class AccountsController {
             if (newScope != account.scope() && !newScope.code().equals(confirmScope)) {
                 // A scope change that leaves hand choices or splits of the old scope is allowed, after a warning (issue #358): nothing is saved yet.
                 CategoryService.OutOfScopeChoices old = categories.outOfScopeChoices(id, newScope, SCOPE_WARNING_ROWS);
-                if (old.total() > 0) {
+                List<CategoryService.OutOfScopeRule> rules = categories.outOfScopeRules(id, newScope); // and the rules that could never match (issue #359)
+                if (old.total() > 0 || !rules.isEmpty()) {
                     model.addAttribute("scopeWarning", old);
+                    model.addAttribute("scopeWarningRules", rules);
                     model.addAttribute("scopeWarningMore", Math.max(0, old.total() - old.rows().size()));
                     model.addAttribute("confirmScope", newScope.code());
                     return accountForm(model, account, name, scope, kind, iban, account.source().code());

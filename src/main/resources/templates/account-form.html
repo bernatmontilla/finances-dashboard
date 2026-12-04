@@ -10,16 +10,27 @@
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}">
       <section th:if="${scopeWarning != null}" class="notice warning" role="status" aria-labelledby="scope-warning-title">
-        <h2 id="scope-warning-title" th:text="#{account.scopeWarning.title}"></h2>
-        <p th:text="#{account.scopeWarning.text(${scopeWarning.total})}"></p>
-        <ul>
-          <li th:each="row : ${scopeWarning.rows}">
-            <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
-            <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
-            <span th:if="${row.split}" class="muted" th:text="#{account.scopeWarning.split}"></span>
-          </li>
-        </ul>
-        <p th:if="${scopeWarningMore != 0}" class="muted" th:text="#{account.scopeWarning.more(${scopeWarningMore})}"></p>
+        <h2 id="scope-warning-title" th:text="${scopeWarning.total != 0} ? #{account.scopeWarning.title} : #{account.scopeWarning.rules.title}"></h2>
+        <th:block th:if="${scopeWarning.total != 0}">
+          <p th:text="#{account.scopeWarning.text(${scopeWarning.total})}"></p>
+          <ul>
+            <li th:each="row : ${scopeWarning.rows}">
+              <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
+              <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
+              <span th:if="${row.split}" class="muted" th:text="#{account.scopeWarning.split}"></span>
+            </li>
+          </ul>
+          <p th:if="${scopeWarningMore != 0}" class="muted" th:text="#{account.scopeWarning.more(${scopeWarningMore})}"></p>
+        </th:block>
+        <th:block th:unless="${#lists.isEmpty(scopeWarningRules)}">
+          <h3 th:if="${scopeWarning.total != 0}" th:text="#{account.scopeWarning.rules.title}"></h3>
+          <p th:text="#{account.scopeWarning.rules.text(${#lists.size(scopeWarningRules)})}"></p>
+          <ul>
+            <li th:each="rule : ${scopeWarningRules}">
+              <a th:href="@{/rules/{id}/edit(id=${rule.ruleId})}" th:text="#{account.scopeWarning.rule(${rule.number}, ${rule.categoryName})}"></a>
+            </li>
+          </ul>
+        </th:block>
         <p><button type="submit" th:text="#{account.scopeWarning.confirm}"></button></p>
         <input type="hidden" name="confirmScope" th:value="${confirmScope}">
       </section>

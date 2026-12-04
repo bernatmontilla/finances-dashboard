@@ -52,8 +52,8 @@ class MoneyWarningNotifierTest {
     static final class FakeFacts implements MoneyWarningNotifier.Facts {
         YearMonth month = YearMonth.of(2026, 11);
         List<MoneyWarningNotifier.PassedBudget> budgets = List.of();
-        MoneyWarningNotifier.Figure figure = new MoneyWarningNotifier.Figure(true, Money.eur(100000));
-        MoneyWarningNotifier.Forecast forecast = new MoneyWarningNotifier.Forecast(true, false, Money.eur(100000), LocalDate.parse("2026-12-18"));
+        MoneyWarningNotifier.Figure figure = new MoneyWarningNotifier.Figure(true, Money.eur(100000), false);
+        MoneyWarningNotifier.Forecast forecast = new MoneyWarningNotifier.Forecast(true, false, Money.eur(100000), LocalDate.parse("2026-12-18"), false);
         boolean budgetsFail;
         int reads;
 
@@ -112,15 +112,15 @@ class MoneyWarningNotifierTest {
     }
 
     private static MoneyWarningNotifier.PassedBudget passed(long id, String label, long overByCents) {
-        return new MoneyWarningNotifier.PassedBudget(id, label, Money.eur(overByCents));
+        return new MoneyWarningNotifier.PassedBudget(id, label, Money.eur(overByCents), false);
     }
 
     private static MoneyWarningNotifier.Figure figure(long cents) {
-        return new MoneyWarningNotifier.Figure(true, Money.eur(cents));
+        return new MoneyWarningNotifier.Figure(true, Money.eur(cents), false);
     }
 
     private static MoneyWarningNotifier.Forecast forecast(long lowestCents, boolean warns) {
-        return new MoneyWarningNotifier.Forecast(true, warns, Money.eur(lowestCents), LocalDate.parse("2026-12-18"));
+        return new MoneyWarningNotifier.Forecast(true, warns, Money.eur(lowestCents), LocalDate.parse("2026-12-18"), false);
     }
 
     /** The title as the owner reads it: the header is an RFC 2047 encoded word. */
@@ -277,7 +277,7 @@ class MoneyWarningNotifierTest {
         notifier.check();
         assertThat(episodes()).isEqualTo(1);
         nextDay();
-        facts.figure = new MoneyWarningNotifier.Figure(false, null);
+        facts.figure = new MoneyWarningNotifier.Figure(false, null, false);
 
         notifier.check();
         nextDay();
@@ -338,7 +338,7 @@ class MoneyWarningNotifierTest {
         facts.forecast = forecast(-100, true);
         notifier.check();
         nextDay();
-        facts.forecast = new MoneyWarningNotifier.Forecast(false, false, null, null);
+        facts.forecast = new MoneyWarningNotifier.Forecast(false, false, null, null, false);
 
         notifier.check();
 
@@ -413,5 +413,86 @@ class MoneyWarningNotifierTest {
         assertThat(lines).contains("IllegalStateException").contains("budgets");
         assertThat(lines).doesNotContain("Going out").doesNotContain("Corner Grocery").doesNotContain("1,234.56").doesNotContain("NL51XMPL0000000001")
                 .doesNotContain("free_to_spend:").doesNotContain("budget:12");
+    }
+
+    // ----- a figure with a stale part carries no amount (issue #463, hard rule 9)
+
+    private static final String STALE_SENTENCE = "Some of the numbers behind this may be out of date; open the app to check.";
+
+    @Test
+    void aPassedBudgetWithAStalePartSendsNoAmountEvenWithAmountsOnAndSaysSo() {
+        notifications.save(true, Map.of());
+        facts.budgets = List.of(new MoneyWarningNotifier.PassedBudget(12, "Going out", Money.eur(123456), true));
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Budget Going out passed its limit");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56").contains(STALE_SENTENCE);
+    }
+
+    @Test
+    void aPassedBudgetWithEveryPartFreshStillSendsTheAmountWithAmountsOn() {
+        notifications.save(true, Map.of());
+        facts.budgets = List.of(passed(12, "Going out", 123456));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().getFirst().body()).contains("It is over by €1,234.56.").doesNotContain("out of date");
+    }
+
+    @Test
+    void aStaleFreeToSpendFigureSendsNoAmountEvenWithAmountsOn() {
+        notifications.save(true, Map.of());
+        facts.figure = new MoneyWarningNotifier.Figure(true, Money.eur(-123456), true);
+
+        notifier.check();
+
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Private free to spend is below zero");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56").contains(STALE_SENTENCE);
+    }
+
+    @Test
+    void aFreshFreeToSpendFigureStillSendsTheAmountWithAmountsOn() {
+        notifications.save(true, Map.of());
+        facts.figure = figure(-123456);
+
+        notifier.check();
+
+        assertThat(ntfy.requests().getFirst().body()).contains("It is -€1,234.56.").doesNotContain("out of date");
+    }
+
+    @Test
+    void aStaleForecastSendsNeitherTheLowestPointNorItsDateEvenWithAmountsOn() {
+        notifications.save(true, Map.of());
+        facts.forecast = new MoneyWarningNotifier.Forecast(true, true, Money.eur(-123456), LocalDate.parse("2026-12-18"), true);
+
+        notifier.check();
+
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("The forecast goes below zero");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56").doesNotContain("2026-12-18").contains(STALE_SENTENCE);
+    }
+
+    @Test
+    void withAmountsOffTheStaleSentenceIsAddedOnlyWhenStale() {
+        facts.budgets = List.of(passed(12, "Going out", 1), new MoneyWarningNotifier.PassedBudget(13, "Groceries", Money.eur(1), true));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().get(0).body()).doesNotContain("€").doesNotContain("out of date");
+        assertThat(ntfy.requests().get(1).body()).doesNotContain("€").contains(STALE_SENTENCE);
+    }
+
+    @Test
+    void aFigureTurningFreshLaterDoesNotSendTheWarningAgain() {
+        facts.figure = new MoneyWarningNotifier.Figure(true, Money.eur(-1), true);
+        notifier.check();
+        nextDay();
+        facts.figure = figure(-1);
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("same episode, same subject").hasSize(1);
+        assertThat(sentRows()).isEqualTo(1);
     }
 }

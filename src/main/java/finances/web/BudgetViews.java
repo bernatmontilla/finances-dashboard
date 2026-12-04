@@ -11,7 +11,6 @@ import finances.sync.FreshnessService;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -143,13 +142,8 @@ final class BudgetViews {
         return new Option(category.id(), category.name());
     }
 
-    /**
-     * The stale reason of every account the budgets rest on, by account id: the accounts in use or archived, and the account of the
-     * private-expenses source, whose standing is the source's own (issue #117) and which {@code staleOfAll} leaves out.
-     */
+    /** The stale reason of every account the budgets rest on: {@link FreshnessService#staleOfBasis()}, which the notifications read too. */
     static Map<Long, Freshness.Stale> staleOf(AccountService accounts, FreshnessService freshness) {
-        Map<Long, Freshness.Stale> stale = new HashMap<>(FixedCostViews.staleOfAll(accounts, freshness));
-        accounts.bookkeepingAccount().ifPresent(account -> freshness.standing(account, null).ifPresent(reason -> stale.put(account.id(), reason)));
-        return stale;
+        return freshness.staleOfBasis();
     }
 }

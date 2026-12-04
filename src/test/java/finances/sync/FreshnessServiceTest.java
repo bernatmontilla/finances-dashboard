@@ -298,4 +298,18 @@ class FreshnessServiceTest {
         assertThat(strict.stale(h.accounts.list(false))).containsKey(account.id());
         assertThat(freshness.stale(h.accounts.list(false))).isEmpty();
     }
+
+    @Test
+    void firstStaleIsTheStaleAccountWithTheLowestIdOfABasisAndNullWhenNoneIsStaleOrThereIsNoBasis() {
+        Freshness.Stale old = new Freshness.Stale(Freshness.Reason.NOT_UPDATED, Duration.ofDays(20), null);
+        Freshness.Stale failed = new Freshness.Stale(Freshness.Reason.SYNC_FAILED, Duration.ofDays(2), "unexpected");
+        Map<Long, Freshness.Stale> stale = Map.of(7L, failed, 3L, old);
+
+        assertThat(FreshnessService.firstStale(Optional.of(new finances.accounts.FixedCostBasis(java.util.Set.of(9L, 7L, 3L), Optional.empty())), stale))
+                .isSameAs(old);
+        assertThat(FreshnessService.firstStale(Optional.of(new finances.accounts.FixedCostBasis(java.util.Set.of(9L, 7L), Optional.empty())), stale))
+                .isSameAs(failed);
+        assertThat(FreshnessService.firstStale(Optional.of(new finances.accounts.FixedCostBasis(java.util.Set.of(9L), Optional.empty())), stale)).isNull();
+        assertThat(FreshnessService.firstStale(Optional.empty(), stale)).isNull();
+    }
 }

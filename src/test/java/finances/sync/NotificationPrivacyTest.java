@@ -45,9 +45,9 @@ class NotificationPrivacyTest {
         FIXTURES.put(NotificationKind.CONSENT_ENDING, include -> NotificationMessages.consentEnding(5, List.of(ACCOUNT_NAME), include));
         FIXTURES.put(NotificationKind.SOURCE_FAILED, include -> NotificationMessages.sourceFailed(NotificationMessages.Source.BANK, ACCOUNT_NAME, include));
         // Issue #320: what these events know is amounts, the date of the forecast's low point and, for a budget, the owner's own label (sent as typed).
-        FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include));
-        FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include));
-        FIXTURES.put(NotificationKind.FORECAST_LOW, include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include));
+        FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include, false));
+        FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, false));
+        FIXTURES.put(NotificationKind.FORECAST_LOW, include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, false));
         // Issue #321: what these events know is amounts, the fixed cost's name, the expected date, the counterparty and, for a goal, the owner's own label
         // (sent as typed) and the account's name. The switch adds amounts and the fixed cost's name (a goal's account shortfall), never the counterparty.
         FIXTURES.put(NotificationKind.FIXED_COST_PRICE_CHANGED,
@@ -55,6 +55,16 @@ class NotificationPrivacyTest {
         FIXTURES.put(NotificationKind.FIXED_COST_MISSING,
                 include -> NotificationMessages.fixedCostMissing("Gym membership", LocalDate.parse("2026-11-05"), Money.eur(123456), include));
         FIXTURES.put(NotificationKind.GOAL_UNDER_WATER, include -> NotificationMessages.goalUnderWater("Holiday", Money.eur(123456), include));
+    }
+
+    /** Issue #463: one builder call per money warning with a stale part. Whatever the switch says, no amount leaves (hard rule 9). */
+    static final Map<NotificationKind, Function<Boolean, NotificationMessage>> STALE_FIXTURES = new EnumMap<>(NotificationKind.class);
+
+    static {
+        STALE_FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.FORECAST_LOW,
+                include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, true));
     }
 
     private static final List<String> MUST_NOT_HOLD_WHEN_OFF = List.of("Example Bank", "1,234.56", "1234.56", "123456", COUNTERPARTY, OTHER_COUNTERPARTY,
@@ -121,15 +131,42 @@ class NotificationPrivacyTest {
     }
 
     @Test
+    void aMoneyWarningWithAStalePartHoldsNoAmountEvenWithTheSwitchOnAndSaysTheFigureMayBeOutOfDate() {
+        assertThat(STALE_FIXTURES.keySet()).containsExactlyInAnyOrder(NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW,
+                NotificationKind.FORECAST_LOW);
+        STALE_FIXTURES.forEach((kind, build) -> {
+            for (boolean include : new boolean[] {true, false}) {
+                NotificationMessage message = build.apply(include);
+
+                assertThat(leaks(message, MUST_NOT_HOLD_WHEN_OFF, true)).as(kind + " stale, switch " + include).isEmpty();
+                assertThat(message.title() + message.text()).as(kind + " stale, switch " + include).doesNotContain("€").doesNotContain("2026-12-18");
+                assertThat(message.text()).as(kind + " stale, switch " + include)
+                        .endsWith("Some of the numbers behind this may be out of date; open the app to check.");
+            }
+        });
+    }
+
+    @Test
+    void aMoneyWarningWithEveryPartFreshIsAsBeforeAndNeverHoldsTheStaleSentence() {
+        FIXTURES.forEach((kind, build) -> {
+            if (STALE_FIXTURES.containsKey(kind)) {
+                assertThat(build.apply(true).text()).as(kind.name()).doesNotContain("out of date");
+                assertThat(build.apply(false).text()).as(kind.name()).doesNotContain("out of date");
+            }
+        });
+        assertThat(NotificationMessages.freeToSpendLow(Money.eur(-5000), true, false).text()).contains("It is -€50.00.");
+    }
+
+    @Test
     void theMoneyWarningsNameTheLabelAndTheEventWithTheSwitchOffAndAddOnlyTheAmountWithItOn() {
-        NotificationMessage budget = NotificationMessages.budgetPassed("Going out", Money.eur(123456), false);
-        NotificationMessage budgetWithAmount = NotificationMessages.budgetPassed("Going out", Money.eur(123456), true);
-        NotificationMessage figure = NotificationMessages.freeToSpendLow(Money.eur(-5000), false);
-        NotificationMessage figureWithAmount = NotificationMessages.freeToSpendLow(Money.eur(-5000), true);
-        NotificationMessage threshold = NotificationMessages.freeToSpendLow(Money.eur(9999), false);
-        NotificationMessage forecast = NotificationMessages.forecastLow(Money.eur(-5000), LocalDate.parse("2026-12-18"), false);
-        NotificationMessage forecastWithAmount = NotificationMessages.forecastLow(Money.eur(-5000), LocalDate.parse("2026-12-18"), true);
-        NotificationMessage line = NotificationMessages.forecastLow(Money.eur(9999), LocalDate.parse("2026-12-18"), false);
+        NotificationMessage budget = NotificationMessages.budgetPassed("Going out", Money.eur(123456), false, false);
+        NotificationMessage budgetWithAmount = NotificationMessages.budgetPassed("Going out", Money.eur(123456), true, false);
+        NotificationMessage figure = NotificationMessages.freeToSpendLow(Money.eur(-5000), false, false);
+        NotificationMessage figureWithAmount = NotificationMessages.freeToSpendLow(Money.eur(-5000), true, false);
+        NotificationMessage threshold = NotificationMessages.freeToSpendLow(Money.eur(9999), false, false);
+        NotificationMessage forecast = NotificationMessages.forecastLow(Money.eur(-5000), LocalDate.parse("2026-12-18"), false, false);
+        NotificationMessage forecastWithAmount = NotificationMessages.forecastLow(Money.eur(-5000), LocalDate.parse("2026-12-18"), true, false);
+        NotificationMessage line = NotificationMessages.forecastLow(Money.eur(9999), LocalDate.parse("2026-12-18"), false, false);
 
         assertThat(budget.title()).isEqualTo("Budget Going out passed its limit");
         assertThat(budget.pagePath()).isEqualTo("/budgets");

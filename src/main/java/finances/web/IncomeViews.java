@@ -4,6 +4,7 @@ import finances.accounts.FixedCostBasis;
 import finances.accounts.IncomeMonth;
 import finances.accounts.IncomeSource;
 import finances.money.Freshness;
+import finances.sync.FreshnessService;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -132,7 +133,7 @@ final class IncomeViews {
 
     static Basis basis(Optional<FixedCostBasis> basis, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         return basis.map(b -> {
-            Freshness.Stale first = b.accountIds().stream().sorted().map(stale::get).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            Freshness.Stale first = FreshnessService.firstStale(Optional.of(b), stale);
             return new Basis(b.oldestDelivery().map(at -> AccountViews.delivery(at, zone, today)).orElse(null), AccountViews.stale(first));
         }).orElse(null);
     }

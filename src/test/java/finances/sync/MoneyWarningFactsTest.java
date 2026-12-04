@@ -57,7 +57,7 @@ class MoneyWarningFactsTest {
         AfterTaxService afterTax = new AfterTaxService(client, new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
         headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
         forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, "0");
-        facts = new MoneyWarningFacts(budgets, headlines, forecast);
+        facts = new MoneyWarningFacts(budgets, headlines, forecast, freshness);
         everyday = h.accounts.addManual("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -133,5 +133,34 @@ class MoneyWarningFactsTest {
         MoneyWarningNotifier.Forecast fine = facts.forecast();
         assertThat(fine.shown()).isTrue();
         assertThat(fine.warns()).isEqualTo(forecast.warns(forecast.estimate())).isFalse();
+    }
+
+    // ----- stale parts (issue #463): the pages' rule, not a second one
+
+    @Test
+    void aFigureWithAFreshBalanceIsNotStaleAndOneWithAnOldBalanceIsStaleOnTheOverviewAndInTheFacts() {
+        h.accounts.addBalance(everyday.id(), Money.eur(-2500), LocalDate.parse("2027-03-10"));
+
+        assertThat(headlines.headlines().privateNumber().result().isStale()).isFalse();
+        assertThat(facts.freeToSpend().stale()).isFalse();
+        assertThat(facts.forecast().stale()).isFalse();
+
+        h.clock.set(Instant.parse("2027-06-10T12:00:00Z"));
+
+        assertThat(headlines.headlines().privateNumber().result().isStale()).isTrue();
+        assertThat(facts.freeToSpend().stale()).isTrue();
+        assertThat(facts.forecast().stale()).isTrue();
+    }
+
+    @Test
+    void aPassedBudgetIsStaleExactlyWhenTheAccountItRestsOnIsStale() {
+        Category pastime = budget("Pastime", 10000);
+        spend(pastime, 10001);
+        h.accounts.addBalance(everyday.id(), Money.eur(500_000), LocalDate.parse("2027-03-10"));
+        assertThat(facts.passedBudgets()).singleElement().satisfies(passed -> assertThat(passed.stale()).isFalse());
+
+        h.clock.set(Instant.parse("2027-03-31T12:00:00Z")); // still March, the balance is 21 days old: past the 14 days of a current account
+
+        assertThat(facts.passedBudgets()).singleElement().satisfies(passed -> assertThat(passed.stale()).isTrue());
     }
 }

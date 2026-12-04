@@ -18,23 +18,33 @@ import org.springframework.stereotype.Component;
  * <p>Once per event: a budget's subject holds its month, so it is sent once a month. A figure that stays below its line is one <em>episode</em>
  * ({@link NotificationService#openEpisode}), whose start is the subject; the episode ends when the figure is shown and back above the line, so a
  * new drop sends again. A hidden figure sends nothing and ends nothing: unknown is not "back above". A send that failed keeps its episode, so the
- * same event is tried again the next day. Each step is tried on its own, and a failure logs only the step and the class of the exception (hard rule 11).
+ * same event is tried again the next day. A figure with a stale part is sent without its amount (issue #463, hard rule 9); the subject does not
+ * change with it, so a figure turning fresh later does not send the message again. Each step is tried on its own, and a failure logs only the step and the class of the exception (hard rule 11).
  */
 @Component
 public class MoneyWarningNotifier {
 
     private static final Logger LOG = LoggerFactory.getLogger(MoneyWarningNotifier.class);
 
-    /** A budget over its limit this month: its category (an id and the owner's label) and by how much (spent plus committed minus the limit). */
-    public record PassedBudget(long categoryId, String label, Money overBy) {
+    /**
+     * A budget over its limit this month: its category (an id and the owner's label) and by how much (spent plus committed minus the limit).
+     * {@code stale} says that a part the budgets page rests on is stale (issue #463): the message then leaves the amount out.
+     */
+    public record PassedBudget(long categoryId, String label, Money overBy, boolean stale) {
     }
 
-    /** Private free to spend: whether there is a figure at all (it is hidden without a balance), and the figure. */
-    public record Figure(boolean shown, Money total) {
+    /**
+     * Private free to spend: whether there is a figure at all (it is hidden without a balance), the figure, and whether a part of it is stale
+     * (issue #463).
+     */
+    public record Figure(boolean shown, Money total, boolean stale) {
     }
 
-    /** The forecast: whether there is one, whether the overview warns about it, and its lowest point with its date. */
-    public record Forecast(boolean shown, boolean warns, Money lowest, LocalDate on) {
+    /**
+     * The forecast: whether there is one, whether the overview warns about it, its lowest point with its date, and whether a part it rests on is
+     * stale (issue #463).
+     */
+    public record Forecast(boolean shown, boolean warns, Money lowest, LocalDate on, boolean stale) {
     }
 
     /** Where the facts come from: the real one reads the services, a test hands in fixed ones. */
@@ -86,7 +96,8 @@ public class MoneyWarningNotifier {
         YearMonth month = facts.thisMonth();
         for (PassedBudget budget : facts.passedBudgets()) {
             notifications.send(NotificationKind.BUDGET_PASSED, "budget:" + budget.categoryId() + ":" + month,
-                    NotificationMessages.budgetPassed(budget.label(), budget.overBy(), notifications.includeAmountsAndNames()));
+                    NotificationMessages.budgetPassed(budget.label(), budget.overBy(), notifications.includeAmountsAndNames() && !budget.stale(),
+                            budget.stale()));
         }
     }
 
@@ -98,7 +109,7 @@ public class MoneyWarningNotifier {
         long cents = figure.total().cents();
         if (cents < 0 || cents < notifications.freeToSpendBelow().cents()) {
             notifications.send(NotificationKind.FREE_TO_SPEND_LOW, "free_to_spend:" + notifications.openEpisode(NotificationKind.FREE_TO_SPEND_LOW),
-                    NotificationMessages.freeToSpendLow(figure.total(), notifications.includeAmountsAndNames()));
+                    NotificationMessages.freeToSpendLow(figure.total(), notifications.includeAmountsAndNames() && !figure.stale(), figure.stale()));
         } else {
             notifications.closeEpisode(NotificationKind.FREE_TO_SPEND_LOW);
         }
@@ -111,7 +122,8 @@ public class MoneyWarningNotifier {
         }
         if (forecast.warns()) {
             notifications.send(NotificationKind.FORECAST_LOW, "forecast:" + notifications.openEpisode(NotificationKind.FORECAST_LOW),
-                    NotificationMessages.forecastLow(forecast.lowest(), forecast.on(), notifications.includeAmountsAndNames()));
+                    NotificationMessages.forecastLow(forecast.lowest(), forecast.on(), notifications.includeAmountsAndNames() && !forecast.stale(),
+                            forecast.stale()));
         } else {
             notifications.closeEpisode(NotificationKind.FORECAST_LOW);
         }

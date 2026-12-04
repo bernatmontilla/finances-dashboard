@@ -606,6 +606,17 @@ class CsvImportServiceTest {
     }
 
     @Test
+    void whenOnlyTheNewestDayCannotBeToldTheOlderDaysAreStoredAndTheResultIsNotDeterminable() {
+        // 03-06 has two different balances and the file goes 02, 03, 01, 03: no order can be told
+        ImportReport report = importing.importFile(csv.id(),
+                text(M + "02-06-2026;-1,00;97,00\n03-06-2026;-1,00;96,00\n01-06-2026;-1,00;99,00\n03-06-2026;-1,00;94,00\n"), balanceMapping());
+
+        assertThat(report.balance()).isEqualTo(BalanceResult.NOT_DETERMINABLE);
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(2, 0);
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-02=9700");
+    }
+
+    @Test
     void aSingleDayFileWithDifferentBalancesStoresNothing() {
         ImportReport report = importing.importFile(csv.id(), text(M + "03-06-2026;-1,00;90,00\n03-06-2026;-5,00;91,00\n"), balanceMapping());
 

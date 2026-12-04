@@ -164,7 +164,7 @@ public class ForecastService {
             List<FixedCostMonth> counted = fixedCostEvents(events, today, horizon, countedIds);
             reservationEvents(events, today, horizon);
             budgetEvents(events, today, thisMonth, counted);
-            averageEvents(events, today, thisMonth, averageMonths);
+            averageEvents(events, today, thisMonth, averageMonths, countedIds);
             Forecast.Result result = Forecast.of(today, start, events, periodEnds(today));
             if (!result.shown()) {
                 return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
@@ -279,13 +279,14 @@ public class ForecastService {
      * and without a row matched to a fixed cost, because that fixed cost already leaves as an event of its own. What is left of the average
      * this month is spread over the days from today, the whole average over every later month, as a budget's limit is. A category with a
      * budget this month is left to its budget; with no full month of history there is nothing to average. A refund larger than the
-     * spending gives an average below zero, which counts as nothing.
+     * spending gives an average below zero, which counts as nothing. Only the accounts the start balance rests on count ({@code countedIds}):
+     * what the business pays (the bookkeeping account) or a savings or loan account does not leave the private balance.
      */
-    private void averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months) {
+    private void averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months, Set<Long> countedIds) {
         if (months == 0) {
             return;
         }
-        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCosts.matchedTransactions());
+        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCosts.matchedTransactions(), countedIds);
         // The key null is spending without a category; its label is empty, which no category name is (the page says "No category").
         Map<Long, String> labels = new HashMap<>();
         for (Category category : budgets.month(thisMonth).available()) {

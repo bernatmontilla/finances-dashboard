@@ -76,19 +76,25 @@ public class SpendingService {
         return spending(from, to, Set.of());
     }
 
+    public Spending spending(YearMonth from, YearMonth to, Set<Long> leaveOut) {
+        return spending(from, to, leaveOut, null);
+    }
+
     /**
      * The same, without the rows whose transaction id is in {@code leaveOut}: a split row is left out with all its parts (issue #207: the
-     * forecast leaves out what a fixed cost already covers). The set is only read; nothing is stored.
+     * forecast leaves out what a fixed cost already covers). With {@code onlyAccounts} (not null), only the rows of those accounts count:
+     * the forecast starts from the accounts of Private free to spend, so spending paid from any other account (the business-paid
+     * bookkeeping account, savings, a loan) does not lower it. The sets are only read; nothing is stored.
      */
-    public Spending spending(YearMonth from, YearMonth to, Set<Long> leaveOut) {
+    public Spending spending(YearMonth from, YearMonth to, Set<Long> leaveOut, Set<Long> onlyAccounts) {
         String first = from.atDay(1).toString();
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
         String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
                 + " and t.booking_date >= ? and t.booking_date <= ?";
-        String columns = "t.id as id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
+        String columns = "t.id as id, a.id as account_id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
                 + " else t.counterparty_name end as counterparty";
-        String sql = "select id, booking_date, counterparty, category_id, cents from ("
+        String sql = "select id, account_id, booking_date, counterparty, category_id, cents from ("
                 + " select " + columns + ", p.category_id as category_id, p.amount_cents as cents from transaction_split_part p"
                 + " join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id where" + counted
                 + " union all"
@@ -100,7 +106,7 @@ public class SpendingService {
         List<LeftOut> leftOut = new ArrayList<>();
         jdbc.sql(sql).params(first, last, first, last).query(rs -> {
             long id = rs.getLong("id");
-            if (leaveOut.contains(id)) {
+            if (leaveOut.contains(id) || onlyAccounts != null && !onlyAccounts.contains(rs.getLong("account_id"))) {
                 return;
             }
             LocalDate booked = LocalDate.parse(rs.getString("booking_date"));

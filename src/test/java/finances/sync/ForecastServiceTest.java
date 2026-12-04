@@ -745,6 +745,18 @@ class ForecastServiceTest {
     }
 
     @Test
+    void spendingPaidByTheBusinessThroughTheBookkeepingAccountIsNotAveragedBecauseItLeavesNoPrivateAccount() {
+        Account bookkeeping = h.accounts.ensureBookkeepingAccount();
+        for (String date : List.of("2026-12-05", "2027-01-05", "2027-02-05")) {
+            h.transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(new DeliveredTransaction(day(date), null, -15_000, "EUR",
+                    "Corner Grocery", null, "Fictional purchase", TransactionStatus.BOOKED, "exp-" + date, "raw")), day("2027-03-01"),
+                    finances.accounts.Removal.GUARDED);
+        }
+
+        assertThat(events(estimate(), Forecast.Kind.AVERAGE)).as("150.00 a month paid by the business lowers no private balance").isEmpty();
+    }
+
+    @Test
     void spendingWithoutACategoryIsItsOwnAverageLineUnderAnEmptyLabel() {
         threeMonths(0, 6_000, 6_000, 6_000);
 

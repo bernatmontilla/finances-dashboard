@@ -649,6 +649,8 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: none; }
 .transactions-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .transactions-table .note { display: block; font-style: italic; }
+.name-completed { font-size: 0.875rem; }
+.transactions-table .name-completed { display: block; }
 .transactions-table .cat-name { display: inline-flex; gap: 0.375rem; align-items: center; min-width: 0; }
 .transactions-table .category { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: center; }
 .transactions-table details.as-delivered { font-size: 0.875rem; color: var(--muted); }

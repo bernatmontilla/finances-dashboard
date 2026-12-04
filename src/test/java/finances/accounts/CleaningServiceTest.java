@@ -342,6 +342,25 @@ class CleaningServiceTest {
     }
 
     @Test
+    void aCompletedNameIsMarkedAndACleanedOrPlainNameIsNot() {
+        insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+        insertOn(3, null, GYM_IBAN, "Membership", "2026-06-03");
+        insertOn(4, null, null, CARD, "2026-06-04");
+        insertOn(5, "Example Telecom", "NL80SHOP0000000102", "Invoice", "2026-06-05");
+        TransactionService transactions = new TransactionService(jdbc, java.time.Clock.systemUTC(), manager);
+        assertThat(transactions.get(1).nameCompleted()).as("not derived yet").isFalse();
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(transactions.get(1).nameCompleted()).as("cut off, made whole").isTrue();
+        assertThat(transactions.get(3).nameCompleted()).as("missing, filled in").isTrue();
+        assertThat(transactions.get(2).nameCompleted()).isFalse();
+        assertThat(transactions.get(4).nameCompleted()).as("a name read from the text is a cleaning, not a completion").isFalse();
+        assertThat(transactions.get(5).nameCompleted()).isFalse();
+    }
+
+    @Test
     void aRowThatChangedBetweenTheReadAndTheWriteIsLeftAlone() {
         insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");
         insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");

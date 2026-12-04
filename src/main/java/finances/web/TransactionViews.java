@@ -41,7 +41,8 @@ final class TransactionViews {
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
-            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back) {
+            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back,
+            boolean nameCompleted) {
 
         /**
          * Where the row leads: the page of the transaction, which remembers the list it was opened from (issue #137) in {@code back}, the query
@@ -194,7 +195,7 @@ final class TransactionViews {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
-                transferView(transfer, isIncoming(t.amount()), true), back);
+                transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted());
     }
 
     /** A page of transactions with the category of each and how it was set (issue #88). */
@@ -606,7 +607,8 @@ final class TransactionViews {
     record Detail(long id, long accountId, String accountName, String date, String valueDate, String amount, boolean incoming,
             boolean pending, String sourceKey, String reference, boolean noLongerReported, String noLongerReportedKey, String firstSeen, String lastSeen,
             String counterparty, String description, String deliveredCounterparty, String deliveredIban, String cleanIban,
-            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer) {
+            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer,
+            boolean nameCompleted) {
 
         public boolean hasTransfer() {
             return transfer != null;
@@ -689,7 +691,7 @@ final class TransactionViews {
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
                 t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
                 match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),
-                transferView(transfer, isIncoming(t.amount()), false));
+                transferView(transfer, isIncoming(t.amount()), false), t.nameCompleted());
     }
 
     private static String moment(Instant instant, ZoneId zone) {

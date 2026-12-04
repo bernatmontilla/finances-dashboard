@@ -572,6 +572,7 @@
             <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
+          <span th:if="${row.nameCompleted}" class="muted name-completed" th:text="#{transactions.nameCompleted}"></span>
           <span class="meta muted">
             <span th:text="${row.date}"></span>
             <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
@@ -669,6 +670,7 @@
               <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
               <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
             </a>
+            <span th:if="${row.nameCompleted}" class="muted name-completed" th:text="#{transactions.nameCompleted}"></span>
             <details th:if="${row.hasDelivered()}" class="as-delivered">
               <summary th:text="#{transactions.asDelivered}"></summary>
               <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>

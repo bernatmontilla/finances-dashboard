@@ -54,4 +54,17 @@ public record Transaction(
     public boolean pending() {
         return status == TransactionStatus.PENDING;
     }
+
+    /**
+     * The counterparty name shown is not the one worked out from the delivered fields alone (issues #201, #202): it was completed from other
+     * transactions of the same IBAN, either a cut-off name made whole (issue #113) or a missing one filled in. No stored mark: it is what the
+     * clean name differs by from {@link CleanText#derive}, so it is true exactly while the repair is in force and never for a mere cleaning.
+     */
+    public boolean nameCompleted() {
+        if (!derived() || cleanCounterparty == null) {
+            return false;
+        }
+        String own = CleanText.derive(counterpartyName, counterpartyIban, description).counterparty();
+        return !TransactionService.normalise(cleanCounterparty).equals(TransactionService.normalise(own));
+    }
 }

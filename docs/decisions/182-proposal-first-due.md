@@ -7,7 +7,11 @@ charge's booking date as the first due date, so the back-fill of #69 links the w
   stays the newest charge's date (the age shown on the row, hard rule 9). No migration: a stored proposal is derived data and is rewritten
   by the next `detect()` (start-up, daily run, after a sync), ids kept by `group_key`.
 - The form is only a value the owner can still change; posting it is the unchanged `create`, so nothing the owner entered is touched.
-- The run is at most the charges that join under the matching window and tolerance (`RepeatingCharges`), so every charge from the oldest
-  one on is one that `matchPayments` accepts.
+- Each charge of the run joins under the matching window and tolerance of the one before it (`RepeatingCharges`); matching then counts
+  from the oldest date (`ChargeSchedule`, never chained). A run whose booking day drifts by a few days a month can have a later charge
+  outside that window, so the back-fill may link fewer than the whole run; the owner can still edit the date in the form.
+- The usual day of the month now comes from the oldest charge, not the newest.
 - Test changes (spec changes the behaviour, hard rule 3): the expected `firstDue` of a proposal and of the prefilled form is now the oldest
   charge's date, and the confirmation test posts it and expects every charge of the run linked (three, not one).
+- Hard rule 4: the data export's `fixed_cost_proposals.csv` keeps its columns and format; only what `first_due` means changed (the
+  contract line says so).

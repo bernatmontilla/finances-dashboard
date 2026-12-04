@@ -143,6 +143,20 @@ class FixedCostProposalServiceTest {
     }
 
     @Test
+    void aStoredProposalIsRewrittenToTheOldestChargeByTheNextDetection() {
+        theFictionalYear();
+        proposals.detect();
+        FixedCostProposal before = proposals.proposals().stream().filter(p -> p.name().equals("Example Telecom")).findFirst().orElseThrow();
+        jdbc.sql("update fixed_cost_proposal set first_due = latest_booked where id = ?").param(before.id()).update();
+        assertThat(proposals.open(before.id()).orElseThrow().firstDue()).isEqualTo(before.latestBooked());
+
+        proposals.detect();
+
+        FixedCostProposal after = proposals.open(before.id()).orElseThrow();
+        assertThat(after.firstDue()).as("the id is kept and first_due is the oldest charge again").isEqualTo(LocalDate.of(2026, 1, 3));
+    }
+
+    @Test
     void aMonthAtAnotherPriceWithinATenthDoesNotBreakTheRunAndTheNewestAmountIsProposed() {
         monthly(8, 10, 5, -3000, "Example Gym", GYM_IBAN);
         charge("2026-11-05", -3100, "Example Gym", GYM_IBAN);

@@ -31,7 +31,7 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
         return fixedCosts.flags().stream()
                 .filter(flag -> flag.isPriceChange() && flag.transactionId().isPresent() && flag.charged().isPresent())
                 .map(flag -> new FixedCostGoalNotifier.PriceChange(flag.cost().id(), flag.transactionId().get(), flag.cost().name(),
-                        flag.charged().get(), flag.cost().amount()))
+                        flag.cost().counterpartyName(), flag.charged().get(), flag.cost().amount()))
                 .toList();
     }
 
@@ -39,7 +39,7 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
     public List<FixedCostGoalNotifier.MissingCharge> missingCharges() {
         return fixedCosts.flags().stream()
                 .filter(FixedCostFlag::isMissing)
-                .map(flag -> new FixedCostGoalNotifier.MissingCharge(flag.cost().id(), flag.month(), flag.cost().name(), flag.expected(),
+                .map(flag -> new FixedCostGoalNotifier.MissingCharge(flag.cost().id(), flag.month(), flag.cost().name(), flag.cost().counterpartyName(), flag.expected(),
                         flag.cost().amount()))
                 .toList();
     }
@@ -53,7 +53,7 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
                 boolean known = !account.account().archived() && account.hasBalance() && goal.status() == SavingsGoal.Status.ACTIVE && goal.hasShare();
                 FixedCostGoalNotifier.GoalState state = !known ? FixedCostGoalNotifier.GoalState.UNKNOWN
                         : standing.underWater() ? FixedCostGoalNotifier.GoalState.UNDER_WATER : FixedCostGoalNotifier.GoalState.COVERED;
-                result.add(new FixedCostGoalNotifier.Goal(goal.id(), goal.name(), state, state == FixedCostGoalNotifier.GoalState.UNDER_WATER ? account.shortfall() : null));
+                result.add(new FixedCostGoalNotifier.Goal(goal.id(), goal.name(), account.account().name(), state, state == FixedCostGoalNotifier.GoalState.UNDER_WATER ? account.shortfall() : null));
             }
         }
         return result;
@@ -69,7 +69,7 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
             for (SavingsGoalStanding standing : account.open()) {
                 if (standing.pastDate() && !standing.targetMet()) {
                     SavingsGoal goal = standing.goal();
-                    result.add(new FixedCostGoalNotifier.PastDateGoal(goal.id(), goal.name(), goal.target(), goal.targetDate()));
+                    result.add(new FixedCostGoalNotifier.PastDateGoal(goal.id(), goal.name(), account.account().name(), goal.target(), goal.targetDate()));
                 }
             }
         }

@@ -109,51 +109,67 @@ public final class NotificationMessages {
     }
 
     /**
-     * The message of {@link NotificationKind#FIXED_COST_PRICE_CHANGED} (issue #321): the title names only the kind of event. With the switch on it
-     * adds the fixed cost's name, the amount charged and the stored amount. Never the counterparty.
+     * The message of {@link NotificationKind#FIXED_COST_PRICE_CHANGED} (issue #321, #459): the title names only the kind of event. With the switch on
+     * it adds the fixed cost's name, the amount charged, the stored amount and the counterparty ({@code counterparty}, null when it has none).
      */
-    public static NotificationMessage fixedCostPriceChanged(String fixedCostName, Money charged, Money stored, boolean include) {
+    public static NotificationMessage fixedCostPriceChanged(String fixedCostName, String counterparty, Money charged, Money stored, boolean include) {
         String body = text("notification.fixedCostPrice.text");
         if (include) {
-            body = body + " " + format("notification.fixedCostPrice.detail", fixedCostName, charged.format(), stored.format());
+            body = body + " " + format("notification.fixedCostPrice.detail", fixedCostName, charged.format(), stored.format())
+                    + named("notification.fixedCostPrice.counterparty", counterparty);
         }
         return message(NotificationKind.FIXED_COST_PRICE_CHANGED, text("notification.fixedCostPrice.title"), body, 4, "/fixed-costs");
     }
 
     /**
-     * The message of {@link NotificationKind#FIXED_COST_MISSING} (issue #321): the title names only the kind of event. With the switch on it adds
-     * the fixed cost's name, the expected date and the stored amount. Never the counterparty.
+     * The message of {@link NotificationKind#FIXED_COST_MISSING} (issue #321, #459): the title names only the kind of event. With the switch on it
+     * adds the fixed cost's name, the expected date, the stored amount and the counterparty ({@code counterparty}, null when it has none).
      */
-    public static NotificationMessage fixedCostMissing(String fixedCostName, LocalDate expected, Money stored, boolean include) {
+    public static NotificationMessage fixedCostMissing(String fixedCostName, String counterparty, LocalDate expected, Money stored, boolean include) {
         String body = text("notification.fixedCostMissing.text");
         if (include) {
-            body = body + " " + format("notification.fixedCostMissing.detail", fixedCostName, expected.toString(), stored.format());
+            body = body + " " + format("notification.fixedCostMissing.detail", fixedCostName, expected.toString(), stored.format())
+                    + named("notification.fixedCostMissing.counterparty", counterparty);
         }
         return message(NotificationKind.FIXED_COST_MISSING, text("notification.fixedCostMissing.title"), body, 4, "/fixed-costs");
     }
 
     /**
-     * The message of {@link NotificationKind#GOAL_UNDER_WATER} (issue #321): the title names the savings goal as the owner typed it. The
-     * shortfall of the account is added only with the switch on. Never the account's name.
+     * The message of {@link NotificationKind#GOAL_UNDER_WATER} (issue #321, #459): the title names the savings goal as the owner typed it. The
+     * shortfall of the account and the account's name are added only with the switch on.
      */
-    public static NotificationMessage goalUnderWater(String goalName, Money shortfall, boolean include) {
+    public static NotificationMessage goalUnderWater(String goalName, String accountName, Money shortfall, boolean include) {
         String body = text("notification.goalUnderWater.text");
         if (include) {
-            body = body + " " + format("notification.goalUnderWater.shortfall", shortfall.format());
+            body = body + " " + format("notification.goalUnderWater.shortfall", shortfall.format())
+                    + named("notification.goalUnderWater.account", accountName);
         }
         return message(NotificationKind.GOAL_UNDER_WATER, format("notification.goalUnderWater.title", goalName), body, 4, "/goals");
     }
 
     /**
-     * The message of {@link NotificationKind#GOAL_PAST_DATE} (issue #458): the title names the savings goal as the owner typed it. The target amount
-     * and the date are added only with the switch on. Never the account's name.
+     * The message of {@link NotificationKind#GOAL_PAST_DATE} (issue #458, #459): the title names the savings goal as the owner typed it. The target
+     * amount, the date and the account's name are added only with the switch on.
      */
-    public static NotificationMessage goalPastDate(String goalName, Money target, LocalDate targetDate, boolean include) {
+    public static NotificationMessage goalPastDate(String goalName, String accountName, Money target, LocalDate targetDate, boolean include) {
         String body = text("notification.goalPastDate.text");
         if (include) {
-            body = body + " " + format("notification.goalPastDate.detail", target.format(), targetDate.toString());
+            body = body + " " + format("notification.goalPastDate.detail", target.format(), targetDate.toString())
+                    + named("notification.goalPastDate.account", accountName);
         }
         return message(NotificationKind.GOAL_PAST_DATE, format("notification.goalPastDate.title", goalName), body, 3, "/goals");
+    }
+
+    /**
+     * A sentence that names a counterparty or an account (issue #459), with a leading space, or nothing: when the name is missing or blank, or
+     * holds something shaped like an IBAN (some banks give an IBAN as the counterparty's name). Leaving it out keeps the rest of the message, which
+     * the IBAN guard of {@link NotificationService#send} would otherwise refuse as a whole, every day (hard rule 7).
+     */
+    private static String named(String key, String name) {
+        if (name == null || name.isBlank() || NotificationService.looksLikeIban(name)) {
+            return "";
+        }
+        return " " + format(key, name.strip());
     }
 
     /** A figure with a stale part carries no amount (hard rule 9); this sentence says why, whatever the switch says (issue #463). */

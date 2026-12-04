@@ -50,7 +50,7 @@ class FixedCostGoalFactsTest {
         var goal = goals.add(savings.id(), "Holiday", Money.eur(50000), LocalDate.parse("2026-11-20"), null);
         daysLater();
 
-        assertThat(facts.pastDateGoals()).containsExactly(new FixedCostGoalNotifier.PastDateGoal(goal.id(), "Holiday", Money.eur(50000), LocalDate.parse("2026-11-20")));
+        assertThat(facts.pastDateGoals()).containsExactly(new FixedCostGoalNotifier.PastDateGoal(goal.id(), "Holiday", "Example Bank savings", Money.eur(50000), LocalDate.parse("2026-11-20")));
     }
 
     @Test

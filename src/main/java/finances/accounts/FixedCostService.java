@@ -775,8 +775,8 @@ public class FixedCostService {
         return added;
     }
 
-    /** A transaction's IBAN as the stored fixed cost IBAN is written: no white space, upper case. Not validated: the bank's text is used. */
-    static String compactIban(String iban) {
+    /** A transaction's IBAN as the stored fixed cost IBAN is written: no white space, upper case. Not validated: the bank's text is used. Public for the advances (issue #156). */
+    public static String compactIban(String iban) {
         return iban == null ? null : iban.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
     }
 

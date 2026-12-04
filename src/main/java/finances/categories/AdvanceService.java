@@ -1,0 +1,311 @@
+package finances.categories;
+
+import static finances.categories.AdvanceException.Reason;
+
+import finances.accounts.FixedCostService;
+import finances.accounts.TransferService;
+import finances.money.AmountFormatException;
+import finances.money.Money;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Money advanced for someone else (issue #156, {@code docs/decisions/156-advances.md}): the list of open advances, and linking an incoming
+ * transaction to the advances it pays back. An advance is a part of a split that the owner marked as advanced for a person; only
+ * {@link CategoryService} writes those. The only table written here is {@code advance_settlement}, and only by the owner's own action: no
+ * delivery, sync, import, restore or migration writes it (hard rule 10).
+ *
+ * <p>What is still open of an advance is worked out when read: its size minus the repayments whose incoming row is still booked, not a transfer
+ * and still reported. An advance is listed and counted only while its own transaction is booked, not a transfer and still reported. So a row that
+ * later becomes a transfer changes the figures without anything being deleted. A repayment is always the whole incoming row: the amounts linked
+ * add up exactly to the incoming amount. Nothing here logs a name, an amount or a counterparty (hard rule 11); a refusal names its reason only.
+ */
+@Service
+public class AdvanceService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AdvanceService.class);
+
+    private static final String ADVANCES = """
+            select a.id, a.transaction_id, a.position, a.amount_cents, a.person, a.note, t.booking_date,
+                   case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty,
+                   (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null) as counted
+            from split_advance a join transactions t on t.id = a.transaction_id
+            """;
+
+    private final JdbcClient jdbc;
+    private final Clock clock;
+    private final TransactionTemplate inTransaction;
+
+    @Autowired
+    public AdvanceService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+        this.inTransaction = new TransactionTemplate(transactions);
+    }
+
+    /** One row of the repayment form as typed: the advance's id and the amount (a size, no sign). A row with no amount is ignored. */
+    public record Entry(String advance, String amount) {
+
+        public Entry {
+            advance = advance == null ? "" : advance.strip();
+            amount = amount == null ? "" : amount.strip();
+        }
+    }
+
+    /** What one incoming row pays back of one advance, for the page of that row. */
+    public record Link(long advanceId, String person, String note, long advanceTransactionId, LocalDate advanceBooked, String counterparty,
+            long amountCents) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+    }
+
+    // ----- the list
+
+    /** Every advance that counts, oldest first (booking date, then transaction, then position), with what is open of it. */
+    public List<Advance> advances() {
+        return load(" where (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null)", Map.of(), -1);
+    }
+
+    /** The advances something is still owed on, oldest first. */
+    public List<Advance> open() {
+        return advances().stream().filter(Advance::hasOpenRest).toList();
+    }
+
+    /** The advances that were paid back in full, oldest first. */
+    public List<Advance> repaid() {
+        return advances().stream().filter(a -> !a.hasOpenRest()).toList();
+    }
+
+    /** What is owed in all, in cents: the sum of the open rests of the advances that count. */
+    public long totalOwedCents() {
+        long total = 0;
+        for (Advance advance : advances()) {
+            total = Math.addExact(total, advance.openCents());
+        }
+        return total;
+    }
+
+    /** The advances of one transaction in the order of the split, also when it no longer counts (it is a transfer now). */
+    public List<Advance> ofTransaction(long transactionId) {
+        return load(" where a.transaction_id = :tx", Map.of("tx", transactionId), -1);
+    }
+
+    /**
+     * The advances the form of {@code incomingTransaction} offers: those that count and have something open, the open rest worked out without
+     * what this same row already pays back (saving again replaces it). Oldest first.
+     */
+    public List<Advance> openFor(long incomingTransaction) {
+        return load(" where (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null)", Map.of(), incomingTransaction).stream()
+                .filter(Advance::hasOpenRest).toList();
+    }
+
+    /** What an incoming row pays back, oldest advance first; empty when it is linked to nothing. */
+    public List<Link> linksOf(long incomingTransaction) {
+        return jdbc.sql("""
+                        select s.advance_id, s.amount_cents, a.person, a.note, a.transaction_id, t.booking_date,
+                               case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty
+                        from advance_settlement s join split_advance a on a.id = s.advance_id join transactions t on t.id = a.transaction_id
+                        where s.transaction_id = ? order by t.booking_date, a.transaction_id, a.position
+                        """)
+                .param(incomingTransaction)
+                .query((rs, row) -> new Link(rs.getLong("advance_id"), rs.getString("person"), rs.getString("note"), rs.getLong("transaction_id"),
+                        LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"), rs.getLong("amount_cents")))
+                .list();
+    }
+
+    /**
+     * The advances matching {@code where} (it may name the alias {@code t} for the transaction and {@code a} for the advance), with their
+     * settlements. {@code ignoring} is a transaction whose settlements do not lower the open rest (the row being linked again), or -1.
+     */
+    private List<Advance> load(String where, Map<String, Object> params, long ignoring) {
+        record Head(long id, long transactionId, int position, long size, String person, String note, LocalDate booked, String counterparty, boolean counted) {
+        }
+        List<Head> heads = jdbc.sql(ADVANCES + where + " order by t.booking_date, a.transaction_id, a.position")
+                .params(params)
+                .query((rs, row) -> new Head(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"), Math.abs(rs.getLong("amount_cents")),
+                        rs.getString("person"), rs.getString("note"), LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"),
+                        rs.getInt("counted") == 1))
+                .list();
+        if (heads.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<Advance.Settlement>> settlements = new HashMap<>();
+        Map<Long, Long> repaid = new HashMap<>();
+        Set<Long> ids = new HashSet<>();
+        heads.forEach(head -> ids.add(head.id()));
+        jdbc.sql("""
+                        select s.advance_id, s.transaction_id, r.booking_date, s.amount_cents,
+                               (r.status = 'booked' and r.is_transfer = 0 and r.no_longer_reported_at is null) as counts
+                        from advance_settlement s join transactions r on r.id = s.transaction_id
+                        where s.advance_id in (:ids) order by r.booking_date, s.transaction_id
+                        """)
+                .param("ids", ids)
+                .query((RowCallbackHandler) rs -> {
+                    long advance = rs.getLong("advance_id");
+                    long transaction = rs.getLong("transaction_id");
+                    boolean counts = rs.getInt("counts") == 1;
+                    long cents = rs.getLong("amount_cents");
+                    settlements.computeIfAbsent(advance, k -> new ArrayList<>())
+                            .add(new Advance.Settlement(transaction, LocalDate.parse(rs.getString("booking_date")), cents, counts));
+                    if (counts && transaction != ignoring) {
+                        repaid.merge(advance, cents, Math::addExact);
+                    }
+                });
+        List<Advance> advances = new ArrayList<>();
+        for (Head head : heads) {
+            // A repayment that counted twice (its row was a transfer for a while) can add up to more than the advance: the rest is never below 0.
+            long open = Math.max(0, head.size() - repaid.getOrDefault(head.id(), 0L));
+            advances.add(new Advance(head.id(), head.transactionId(), head.position(), head.booked(), head.person(), head.note(), head.counterparty(),
+                    head.size(), open, head.counted(), settlements.getOrDefault(head.id(), List.of())));
+        }
+        return List.copyOf(advances);
+    }
+
+    // ----- linking a repayment
+
+    /** What an incoming transaction is as far as repayments go: its amount in cents, or why it cannot be one. */
+    private long incomingAmount(long transactionId) {
+        record Row(long amount, String status, int transfer, String scope, String source, String iban) {
+        }
+        Row row = jdbc.sql("""
+                        select t.amount_cents, t.status, t.is_transfer, a.scope, a.source, coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban
+                        from transactions t join account a on a.id = t.account_id where t.id = ?
+                        """)
+                .param(transactionId)
+                .query((rs, n) -> new Row(rs.getLong("amount_cents"), rs.getString("status"), rs.getInt("is_transfer"), rs.getString("scope"),
+                        rs.getString("source"), rs.getString("iban")))
+                .optional()
+                .orElseThrow(() -> new AdvanceException(Reason.NOT_FOUND));
+        if (row.amount() <= 0 || !"booked".equals(row.status()) || row.transfer() == 1 || !"private".equals(row.scope())
+                || "bookkeeping".equals(row.source())) {
+            throw new AdvanceException(Reason.NOT_A_REPAYMENT);
+        }
+        // The money may come from a person, never from one of the owner's own accounts: that is a transfer (issue #96).
+        String iban = FixedCostService.compactIban(row.iban());
+        if (iban != null && !iban.isEmpty() && TransferService.ownIbans(jdbc).contains(iban)) {
+            throw new AdvanceException(Reason.OWN_ACCOUNT);
+        }
+        if (count("select count(*) from transaction_split where transaction_id = ?", transactionId) > 0) {
+            throw new AdvanceException(Reason.HAS_SPLIT);
+        }
+        if (count("select count(*) from income_choice where transaction_id = ?", transactionId) > 0) {
+            throw new AdvanceException(Reason.HAS_INCOME_LINK);
+        }
+        return row.amount();
+    }
+
+    private long count(String sql, long id) {
+        return jdbc.sql(sql).param(id).query(Long.class).single();
+    }
+
+    /** Why this transaction cannot be linked to advances, or empty when it can (also when it is linked already: it is then edited). */
+    public Optional<Reason> refusal(long transactionId) {
+        try {
+            incomingAmount(transactionId);
+            return Optional.empty();
+        } catch (AdvanceException e) {
+            return Optional.of(e.reason());
+        }
+    }
+
+    /**
+     * Links an incoming transaction to the advances it pays back, replacing what it paid back before. Only the rows with an amount count. Every
+     * amount is at most what is still open of its advance (not counting what this row paid back before), and together they add up exactly to the
+     * incoming amount: a row is wholly a repayment, so income and spending leave it out whole. Refused with nothing changed when anything is wrong.
+     */
+    public synchronized void link(long transactionId, List<Entry> entries) {
+        long incoming = incomingAmount(transactionId);
+        Map<Long, Long> wanted = new java.util.LinkedHashMap<>();
+        for (Entry entry : entries) {
+            if (entry.amount().isEmpty()) {
+                continue;
+            }
+            long advance = advanceId(entry.advance());
+            if (wanted.putIfAbsent(advance, cents(entry.amount())) != null) {
+                throw new AdvanceException(Reason.DUPLICATE_ADVANCE);
+            }
+        }
+        if (wanted.isEmpty()) {
+            throw new AdvanceException(Reason.NOTHING_FILLED);
+        }
+        Map<Long, Long> open = new HashMap<>();
+        openFor(transactionId).forEach(advance -> open.put(advance.id(), advance.openCents()));
+        long sum = 0;
+        for (Map.Entry<Long, Long> one : wanted.entrySet()) {
+            Long rest = open.get(one.getKey());
+            if (rest == null) {
+                throw new AdvanceException(Reason.UNKNOWN_ADVANCE);
+            }
+            if (one.getValue() > rest) {
+                throw new AdvanceException(Reason.MORE_THAN_OPEN);
+            }
+            sum = Math.addExact(sum, one.getValue());
+        }
+        if (sum != incoming) {
+            throw new AdvanceException(sum < incoming ? Reason.SUM_SHORT : Reason.SUM_OVER, Math.abs(incoming - sum));
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            jdbc.sql("delete from advance_settlement where transaction_id = ?").param(transactionId).update();
+            wanted.forEach((advance, cents) -> jdbc
+                    .sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, ?, ?)")
+                    .params(advance, transactionId, cents, now).update());
+        });
+        LOG.info("Linked money paid back to {} advances", wanted.size());
+    }
+
+    /** Takes everything an incoming transaction pays back away: the advances are open again. Nothing happens when it paid nothing back. */
+    public synchronized void unlink(long transactionId) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from advance_settlement where transaction_id = ?").param(transactionId).update());
+        if (removed > 0) {
+            LOG.info("Unlinked money paid back from advances");
+        }
+    }
+
+    private static long advanceId(String text) {
+        try {
+            long id = Long.parseLong(text);
+            if (id > 0) {
+                return id;
+            }
+        } catch (NumberFormatException e) {
+            // falls through to the refusal
+        }
+        throw new AdvanceException(Reason.UNKNOWN_ADVANCE);
+    }
+
+    /** The size of an amount in cents: more than zero, read by {@link Money#parse}, no sign typed. */
+    private static long cents(String text) {
+        if (text.charAt(0) == '-' || text.charAt(0) == '+') {
+            throw new AdvanceException(Reason.AMOUNT_INVALID);
+        }
+        long cents;
+        try {
+            cents = Money.parse(text).cents();
+        } catch (AmountFormatException e) {
+            throw new AdvanceException(Reason.AMOUNT_INVALID);
+        }
+        if (cents <= 0) {
+            throw new AdvanceException(Reason.AMOUNT_INVALID);
+        }
+        return cents;
+    }
+}

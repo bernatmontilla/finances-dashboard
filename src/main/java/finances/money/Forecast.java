@@ -24,7 +24,7 @@ public final class Forecast {
 
     /** What an event is, in the order a day lists them. */
     public enum Kind {
-        INCOME, FIXED_COST, RESERVATION, BUDGET
+        INCOME, FIXED_COST, RESERVATION, BUDGET, AVERAGE
     }
 
     /**
@@ -158,18 +158,22 @@ public final class Forecast {
         return new Result(Status.OK, periods, lowest, days);
     }
 
-    /** One line per event, but the everyday spending of one category is one line for the period, dated by its first day. */
+    /**
+     * One line per event, but the everyday spending of one category is one line for the period, dated by its first day: a budget's and
+     * the average of a category without one (issue #207), each its own line even under the same name.
+     */
     private static List<Line> lines(List<Event> events) {
         List<Line> lines = new ArrayList<>();
-        Map<String, Integer> budgetLine = new LinkedHashMap<>();
+        Map<Kind, Map<String, Integer>> spreadLine = new java.util.EnumMap<>(Kind.class);
         for (Event event : events) {
-            if (event.kind() != Kind.BUDGET) {
+            if (event.kind() != Kind.BUDGET && event.kind() != Kind.AVERAGE) {
                 lines.add(new Line(event.date(), event.kind(), event.label(), event.amount(), event.late()));
                 continue;
             }
-            Integer at = budgetLine.get(event.label());
+            Map<String, Integer> byLabel = spreadLine.computeIfAbsent(event.kind(), k -> new LinkedHashMap<>());
+            Integer at = byLabel.get(event.label());
             if (at == null) {
-                budgetLine.put(event.label(), lines.size());
+                byLabel.put(event.label(), lines.size());
                 lines.add(new Line(event.date(), event.kind(), event.label(), event.amount(), false));
             } else {
                 Line line = lines.get(at);

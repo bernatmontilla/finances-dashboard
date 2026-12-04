@@ -15,6 +15,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionStatus;
 import finances.categories.BudgetService;
+import finances.categories.SpendingService;
 import finances.money.BuildUp;
 import finances.money.Forecast;
 import finances.money.Freshness;
@@ -73,7 +74,9 @@ class ForecastServiceTest {
     }
 
     private ForecastService forecastWith(String threshold) {
-        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, threshold);
+        SpendingService spending = new SpendingService(h.jdbc, income);
+        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
+        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, threshold);
     }
 
     private void today(String day) {
@@ -684,6 +687,158 @@ class ForecastServiceTest {
         assertThat(fixedCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-1_000);
     }
 
+    // ----- categories without a budget: their average (issue #207)
+
+    /** What the average events of one label add up to in one month, in cents (negative: money leaving). */
+    private long averageCents(ForecastService.Estimate estimate, String label, YearMonth month) {
+        return events(estimate, Forecast.Kind.AVERAGE).stream().filter(e -> e.label().equals(label))
+                .filter(e -> YearMonth.from(e.date()).equals(month)).mapToLong(e -> e.amount().cents()).sum();
+    }
+
+    /** Three full months of history (December to February) with the given spending in a category; today is 10 March. */
+    private void threeMonths(long category, long december, long january, long february) {
+        book(everyday, "2026-12-05", -december, category);
+        book(everyday, "2027-01-05", -january, category);
+        book(everyday, "2027-02-05", -february, category);
+    }
+
+    @Test
+    void aCategoryWithoutABudgetSpendsItsAverageWhatIsLeftThisMonthAndAllOfItInEveryLaterMonth() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        book(everyday, "2027-03-05", -3_000, eatingOut);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(estimate.averageMonths()).isEqualTo(3);
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 3))).as("100.00 - 30.00, from today").isEqualTo(-7_000);
+        assertThat(events(estimate, Forecast.Kind.AVERAGE)).filteredOn(e -> e.date().getMonthValue() == 3)
+                .as("22 days from the 10th to the 31st").hasSize(22).first().satisfies(e -> assertThat(e.date()).isEqualTo(day("2027-03-10")));
+        for (int month = 4; month <= 6; month++) {
+            assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, month))).as("month " + month).isEqualTo(-10_000);
+        }
+        assertThat(estimate.result().periods().getLast().balance().format()).as("1,000.00 - 70.00 - 3 * 100.00").isEqualTo("€630.00");
+    }
+
+    @Test
+    void anAverageThatIsAlreadySpentThisMonthAddsNothingMoreThisMonthButCountsInTheNext() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        book(everyday, "2027-03-05", -15_000, eatingOut);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 3))).isZero();
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 4))).isEqualTo(-10_000);
+    }
+
+    @Test
+    void aCategoryWithABudgetGetsItsBudgetAndNoAverage() {
+        long groceries = category("Groceries");
+        budgets.set(groceries, 10_000, "EUR");
+        threeMonths(groceries, 30_000, 30_000, 30_000);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.AVERAGE)).extracting(Forecast.Event::label).doesNotContain("Groceries");
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-10_000);
+    }
+
+    @Test
+    void spendingWithoutACategoryIsItsOwnAverageLineUnderAnEmptyLabel() {
+        threeMonths(0, 6_000, 6_000, 6_000);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(averageCents(estimate, "", YearMonth.of(2027, 4))).isEqualTo(-6_000);
+        assertThat(events(estimate, Forecast.Kind.AVERAGE)).extracting(Forecast.Event::label).containsOnly("");
+    }
+
+    @Test
+    void theAverageLeavesOutRowsMatchedToAFixedCostTransfersAndIncomeButCountsAnUntickedMatch() {
+        long groceries = category("Groceries");
+        h.fixedCosts.create("Example Energy", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Energy",
+                "NL10SHOP0000000101", null);
+        income.create("Monthly subsidy", IncomeKind.IRREGULAR, null, null, null, null, "Example Client BV", "NL53SHOP0000000103");
+        for (String month : new String[] {"2026-12", "2027-01", "2027-02", "2027-03"}) {
+            book(everyday, month + "-05", -2_000, groceries);
+            book(everyday, month + "-11", -8_000, groceries, "NL10SHOP0000000101");
+        }
+        long transfer = book(everyday, "2027-01-20", -50_000, groceries);
+        h.jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        book(everyday, "2027-02-20", 90_000, groceries, "NL53SHOP0000000103");
+        h.fixedCosts.matchPayments();
+        assertThat(h.fixedCosts.matchedTransactions()).as("the four energy payments are matched").hasSize(4);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 4))).as("only the 20.00 a month of everyday shopping")
+                .isEqualTo(-2_000);
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 3))).as("this month's matched 80.00 is not spent either")
+                .isEqualTo(-(2_000 - 2_000));
+
+        h.fixedCosts.untick(h.fixedCosts.all().getFirst().id());
+
+        assertThat(averageCents(estimate(), "Groceries", YearMonth.of(2027, 4))).as("the unticked month is ordinary spending again")
+                .isLessThan(-2_000);
+    }
+
+    @Test
+    void refundsLargerThanTheSpendingGiveNoAverageAndNoHistoryGivesNone() {
+        long eatingOut = category("Eating out");
+        book(everyday, "2026-12-05", -1_000, eatingOut);
+        book(everyday, "2027-01-05", 5_000, eatingOut);
+        book(everyday, "2027-02-05", 100, eatingOut);
+
+        assertThat(events(estimate(), Forecast.Kind.AVERAGE)).as("an average below zero counts as nothing").isEmpty();
+    }
+
+    @Test
+    void withoutAFullMonthOfHistoryThereIsNoAverageAndTheRestIsUnchanged() {
+        long eatingOut = category("Eating out");
+        book(everyday, "2027-03-05", -3_000, eatingOut);
+        allowance();
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(estimate.averageMonths()).isZero();
+        assertThat(events(estimate, Forecast.Kind.AVERAGE)).isEmpty();
+        assertThat(events(estimate, Forecast.Kind.INCOME)).isNotEmpty();
+    }
+
+    @Test
+    void onlyTheLastTwelveFullMonthsCount() {
+        long eatingOut = category("Eating out");
+        for (YearMonth month = YearMonth.of(2025, 12); month.isBefore(YearMonth.of(2027, 3)); month = month.plusMonths(1)) {
+            book(everyday, month.atDay(5).toString(), month.isBefore(YearMonth.of(2026, 3)) ? -90_000 : -10_000, eatingOut);
+        }
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(estimate.averageMonths()).isEqualTo(12);
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 4))).isEqualTo(-10_000);
+    }
+
+    @Test
+    void anArchivedCategoryWithoutABudgetAddsNothing() {
+        long old = h.categories.add("Old habit", Scope.PRIVATE).id();
+        threeMonths(old, 9_000, 9_000, 9_000);
+        h.categories.archive(old);
+
+        assertThat(events(estimate(), Forecast.Kind.AVERAGE)).extracting(Forecast.Event::label).doesNotContain("Old habit");
+    }
+
+    @Test
+    void anAverageWhoseSumDoesNotFitIsNotShownAndNeverWrapsAround() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, Long.MAX_VALUE / 2, Long.MAX_VALUE / 2, Long.MAX_VALUE / 2);
+
+        ForecastService.Estimate estimate = forecast.estimate();
+
+        assertThat(estimate.shown()).isFalse();
+        assertThat(estimate.reason()).isEqualTo(BuildUp.Hidden.TOO_LARGE);
+    }
+
     private long category(String name) {
         return h.categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
     }
@@ -741,7 +896,7 @@ class ForecastServiceTest {
     private ForecastService.Estimate withLowest(String amount) {
         Forecast.Result result = Forecast.of(day("2027-03-10"), eur(amount), List.of(), List.of(day("2027-03-31")));
         return new ForecastService.Estimate(day("2027-03-10"), eur(amount), result, null, List.of(), headlines.headlines().privateNumber(),
-                Optional.empty());
+                Optional.empty(), 0);
     }
 
     @Test

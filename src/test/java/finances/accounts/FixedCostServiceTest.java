@@ -2241,4 +2241,19 @@ class FixedCostServiceTest {
         assertThat(storedCategory(cost)).isNull();
         assertThat(fixedCosts.offeredCategory(cost.id())).contains(PRIVATE_CATEGORY);
     }
+
+    @Test
+    void matchedTransactionsAreTheMatchesTheOwnerDidNotUntick() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        long payment = paidEnergy(account, "2026-06-15", -10000, "REF-1");
+        long other = pay(account, "2026-06-16", -500, TransactionStatus.BOOKED, "Corner Grocery", "NL10SHOP0000000103", "REF-2");
+        fixedCosts.matchPayments();
+
+        assertThat(fixedCosts.matchedTransactions()).containsExactly(payment).doesNotContain(other);
+
+        fixedCosts.untick(cost.id());
+
+        assertThat(fixedCosts.matchedTransactions()).as("an untick: the row is ordinary spending again").isEmpty();
+    }
 }

@@ -73,6 +73,14 @@ public class SpendingService {
      * added with {@link Math#addExact}, so a long range holds no more than its sums in memory. Every value is bound.
      */
     public Spending spending(YearMonth from, YearMonth to) {
+        return spending(from, to, Set.of());
+    }
+
+    /**
+     * The same, without the rows whose transaction id is in {@code leaveOut}: a split row is left out with all its parts (issue #207: the
+     * forecast leaves out what a fixed cost already covers). The set is only read; nothing is stored.
+     */
+    public Spending spending(YearMonth from, YearMonth to, Set<Long> leaveOut) {
         String first = from.atDay(1).toString();
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
@@ -92,6 +100,9 @@ public class SpendingService {
         List<LeftOut> leftOut = new ArrayList<>();
         jdbc.sql(sql).params(first, last, first, last).query(rs -> {
             long id = rs.getLong("id");
+            if (leaveOut.contains(id)) {
+                return;
+            }
             LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
             Long category = rs.getObject("category_id") == null ? null : rs.getLong("category_id");
             long cents = rs.getLong("cents");

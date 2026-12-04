@@ -11,15 +11,20 @@ import finances.accounts.Reservation;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.categories.BudgetService;
+import finances.categories.Category;
+import finances.categories.SpendingService;
 import finances.money.AmountFormatException;
 import finances.money.BuildUp;
 import finances.money.Forecast;
+import finances.money.MonthlyReview;
 import finances.money.Money;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,7 +35,8 @@ import org.springframework.stereotype.Service;
  * the day-by-day rules are. It decides only <i>which</i> facts count and on which day, and always from the same sources as the pages that
  * show them: the start balance is the counted lines of <i>Private free to spend</i> ({@link HeadlineService}), fixed costs come from
  * {@link FixedCostService#chargesToCome} and so from {@code ChargeSchedule}, income from {@link IncomeService}, reservations from
- * {@link ReservationService}, everyday spending from {@link BudgetService}. How old the figure is, and why it is stale, is what those
+ * {@link ReservationService}, everyday spending from {@link BudgetService} and, for a category without a budget, from its average in
+ * {@link SpendingService} (issue #207). How old the figure is, and why it is stale, is what those
  * sources already say (hard rule 9): no new rule. Read only: it stores nothing, asks nobody for anything, and logs nothing.
  *
  * <p>The threshold {@code finances.forecast.warn-below-euros} is a whole number of euros from 0 to 1,000,000; any other value stops the
@@ -57,10 +63,12 @@ public class ForecastService {
     private final IncomeService income;
     private final ReservationService reservations;
     private final BudgetService budgets;
+    private final SpendingService spending;
+    private final MonthlyReviewService reviews;
     private final long warnBelowEuros;
 
     ForecastService(HeadlineService headlines, AccountService accounts, FixedCostService fixedCosts, IncomeService income,
-            ReservationService reservations, BudgetService budgets,
+            ReservationService reservations, BudgetService budgets, SpendingService spending, MonthlyReviewService reviews,
             @Value("${finances.forecast.warn-below-euros:" + DEFAULT_WARN_BELOW_EUROS + "}") String warnBelowEuros) {
         this.headlines = headlines;
         this.accounts = accounts;
@@ -68,6 +76,8 @@ public class ForecastService {
         this.income = income;
         this.reservations = reservations;
         this.budgets = budgets;
+        this.spending = spending;
+        this.reviews = reviews;
         this.warnBelowEuros = parseThreshold(warnBelowEuros);
     }
 
@@ -89,10 +99,11 @@ public class ForecastService {
      * The forecast, or why there is none. {@code number} is <i>Private free to spend</i>, whose counted lines the start balance was taken
      * from (they carry the age and the stale reason of every account); {@code basis} is what the spending and the dates rest on, as on
      * the budgets page. {@code result} is null when the forecast is hidden ({@code hidden} says why, {@code hiddenLabels} names the accounts
-     * without a balance).
+     * without a balance). {@code averageMonths} is how many full months the average of a category without a budget rests on (0 to 12;
+     * 0: there is no full month of history yet and that spending is not included).
      */
     public record Estimate(LocalDate today, Money start, Forecast.Result result, BuildUp.Hidden hidden, List<String> hiddenLabels,
-            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis) {
+            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths) {
 
         /** Whether there is a forecast to show (it is hidden when the start balance is unknown or a sum does not fit). */
         public boolean shown() {
@@ -134,8 +145,10 @@ public class ForecastService {
         BuildUp.Result startNumber = number.result();
         LocalDate today = accounts.today();
         Optional<FixedCostBasis> basis = budgets.basis();
+        YearMonth thisMonth = YearMonth.from(today);
+        int averageMonths = MonthlyReview.averageMonths(thisMonth, reviews.historyStart());
         if (!startNumber.shown()) {
-            return new Estimate(today, null, null, startNumber.hidden(), startNumber.hiddenLabels(), number, basis);
+            return new Estimate(today, null, null, startNumber.hidden(), startNumber.hiddenLabels(), number, basis, averageMonths);
         }
         try {
             long startCents = 0;
@@ -143,7 +156,6 @@ public class ForecastService {
                 startCents = Math.addExact(startCents, line.amount().cents());
             }
             Money start = Money.eur(startCents);
-            YearMonth thisMonth = YearMonth.from(today);
             LocalDate horizon = thisMonth.plusMonths(MONTHS_AHEAD).atEndOfMonth();
             Set<Long> countedIds = new HashSet<>();
             number.counted().stream().map(AccountSummary::account).forEach(a -> countedIds.add(a.id()));
@@ -152,13 +164,14 @@ public class ForecastService {
             List<FixedCostMonth> counted = fixedCostEvents(events, today, horizon, countedIds);
             reservationEvents(events, today, horizon);
             budgetEvents(events, today, thisMonth, counted);
+            averageEvents(events, today, thisMonth, averageMonths);
             Forecast.Result result = Forecast.of(today, start, events, periodEnds(today));
             if (!result.shown()) {
-                return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis);
+                return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
             }
-            return new Estimate(today, start, result, null, List.of(), number, basis);
+            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths);
         } catch (ArithmeticException | AmountFormatException e) {
-            return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis);
+            return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
         }
     }
 
@@ -251,11 +264,48 @@ public class ForecastService {
             long id = row.category().id();
             long left = Math.max(0, Math.subtractExact(Math.subtractExact(row.limitCents(), row.spentCents()),
                     chargesOf(counted, id, today, thisMonth)));
-            spread(events, row.category().name(), Money.eur(left), today, thisMonth.atEndOfMonth());
+            spread(events, Forecast.Kind.BUDGET, row.category().name(), Money.eur(left), today, thisMonth.atEndOfMonth());
             for (int i = 1; i <= MONTHS_AHEAD; i++) {
                 YearMonth month = thisMonth.plusMonths(i);
                 long limit = Math.max(0, Math.subtractExact(row.limitCents(), chargesOf(counted, id, today, month)));
-                spread(events, row.category().name(), Money.eur(limit), month.atDay(1), month.atEndOfMonth());
+                spread(events, Forecast.Kind.BUDGET, row.category().name(), Money.eur(limit), month.atDay(1), month.atEndOfMonth());
+            }
+        }
+    }
+
+    /**
+     * Everyday spending of the categories without a budget (issue #207), and of spending without a category: each one's average over the
+     * last {@code months} full months ({@link MonthlyReview#averageMonths}, the n of the monthly review and the runway), without transfers
+     * and without a row matched to a fixed cost, because that fixed cost already leaves as an event of its own. What is left of the average
+     * this month is spread over the days from today, the whole average over every later month, as a budget's limit is. A category with a
+     * budget this month is left to its budget; with no full month of history there is nothing to average. A refund larger than the
+     * spending gives an average below zero, which counts as nothing.
+     */
+    private void averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months) {
+        if (months == 0) {
+            return;
+        }
+        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCosts.matchedTransactions());
+        // The key null is spending without a category; its label is empty, which no category name is (the page says "No category").
+        Map<Long, String> labels = new HashMap<>();
+        for (Category category : budgets.month(thisMonth).available()) {
+            labels.put(category.id(), category.name());
+        }
+        labels.put(null, "");
+        for (Map.Entry<Long, String> entry : labels.entrySet()) {
+            long sum = 0;
+            for (int back = 1; back <= months; back++) {
+                sum = Math.addExact(sum, spent.spent(thisMonth.minusMonths(back)).getOrDefault(entry.getKey(), 0L));
+            }
+            long average = MonthlyReview.average(sum, months);
+            if (average <= 0) {
+                continue;
+            }
+            long left = Math.max(0, Math.subtractExact(average, spent.spent(thisMonth).getOrDefault(entry.getKey(), 0L)));
+            spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(left), today, thisMonth.atEndOfMonth());
+            for (int i = 1; i <= MONTHS_AHEAD; i++) {
+                YearMonth month = thisMonth.plusMonths(i);
+                spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(average), month.atDay(1), month.atEndOfMonth());
             }
         }
     }
@@ -273,11 +323,11 @@ public class ForecastService {
         return sum;
     }
 
-    private static void spread(List<Forecast.Event> events, String label, Money total, LocalDate from, LocalDate to) {
+    private static void spread(List<Forecast.Event> events, Forecast.Kind kind, String label, Money total, LocalDate from, LocalDate to) {
         List<Money> parts = Forecast.spreadDaily(total, from, to);
         for (int i = 0; i < parts.size(); i++) {
             if (!parts.get(i).isZero()) {
-                events.add(new Forecast.Event(from.plusDays(i), Forecast.Kind.BUDGET, label, parts.get(i).negate(), false));
+                events.add(new Forecast.Event(from.plusDays(i), kind, label, parts.get(i).negate(), false));
             }
         }
     }

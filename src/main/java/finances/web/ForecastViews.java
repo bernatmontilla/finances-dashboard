@@ -21,7 +21,8 @@ final class ForecastViews {
     }
 
     /** One thing that changes the balance in a period: a word for what it is, never only a sign or a colour. */
-    record LineView(String date, String kindKey, String label, String amount, boolean negative, boolean late, boolean spread) {
+    record LineView(String date, String kindKey, String label, String amount, boolean negative, boolean late, boolean spread,
+            boolean noCategory) {
     }
 
     /** One stretch of days: where it starts and ends, and what is in between. {@code id} is the anchor the lowest point links to. */
@@ -40,7 +41,8 @@ final class ForecastViews {
      * same parts as the headline number); {@code basis} what the spending and the dates rest on. {@code stale} says that either is stale.
      */
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
-            List<PeriodView> periods, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold) {
+            List<PeriodView> periods, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold,
+            int averageMonths) {
 
         /** The line of the expected balance with its lowest day marked; false when nothing could be drawn. */
         public boolean hasChart() {
@@ -77,7 +79,7 @@ final class ForecastViews {
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
             return new Page(today.toString(), null, headline, basis, null, List.of(), null, tooLarge ? null : headline.hidden(), tooLarge, false,
-                    threshold);
+                    threshold, estimate.averageMonths());
         }
         Forecast.Result result = estimate.result();
         Forecast.Point lowest = result.lowest();
@@ -85,7 +87,8 @@ final class ForecastViews {
         List<PeriodView> periods = result.periods().stream().map(p -> period(p, p == holding)).toList();
         return new Page(today.toString(), estimate.start().format(), headline, basis,
                 new LowestView(lowest.amount().format(), lowest.date().toString(), lowest.amount().isNegative(), periodId(holding)), periods,
-                LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold);
+                LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold,
+                estimate.averageMonths());
     }
 
     private static PeriodView period(Forecast.Period period, boolean lowest) {
@@ -95,7 +98,9 @@ final class ForecastViews {
 
     private static LineView line(Forecast.Line line) {
         return new LineView(line.date().toString(), "forecast.kind." + line.kind().name().toLowerCase(java.util.Locale.ROOT),
-                line.label(), line.amount().format(), line.amount().isNegative(), line.late(), line.kind() == Forecast.Kind.BUDGET);
+                line.label(), line.amount().format(), line.amount().isNegative(), line.late(),
+                line.kind() == Forecast.Kind.BUDGET || line.kind() == Forecast.Kind.AVERAGE,
+                line.kind() == Forecast.Kind.AVERAGE && line.label().isEmpty());
     }
 
     private static String periodId(Forecast.Period period) {

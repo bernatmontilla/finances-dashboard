@@ -534,22 +534,25 @@ public class FixedCostService {
                       and month not in (select month from fixed_cost_unpaid where fixed_cost_id = ?)""")
                     .params(id, YearMonth.from(today).toString(), id).update();
         }
-        // The links of earlier months stay when only a price or a date changed (issue #69), but a changed counterparty, account or scope
-        // means they may belong to something else now: those that no longer fit go, and matchPayments below links the months again (#184).
-        if (termsChanged) {
-            dropEarlierLinksThatNoLongerFit(get(id), YearMonth.from(today));
+        // The links of earlier months stay when only a price changed (issue #69), but a changed counterparty, account or scope means they
+        // may belong to something else now (#184), and a changed rhythm or first charge date can leave a month without a charge (#375):
+        // those that no longer fit go, and matchPayments below links the months again.
+        boolean scheduleChanged = rhythm != current.rhythm() || !firstDue.equals(current.firstDue());
+        if (termsChanged || scheduleChanged) {
+            dropEarlierLinksThatNoLongerFit(get(id), YearMonth.from(today), termsChanged);
         }
         matchPayments();
         return get(id);
     }
 
     /**
-     * Drops the links of months before {@code current} whose transaction is no longer on an account of the fixed cost's scope (or its
-     * own account) or no longer the counterparty's, after a change of those terms (issue #184). The amount and the window are not
+     * Drops the links of months before {@code current} whose month has no charge under the saved schedule (a month off the new rhythm
+     * or before the new first charge, issue #375) and, when {@code termsChanged}, those whose transaction is no longer on an account of
+     * the fixed cost's scope (or its own account) or no longer the counterparty's (issue #184). The amount and the window are not
      * checked again: the link passed them when it was made. A month the owner unticked keeps its link, as for this month and later
      * (issue #22); ticks, unticks, skips and kept prices are never touched. One read, then one delete for all the months.
      */
-    private void dropEarlierLinksThatNoLongerFit(FixedCost cost, YearMonth current) {
+    private void dropEarlierLinksThatNoLongerFit(FixedCost cost, YearMonth current, boolean termsChanged) {
         String wantedIban = cost.counterpartyIban();
         String wantedName = TransactionService.normalise(cost.counterpartyName());
         List<String> gone = jdbc.sql("""
@@ -560,6 +563,12 @@ public class FixedCostService {
                   and m.month not in (select month from fixed_cost_unpaid where fixed_cost_id = ?)""")
                 .params(cost.id(), current.toString(), cost.id())
                 .query((rs, row) -> {
+                    if (cost.schedule().chargeIn(YearMonth.parse(rs.getString("month"))).isEmpty()) {
+                        return rs.getString("month");
+                    }
+                    if (!termsChanged) {
+                        return null;
+                    }
                     boolean onAccount = cost.scope().code().equals(rs.getString("scope")) && !"bookkeeping".equals(rs.getString("source"))
                             && (cost.accountId() == null || cost.accountId() == rs.getLong("account_id"));
                     return onAccount && isCounterparty(wantedIban, wantedName, rs) ? null : rs.getString("month");

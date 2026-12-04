@@ -82,7 +82,7 @@
         <option th:each="o : ${severalOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
       </select>
       <button type="submit" th:text="#{history.several.set}"></button>
-      <span class="muted" th:text="#{history.several.hint}"></span>
+      <span class="muted hint" th:text="#{history.several.hint}"></span>
     </form>
     <p th:if="${hasPrevious or hasNext}" class="pager">
       <a th:if="${hasPrevious}" th:href="${newerHref}" th:text="#{history.previous}"></a>

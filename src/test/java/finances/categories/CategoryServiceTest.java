@@ -1770,7 +1770,6 @@ class CategoryServiceTest {
         long id = txId("S1");
         categories.categoriseNew();
         categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
-        String before = jdbc.sql("select rule_category_id, rule_id, rules_checked from transactions where id = ?").param(id).query().singleRow().toString();
         String partsBefore = jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString();
 
         categories.addRule(byCounterparty("corner grocery", energy));
@@ -1786,7 +1785,6 @@ class CategoryServiceTest {
         // its parts and what shows stay as they are, and the refreshed row was not counted in the preview.
         assertThat(jdbc.sql("select rule_category_id from transactions where id = ?").param(id).query(Long.class).single()).isEqualTo(energy);
         assertThat(jdbc.sql("select rules_checked from transactions where id = ?").param(id).query(Long.class).single()).isEqualTo(1);
-        assertThat(before).isNotEmpty();
         assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
         assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.SPLIT);
     }

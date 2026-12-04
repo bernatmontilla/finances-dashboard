@@ -154,8 +154,10 @@
       }
       var handled = false;
       if (event.key === "?") {
+        // Only with focus on a row or on the help itself (single-character shortcuts are never global, WCAG 2.1.4).
         var help = document.querySelector("main details.help");
-        if (help) {
+        var inside = event.target.closest && (event.target.closest("ul.review > li") || event.target.closest("details.help"));
+        if (help && inside) {
           help.open = !help.open;
           handled = true;
         }

@@ -156,11 +156,12 @@ public class CategoryService {
         Map<Long, Long> rows = new HashMap<>();
         jdbc.sql("""
                         select category_id, count(*) as n from (
-                            select h.category_id from transaction_category h
-                              where not exists (select 1 from transaction_split sp where sp.transaction_id = h.transaction_id)
+                            select h.category_id from transaction_category h join transactions ht on ht.id = h.transaction_id
+                              where ht.is_transfer = 0
+                                and not exists (select 1 from transaction_split sp where sp.transaction_id = h.transaction_id)
                             union all
                             select t.rule_category_id from transactions t
-                              where t.rule_category_id is not null
+                              where t.rule_category_id is not null and t.is_transfer = 0
                                 and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
                                 and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
                                 and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)

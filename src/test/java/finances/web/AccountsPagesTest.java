@@ -868,4 +868,28 @@ class AccountsPagesTest {
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(scopeOf(id)).isEqualTo("private");
     }
+
+    @Test
+    void theWarningListsASplitRowAndNeitherTheWarningNorTheConfirmedChangeTouchesTheRowsOrTheirRuleState() throws Exception {
+        long id = createAccount("Split Current", "private", "current", "");
+        long row = chooseGroceries(id, 1, "S");
+        categories.setSplit(row, java.util.List.of(new finances.categories.SplitParts.Row(String.valueOf(categoryId("Groceries")), "5.00", ""),
+                new finances.categories.SplitParts.Row(String.valueOf(categoryId("Shopping")), "", "")));
+        String checked = "select count(*) from transactions where account_id = ? and rules_checked = 1";
+        String parts = "select group_concat(position || ':' || amount_cents || ':' || category_id) from transaction_split_part where transaction_id = ?";
+        long checkedBefore = jdbc.sql(checked).param(id).query(Long.class).single();
+        String partsBefore = jdbc.sql(parts).param(row).query(String.class).single();
+        Map<String, String> change = Map.of("name", "Split Current", "scope", "business", "kind", "current", "iban", "");
+
+        HttpResponse<String> warned = post("/accounts/" + id, change);
+
+        assertThat(warned.statusCode()).isEqualTo(200);
+        assertThat(warned.body()).contains("Groceries, Shopping").contains("(split)");
+        assertThat(jdbc.sql(checked).param(id).query(Long.class).single()).isEqualTo(checkedBefore);
+        assertThat(scopeOf(id)).isEqualTo("private");
+
+        assertThat(post("/accounts/" + id, Map.of("name", "Split Current", "scope", "business", "kind", "current", "iban", "", "confirmScope", "business"))
+                .statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql(parts).param(row).query(String.class).single()).isEqualTo(partsBefore);
+    }
 }

@@ -138,7 +138,7 @@ class AccountsController {
                 CategoryService.OutOfScopeChoices old = categories.outOfScopeChoices(id, newScope, SCOPE_WARNING_ROWS);
                 if (old.total() > 0) {
                     model.addAttribute("scopeWarning", old);
-                    model.addAttribute("scopeWarningMore", old.total() - old.rows().size());
+                    model.addAttribute("scopeWarningMore", Math.max(0, old.total() - old.rows().size()));
                     model.addAttribute("confirmScope", newScope.code());
                     return accountForm(model, account, name, scope, kind, iban, account.source().code());
                 }

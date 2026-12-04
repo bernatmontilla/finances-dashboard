@@ -3162,4 +3162,19 @@ class CategoryServiceTest {
                     .noneMatch(m -> m.contains("Robin") || m.contains("Alex") || m.contains("30.00") || m.contains("3000"));
         }
     }
+
+    @Test
+    void theReviewInboxLeavesOutALinkedRepaymentAndListsItAgainAfterUnlinking() {
+        long id = dinner();
+        deliver(everyday, booked(3000, "Robin Example", "Back", "R1"));
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactly("R1");
+        settle(categories.split(id).orElseThrow().advances().getFirst().id(), txId("R1"), 3000);
+
+        assertThat(transactions.reviewInbox(0).items()).isEmpty();
+        assertThat(transactions.reviewInboxCount()).isZero();
+
+        jdbc.sql("delete from advance_settlement").update();
+
+        assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactly("R1");
+    }
 }

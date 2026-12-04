@@ -315,4 +315,72 @@ class SpendingServiceTest {
                 .containsOnly(java.util.Map.entry(groceries, 700L));
         assertThat(kept).isPositive();
     }
+
+    // ----- advances (issue #156)
+
+    private static SplitParts.Row advanced(String person, String amount) {
+        return new SplitParts.Row("", person, amount, "");
+    }
+
+    /** The -90.00 dinner: 30.00 in Eating out and 30.00 advanced for each of two people. */
+    private long dinner() {
+        long id = book(everyday, "2026-11-10", -9000, null);
+        categories.setSplit(id, List.of(new SplitParts.Row(String.valueOf(eatingOut), "30.00", ""), advanced("Robin Example", "30.00"),
+                advanced("Alex Sample", "")));
+        return id;
+    }
+
+    private void payBack(long dinner, long cents, String day) {
+        long back = deliver(everyday, day, cents, TransactionStatus.BOOKED, "Robin Example", "NL80SHOP0000000102");
+        long advance = jdbc.sql("select id from split_advance where transaction_id = ? and position = 1").param(dinner).query(Long.class).single();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, ?, '2026-11-21T10:00:00Z')")
+                .params(advance, back, cents).update();
+    }
+
+    @Test
+    void theAdvancedPartsOfASplitAreNotSpendingOnlyTheCategoryPartIs() {
+        dinner();
+
+        assertThat(spending.spent(NOVEMBER)).containsOnlyKeys(eatingOut).containsEntry(eatingOut, 3000L);
+    }
+
+    @Test
+    void aSplitMadeOnlyOfAdvancesCountsNothing() {
+        long id = book(everyday, "2026-11-10", -6000, null);
+        categories.setSplit(id, List.of(advanced("Robin Example", "30.00"), advanced("Alex Sample", "")));
+
+        assertThat(spending.spent(NOVEMBER)).isEmpty();
+    }
+
+    @Test
+    void aLinkedRepaymentIsNotARefundInItsCategoryNorInNoCategoryAndIsNotOtherIncomeEither() {
+        long dinner = dinner();
+        payBack(dinner, 3000, "2026-11-20");
+
+        Spending range = spending.spending(NOVEMBER, NOVEMBER);
+
+        assertThat(range.spent(NOVEMBER)).containsOnlyKeys(eatingOut).containsEntry(eatingOut, 3000L);
+        assertThat(range.leftOut()).as("it is not left out as income either: it is no income").isEmpty();
+    }
+
+    @Test
+    void aRepaymentThatIsNotLinkedIsStillARefundOrIncomeAsBefore() {
+        dinner();
+        long back = deliver(everyday, "2026-11-20", 3000, TransactionStatus.BOOKED, "Robin Example", "NL80SHOP0000000102");
+        categories.setHand(back, eatingOut);
+
+        assertThat(spent(eatingOut, "2026-11")).as("30.00 less 30.00 refunded").isZero();
+    }
+
+    @Test
+    void aSplitWithAdvancesOnABusinessAccountIsRefusedSoItsSpendingIsUntouched() {
+        Account company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        long id = deliver(company, "2026-11-10", -9000, TransactionStatus.BOOKED, "Example Client BV", null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> categories.setSplit(id, List.of(advanced("Robin Example", "30.00"), advanced("Alex Sample", ""))))
+                .isInstanceOf(CategoryException.class);
+
+        assertThat(spending.spent(NOVEMBER)).isEmpty();
+        assertThat(jdbc.sql("select count(*) from split_advance").query(Long.class).single()).isZero();
+    }
 }

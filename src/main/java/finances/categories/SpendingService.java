@@ -24,6 +24,9 @@ import org.springframework.stereotype.Service;
  * counts in "no category" (the key {@code null}). Spent is minus the sum of the signed amounts, so a refund lowers it and a figure below
  * zero is shown as it is.
  *
+ * <p>An advanced part of a split (issue #156) is in a table of its own, so it is in no category and no figure here; a row that is linked as the
+ * repayment of an advance is left out too: it is neither a refund in a category nor in "no category".
+ *
  * <p>Rule 1 (lead, issue #120): an incoming row counts exactly once. A row that is income (counted for an income source, or "other income":
  * counted for none, with no split and no category, see {@link IncomeService#countedAsIncome}) is left out here; any other incoming row is a
  * refund and lowers its category.
@@ -91,6 +94,7 @@ public class SpendingService {
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
         String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
+                + " and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)"
                 + " and t.booking_date >= ? and t.booking_date <= ?";
         String columns = "t.id as id, a.id as account_id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
                 + " else t.counterparty_name end as counterparty";

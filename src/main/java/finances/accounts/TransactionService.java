@@ -501,8 +501,8 @@ public class TransactionService {
     }
 
     /**
-     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category (and not "no category") chosen by the owner, none from a rule, no split (issue #99) and not left out
-     * by the owner. A
+     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category (and not "no category") chosen by the owner, none from a rule, no split (issue #99), not linked as the repayment of an
+     * advance (issue #156) and not left out by the owner. A
      * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
      * remembered rule ({@code CategoryService}), on the alias {@code t}.
      */
@@ -511,6 +511,7 @@ public class TransactionService {
               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
               and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+              and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)
               and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
 
     /**

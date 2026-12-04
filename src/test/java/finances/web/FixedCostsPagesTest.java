@@ -225,6 +225,29 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void theRunningCostsCanBeSortedByAColumnAndTheLinksKeepTheScopeInView() throws Exception {
+        post("/fixed-costs", form("Zebra Sort Rent", "private", "100.00", "monthly", today().toString()));
+        post("/fixed-costs", form("Alpaca Sort Phone", "private", "12.34", "monthly", today().toString()));
+        post("/fixed-costs", form("Meerkat Sort Insurance", "private", "50.00", "monthly", today().toString()));
+
+        String byName = get("/fixed-costs?sort=name&order=asc").body();
+        assertThat(byName.indexOf("Alpaca Sort Phone")).isLessThan(byName.indexOf("Meerkat Sort Insurance"));
+        assertThat(byName.indexOf("Meerkat Sort Insurance")).isLessThan(byName.indexOf("Zebra Sort Rent"));
+        assertThat(byName).contains("A to Z").contains("aria-sort=\"ascending\"")
+                .contains("href=\"/fixed-costs?sort=name&amp;order=desc#scope-private\"")
+                .contains("href=\"/fixed-costs?sort=amount&amp;order=desc#scope-private\"");
+
+        String byAmount = get("/fixed-costs?sort=amount&order=desc").body();
+        assertThat(byAmount.indexOf("Zebra Sort Rent")).isLessThan(byAmount.indexOf("Meerkat Sort Insurance"));
+        assertThat(byAmount.indexOf("Meerkat Sort Insurance")).isLessThan(byAmount.indexOf("Alpaca Sort Phone"));
+        assertThat(byAmount).contains("largest per year first").contains("aria-current=\"true\"");
+
+        // An unknown column is no error and no sort.
+        assertThat(get("/fixed-costs?sort=bogus&order=sideways").statusCode()).isEqualTo(200);
+        assertThat(get("/fixed-costs").body()).doesNotContain("A to Z").doesNotContain("first</span>").contains("Sort by");
+    }
+
+    @Test
     void aLongerRhythmIsNotToComeThisMonthButShowsWhenItIsNextDue() throws Exception {
         LocalDate lastChargeMonth = today().minusMonths(3); // a yearly cost charged three months ago is not charged this month
         post("/fixed-costs", form("Example Gym", "private", "120.00", "yearly", lastChargeMonth.toString()));

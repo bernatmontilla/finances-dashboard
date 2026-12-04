@@ -267,7 +267,13 @@ final class FixedCostViews {
 
     static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
             LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags) {
-        List<Row> running = months.stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
+        return group(scope, summary, months, accountName, categoryName, basis, flags, FixedCostSort.NONE);
+    }
+
+    /** The same with the running costs in the order of {@code sort} (issue #431); the paused and the ended ones keep their order. */
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort) {
+        List<Row> running = sort.apply(months).stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
                 && m.status() != FixedCostMonth.Status.ENDED).map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()))).toList();
         List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED)
                 .map(m -> row(m, accountName, categoryName, List.of())).toList();
@@ -275,6 +281,34 @@ final class FixedCostViews {
                 .map(m -> row(m, accountName, categoryName, List.of())).toList();
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(), running,
                 paused, ended, basis);
+    }
+
+    // ----- the order of the running costs (issue #431)
+
+    /** One sort choice: where choosing it leads, whether it is the current order, its {@code aria-sort} value and the words of it. */
+    record SortHeader(String labelKey, String href, boolean current, String ariaSort, String orderKey) {
+    }
+
+    /** The three columns that have an order. */
+    record SortView(SortHeader name, SortHeader amount, SortHeader date) {
+
+        public List<SortHeader> headers() {
+            return List.of(name, amount, date);
+        }
+    }
+
+    static SortView sortView(String path, FixedCostSort sort) {
+        return new SortView(header(path, sort, FixedCostSort.Column.NAME, "fixedcosts.column.name"),
+                header(path, sort, FixedCostSort.Column.AMOUNT, "fixedcosts.column.amount"),
+                header(path, sort, FixedCostSort.Column.DATE, "fixedcosts.column.date"));
+    }
+
+    private static SortHeader header(String path, FixedCostSort sort, FixedCostSort.Column column, String labelKey) {
+        boolean current = sort.column() == column;
+        String ariaSort = !current ? "none" : sort.order() == FixedCostSort.Order.ASC ? "ascending" : "descending";
+        FixedCostSort next = sort.choose(column);
+        return new SortHeader(labelKey, path + "?sort=" + next.column().code() + "&order=" + next.order().code(), current, ariaSort,
+                current ? "fixedcosts.sort." + column.code() + "." + sort.order().code() : null);
     }
 
     /** One scope of the overview: the total still to come and each one with its expected date; null when nothing is to come. */

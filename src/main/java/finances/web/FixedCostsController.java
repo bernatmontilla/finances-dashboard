@@ -73,18 +73,23 @@ class FixedCostsController {
     // ----- the list
 
     @GetMapping("/fixed-costs")
-    String list(Model model) {
-        return listPage(model);
+    String list(@RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order, Model model) {
+        return listPage(model, FixedCostSort.parse(sort, order));
     }
 
     private String listPage(Model model) {
+        return listPage(model, FixedCostSort.NONE);
+    }
+
+    private String listPage(Model model, FixedCostSort sort) {
+        model.addAttribute("fixedSort", FixedCostViews.sortView("/fixed-costs", sort));
         List<FixedCostViews.Group> groups = new ArrayList<>();
         Map<Long, Freshness.Stale> stale = FixedCostViews.staleOfAll(accounts, freshness);
         Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
         for (Scope scope : Scope.values()) {
             FixedCostSummary summary = fixedCosts.summary(scope);
             FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
-                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags);
+                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort);
             if (!group.isEmpty()) {
                 groups.add(group);
             }

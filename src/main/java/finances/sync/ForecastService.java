@@ -205,13 +205,16 @@ public class ForecastService {
 
     /**
      * Private fixed costs still to come; one that leaves from an account that is not counted (savings, investment, debt, archived) is left
-     * out. Returns the charges that became an event, so that {@link #budgetEvents} takes out of a budget only what is counted here.
+     * out, and so is one that only moves money to another counted account (issue #453): the counted total does not change. A transfer to
+     * an own account that is not counted still leaves in full. Returns the charges that became an event, so that {@link #budgetEvents}
+     * takes out of a budget only what is counted here.
      */
     private List<FixedCostMonth> fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted) {
         List<FixedCostMonth> kept = new ArrayList<>();
+        Set<Long> withinCounted = fixedCosts.transfersWithin(counted);
         for (FixedCostMonth charge : fixedCosts.chargesToCome(Scope.PRIVATE, today, horizon)) {
             Long account = charge.cost().accountId();
-            if (account != null && !counted.contains(account)) {
+            if (account != null && !counted.contains(account) || withinCounted.contains(charge.cost().id())) {
                 continue;
             }
             LocalDate due = charge.expected().orElseThrow();

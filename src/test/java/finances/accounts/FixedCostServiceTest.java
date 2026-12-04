@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -2108,6 +2109,27 @@ class FixedCostServiceTest {
                 .update();
         assertThat(fixedCosts.transferCosts()).containsExactlyInAnyOrder(toSavings.id(), toLandlord.id());
         assertThat(fixedCosts.transferCosts()).doesNotContain(nameOnly.id(), toItself.id());
+    }
+
+    @Test
+    void transfersWithinAreTheFixedCostsPaidToOneOfTheGivenAccountsAndNotToTheirOwn() {
+        Account current = everyday();
+        Account second = accounts.addManual("Second current", Scope.PRIVATE, Kind.CURRENT, "NL12XMPL0000000005");
+        Account noIban = accounts.addManual("No IBAN", Scope.PRIVATE, Kind.CURRENT, null);
+        FixedCost toSecond = fixedCosts.create("Move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own", "nl12 xmpl 0000 0000 05",
+                current.id());
+        FixedCost noAccount = fixedCosts.create("Move, no account", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own",
+                "NL12XMPL0000000005", null);
+        FixedCost toItself = fixedCosts.create("To itself", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own", "NL12XMPL0000000005",
+                second.id());
+        FixedCost toLandlord = fixedCosts.create("Example Landlord", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"),
+                "Example Landlord", ENERGY_IBAN, current.id());
+
+        assertThat(fixedCosts.transfersWithin(Set.of())).isEmpty();
+        assertThat(fixedCosts.transfersWithin(Set.of(noIban.id()))).isEmpty();
+        assertThat(fixedCosts.transfersWithin(Set.of(current.id()))).isEmpty();
+        assertThat(fixedCosts.transfersWithin(Set.of(current.id(), second.id()))).containsExactlyInAnyOrder(toSecond.id(), noAccount.id());
+        assertThat(fixedCosts.transfersWithin(Set.of(second.id()))).doesNotContain(toItself.id(), toLandlord.id());
     }
 
     @Test

@@ -419,6 +419,80 @@ class ReviewPagesTest {
     }
 
     @Test
+    void theSeveralPageListsTheRowsOfTheInboxPageOfAnyCounterpartyUntickedWithOneGroupOfCategoriesPerScopeAndLeavesTransfersOut() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Mixed Shop", "one", "MX1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Mixed Gym", "two", "MX2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, null, "no name", "MX3", DAY),
+                row(TransactionStatus.BOOKED, null, -1300, "Mixed Transfer", "move", "MX4", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Mixed Client", "five", "MX5", DAY));
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'MX4'").update();
+        assertThat(get("/review").body()).contains("href=\"/review/several?page=0\"").contains("Choose several on this page");
+
+        String page = get("/review/several?page=0").body();
+
+        assertThat(page).contains("Several transactions of the review inbox").contains("No rule is made");
+        for (String reference : List.of("MX1", "MX2", "MX3", "MX5")) {
+            assertThat(page).contains("<input type=\"checkbox\" name=\"ids\" value=\"" + idOf(reference) + "\">");
+        }
+        assertThat(page).doesNotContain("name=\"ids\" value=\"" + idOf("MX4") + "\"").doesNotContain("checked=\"checked\"").contains("Mixed Shop").contains("Mixed Client")
+                .contains("(no counterparty)").contains("action=\"/review/several\"");
+        assertThat(page).containsSubsequence("<optgroup label=\"Private\">", ">Groceries</option>", "<optgroup label=\"Business\">", ">Business costs</option>");
+        assertThat(page.indexOf("Business costs")).isGreaterThan(page.indexOf("label=\"Business\""));
+        PageAssertions.assertScriptOnlyFromTheApp(page);
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+        assertThat(getHtml("/review/several?page=7").statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void theSeveralPageGoesBackToTheInboxWhenNoRowCanBeTicked() throws Exception {
+        HttpResponse<String> empty = get("/review/several?page=0");
+
+        assertThat(empty.statusCode()).isEqualTo(302);
+        assertThat(empty.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+        assertThat(get("/review").body()).doesNotContain("Choose several on this page");
+    }
+
+    @Test
+    void postingTheSeveralPageSetsTheCategoryOnTheTickedRowsOfDifferentCounterpartiesRedirectsMakesNoRuleAndOffersNone() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Mixed Shop", "one", "MX1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Mixed Gym", "two", "MX2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Mixed Left", "three", "MX3", DAY));
+        long rules = categories.rules().size();
+
+        HttpResponse<String> set = postRaw("/review/several", "ids=" + idOf("MX1") + "&ids=" + idOf("MX2") + "&category=" + categoryByName("Groceries") + "&page=0");
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&set=2#set");
+        assertThat(categories.assignment(idOf("MX1")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("MX2")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("MX3")).has()).isFalse();
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(get("/review?page=0&set=2").body()).contains("2 transactions were given their category.").doesNotContain("Remember this as a rule?");
+    }
+
+    @Test
+    void aRefusedSeveralPostShowsTheErrorKeepsTheTicksAndTheCategoryAsPostedAndStoresNothing() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Mixed Shop", "one", "MX1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Mixed Gym", "two", "MX2", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Mixed Client", "five", "MX5", DAY));
+        long groceries = categoryByName("Groceries");
+
+        HttpResponse<String> wrongScope = postRaw("/review/several", "ids=" + idOf("MX1") + "&ids=" + idOf("MX5") + "&category=" + groceries);
+        HttpResponse<String> noCategory = post("/review/several", Map.of("ids", String.valueOf(idOf("MX1")), "category", ""));
+        HttpResponse<String> noRows = post("/review/several", Map.of("category", String.valueOf(groceries)));
+        HttpResponse<String> gone = postRaw("/review/several", "ids=" + idOf("MX1") + "&ids=999999&category=" + groceries);
+
+        assertThat(wrongScope.statusCode()).isEqualTo(200);
+        assertThat(wrongScope.body()).contains("value=\"" + idOf("MX1") + "\" checked=\"checked\"").contains("value=\"" + idOf("MX5") + "\" checked=\"checked\"")
+                .doesNotContain("value=\"" + idOf("MX2") + "\" checked=\"checked\"").contains("<option value=\"" + groceries + "\" selected=\"selected\">");
+        assertThat(noCategory.body()).contains("choose a category").contains("value=\"" + idOf("MX1") + "\" checked=\"checked\"");
+        assertThat(noRows.body()).contains("No transaction is ticked");
+        assertThat(gone.statusCode()).isEqualTo(200);
+        assertThat(gone.body()).contains("check the list and confirm again");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
     void aRefusedGroupPostShowsTheErrorKeepsTheTicksAsPostedAndStoresNothing() throws Exception {
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),

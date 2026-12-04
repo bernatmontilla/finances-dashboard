@@ -169,6 +169,67 @@ class ReviewController {
         return "redirect:" + PATH + "?page=" + number + "&set=" + set + "#set";
     }
 
+    /** The rows of one inbox page, none ticked: the owner ticks the ones that get one category, whatever their counterparty (issue #260). */
+    @GetMapping(PATH + "/several")
+    String several(@RequestParam(defaultValue = "0") String page, Model model) {
+        int number = TransactionViews.pageNumber(page);
+        String shown = showSeveral(model, number, null, null, null);
+        return shown == null ? "redirect:" + PATH + "?page=" + number : shown;
+    }
+
+    /** Set one category by hand on the ticked rows: no rule is made and none is offered. */
+    @PostMapping(PATH + "/several")
+    String setSeveral(@RequestParam(name = "ids", required = false) List<String> ids, @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "0") String page, Model model) {
+        int number = TransactionViews.pageNumber(page);
+        Set<Long> ticked = new LinkedHashSet<>();
+        if (ids != null) {
+            for (String text : ids) {
+                Long value = number(text);
+                if (value != null) {
+                    ticked.add(value);
+                }
+            }
+        }
+        Long chosen = number(category);
+        if (chosen == null) {
+            return severalAgain(model, number, "error.rule.unknown_category", ticked, null);
+        }
+        int set;
+        try {
+            set = categories.setHandForRows(ticked, chosen);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                return severalAgain(model, number, "error.review.acceptAll.gone", ticked, chosen);
+            }
+            return severalAgain(model, number, CategoryViews.errorKey(e), ticked, chosen);
+        }
+        return "redirect:" + PATH + "?page=" + number + "&set=" + set + "#set";
+    }
+
+    private String severalAgain(Model model, int number, String error, Set<Long> ticked, Long selected) {
+        String shown = showSeveral(model, number, error, ticked, selected);
+        return shown == null ? "redirect:" + PATH + "?page=" + number : shown;
+    }
+
+    /** Fills the page from the inbox page now (transfers left out); null when no row on it can be ticked. */
+    private String showSeveral(Model model, int number, String error, Set<Long> ticked, Long selected) {
+        TransactionPage found = transactions.reviewInbox(number);
+        Set<Long> transfers = categories.transfersAmong(found.items().stream().map(Transaction::id).toList());
+        List<Transaction> rows = found.items().stream().filter(t -> !transfers.contains(t.id())).toList();
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Map<Long, Scope> scopes = new HashMap<>();
+        accounts.everyAccount().forEach(a -> scopes.put(a.id(), a.scope()));
+        model.addAttribute("view", CategoryViews.several(rows, scopes, ticked, categories.categories(), selected, found.page()));
+        model.addAttribute("backHref", PATH + "?page=" + found.page());
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        return "review-several";
+    }
+
     /** Leave the ticked rows of a counterparty uncategorised: skip marks, no category chosen or needed, no rule (issue #261). */
     @PostMapping(PATH + "/counterparty/{id}/skip")
     String skipCounterparty(@PathVariable long id, @RequestParam(name = "ids", required = false) List<String> ids,
@@ -296,6 +357,7 @@ class ReviewController {
         model.addAttribute("anySuggestion", !suggested.isEmpty());
         model.addAttribute("noCategoryValue", NO_CATEGORY);
         model.addAttribute("acceptAllHref", PATH + "/accept-all?page=" + found.page());
+        model.addAttribute("severalHref", PATH + "/several?page=" + found.page());
         model.addAttribute("page", found.page());
         model.addAttribute("hasPrevious", found.hasPrevious());
         model.addAttribute("hasNext", found.hasNext());

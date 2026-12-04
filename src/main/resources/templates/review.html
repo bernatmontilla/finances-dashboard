@@ -35,6 +35,7 @@
     <p th:if="${rows.empty and !hasPrevious}" th:text="#{review.empty(${inboxStartDate})}"></p>
     <p th:if="${rows.empty and hasPrevious}" th:text="#{transactions.noMore}"></p>
     <p th:if="${anySuggestion}" class="accept-all"><a th:href="${acceptAllHref}" th:text="#{review.acceptAll.link}"></a></p>
+    <p th:unless="${rows.empty}" class="several-page"><a th:href="${severalHref}" th:text="#{review.many.link}"></a></p>
     <ul th:unless="${rows.empty}" class="list transactions review">
       <li th:each="row : ${rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'" tabindex="0" th:attr="data-digits=${row.digits}">
         <span class="meta muted">

@@ -440,6 +440,45 @@ final class CategoryViews {
         return new GroupView(sourceId, group.counterparty(), group.more(), page, shown, optionsFor(categories, group.scope(), selected));
     }
 
+    // ----- several rows of any counterparty (issue #260)
+
+    /** One row of the page that sets one category on rows of different counterparties; {@code checked} only when it was posted ticked. */
+    record SeveralRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming, boolean checked) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
+    }
+
+    /** The categories that fit one scope that has a ticked-able row on the page. */
+    record ScopeOptions(String scopeKey, List<Option> options) {
+    }
+
+    record SeveralView(int page, List<SeveralRow> rows, List<ScopeOptions> scopes) {
+    }
+
+    static SeveralView several(List<Transaction> rows, Map<Long, Scope> scopeOfAccount, Set<Long> ticked, List<Category> categories, Long selected, int page) {
+        List<SeveralRow> shown = rows.stream()
+                .map(t -> new SeveralRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                        TransactionViews.isIncoming(t.amount()), ticked != null && ticked.contains(t.id())))
+                .toList();
+        List<ScopeOptions> scopes = new ArrayList<>();
+        for (Scope scope : Scope.values()) {
+            if (rows.stream().anyMatch(t -> scopeOfAccount.get(t.accountId()) == scope)) {
+                scopes.add(new ScopeOptions("scope." + scope.code(), optionsFor(categories, scope, selected)));
+            }
+        }
+        return new SeveralView(page, shown, scopes);
+    }
+
     /**
      * The offered rule as the form shows it: the transaction it comes from, the values as typed (the form is built from them again when something
      * is refused), what it would catch ({@code caught} is null when that could not be counted) and the message key of why it was refused.

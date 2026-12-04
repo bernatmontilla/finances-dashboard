@@ -1063,6 +1063,52 @@ class CategoryServiceTest {
         assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
     }
 
+    @Test
+    void rowsOfDifferentCounterpartiesGetOneHandChoiceEachWithoutARuleAndAnotherScopeNeedsACategoryForBoth() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "M1"), booked(-1100, "Example Gym", "two", "M2"),
+                new DeliveredTransaction(DAY, null, -1200, "EUR", null, null, "no name", TransactionStatus.BOOKED, "M3", "raw"));
+        deliver(company, booked(-1300, "Example Client BV", "business", "M4"));
+        long both = categories.add("Both scopes", null).id();
+        long rules = categories.rules().size();
+
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2"), txId("M3")), groceries)).isEqualTo(3);
+        assertThat(handChoices()).isEqualTo(3);
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M4"), txId("M4")), both)).isEqualTo(1);
+        assertThat(shown("M4")).isEqualTo("Both scopes|HAND");
+        assertThat(shown("M1")).isEqualTo("Groceries|HAND");
+    }
+
+    @Test
+    void severalRowsOfAnyCounterpartyAreRefusedWithNothingStoredAndARowThatLeftTheInboxIsNotCounted() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "M1"), booked(-1100, "Example Gym", "two", "M2"),
+                booked(-1200, "Example Energy", "transfer", "M3"));
+        deliver(company, booked(-1300, "Example Client BV", "business", "M4"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("M3")).update();
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+        java.util.Map<Reason, java.util.function.Supplier<Object>> cases = new java.util.LinkedHashMap<>();
+        cases.put(Reason.SCOPE_CONFLICT, () -> categories.setHandForRows(List.of(txId("M1"), txId("M4")), groceries));
+        cases.put(Reason.TRANSFER, () -> categories.setHandForRows(List.of(txId("M1"), txId("M3")), groceries));
+        cases.put(Reason.NOT_FOUND, () -> categories.setHandForRows(List.of(txId("M1"), 99999L), groceries));
+        cases.put(Reason.NOTHING_CHOSEN, () -> categories.setHandForRows(List.of(), groceries));
+        cases.put(Reason.UNKNOWN_CATEGORY, () -> categories.setHandForRows(List.of(txId("M1")), 99999));
+        cases.put(Reason.ARCHIVED, () -> categories.setHandForRows(List.of(txId("M1")), archived));
+        List<Long> tooMany = new ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        cases.put(Reason.TOO_MANY_CHOSEN, () -> categories.setHandForRows(tooMany, groceries));
+        cases.forEach((reason, call) -> assertThatThrownBy(call::get).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason)));
+        assertThat(handChoices()).isZero();
+
+        categories.setNone(txId("M2"));
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2")), groceries)).isEqualTo(1);
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2")), groceries)).isZero();
+        assertThat(categories.transfersAmong(List.of(txId("M1"), txId("M3")))).containsExactly(txId("M3"));
+    }
+
     // ----- transfers have no category (issue #96)
 
     @Test

@@ -1474,6 +1474,38 @@ public class CategoryService {
      * inbox since it was shown is left alone and not counted (hard rule 10). Returns how many rows were set. No rule is added or run.
      */
     public synchronized int acceptSuggestions(Map<Long, Long> picks) {
+        int done = setHandOnRows(picks);
+        LOG.info("Accepted a suggested category on {} transactions", done);
+        return done;
+    }
+
+    /**
+     * Gives several review-inbox rows, whatever their counterparty, the same category by hand and without a rule (issue #260). Checked as
+     * {@link #acceptSuggestions} is, all or nothing: no id or more than {@link TransactionService#PAGE_SIZE} ({@code NOTHING_CHOSEN},
+     * {@code TOO_MANY_CHOSEN}), an unknown row ({@code NOT_FOUND}), a transfer ({@code TRANSFER}), an unknown, archived or wrong-scope category for
+     * any ticked row. A row that left the inbox since it was shown is left alone and not counted (hard rule 10). Returns how many rows were set.
+     */
+    public synchronized int setHandForRows(Collection<Long> ids, long categoryId) {
+        Map<Long, Long> picks = new LinkedHashMap<>();
+        if (ids != null) {
+            ids.forEach(id -> picks.put(id, categoryId));
+        }
+        int done = setHandOnRows(picks);
+        LOG.info("Set a category by hand on {} transactions chosen from the inbox", done);
+        return done;
+    }
+
+    /** Which of these transactions are transfers between own accounts: they have no category, so a page that offers one leaves them out. */
+    public Set<Long> transfersAmong(Collection<Long> ids) {
+        Set<Long> found = new HashSet<>();
+        for (Long id : ids) {
+            jdbc.sql("select id from transactions where id = ? and is_transfer = 1").param(id).query(Long.class).list().forEach(found::add);
+        }
+        return found;
+    }
+
+    /** The checks and the guarded write of {@link #acceptSuggestions} and {@link #setHandForRows}: row to category pairs. Logs nothing. */
+    private int setHandOnRows(Map<Long, Long> picks) {
         if (picks == null || picks.isEmpty()) {
             throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
         }
@@ -1511,9 +1543,7 @@ public class CategoryService {
             }
             return count;
         });
-        int done = set == null ? 0 : set;
-        LOG.info("Accepted a suggested category on {} transactions", done);
-        return done;
+        return set == null ? 0 : set;
     }
 
     /**

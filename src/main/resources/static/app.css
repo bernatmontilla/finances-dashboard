@@ -1041,3 +1041,7 @@ label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-t
 
 /* The account page's transaction list is the same table without the account column (issue #396): below 64rem the date takes the whole second line. */
 .transactions-table.no-account td.col-date { grid-column: 1 / -1; }
+
+/* The older balances of a long history sit in a fold under the newest ones (issue #267). */
+details#balance-history-older { margin: var(--space-2) 0; }
+#balance-history-older > summary { min-height: 2.75rem; }

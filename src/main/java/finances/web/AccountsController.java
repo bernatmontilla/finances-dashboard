@@ -544,9 +544,12 @@ class AccountsController {
         // The key figure: the newest balance, by the same rule as the row of the list (the bank's own type and age included).
         model.addAttribute("latest", entries.isEmpty() ? null
                 : AccountViews.balance(entries.getFirst(), today, accounts.latestBankBalance(account.id()).orElse(null), transactions.zone()));
-        model.addAttribute("history", entries.stream()
+        var historyRows = entries.stream()
                 .map(e -> new AccountViews.EntryRow(e.id(), AccountViews.balance(e, today)))
-                .toList());
+                .toList();
+        // A linked bank account keeps a balance per day for good: the newest ones are listed, the rest sit in a fold (issue #267).
+        model.addAttribute("history", AccountViews.recentBalances(historyRows));
+        model.addAttribute("olderHistory", AccountViews.olderBalances(historyRows));
         if (account.source() != Source.BOOKKEEPING) {
             var days = accounts.dailyHistory(account.id()).stream()
                     .map(e -> new BalanceSeries.DayValue(e.date(), e.amount().cents()))

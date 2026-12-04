@@ -594,6 +594,24 @@
     </td>
   </tr>
 
+  <!-- The balance rows of an account page (issues #123, #267): newest first, one Correct link per row of an account entered by hand. The page lists the newest ones and puts the rest in a fold, in a second table of the same shape. -->
+  <table th:fragment="balanceHistoryTable(rows)" class="balance-history">
+    <thead>
+      <tr>
+        <th scope="col" th:text="#{balances.field.date}"></th>
+        <th scope="col" th:text="#{balances.column.balance}"></th>
+        <th scope="col" th:if="${manual and !account.archived}"><span class="visually-hidden" th:text="#{balances.column.actions}"></span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr th:each="entry : ${rows}">
+        <td class="nowrap" th:text="${entry.balance.date}"></td>
+        <td><span th:replace="~{fragments :: balance(${entry.balance}, ${debt})}"></span></td>
+        <td th:if="${manual and !account.archived}"><a th:href="@{/accounts/{id}/balances/{entry}/edit(id=${account.id}, entry=${entry.id})}" th:text="#{balances.edit}"></a></td>
+      </tr>
+    </tbody>
+  </table>
+
   <!--
     The transactions list of /transactions and of an account page as one table (issues #308, #396): from 64rem a table, below it the same markup is a
     grid of rows (CSS only, one copy of every row). `showAccount` is false on the account page, where every row is of that account: the account column

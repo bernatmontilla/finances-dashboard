@@ -95,11 +95,22 @@ class ErrorPagesAndOriginTest {
     @Test
     void everyAnswerAllowsScriptsOnlyFromTheAppItself() throws Exception {
         for (String path : new String[] {"/", "/app.css", "/app.js", "/accounts/99999"}) {
-            assertThat(page(path).headers().firstValue("Content-Security-Policy")).as(path).contains("script-src 'self'");
+            assertThat(page(path).headers().firstValue("Content-Security-Policy").orElse("")).as(path).contains("script-src 'self'");
         }
         HttpResponse<String> refused = post("Sec-Fetch-Site", "cross-site");
         assertThat(refused.statusCode()).isEqualTo(403);
-        assertThat(refused.headers().firstValue("Content-Security-Policy")).as("the refusal of a cross-site post").contains("script-src 'self'");
+        assertThat(refused.headers().firstValue("Content-Security-Policy").orElse("")).as("the refusal of a cross-site post").contains("script-src 'self'");
+    }
+
+    @Test
+    void everyAnswerAlsoRefusesStylesImagesAndConnectionsFromAnotherHostPluginsABaseTagAndFraming() throws Exception {
+        for (String path : new String[] {"/", "/app.css", "/app.js", "/accounts/99999"}) {
+            String policy = page(path).headers().firstValue("Content-Security-Policy").orElse("");
+            assertThat(policy.split("; ")).as(path).containsExactlyInAnyOrder("default-src 'self'", "script-src 'self'", "style-src 'self'",
+                    "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'");
+        }
+        assertThat(post("Sec-Fetch-Site", "cross-site").headers().firstValue("Content-Security-Policy").orElse(""))
+                .as("the refusal of a cross-site post").contains("frame-ancestors 'none'").contains("default-src 'self'");
     }
 
     @Test

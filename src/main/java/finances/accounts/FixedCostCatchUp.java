@@ -6,7 +6,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Fixed-cost matching and proposals right after another database was swapped in by a restore or an undo (issue #274), the same moment
- * {@code CategoryService.catchUpAfterChange()} catches up the categories (issue #145). Without it a charge that the restored
+ * {@code CategoryService.catchUpAfterChange()} catches up the categories (issue #145). Since issue #378 it also runs once at start-up
+ * (after a command-line restore, made while the service was stopped) and in the daily run when the bank sync stored nothing, so a new day
+ * that opens a match window catches up without a sync. Without it a charge that the restored
  * transactions paid showed as still to come until the next sync or import.
  *
  * <p>The steps and their order are those of an import ({@code CsvImportService}): {@link FixedCostService#matchPayments()}, then

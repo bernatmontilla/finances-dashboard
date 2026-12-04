@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.accounts.FixedCostCatchUp;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
@@ -25,6 +26,10 @@ import org.springframework.stereotype.Component;
  * A run missed because the application was not running is not made up: the next run fetches from the last
  * success, so nothing is lost.
  *
+ * <p>When the bank sync did not store anything itself (nothing configured, busy, failed, or no account synced) the run still matches the
+ * fixed costs and proposes new ones (issue #378), because a new day can open the match window of a charge that is already booked; this
+ * comes before the checks, so the fixed-cost check sees the new links. A sync that synced an account already did both.
+ *
  * <p>After the bank sync the run waits (bounded) for the fetches it started, then {@link DataProblemNotifier#check()} looks for data
  * problems to tell the owner about (issue #319), {@link MoneyWarningNotifier#check()} for money warnings (issue #320) and {@link FixedCostGoalNotifier#check()} for fixed costs and goals (issue #321). Neither the wait nor any check can stop the next run from being scheduled.
  */
@@ -40,6 +45,7 @@ class SyncScheduler {
     private final DataProblemNotifier notifier;
     private final MoneyWarningNotifier moneyWarnings;
     private final FixedCostGoalNotifier fixedCostGoals;
+    private final FixedCostCatchUp fixedCosts;
     private final Clock clock;
     private final boolean enabled;
     private final LocalTime time;
@@ -58,9 +64,9 @@ class SyncScheduler {
 
     @Autowired
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
-            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, FixedCostCatchUp fixedCosts, Clock clock,
             @Value("${finances.sync.enabled:true}") boolean enabled, @Value("${finances.sync.time:04:30}") String time) {
-        this(sync, afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarnings, fixedCostGoals, clock, enabled, time,
+        this(sync, afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarnings, fixedCostGoals, fixedCosts, clock, enabled, time,
                 slowest(fetchWaitCap(afterTax, privateExpenses), businessFixedCosts.timeout().plus(WAIT_EXTRA)), Duration.ofSeconds(1));
     }
 
@@ -85,16 +91,31 @@ class SyncScheduler {
         this(sync, afterTax, privateExpenses, notifier, moneyWarnings, null, clock, enabled, time, waitCap, poll);
     }
 
-    /** With all three notifiers and the wait for the fetches given. */
+    /** With all three notifiers and the wait for the fetches given, and no fixed-cost catch-up. */
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
             MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock, boolean enabled, String time, Duration waitCap,
             Duration poll) {
-        this(sync, afterTax, privateExpenses, null, notifier, moneyWarnings, fixedCostGoals, clock, enabled, time, waitCap, poll);
+        this(sync, afterTax, privateExpenses, null, notifier, moneyWarnings, fixedCostGoals, null, clock, enabled, time, waitCap, poll);
     }
 
-    /** With the business-fixed-costs source too (issue #175), all notifiers and the wait for the fetches given. */
+    /** With the fixed-cost catch-up too (issue #378), and no business-fixed-costs source. */
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
+            MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, FixedCostCatchUp fixedCosts, Clock clock, boolean enabled,
+            String time, Duration waitCap, Duration poll) {
+        this(sync, afterTax, privateExpenses, null, notifier, moneyWarnings, fixedCostGoals, fixedCosts, clock, enabled, time, waitCap, poll);
+    }
+
+    /** With the business-fixed-costs source too (issue #175), all notifiers and the wait for the fetches given, and no fixed-cost catch-up. */
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
             DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock, boolean enabled,
+            String time, Duration waitCap, Duration poll) {
+        this(sync, afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarnings, fixedCostGoals, null, clock, enabled, time, waitCap, poll);
+    }
+
+    /** With everything given. */
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, FixedCostCatchUp fixedCosts,
+            Clock clock, boolean enabled,
             String time, Duration waitCap, Duration poll) {
         this.sync = sync;
         this.afterTax = afterTax;
@@ -103,6 +124,7 @@ class SyncScheduler {
         this.notifier = notifier;
         this.moneyWarnings = moneyWarnings;
         this.fixedCostGoals = fixedCostGoals;
+        this.fixedCosts = fixedCosts;
         this.waitCap = waitCap;
         this.poll = poll;
         this.clock = clock;
@@ -158,11 +180,13 @@ class SyncScheduler {
                     LOG.warn("The daily business-fixed-costs fetch could not be started ({}).", e.getClass().getSimpleName());
                 }
             }
+            SyncSummary summary = null;
             try {
-                sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
+                summary = sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
             } catch (RuntimeException e) {
                 LOG.warn("The daily bank sync failed ({}).", e.getClass().getSimpleName());
             }
+            catchUpFixedCosts(summary);
             try {
                 checkDataProblems();
             } catch (RuntimeException e) {
@@ -174,6 +198,21 @@ class SyncScheduler {
                     scheduleNext();
                 }
             }
+        }
+    }
+
+    /**
+     * Matches the fixed costs and proposes new ones (issue #378), unless the bank sync stored accounts and did both itself. Both steps only
+     * add, so running them when nothing changed stores nothing (hard rule 10). A failure never stops the checks or the next run.
+     */
+    private void catchUpFixedCosts(SyncSummary summary) {
+        if (fixedCosts == null || (summary != null && summary.state() == SyncSummary.State.DONE && summary.ok() > 0)) {
+            return;
+        }
+        try {
+            fixedCosts.afterChange();
+        } catch (RuntimeException e) {
+            LOG.warn("The daily fixed-cost catch-up failed ({}).", e.getClass().getSimpleName());
         }
     }
 

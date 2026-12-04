@@ -374,6 +374,23 @@ class ReservationsPagesTest {
     }
 
     @Test
+    void theClosePageShowsTheStandingWithABarAndThePaymentsAsChoicesWithTheIntroBehindAHelp() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), true, null).id();
+        Account everyday = everyday();
+        long likely = payment(everyday, today().minusDays(1), -123_456, TransactionStatus.BOOKED, "REF-B");
+
+        String page = get("/reservations/" + id + "/close").body();
+
+        assertThat(page).contains("id=\"reservation-standing\"").contains("class=\"progress-bar reserved\"");
+        assertThat(page).containsPattern("(?s)<details class=\"help\">.*?Pick the payment that settled this reservation");
+        assertThat(page).contains("class=\"list payments choices\"").contains("class=\"check choice likely\"")
+                .containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span><span>Likely match</span>");
+        assertThat(page).containsPattern("value=\"" + likely + "\"");
+        assertThat(page).as("every field and route is as before").contains("name=\"transaction\"").contains("name=\"usePaid\"")
+                .contains("action=\"/reservations/" + id + "/close\"");
+    }
+
+    @Test
     void thePickerListsTheLikelyPaymentsFirstAndTheOwnerClosesAgainstOne() throws Exception {
         long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
         Account everyday = everyday();

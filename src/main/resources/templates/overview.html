@@ -76,7 +76,7 @@
                 <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
                 <span class="row-detail">
                   <span class="nowrap" th:text="#{fixedcosts.expected(${row.expected})}"></span>
-                  <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+                  <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{fixedcosts.overdue}"></span></strong>
                 </span>
               </li>
             </ul>
@@ -94,7 +94,7 @@
                 <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
                 <span class="row-detail">
                   <span class="nowrap" th:text="#{fixedcosts.expected(${row.nextDue})}"></span>
-                  <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+                  <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{fixedcosts.overdue}"></span></strong>
                 </span>
               </li>
             </ul>
@@ -108,10 +108,23 @@
         </div>
         <div th:each="group : ${reservationGroups}" class="reservations-glance">
           <h3><a th:href="@{/reservations}" th:text="#{overview.reservations(#{${group.labelKey}})}"></a></h3>
-          <p><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
+          <p class="scope-total"><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
           <p th:if="${group.noNumber}" class="muted" th:text="#{reservation.noBusinessNumber}"></p>
-          <ul class="list rows">
-            <li th:each="row : ${group.open}"><th:block th:replace="~{fragments :: reservationDue(${row}, false)}"></th:block></li>
+          <ul class="list rows reservations-glance-rows">
+            <li th:each="row : ${group.open}" th:id="${'overview-reservation-' + row.id}">
+              <span class="row-name" th:text="${row.name}"></span>
+              <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
+              <svg class="progress-bar reserved" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <rect class="track" x="0" y="0" width="100%" height="4"></rect>
+                <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
+              </svg>
+              <span class="row-detail">
+                <span class="nowrap" th:text="#{reservation.due(${row.dueDate})}"></span>
+                <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{reservation.overdue}"></span></strong>
+                <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
+                <span th:text="#{reservation.reservedOf(${row.reserved}, ${row.amount})}"></span>
+              </span>
+            </li>
           </ul>
         </div>
         <th:block th:if="${fixedCostsComing.empty and reservationGroups.empty and businessComing == null}">

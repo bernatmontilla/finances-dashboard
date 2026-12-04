@@ -8,23 +8,36 @@
   <main id="content" class="narrow">
     <h1 th:text="#{reservation.close.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
-    <p class="reservation-due"><th:block th:replace="~{fragments :: reservationDue(${standing}, false)}"></th:block></p>
-    <p class="muted" th:text="#{reservation.close.intro}"></p>
-    <p class="muted" th:if="${reservation.yearly}" th:text="#{reservation.close.introYearly}"></p>
+    <section class="card reservation-standing" id="reservation-standing">
+      <p class="reservation-due"><th:block th:replace="~{fragments :: reservationDue(${standing}, false)}"></th:block></p>
+      <svg class="progress-bar reserved" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <rect class="track" x="0" y="0" width="100%" height="4"></rect>
+        <rect class="fill" x="0" y="0" height="4" th:attr="width=|${standing.bar}%|"></rect>
+      </svg>
+    </section>
+    <div class="page-help">
+      <details class="help">
+        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{reservation.close.intro.name})}"></span></summary>
+        <p th:text="#{reservation.close.intro}"></p>
+        <p th:if="${reservation.yearly}" th:text="#{reservation.close.introYearly}"></p>
+      </details>
+    </div>
     <p th:if="${candidates.empty}" th:text="#{reservation.close.none}"></p>
     <form th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/close(id=${reservation.id})}">
-      <ul class="list payments">
+      <ul class="list payments choices">
         <li th:each="candidate : ${candidates}">
-          <label class="check">
+          <label class="check choice" th:classappend="${candidate.likely} ? 'likely'">
             <input type="radio" name="transaction" th:value="${candidate.id}" th:attr="data-shared=${candidate.alreadyCloses} ? 'yes'" required>
-            <span>
-              <strong class="amount" th:text="${candidate.amount}"></strong>
-              <span class="muted nowrap" th:text="${candidate.date}"></span>
-              <span class="muted" th:text="${candidate.account}"></span>
-              <span th:if="${candidate.counterparty != null}" th:text="${candidate.counterparty}"></span>
-              <span class="muted" th:if="${!candidate.description.isEmpty()}" th:text="${candidate.description}"></span>
-              <strong class="balance" th:if="${candidate.likely}" th:text="#{reservation.close.likely}"></strong>
-              <strong class="muted" th:if="${candidate.alreadyCloses}" th:text="#{reservation.close.alreadyCloses}"></strong>
+            <span class="choice-body">
+              <strong class="amount choice-amount" th:text="${candidate.amount}"></strong>
+              <span class="choice-detail">
+                <span class="nowrap" th:text="${candidate.date}"></span>
+                <span th:text="${candidate.account}"></span>
+                <span th:if="${candidate.counterparty != null}" th:text="${candidate.counterparty}"></span>
+              </span>
+              <span class="choice-detail" th:if="${!candidate.description.isEmpty()}" th:text="${candidate.description}"></span>
+              <strong class="choice-flag likely-word" th:if="${candidate.likely}"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span><span th:text="#{reservation.close.likely}"></span></strong>
+              <strong class="choice-flag" th:if="${candidate.alreadyCloses}" th:text="#{reservation.close.alreadyCloses}"></strong>
             </span>
           </label>
         </li>

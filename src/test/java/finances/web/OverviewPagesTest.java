@@ -243,6 +243,19 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theOverviewsReservationsHaveTheTotalLargeAndABarWithTheWordsBesideIt() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        reservations.create("Holiday", Scope.PRIVATE, Money.eur(60_000), today().plusMonths(1).plusDays(5), false, Money.eur(15_000));
+
+        String still = card(overview(), "still-to-come");
+
+        String block = still.substring(still.indexOf("class=\"reservations-glance\""));
+        assertThat(block).contains("class=\"scope-total\"").contains("class=\"progress-bar reserved\"").contains("width=\"25%\"")
+                .contains("Reserved €150.00 of €600.00").contains("Holiday");
+        assertThat(block).as("the bar is only a picture").contains("aria-hidden=\"true\" focusable=\"false\"");
+    }
+
+    @Test
     void onlyReservationsOfTheBusinessShowNoFixedCostsLine() throws Exception {
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 900_000, today());
         reservations.create("Example Insurance", Scope.BUSINESS, Money.eur(60_000), today().plusMonths(2), false, Money.zero());

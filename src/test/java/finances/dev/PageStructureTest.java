@@ -31,6 +31,7 @@ class PageStructureTest {
         assertThat(PageStructure.problems("page", PageStructure.shell("<h1>A</h1><svg></svg>"))).anyMatch(p -> p.contains("svg"));
         assertThat(PageStructure.problems("page", PageStructure.shell("<h1>A</h1><svg aria-hidden=\"true\"></svg>"))).anyMatch(p -> p.contains("svg"));
         assertThat(PageStructure.problems("page", PageStructure.shell("<h1>A</h1><svg class=\"bars\"></svg>"))).anyMatch(p -> p.contains("svg"));
+        assertThat(PageStructure.problems("page", PageStructure.shell("<h1>A</h1><svg class=\"toolbar\" aria-hidden=\"true\"></svg>"))).anyMatch(p -> p.contains("svg"));
         assertThat(PageStructure.problems("page", PageStructure.shell("<h1>A</h1><figure><svg aria-hidden=\"true\"></svg></figure>"))).anyMatch(p -> p.contains("svg"));
     }
 }

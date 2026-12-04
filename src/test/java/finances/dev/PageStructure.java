@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
  * What a rendered page needs so that a screen reader and a keyboard can use it (issue #317): one {@code h1}, the landmarks {@code header},
  * {@code nav}, {@code main} and {@code footer} once each and in that order with the footer outside {@code main}, no heading level that
  * goes down by skipping a level, and every {@code svg} either named with {@code role="img"}, or hidden from a screen reader and then either a
- * bar that repeats the figures written beside it (its class says {@code bar}) or inside a figure with a caption (the line chart).
+ * bar that repeats the figures written beside it (its class has a token that ends in {@code bar} or {@code bars}, like {@code budget-bar}) or inside a figure with a caption (the line chart).
  * A plain scan of the text (no HTML parser), like the other page tests.
  */
 final class PageStructure {
@@ -54,7 +54,7 @@ final class PageStructure {
             String tag = svg.group();
             boolean named = tag.contains("role=\"img\"") && (tag.contains("aria-label=") || tag.contains("aria-labelledby="));
             boolean hidden = tag.contains("aria-hidden=\"true\"");
-            boolean bar = hidden && Pattern.compile("class=\"[^\"]*bar").matcher(tag).find();
+            boolean bar = hidden && Pattern.compile("class=\"([^\"]*[\\s-])?bars?[\\s\"]").matcher(tag).find();
             boolean captioned = hidden && insideCaptionedFigure(html, svg.start());
             if (!named && !bar && !captioned) {
                 found.add(name + ": an svg has no text alternative");

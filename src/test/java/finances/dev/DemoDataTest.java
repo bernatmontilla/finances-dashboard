@@ -178,7 +178,7 @@ class DemoDataTest {
         long rule = jdbc.sql("select min(id) from category_rule").query(Long.class).single();
         List<String> paths = List.of("/", "/build-up/private", "/build-up/business", "/accounts", "/accounts/new", "/accounts/" + account,
                 "/accounts/" + account + "/edit", "/accounts/" + account + "/import", "/transactions", "/transactions/" + transaction,
-                "/transactions/" + transaction + "/split", "/review", "/review/accept-all", "/reservations", "/reservations/new",
+                "/transactions/" + transaction + "/split", "/transactions/" + transaction + "/payback", "/review", "/review/accept-all", "/reservations", "/reservations/new",
                 "/reservations/" + reservation + "/edit", "/reservations/" + reservation + "/close", "/fixed-costs", "/fixed-costs/new",
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets",
                 "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",

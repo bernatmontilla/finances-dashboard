@@ -203,5 +203,7 @@ class StartUpCatchUpTest {
         assertThat(seen.get()).isNotNull();
         assertThat(seen.get().getName()).isEqualTo("categorise-transactions");
         assertThat(seen.get().isDaemon()).isTrue();
+        Thread.sleep(100);
+        org.mockito.Mockito.verify(categories, org.mockito.Mockito.times(1)).startUpPass();
     }
 }

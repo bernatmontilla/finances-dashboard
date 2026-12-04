@@ -60,7 +60,18 @@
           <li><a th:href="@{/runway}" th:attr="aria-current=${current == 'runway'} ? 'page'" th:text="#{nav.runway}"></a></li>
         </ul>
       </li>
-      <li class="menu-settings"><a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a></li>
+      <li class="menu-group menu-settings">
+        <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
+        <ul>
+          <li><a th:href="@{/categories}" th:text="#{nav.settings.categories}"></a></li>
+          <li><a th:href="@{/history-cleanup}" th:text="#{nav.settings.historyCleanup}"></a></li>
+          <li><a th:href="@{/transfers/own-ibans}" th:text="#{nav.settings.transfers}"></a></li>
+          <li><a th:href="@{/settings#bank}" th:text="#{nav.settings.bank}"></a></li>
+          <li><a th:href="@{/settings#after-tax}" th:text="#{nav.settings.sources}"></a></li>
+          <li><a th:href="@{/settings#notifications}" th:text="#{nav.settings.notifications}"></a></li>
+          <li><a th:href="@{/settings#backup}" th:text="#{nav.settings.backup}"></a></li>
+        </ul>
+      </li>
       <li class="menu-more"><a href="#menu" th:text="#{nav.more}"></a></li>
     </ul>
   </nav>

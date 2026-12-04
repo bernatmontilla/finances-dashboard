@@ -1045,3 +1045,9 @@ label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-t
 /* The older balances of a long history sit in a fold under the newest ones (issue #267). */
 details#balance-history-older { margin: var(--space-2) 0; }
 #balance-history-older > summary { min-height: 2.75rem; }
+
+/* The Settings entry holds its sections as a group, like Plan (issue #353): on a laptop it stays at the bottom of the menu; on a phone it is one of the
+   entries of the sheet that More opens. */
+@media (min-width: 64rem) {
+  .menu-list > .menu-group.menu-settings { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+}

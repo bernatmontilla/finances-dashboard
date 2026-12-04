@@ -517,11 +517,12 @@ public class TransactionService {
             + " and t.booking_date >= (select start_date from review_inbox_start where id = 1)";
 
     /**
-     * The older rows the inbox does not list (issue #309, #311): {@link #REVIEW_INBOX_WHERE} for a row booked before the inbox start date, on the
-     * alias {@code t}. The count of the inbox line and the history clean-up read it, so they never disagree about which rows are meant.
+     * The older rows the inbox does not list (issue #309, #311, #420): {@link #REVIEW_INBOX_WHERE} for a row booked before the inbox start
+     * date and not a transfer between own accounts (it has no category, issue #96), on the alias {@code t}. The count of the inbox line and
+     * the history clean-up read it, so they never disagree about which rows are meant. The inbox itself still lists a transfer row.
      */
     public static final String OLDER_UNCATEGORISED_WHERE = REVIEW_INBOX_WHERE
-            + " and t.booking_date < (select start_date from review_inbox_start where id = 1)";
+            + " and t.is_transfer = 0 and t.booking_date < (select start_date from review_inbox_start where id = 1)";
 
     /**
      * Which rows the category rules may look at again when a field they read changes (issue #143, widened by #271), on the alias {@code t}:
@@ -550,8 +551,8 @@ public class TransactionService {
     }
 
     /**
-     * How many rows the inbox's own definition would hold but for the date: booked before the inbox start date and still without a category
-     * (issue #309). They are not touched; the inbox shows this count in one line.
+     * How many rows the history clean-up lists: {@link #OLDER_UNCATEGORISED_WHERE}, booked before the inbox start date, still without a category
+     * and not a transfer (issues #309, #420). They are not touched; the inbox shows this count in one line.
      */
     public long olderUncategorisedCount() {
         return jdbc.sql("select count(*) from transactions t where " + OLDER_UNCATEGORISED_WHERE)

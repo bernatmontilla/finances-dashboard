@@ -164,6 +164,23 @@ class HistoryCleanupTest {
     }
 
     @Test
+    void theInboxOlderRowsLineEqualsTheRowsTheCleanupListsAlsoWithATransferASkippedRowAndAHandCategory() {
+        deliver(everyday,
+                booked(OLD, -100, "Corner Grocery", "G1"), booked(OLD, -100, "Corner Grocery", "G2"), booked(OLD, -100, "Example Energy", "E1"),
+                booked(OLD, -100, "", "NONAME"), booked(OLD, -100, "Example Gym", "TRANSFER"), booked(OLD, -100, "Example Gym", "SKIP"),
+                booked(OLD, -100, "Example Gym", "HAND"));
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'TRANSFER'").update();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, 'x')").params(txId("HAND"), groceries).update();
+        jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) values (?, 'x')").param(txId("SKIP")).update();
+
+        long listed = categories.olderGroups(CategoryService.OlderSort.COUNT, 0).groups().stream().mapToLong(CategoryService.OlderGroup::count).sum()
+                + categories.olderWithoutCounterparty();
+
+        assertThat(listed).isEqualTo(4);
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(listed);
+    }
+
+    @Test
     void sortByCountAndByAmountOrderTheGroupsAndTiesAreBrokenTheSameWayEveryTime() {
         deliver(everyday,
                 booked(OLD, -100, "Example Gym", "G1"), booked(OLD, -100, "Example Gym", "G2"), booked(OLD, -100, "Example Gym", "G3"),

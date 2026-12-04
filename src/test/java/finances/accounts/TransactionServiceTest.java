@@ -900,6 +900,29 @@ class TransactionServiceTest {
     }
 
     @Test
+    void anOlderTransferIsNotInTheOlderCountButTheSameRowFromTheStartDateOnStaysInTheInbox() {
+        deliver(booked(LocalDate.of(2026, 5, 31), -100, "Corner Grocery", "older row", "a"), booked(LocalDate.of(2026, 5, 31), -500, "Example Energy", "older transfer", "t1"),
+                booked(LocalDate.of(2026, 6, 15), -500, "Example Energy", "new transfer", "t2"));
+        jdbc.sql("update review_inbox_start set start_date = '2026-06-15' where id = 1").update();
+        jdbc.sql("update transactions set is_transfer = 1 where reference in ('t1', 't2')").update();
+
+        assertThat(transactions.olderUncategorisedCount()).as("the older transfer has no category, so it is not counted").isEqualTo(1);
+        assertThat(transactions.reviewInbox(0).items()).as("a transfer row stays in the inbox from the start date on").hasSize(1);
+    }
+
+    @Test
+    void anOlderRowMarkedNotATransferIsCountedAgain() {
+        deliver(booked(LocalDate.of(2026, 5, 31), -500, "Example Energy", "older transfer", "t1"));
+        jdbc.sql("update review_inbox_start set start_date = '2026-06-15' where id = 1").update();
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 't1'").update();
+        assertThat(transactions.olderUncategorisedCount()).isZero();
+
+        jdbc.sql("update transactions set is_transfer = 0 where reference = 't1'").update();
+
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(1);
+    }
+
+    @Test
     void anAccountWhoseWholeHistoryIsOlderThanTheStartDateAddsNothingToTheInbox() {
         Account imported = accounts.addManual("Imported", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
         jdbc.sql("update review_inbox_start set start_date = '2026-06-01' where id = 1").update();

@@ -1,5 +1,8 @@
 # 358: a scope change that leaves hand choices of the old scope warns first
 
+> **Superseded by [531-scope-change-refused.md](531-scope-change-refused.md):** the change is refused, the confirm path
+> (`confirmScope`, *Change the scope anyway*) is gone. What follows is what #515 built.
+
 Decision 8 of `plan-round-5.md`: changing an account's scope is allowed, with a warning; nothing the owner
 entered changes. This issue is the rows part (hand choices and splits); the rules part is #359.
 

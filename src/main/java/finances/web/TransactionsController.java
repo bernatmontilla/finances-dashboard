@@ -224,6 +224,7 @@ class TransactionsController {
                 case SAME_ACCOUNT -> "error.transfer.same_account";
                 case NOT_A_CANDIDATE -> "error.transfer.not_a_candidate";
                 case IN_PAIR -> "error.transfer.in_pair";
+                case SCOPE_CHOICE -> "error.transfer.scope_choice";
                 default -> "error.transfer.already";
             });
             return "transaction";

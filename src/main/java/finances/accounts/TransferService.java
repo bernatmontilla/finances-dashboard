@@ -408,7 +408,8 @@ public class TransferService {
      * Says that a booked transaction is not a transfer, by hand. On a pair both sides are freed (each remembers the other), so they
      * count again and are not paired again.
      *
-     * @throws TransferException {@code NOT_FOUND}, {@code NOT_BOOKED} for a pending row
+     * @throws TransferException {@code NOT_FOUND}, {@code NOT_BOOKED} for a pending row, {@code SCOPE_CHOICE} when a row it would free carries
+     *     a hand choice or split part of another scope than its account's (issue #531)
      */
     public synchronized void markNotTransfer(long id) {
         Stored row = stored(id);
@@ -417,6 +418,18 @@ public class TransferService {
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> {
+            // A transfer shows no category, so a choice of another scope than its account's may sit under it (issue #531). Freeing the row
+            // would bring it back into the spending of that account: refused, nothing written, until the choice is removed or changed.
+            List<Long> freed = new ArrayList<>();
+            if (row.transfer()) {
+                freed.add(id);
+            }
+            if (row.with() != null) {
+                freed.add(row.with());
+            }
+            if (!withChoiceOfAnotherScope(freed).isEmpty()) {
+                throw new TransferException(TransferException.Reason.SCOPE_CHOICE);
+            }
             // Release both pointers first: the unique index never sees a row point at a row that points elsewhere.
             jdbc.sql("update transactions set is_transfer = 0, transfer_with = null where id = ?").param(id).update();
             choose(id, row.with(), now);
@@ -425,6 +438,30 @@ public class TransferService {
                 choose(row.with(), id, now);
             }
         });
+    }
+
+    /**
+     * Of these transactions, those whose hand choice (when no split hides it) or split part holds a category with a scope that is set and
+     * differs from the scope of the transaction's own account (issue #531). A category for both scopes, a rule result and a "no category" mark
+     * never count. Read-only; used before a row that shows no category becomes one that does.
+     */
+    public List<Long> withChoiceOfAnotherScope(Collection<Long> ids) {
+        List<Long> found = new ArrayList<>();
+        List<Long> all = new ArrayList<>(ids);
+        for (int from = 0; from < all.size(); from += 500) {
+            List<Long> chunk = all.subList(from, Math.min(all.size(), from + 500));
+            found.addAll(jdbc.sql("""
+                            select t.id from transactions t join account a on a.id = t.account_id
+                              join transaction_category tc on tc.transaction_id = t.id join category c on c.id = tc.category_id
+                             where t.id in (:ids) and c.scope is not null and c.scope <> a.scope
+                               and not exists (select 1 from transaction_split s where s.transaction_id = t.id)
+                            union
+                            select t.id from transactions t join account a on a.id = t.account_id
+                              join transaction_split_part p on p.transaction_id = t.id join category c on c.id = p.category_id
+                             where t.id in (:ids) and c.scope is not null and c.scope <> a.scope
+                            """).param("ids", chunk).query(Long.class).list());
+        }
+        return found;
     }
 
     private void choose(long id, Long with, String now) {

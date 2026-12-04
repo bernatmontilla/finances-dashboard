@@ -166,7 +166,7 @@ class LayoutPagesTest {
         }
 
         assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "#menu-plan", "/budgets", "/reservations",
-                "/fixed-costs", "/income", "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/accounts", "/goals", "/runway", "/settings",
+                "/fixed-costs", "/income", "/advances", "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/accounts", "/goals", "/runway", "/settings",
                 "#menu");
         assertThat(get("/").body()).contains("<main id=\"content\">").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
@@ -178,6 +178,9 @@ class LayoutPagesTest {
         assertThat(accounts).containsPattern("aria-current=\"true\"[^>]*>Wealth</span>").doesNotContainPattern("aria-current=\"true\"[^>]*>Reports<");
         String fixed = get("/fixed-costs/new").body();
         assertThat(fixed).containsPattern("aria-current=\"true\"[^>]*>Plan</span>").containsPattern("aria-current=\"page\">Fixed costs</a>");
+        String advances = get("/advances").body();
+        assertThat(count(advances, "aria-current=\"page\"")).isEqualTo(1);
+        assertThat(advances).containsPattern("aria-current=\"true\"[^>]*>Plan</span>").containsPattern("aria-current=\"page\">Advances</a>");
         String buildUp = get("/build-up/private").body();
         assertThat(buildUp).doesNotContain("aria-current=\"true\"");
         assertThat(get("/review").body()).containsPattern("href=\"/review\" aria-current=\"page\">");

@@ -21,6 +21,7 @@
 
     <th:block th:if="${form.canSplit}">
       <p class="muted" th:text="#{split.intro}"></p>
+      <p class="muted" th:unless="${form.incoming}" th:text="#{split.advance.hint}"></p>
       <form method="post" th:action="@{/transactions/{id}/split(id=${form.id})}" class="split-form">
         <ul class="list split">
           <li th:each="row : ${form.rows}">
@@ -30,6 +31,8 @@
               <option th:each="o : ${row.options}" th:value="${o.id}" th:selected="${o.selected}"
                       th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
             </select>
+            <label th:for="${'person-' + row.number}" th:text="#{split.field.person(${row.number})}"></label>
+            <input th:id="${'person-' + row.number}" name="person" type="text" maxlength="100" autocomplete="off" th:value="${row.person}">
             <label th:for="${'amount-' + row.number}" th:text="#{split.field.amount(${row.number})}"></label>
             <input th:id="${'amount-' + row.number}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.amount}">
             <label th:for="${'note-' + row.number}" th:text="#{split.field.note(${row.number})}"></label>

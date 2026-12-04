@@ -15,11 +15,11 @@
     The navigation (issue #303): one grouped menu, plain links, no script. From 64rem it is the fixed sidebar on the left; below that it is a bar at the
     bottom (Home, Inbox, Transactions, Plan, More) and More opens the same menu as a full-screen sheet through :target. The current page carries
     aria-current="page" and a mark of shape (never colour alone); the label of its group carries aria-current="true".
-    `current` is overview, inbox, transactions, budgets, reservations, fixedCosts, income, forecast, monthlyReview, yearlyReview, wealth, accounts, goals,
+    `current` is overview, inbox, transactions, budgets, reservations, fixedCosts, income, advances, forecast, monthlyReview, yearlyReview, wealth, accounts, goals,
     runway, settings or null. The inbox count comes from the menu bean, so it is read only when a page with the menu is rendered.
   -->
   <nav th:fragment="nav(current)" id="menu" class="menu" th:aria-label="#{nav.label}"
-       th:with="plan=${current == 'budgets' or current == 'reservations' or current == 'fixedCosts' or current == 'income' or current == 'forecast'},
+       th:with="plan=${current == 'budgets' or current == 'reservations' or current == 'fixedCosts' or current == 'income' or current == 'advances' or current == 'forecast'},
                 reports=${current == 'monthlyReview' or current == 'yearlyReview'},
                 wealthGroup=${current == 'wealth' or current == 'accounts' or current == 'goals' or current == 'runway'},
                 inbox=${@menu.inboxCount()}">
@@ -38,6 +38,7 @@
           <li><a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a></li>
           <li><a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a></li>
           <li><a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a></li>
+          <li><a th:href="@{/advances}" th:attr="aria-current=${current == 'advances'} ? 'page'" th:text="#{nav.advances}"></a></li>
           <li><a th:href="@{/forecast}" th:attr="aria-current=${current == 'forecast'} ? 'page'" th:text="#{nav.forecast}"></a></li>
         </ul>
       </li>
@@ -310,6 +311,22 @@
     <th:block th:if="${basis.delivery != null}">
       <span th:text="#{income.basis.label}"></span>
       <th:block th:replace="~{fragments :: ageBadge(${basis.delivery}, 'transactions.delivered', 'income.basis', null)}"></th:block>
+    </th:block>
+    <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
+  </div>
+
+  <!--
+    What the advances rest on (issue #156, hard rule 9): the advanced parts and what was paid back are read from transactions, so they are as current
+    as the least current delivery of the private accounts and the private-expenses source, and stale when one of them is.
+  -->
+  <div th:fragment="advancesBasis(basis)" class="muted fixed-basis">
+    <th:block th:if="${basis.delivery == null}">
+      <span th:text="#{advances.basis}"></span>
+      <span th:replace="~{fragments :: delivered(${basis.delivery})}"></span>
+    </th:block>
+    <th:block th:if="${basis.delivery != null}">
+      <span th:text="#{advances.basis.label}"></span>
+      <th:block th:replace="~{fragments :: ageBadge(${basis.delivery}, 'transactions.delivered', 'advances.basis', null)}"></th:block>
     </th:block>
     <th:block th:replace="~{fragments :: stale(${basis.stale})}"></th:block>
   </div>

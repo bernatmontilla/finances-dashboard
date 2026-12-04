@@ -173,6 +173,14 @@ mention the test here.
   place that deletes a transaction must keep one that has a split. "Needs review" is `transactions.amount_cents <> transaction_split.amount_cents`, worked
   out when read and never stored. Amounts of parts are typed without a sign and parsed by `SplitParts` only (`docs/decisions/99-splits.md`).
 
+- Advances (#156): a part of a split advanced for a person is a row of `split_advance` (written only by `CategoryService`, its own positions), never of
+  `transaction_split_part`, so every reader of parts, spending and budgets leaves it out by itself; what came back is `advance_settlement` (only
+  `AdvanceService`). A row with a settlement is neither income nor a refund nor in the review inbox: the one `where` of `IncomeService.INCOMING_ROWS`,
+  the `counted` string of `SpendingService` and `REVIEW_INBOX_WHERE` say so, so a new sum of income or spending goes through them and adds no rule. The
+  open rest is worked out when read (settlements whose incoming row is still booked, not a transfer, still reported). A split with a settled advance is
+  locked. The word "payment" cannot be in any Java string literal (`GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope`): the web side says `payback`
+  (`docs/decisions/156-advances.md`).
+
 - Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
   through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).

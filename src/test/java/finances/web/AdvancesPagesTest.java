@@ -1,0 +1,367 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import finances.LogCapture;
+import finances.accounts.AccountService;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.TransactionService;
+import finances.accounts.TransactionStatus;
+import finances.categories.CategoryService;
+import finances.categories.SplitParts;
+import finances.money.Money;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The Advances page and the form that links the money that came back, through the real application on a temporary data folder (issue #156): the
+ * list with its total and age, a partly repaid advance, the repaid ones folded away, linking and unlinking, and what each refusal says. Fictional
+ * data only; dates are built from today, so the test holds on any day.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AdvancesPagesTest {
+
+    private static final Path DATA = createTempDataFolder();
+    private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("finances.data-dir", DATA::toString);
+        registry.add("finances.sync.enabled", () -> "false");
+    }
+
+    private static Path createTempDataFolder() {
+        try {
+            return Files.createTempDirectory("finances-test-advances");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @AfterAll
+    static void removeDataFolder() throws IOException {
+        try (Stream<Path> paths = Files.walk(DATA)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    AccountService accounts;
+
+    @Autowired
+    Clock clock;
+
+    @Autowired
+    TransactionService transactions;
+
+    @Autowired
+    CategoryService categories;
+
+    private long account;
+    private int references;
+
+    @BeforeEach
+    void emptyDatabase() {
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed booking dates (issue #309)
+        for (String table : new String[] {"advance_settlement", "split_advance", "income_choice", "income_expected", "income_source", "budget",
+                "transaction_split_part", "transaction_split", "transaction_category", "transactions", "balance", "account"}) {
+            jdbc.sql("delete from " + table).update();
+        }
+        account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        // A fresh balance, so the account is not stale unless a test says so.
+        accounts.addBalance(account, Money.eur(100000), LocalDate.now(clock));
+    }
+
+    // ----- helpers
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(String path, String... pairs) throws Exception {
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < pairs.length; i += 2) {
+            body.append(body.isEmpty() ? "" : "&").append(URLEncoder.encode(pairs[i], StandardCharsets.UTF_8)).append('=')
+                    .append(URLEncoder.encode(pairs[i + 1], StandardCharsets.UTF_8));
+        }
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    private long category(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    private long book(long inAccount, LocalDate day, long cents, String counterparty, String iban) {
+        String reference = "ADV-" + (++references);
+        transactions.deliver(inAccount, Source.CSV, List.of(new DeliveredTransaction(day, null, cents, "EUR", counterparty, iban, "Fictional payment",
+                TransactionStatus.BOOKED, reference, "raw " + reference)));
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    /** The -90.00 dinner of two days ago: Eating out 30.00, Robin Example 30.00 ("cake") and Alex Sample 30.00. Returns the dinner's id. */
+    private long dinner() {
+        long id = book(account, today().minusDays(2), -9000, "Corner Grocery", "NL10SHOP0000000101");
+        categories.setSplit(id, List.of(new SplitParts.Row(String.valueOf(category("Eating out")), "", "30.00", ""),
+                new SplitParts.Row("", "Robin Example", "30.00", "the cake"), new SplitParts.Row("", "Alex Sample", "", "")));
+        return id;
+    }
+
+    private long advanceOf(long dinner, int position) {
+        return categories.split(dinner).orElseThrow().advances().get(position - 1).id();
+    }
+
+    private long paidBack(long cents) {
+        return book(account, today(), cents, "Robin Example", "NL80SHOP0000000102");
+    }
+
+    private HttpResponse<String> link(long back, long advance, String amount) throws Exception {
+        return post("/transactions/" + back + "/payback", "advance", String.valueOf(advance), "amount", amount);
+    }
+
+    // ----- the page
+
+    @Test
+    void withNoAdvancesThePageSaysSoAndShowsZeroOwedWithItsAge() throws Exception {
+        HttpResponse<String> response = get("/advances");
+        String page = response.body();
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(page).contains("<h1>Advances</h1>").contains("Owed to you").contains("€0.00").contains("Nobody owes you anything")
+                .doesNotContain("advances-table").doesNotContain("id=\"repaid\"");
+        assertThat(page).contains("href=\"/advances\" aria-current=\"page\"").containsPattern("aria-current=\"true\"[^>]*>Plan</span>");
+    }
+
+    @Test
+    void theOpenAdvancesAreListedWithWhoWhatForSinceAndTheRestAndTheTotalLeadsWithItsAge() throws Exception {
+        long dinner = dinner();
+
+        String page = get("/advances").body();
+
+        assertThat(page).contains("Owed to you").contains(">€60.00<").contains("class=\"advances-table\"")
+                .contains("Robin Example").contains("Alex Sample").contains(today().minusDays(2).toString());
+        assertThat(page).as("what for is the part's note, else the counterparty, and links to the transaction")
+                .contains(">the cake</a>").contains(">Corner Grocery</a>").contains("href=\"/transactions/" + dinner + "\"");
+        assertThat(page).as("the age of what it rests on").contains("Read from transactions").contains("only as current as the latest delivery");
+        assertThat(page.indexOf("Owed to you")).as("the total comes first").isLessThan(page.indexOf("advances-table"));
+        assertThat(page).doesNotContain(" of €30.00").doesNotContain("id=\"repaid\"").doesNotContain("Nobody owes you anything");
+        assertThat(page.indexOf("Robin Example")).as("oldest first, in the order of the split").isLessThan(page.indexOf("Alex Sample"));
+        assertThat(page).as("a help mark holds the intro").contains("<details class=\"help\">").contains("This pays back an advance");
+    }
+
+    @Test
+    void aPartlyRepaidAdvanceStaysWithTheRestAndOfTheWholeAndAFullyRepaidOneMovesToTheFoldedList() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+
+        assertThat(link(paidBack(2000), robin, "20.00").statusCode()).isEqualTo(302);
+        String partly = get("/advances").body();
+
+        assertThat(partly).contains(">€40.00<").contains("of €30.00").contains(">€10.00<").contains("Robin Example").doesNotContain("id=\"repaid\"");
+
+        assertThat(link(paidBack(1000), robin, "10.00").statusCode()).isEqualTo(302);
+        String repaid = get("/advances").body();
+
+        assertThat(repaid).contains(">€30.00<").contains("<details id=\"repaid\"").contains("Paid back in full (1)");
+        String open = repaid.substring(repaid.indexOf("id=\"open\""), repaid.indexOf("<details id=\"repaid\""));
+        assertThat(open).contains("Alex Sample").doesNotContain("Robin Example");
+        assertThat(repaid.substring(repaid.indexOf("<details id=\"repaid\""))).contains("Robin Example");
+    }
+
+    @Test
+    void anAdvanceWhoseTransactionIsATransferIsNotListed() throws Exception {
+        long dinner = dinner();
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(dinner).update();
+
+        String page = get("/advances").body();
+
+        assertThat(page).contains("Nobody owes you anything").doesNotContain("Robin Example").contains("€0.00");
+    }
+
+    // ----- linking
+
+    @Test
+    void theRepaymentFormListsTheOpenAdvancesAndSavingLinksUnlinkingRestoresAndTheRowIsNoIncome() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long back = paidBack(3000);
+        assertThat(get("/income").body()).as("an unlinked payment is other income").contains("Robin Example");
+
+        String form = get("/transactions/" + back + "/payback").body();
+        assertThat(form).contains("This pays back an advance").contains("action=\"/transactions/" + back + "/payback\"")
+                .contains("name=\"advance\" value=\"" + robin + "\"").contains("name=\"advance\" value=\"" + advanceOf(dinner, 2) + "\"")
+                .contains("Paid back for Robin Example").contains("still owed €30.00").contains("add up to €30.00 exactly")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+        assertThat(get("/transactions/" + back).body()).contains("This pays back an advance").contains("/transactions/" + back + "/payback");
+
+        HttpResponse<String> saved = link(back, robin, "30.00");
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + back + "#payback");
+        String row = get("/transactions/" + back).body();
+        assertThat(row).contains("Pays back").contains("Robin Example").contains("€30.00").contains("Edit").contains("Unlink")
+                .contains("action=\"/transactions/" + back + "/payback/remove\"").contains("not income and not a refund");
+        assertThat(row).as("a repayment cannot be split").doesNotContain("Split this transaction");
+        String afterLink = get("/advances").body();
+        assertThat(afterLink).contains(">€30.00<").contains("Paid back in full (1)");
+        assertThat(afterLink.substring(afterLink.indexOf("id=\"open\""), afterLink.indexOf("<details id=\"repaid\""))).doesNotContain("Robin Example");
+        assertThat(get("/income").body()).as("no income, not even other income").doesNotContain("Robin Example");
+        assertThat(get("/transactions/" + dinner).body()).contains("Paid back").contains("Advanced for Alex Sample");
+
+        HttpResponse<String> edit = get("/transactions/" + back + "/payback");
+        assertThat(edit.body()).contains("value=\"30.00\"");
+
+        HttpResponse<String> unlinked = post("/transactions/" + back + "/payback/remove");
+
+        assertThat(unlinked.statusCode()).isEqualTo(302);
+        assertThat(get("/advances").body()).contains(">€60.00<").contains("Robin Example");
+        assertThat(get("/income").body()).contains("Robin Example");
+        assertThat(get("/transactions/" + back).body()).doesNotContain("Unlink").contains("This pays back an advance");
+        assertThat(post("/transactions/999999/payback/remove").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void oneRepaymentCanBeSharedOverSeveralAdvances() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(6000);
+
+        HttpResponse<String> saved = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "30.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "30.00");
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        String page = get("/advances").body();
+        assertThat(page).contains("Nobody owes you anything").contains("Paid back in full (2)");
+    }
+
+    @Test
+    void aSumThatDoesNotAddUpShowsTheDifferenceKeepsWhatWasTypedAndStoresNothing() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(5000);
+
+        HttpResponse<String> refused = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "25.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "20.00");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("role=\"alert\"").contains("€5.00 less than this money").contains("value=\"25.00\"").contains("value=\"20.00\"")
+                .contains("Nothing was saved");
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
+        HttpResponse<String> over = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "30.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "30.00");
+        assertThat(over.body()).contains("€10.00 more than this money");
+        assertThat(link(paidBack(3100), advanceOf(dinner, 1), "31.00").body()).contains("more than what is still owed");
+        assertThat(link(back, advanceOf(dinner, 1), "").body()).contains("Fill in an amount");
+        assertThat(link(back, advanceOf(dinner, 1), "-5.00").body()).contains("no minus sign");
+        assertThat(link(back, 987654, "50.00").body()).contains("not open any more");
+    }
+
+    @Test
+    void aRowThatCannotBeARepaymentShowsWhyAndNoFormAndSavingIsRefused() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        long ownAccount = book(account, today(), 3000, "Sam Voorbeeld", "NL24XMPL0000000002");
+        long outgoing = book(account, today(), -3000, "Corner Grocery", "NL10SHOP0000000101");
+
+        String own = get("/transactions/" + ownAccount + "/payback").body();
+        assertThat(own).contains("came from one of your own accounts").doesNotContain("name=\"amount\"");
+        assertThat(link(ownAccount, robin, "30.00").body()).contains("came from one of your own accounts");
+        assertThat(get("/transactions/" + outgoing + "/payback").body()).contains("Only booked incoming money");
+        assertThat(link(outgoing, robin, "30.00").body()).contains("Only booked incoming money");
+        assertThat(get("/transactions/" + ownAccount).body()).as("no offer to link a transfer-like row").doesNotContain("This pays back an advance");
+        assertThat(get("/transactions/" + outgoing).body()).doesNotContain("This pays back an advance");
+        assertThat(get("/transactions/999999/payback").statusCode()).isEqualTo(404);
+        assertThat(post("/transactions/999999/payback", "advance", "1", "amount", "1.00").statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aRowWithAnIncomeLinkOrASplitIsRefusedAndTheOfferIsNotShown() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long linkedIncome = paidBack(3000);
+        jdbc.sql("insert into income_choice (transaction_id, source_id, month, chosen_at) values (?, null, null, '2026-11-01T10:00:00Z')")
+                .param(linkedIncome).update();
+        long split = paidBack(3000);
+        categories.setSplit(split, List.of(new SplitParts.Row(String.valueOf(category("Eating out")), "10.00", ""),
+                new SplitParts.Row(String.valueOf(category("Shopping")), "", "")));
+
+        assertThat(link(linkedIncome, robin, "30.00").body()).contains("linked on the Income page");
+        assertThat(link(split, robin, "30.00").body()).contains("This transaction is split");
+        assertThat(get("/transactions/" + linkedIncome).body()).doesNotContain("This pays back an advance");
+        assertThat(get("/transactions/" + split).body()).doesNotContain("This pays back an advance");
+    }
+
+    // ----- layout and log
+
+    @Test
+    void theAdvancePagesAreForAPhoneWithNoStyleAttributeAndOnlyTheLocalScript() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(3000);
+        link(back, advanceOf(dinner, 1), "10.00");
+        link(paidBack(2000), advanceOf(dinner, 1), "20.00");
+
+        for (String path : new String[] {"/advances", "/transactions/" + back + "/payback", "/transactions/" + back, "/transactions/" + dinner + "/split"}) {
+            String page = get(path).body();
+            assertThat(page).as(path).contains("name=\"viewport\"").doesNotContain("style=\"").doesNotContain("http://").doesNotContain("https://")
+                    .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        }
+        String css = Files.readString(Path.of("src/main/resources/static/app.css"));
+        assertThat(css).contains(".advances-table { display: block; width: 100%;").contains("@media (min-width: 64rem)")
+                .contains(".advances-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }");
+    }
+
+    @Test
+    void nothingTheseCallsLogHoldsANameAnAmountOrAnIban() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(3000);
+        LogCapture log = LogCapture.open();
+        try (log) {
+            get("/advances");
+            link(back, advanceOf(dinner, 1), "30.00");
+            link(back, advanceOf(dinner, 1), "31.00");
+            get("/transactions/" + back);
+            post("/transactions/" + back + "/payback/remove");
+            get("/advances");
+        }
+
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).contains("Linked money paid back to 1 advances").contains("Unlinked money paid back")
+                .doesNotContain("Robin Example", "Alex Sample", "the cake", "Corner Grocery", "30.00", "3000", "9000", "NL80SHOP0000000102", "NL10SHOP0000000101");
+    }
+}

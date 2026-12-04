@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{advances.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('advances')}"></nav>
+  <main id="content">
+    <h1 th:text="#{advances.title}"></h1>
+    <div class="page-help"><th:block th:replace="~{fragments :: help('advances.intro.name', 'advances.intro')}"></th:block></div>
+
+    <div class="headlines single">
+      <section class="headline" id="owed" aria-labelledby="owed-title">
+        <h2 class="headline-title" id="owed-title" th:text="#{advances.owed}"></h2>
+        <p class="headline-amount" th:text="${view.owed}"></p>
+        <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: advancesBasis(${view.basis})}"></div></th:block>
+      </section>
+    </div>
+
+    <p th:unless="${view.hasOpen()}" id="none" th:text="#{advances.none}"></p>
+
+    <section th:if="${view.hasOpen()}" id="open">
+      <h2 id="open-heading" th:text="#{advances.open.heading}"></h2>
+      <table class="advances-table" role="table" aria-labelledby="open-heading">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" class="col-person" th:text="#{advances.column.person}"></th>
+            <th role="columnheader" scope="col" class="col-what" th:text="#{advances.column.what}"></th>
+            <th role="columnheader" scope="col" class="col-since" th:text="#{advances.column.since}"></th>
+            <th role="columnheader" scope="col" class="col-open" th:text="#{advances.column.open}"></th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr role="row" th:each="row : ${view.open}" th:classappend="${row.partly} ? 'partly'">
+            <td role="cell" class="col-person"><strong th:text="${row.person}"></strong></td>
+            <td role="cell" class="col-what">
+              <a th:if="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.whatFor}"></a>
+              <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
+            </td>
+            <td role="cell" class="col-since" th:text="${row.since}"></td>
+            <td role="cell" class="col-open">
+              <span class="amount" th:text="${row.open}"></span>
+              <span th:if="${row.partly}" class="of muted" th:text="#{advances.of(${row.of})}"></span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <details th:if="${view.hasRepaid()}" id="repaid" class="details advances-repaid">
+      <summary th:text="#{advances.repaid.summary(${view.repaid.size()})}"></summary>
+      <p class="muted" th:text="#{advances.repaid.note}"></p>
+      <ul class="list advances-repaid-list">
+        <li th:each="row : ${view.repaid}">
+          <strong th:text="${row.person}"></strong>
+          <a th:if="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.whatFor}"></a>
+          <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
+          <span class="muted" th:text="${row.since}"></span>
+          <span class="amount" th:text="${row.of}"></span>
+        </li>
+      </ul>
+    </details>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

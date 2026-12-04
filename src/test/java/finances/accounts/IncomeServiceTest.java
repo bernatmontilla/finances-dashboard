@@ -871,4 +871,61 @@ class IncomeServiceTest {
 
         assertThat(income.month(month("2026-11")).basis().orElseThrow().accountIds()).contains(everyday.id(), bookkeepingId);
     }
+
+    // ----- a repayment of an advance is not income (issue #156)
+
+    /** A -90.00 dinner of the owner with 30.00 advanced for Robin Example, and the incoming row that pays 30.00 of it back. Returns the incoming row. */
+    private long repayment(String payerName, String payerIban) {
+        long dinner = pay(everyday, "2026-11-10", -9000, TransactionStatus.BOOKED, "Corner Grocery", SUBSIDY_IBAN);
+        long back = pay(everyday, "2026-11-20", "30.00", payerName, payerIban);
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -9000, '2026-11-10T10:00:00Z')").param(dinner).update();
+        jdbc.sql("insert into split_advance (id, transaction_id, position, amount_cents, person) values (1, ?, 1, -3000, 'Robin Example')").param(dinner).update();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (1, ?, 3000, '2026-11-21T10:00:00Z')")
+                .param(back).update();
+        return back;
+    }
+
+    @Test
+    void aLinkedRepaymentIsNeitherOtherIncomeNorIncomeOfASourceWhosePayerMatchesAndUnlinkingBringsItBack() {
+        IncomeSource allowance = irregular("Pocket money from Robin", "Robin Example", ALLOWANCE_IBAN);
+        long back = repayment("Robin Example", ALLOWANCE_IBAN);
+
+        IncomeMonth linked = income.month(month("2026-11"));
+
+        assertThat(linked.other()).extracting(IncomeMonth.Received::transactionId).doesNotContain(back);
+        assertThat(row(linked, allowance).rows()).extracting(IncomeMonth.Received::transactionId).doesNotContain(back);
+        assertThat(row(linked, allowance).received()).isEqualTo(Money.zero());
+        assertThat(income.countedForASource(date("2026-11-01"), date("2026-11-30"))).doesNotContain(back);
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).doesNotContain(back);
+
+        jdbc.sql("delete from advance_settlement").update();
+
+        IncomeMonth unlinked = income.month(month("2026-11"));
+        assertThat(row(unlinked, allowance).rows()).extracting(IncomeMonth.Received::transactionId).containsExactly(back);
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).contains(back);
+    }
+
+    @Test
+    void aLinkedRepaymentWithNoMatchingSourceIsNotOtherIncomeAndComesBackWhenUnlinked() {
+        long back = repayment("Robin Example", ALLOWANCE_IBAN);
+
+        assertThat(income.month(month("2026-11")).other()).extracting(IncomeMonth.Received::transactionId).doesNotContain(back);
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).doesNotContain(back);
+
+        jdbc.sql("delete from advance_settlement").update();
+
+        assertThat(income.month(month("2026-11")).other()).extracting(IncomeMonth.Received::transactionId).contains(back);
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).contains(back);
+    }
+
+    @Test
+    void aHandLinkOfARepaymentRowToASourceIsRefused() {
+        IncomeSource allowance = irregular("Pocket money from Robin", "Robin Example", ALLOWANCE_IBAN);
+        long back = repayment("Robin Example", ALLOWANCE_IBAN);
+
+        refuse(Reason.REPAYMENT, () -> income.link(back, allowance.id(), month("2026-11")));
+        refuse(Reason.REPAYMENT, () -> income.unlink(back));
+
+        assertThat(jdbc.sql("select count(*) from income_choice").query(Long.class).single()).isZero();
+    }
 }

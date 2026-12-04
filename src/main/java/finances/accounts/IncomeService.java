@@ -218,14 +218,16 @@ public class IncomeService {
 
     /**
      * The one {@code from} and {@code where} of every query for income: booked incoming rows of the private accounts that are not transfers,
-     * the bookkeeping account left out (a positive row there is a refund, never income, #170). {@link #month} and the two methods below
-     * share it, so "is this row income" is answered in one place.
+     * the bookkeeping account left out (a positive row there is a refund, never income, #170), and a row that is linked as the repayment of an
+     * advance left out (issue #156: it is not income and not a refund either). {@link #month} and the two methods below share it, so "is this
+     * row income" is answered in one place.
      */
     private static final String INCOMING_ROWS = """
             from transactions t
             join account a on a.id = t.account_id
             left join income_choice c on c.transaction_id = t.id
-            where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0""";
+            where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
+              and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)""";
 
     /** 1 when the row has a split or a category (the owner's choice, else a rule's), else 0. */
     private static final String CATEGORISED = """
@@ -419,6 +421,7 @@ public class IncomeService {
             throw new IncomeException(Reason.BUILT_IN);
         }
         Candidate row = candidate(transactionId);
+        refuseRepayment(transactionId);
         if (month == null) {
             throw new IncomeException(Reason.MONTH_INVALID);
         }
@@ -437,6 +440,7 @@ public class IncomeService {
     @Transactional
     public void unlink(long transactionId) {
         candidate(transactionId);
+        refuseRepayment(transactionId);
         jdbc.sql("insert or replace into income_choice (transaction_id, source_id, month, chosen_at) values (?, null, null, ?)")
                 .params(transactionId, now()).update();
     }
@@ -461,6 +465,13 @@ public class IncomeService {
                 .query((rs, n) -> new Candidate(LocalDate.parse(rs.getString("booking_date")),
                         FixedCostService.compactIban(rs.getString("counterparty_iban")), rs.getString("counterparty_name")))
                 .optional().orElseThrow(() -> new IncomeException(Reason.NOT_INCOME));
+    }
+
+    /** A row linked as the repayment of an advance (issue #156) is no income: the owner unlinks it from the advance first. */
+    private void refuseRepayment(long transactionId) {
+        if (jdbc.sql("select count(*) from advance_settlement where transaction_id = ?").param(transactionId).query(Long.class).single() > 0) {
+            throw new IncomeException(Reason.REPAYMENT);
+        }
     }
 
     /** Attribution would already give this row to another source (by IBAN, or by name for a source without an IBAN). */

@@ -12,6 +12,8 @@ import finances.accounts.Transfer;
 import finances.accounts.TransferException;
 import finances.accounts.TransferService;
 import finances.backup.TransactionExport;
+import finances.categories.AdvanceException;
+import finances.categories.AdvanceService;
 import finances.categories.Assignment;
 import finances.categories.Category;
 import finances.categories.CategoryException;
@@ -22,6 +24,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
@@ -50,14 +53,16 @@ class TransactionsController {
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
     private final CategoryService categories;
+    private final AdvanceService advances;
     private final TransferService transfers;
     private final TransactionExport export;
     private final PrivateExpensesService privateExpenses;
     private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
-            FixedCostService fixedCosts, CategoryService categories, TransferService transfers,
+            FixedCostService fixedCosts, CategoryService categories, AdvanceService advances, TransferService transfers,
             TransactionExport export, PrivateExpensesService privateExpenses, Clock clock) {
+        this.advances = advances;
         this.export = export;
         this.privateExpenses = privateExpenses;
         this.clock = clock;
@@ -247,15 +252,16 @@ class TransactionsController {
     /** The split form: what was typed when there is any (the "More parts" button sends it back as it is), else the parts of the split, else empty rows. */
     @GetMapping(PATH + "/{id}/split")
     String splitForm(@PathVariable long id, @RequestParam(defaultValue = "0") String rows, @RequestParam(required = false) List<String> category,
-            @RequestParam(required = false) List<String> amount, @RequestParam(required = false) List<String> note, Model model) {
-        showSplitForm(id, model, new CategoryViews.Typed(category, amount, note), TransactionViews.pageNumber(rows), null, "");
+            @RequestParam(required = false) List<String> person, @RequestParam(required = false) List<String> amount,
+            @RequestParam(required = false) List<String> note, Model model) {
+        showSplitForm(id, model, new CategoryViews.Typed(category, person, amount, note), TransactionViews.pageNumber(rows), null, "");
         return "transaction-split";
     }
 
     @PostMapping(PATH + "/{id}/split")
-    String saveSplit(@PathVariable long id, @RequestParam(required = false) List<String> category, @RequestParam(required = false) List<String> amount,
-            @RequestParam(required = false) List<String> note, Model model) {
-        CategoryViews.Typed typed = new CategoryViews.Typed(category, amount, note);
+    String saveSplit(@PathVariable long id, @RequestParam(required = false) List<String> category, @RequestParam(required = false) List<String> person,
+            @RequestParam(required = false) List<String> amount, @RequestParam(required = false) List<String> note, Model model) {
+        CategoryViews.Typed typed = new CategoryViews.Typed(category, person, amount, note);
         try {
             categories.setSplit(id, typed.rows());
         } catch (CategoryException e) {
@@ -270,13 +276,75 @@ class TransactionsController {
     }
 
     @PostMapping(PATH + "/{id}/split/remove")
-    String removeSplit(@PathVariable long id) {
+    String removeSplit(@PathVariable long id, Model model) {
         try {
             categories.removeSplit(id);
         } catch (CategoryException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            // Money paid back is linked to an advance of this split (issue #156): the page says to unlink it first.
+            showOne(id, model, null, null);
+            model.addAttribute("splitError", CategoryViews.errorKey(e));
+            return "transaction";
         }
         return "redirect:" + PATH + "/" + id + "#category";
+    }
+
+    // ----- money paid back for an advance (issue #156)
+
+    /** The form that links this incoming transaction to the open advances it pays back; the amounts already linked are filled in. */
+    @GetMapping(PATH + "/{id}/payback")
+    String paybackForm(@PathVariable long id, Model model) {
+        showPayback(id, model, null, null, "");
+        return "transaction-payback";
+    }
+
+    @PostMapping(PATH + "/{id}/payback")
+    String savePayback(@PathVariable long id, @RequestParam(required = false) List<String> advance, @RequestParam(required = false) List<String> amount,
+            Model model) {
+        List<AdvanceService.Entry> entries = new ArrayList<>();
+        List<String> typedAdvances = advance == null ? List.of() : advance;
+        List<String> typedAmounts = amount == null ? List.of() : amount;
+        for (int i = 0; i < typedAdvances.size(); i++) {
+            entries.add(new AdvanceService.Entry(typedAdvances.get(i), i < typedAmounts.size() ? typedAmounts.get(i) : ""));
+        }
+        try {
+            advances.link(id, entries);
+        } catch (AdvanceException e) {
+            if (e.reason() == AdvanceException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            boolean hasDifference = e.reason() == AdvanceException.Reason.SUM_SHORT || e.reason() == AdvanceException.Reason.SUM_OVER;
+            showPayback(id, model, entries, AdvanceViews.errorKey(e.reason()), hasDifference ? Money.eur(e.count()).format() : "");
+            return "transaction-payback";
+        }
+        return "redirect:" + PATH + "/" + id + "#payback";
+    }
+
+    @PostMapping(PATH + "/{id}/payback/remove")
+    String removePayback(@PathVariable long id) {
+        try {
+            transactions.get(id);
+        } catch (TransactionException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        advances.unlink(id);
+        return "redirect:" + PATH + "/" + id + "#payback";
+    }
+
+    private void showPayback(long id, Model model, List<AdvanceService.Entry> typed, String error, String errorValue) {
+        Transaction transaction;
+        try {
+            transaction = transactions.get(id);
+        } catch (TransactionException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var refusal = advances.refusal(id);
+        // A refused row shows why and no rows to fill in; a refused save shows the form again with what was typed.
+        String shownError = error != null ? error : refusal.map(AdvanceViews::errorKey).orElse(null);
+        model.addAttribute("form", AdvanceViews.payback(transaction, refusal.isEmpty() ? advances.openFor(id) : List.of(), advances.linksOf(id), typed,
+                shownError, errorValue));
     }
 
     private void showSplitForm(long id, Model model, CategoryViews.Typed typed, int wanted, String error, String errorValue) {
@@ -317,8 +385,11 @@ class TransactionsController {
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
         model.addAttribute("categoryError", categoryError);
         model.addAttribute("skipped", categories.skipped(id));
-        model.addAttribute("split", categories.split(id).map(CategoryViews::splitView).orElse(null));
-        model.addAttribute("canSplit", !transaction.amount().isZero());
+        model.addAttribute("split", categories.split(id).map(split -> CategoryViews.splitView(split, advances.ofTransaction(id))).orElse(null));
+        // What this row pays back (issue #156): a row that cannot be split because it is linked to advances, and the link form when it could be.
+        List<AdvanceService.Link> links = advances.linksOf(id);
+        model.addAttribute("canSplit", !transaction.amount().isZero() && links.isEmpty());
+        model.addAttribute("payback", AdvanceViews.paybackSection(links, advances.refusal(id).isEmpty() && !advances.openFor(id).isEmpty()));
         model.addAttribute("noteText", typedNote != null ? typedNote : transaction.note() == null ? "" : transaction.note());
         if (error != null) {
             model.addAttribute("error", error);

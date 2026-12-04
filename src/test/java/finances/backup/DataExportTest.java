@@ -172,7 +172,7 @@ class DataExportTest {
     // ----- the zip as a whole
 
     @Test
-    void theZipHoldsTheThirtyFiveEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
+    void theZipHoldsTheThirtySevenEntriesInOrderEachWithAByteOrderMarkCrlfAndTheDocumentedHeader() throws IOException {
         Map<String, byte[]> entries = entries();
 
         assertThat(entries.keySet()).containsExactly("transactions.csv", "accounts.csv", "balances.csv", "categories.csv", "rules.csv",
@@ -181,7 +181,7 @@ class DataExportTest {
                 "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv", "fixed_cost_rejections.csv", "income_sources.csv",
                 "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
                 "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv", "appearance.csv", "inbox_start.csv",
-                "notification_settings.csv", "notification_switches.csv");
+                "notification_settings.csv", "notification_switches.csv", "advances.csv", "advance_settlements.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -199,7 +199,8 @@ class DataExportTest {
                 "fixed_cost_matches.csv", "fixed_cost_prices_kept.csv", "fixed_cost_proposals.csv", "fixed_cost_proposal_charges.csv",
                 "fixed_cost_rejections.csv", "income_sources.csv", "income_expected.csv", "income_choices.csv", "budgets.csv",
                 "transfer_choices.csv", "transfer_rejections.csv", "splits.csv", "split_parts.csv",
-                "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv")) {
+                "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv",
+                "advances.csv", "advance_settlements.csv")) {
             String file = new String(entries.get(name), StandardCharsets.UTF_8);
             assertThat(file).as(name).isEqualTo("﻿" + String.join(",", DataExport.COLUMNS.get(name)) + "\r\n");
         }
@@ -297,8 +298,8 @@ class DataExportTest {
         debts.addTerms(loan.id(), finances.accounts.DebtKind.STUDENT, DAY, 2_565, Money.parse("100,00"));
         debts.addTerms(loan.id(), null, DAY.plusMonths(3), 3_000, Money.eur(0));
 
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 5)).isEqualTo("debt_terms.csv");
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 6)).isEqualTo("debts.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 7)).isEqualTo("debt_terms.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 8)).isEqualTo("debts.csv");
         assertThat(rows("debts.csv")).hasSize(1);
         assertThat(rows("debts.csv").getFirst()).containsEntry("account", "Student loan").containsEntry("debt_kind", "student")
                 .containsEntry("entered_at", "2026-11-15T10:00:00Z");
@@ -312,8 +313,8 @@ class DataExportTest {
     }
 
     @Test
-    void theThemeIsTheFourthToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 4)).isEqualTo("appearance.csv");
+    void theThemeIsTheSixthToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 6)).isEqualTo("appearance.csv");
         assertThat(rows("appearance.csv")).hasSize(1);
         assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "");
 
@@ -324,8 +325,8 @@ class DataExportTest {
     }
 
     @Test
-    void theInboxStartIsTheThirdToLastFileWithOneRowAndNoMomentUntilTheOwnerSaves() throws IOException {
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 3)).isEqualTo("inbox_start.csv");
+    void theInboxStartIsTheFifthToLastFileWithOneRowAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 5)).isEqualTo("inbox_start.csv");
         assertThat(rows("inbox_start.csv")).hasSize(1);
         assertThat(rows("inbox_start.csv").getFirst()).containsEntry("start_date", jdbc.sql("select start_date from review_inbox_start").query(String.class).single())
                 .containsEntry("changed_at", "");
@@ -337,9 +338,10 @@ class DataExportTest {
     }
 
     @Test
-    void theNotificationFilesAreTheLastTwoOfThe35EntriesAndTheFirst33AreUnchanged() throws IOException {
-        assertThat(DataExport.ENTRIES).hasSize(35);
+    void theNotificationFilesAreEntries34And35AndTheFirst33AreUnchangedAndTheAdvanceFilesFollow() throws IOException {
+        assertThat(DataExport.ENTRIES).hasSize(37);
         assertThat(DataExport.ENTRIES.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
+        assertThat(DataExport.ENTRIES.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
         assertThat(DataExport.ENTRIES.get(32)).isEqualTo("inbox_start.csv");
         assertThat(entries().keySet()).containsExactlyElementsOf(DataExport.ENTRIES);
     }
@@ -854,6 +856,79 @@ class DataExportTest {
         assertThat(new String(entries().get("split_parts.csv"), StandardCharsets.UTF_8).replace("\r\n", "")).contains("\"first\nsecond\"");
     }
 
+    // ----- advances (issue #156)
+
+    /** A -90.00 dinner: Groceries Split 30.00, and 30.00 advanced for each of two people, the first with a note that starts like a formula. */
+    private long dinner(String reference) {
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-9000, reference)));
+        long id = transactionId(reference);
+        long groceries = categories.add("Groceries Split", Scope.PRIVATE).id();
+        categories.setSplit(id, List.of(new SplitParts.Row(Long.toString(groceries), "", "30.00", ""), new SplitParts.Row("", "=Robin Example", "30.00", "+one"),
+                new SplitParts.Row("", "Alex Sample", "", "")));
+        return id;
+    }
+
+    @Test
+    void theZipEndsWithTheAdvanceFilesAndEveryEarlierEntryIsStillThere() throws IOException {
+        List<String> names = new ArrayList<>(entries().keySet());
+
+        assertThat(names.subList(names.size() - 3, names.size())).containsExactly("notification_switches.csv", "advances.csv", "advance_settlements.csv");
+        assertThat(names).hasSize(37).startsWith("transactions.csv", "accounts.csv");
+        assertThat(DataExport.COLUMNS.get("advances.csv")).containsExactly("id", "transaction_id", "position", "person", "amount", "amount_cents",
+                "currency", "note");
+        assertThat(DataExport.COLUMNS.get("advance_settlements.csv")).containsExactly("advance_id", "transaction_id", "amount", "amount_cents",
+                "currency", "set_at");
+    }
+
+    @Test
+    void anAdvancedPartIsOneRowOfAdvancesWithAGuardedPersonAndNoRowOfSplitParts() throws IOException {
+        long id = dinner("A1");
+
+        List<Map<String, String>> advances = rows("advances.csv");
+
+        assertThat(advances).hasSize(2);
+        assertThat(advances.get(0)).containsEntry("transaction_id", Long.toString(id)).containsEntry("position", "1").containsEntry("person", "'=Robin Example")
+                .containsEntry("amount", "-30.00").containsEntry("amount_cents", "-3000").containsEntry("currency", "EUR").containsEntry("note", "'+one");
+        assertThat(advances.get(1)).containsEntry("position", "2").containsEntry("person", "Alex Sample").containsEntry("amount_cents", "-3000")
+                .containsEntry("note", "");
+        assertThat(advances.get(0).get("id")).isNotEmpty();
+        List<Map<String, String>> parts = rows("split_parts.csv");
+        assertThat(parts).singleElement().satisfies(r -> assertThat(r).containsEntry("category", "Groceries Split").containsEntry("amount_cents", "-3000"));
+        assertThat(rows("splits.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("amount_cents", "-9000"));
+    }
+
+    @Test
+    void aSettlementIsOneRowWithTheAdvanceTheIncomingTransactionTheAmountAndWhen() throws IOException {
+        long id = dinner("A2");
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(2000, "A2-back")));
+        long back = transactionId("A2-back");
+        long advance = jdbc.sql("select id from split_advance where transaction_id = ? and position = 1").param(id).query(Long.class).single();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, 2000, '2026-11-14T09:00:00Z')")
+                .params(advance, back).update();
+
+        assertThat(rows("advance_settlements.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("advance_id", Long.toString(advance))
+                .containsEntry("transaction_id", Long.toString(back)).containsEntry("amount", "20.00").containsEntry("amount_cents", "2000")
+                .containsEntry("currency", "EUR").containsEntry("set_at", "2026-11-14T09:00:00Z"));
+    }
+
+    @Test
+    void theAdvanceFilesAreOrderedByTransactionAndPositionAndByAdvanceThenTransaction() throws IOException {
+        long first = dinner("A3");
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-6000, "A4")));
+        long second = transactionId("A4");
+        categories.setSplit(second, List.of(new SplitParts.Row("", "Alex Sample", "30.00", ""), new SplitParts.Row("", "Robin Example", "", "")));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(1000, "A3-back"), booked(2000, "A4-back")));
+        List<Long> ids = jdbc.sql("select id from split_advance order by id desc").query(Long.class).list();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, 1000, '2026-11-14T09:00:00Z')")
+                .params(ids.get(0), transactionId("A4-back")).update();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, 1000, '2026-11-14T09:00:00Z')")
+                .params(ids.get(1), transactionId("A3-back")).update();
+
+        assertThat(rows("advances.csv")).extracting(r -> r.get("transaction_id") + "/" + r.get("position"))
+                .containsExactly(first + "/1", first + "/2", second + "/1", second + "/2");
+        assertThat(rows("advance_settlements.csv")).extracting(r -> Long.parseLong(r.get("advance_id"))).isSorted();
+    }
+
     // ----- category choices and review skips (issue #214)
 
     @Test
@@ -1127,7 +1202,7 @@ class DataExportTest {
         assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         // No reader is left holding the write-ahead log: it can be reset completely.
         assertThat(viaTheOtherConnection().sql("pragma wal_checkpoint(TRUNCATE)").query((rs, i) -> rs.getInt(1)).single()).isZero();
-        assertThat(entries()).hasSize(35);
+        assertThat(entries()).hasSize(37);
     }
 
     @Test

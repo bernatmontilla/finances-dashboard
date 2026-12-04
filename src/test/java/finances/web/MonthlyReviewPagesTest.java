@@ -95,7 +95,7 @@ class MonthlyReviewPagesTest {
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
-        for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+        for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
                 "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -157,6 +157,18 @@ class MonthlyReviewPagesTest {
         assertThat(page).contains("id=\"income\"").contains("id=\"spending\"").contains("id=\"budgets\"").contains("id=\"savings\"")
                 .contains("id=\"changes\"").contains("id=\"todo\"");
         assertThat(page).as("no script").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void aSplitWithAdvancedPartsCountsOnlyItsCategoryPartInTheSpendingOfTheMonth() throws Exception {
+        history();
+        long dinner = book(lastFullMonth().atDay(3), -9000, "Corner Grocery", "NL10SHOP0000000101", null);
+        categories.setSplit(dinner, List.of(new finances.categories.SplitParts.Row(String.valueOf(category("Eating out")), "", "30.00", ""),
+                new finances.categories.SplitParts.Row("", "Robin Example", "30.00", ""), new finances.categories.SplitParts.Row("", "Alex Sample", "", "")));
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains("Spending €30.00").doesNotContain("Spending €90.00");
     }
 
     /** The markup of the one list item that starts with {@code opening}, up to its closing tag (the spending lines have no list inside unless something was left out). */

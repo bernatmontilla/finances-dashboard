@@ -5,6 +5,7 @@ import finances.accounts.AccountException;
 import finances.accounts.Scope;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
+import finances.categories.Advance;
 import finances.categories.ApplyPreview;
 import finances.categories.Assignment;
 import finances.categories.Category;
@@ -19,6 +20,7 @@ import finances.categories.SplitParts;
 import finances.categories.Suggestions;
 import finances.money.Money;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -72,6 +74,11 @@ final class CategoryViews {
             case SPLIT_SUM_OVER -> "error.split.sum_over";
             case SPLIT_TRANSACTION_ZERO -> "error.split.transaction_zero";
             case SPLIT_NOTE_TOO_LONG -> "error.split.note_too_long";
+            case SPLIT_PART_BOTH -> "error.split.part_both";
+            case ADVANCE_PERSON_TOO_LONG -> "error.split.person_too_long";
+            case ADVANCE_NOT_ALLOWED -> "error.split.advance_not_allowed";
+            case ADVANCE_SETTLED -> "error.split.advance_settled";
+            case REPAYMENT -> "error.split.payback";
         };
     }
 
@@ -483,20 +490,56 @@ final class CategoryViews {
         }
     }
 
-    /** The split of a transaction as its page shows it: the parts and, when its amount changed, what it was made for and what it is now. */
-    record SplitView(List<PartView> parts, boolean needsReview, String madeFor, String now) {
+    /**
+     * One part advanced for a person as the transaction page shows it (issue #156): what was advanced and what is still owed of it. {@code state} is
+     * the end of a message key: {@code open}, {@code partly}, {@code repaid} or {@code notCounted} (the transaction is a transfer now or no longer reported).
+     */
+    record AdvanceView(String person, String amount, String note, String open, String state) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+
+        public String stateKey() {
+            return "transaction.advance." + state;
+        }
     }
 
-    static SplitView splitView(Split split) {
+    /**
+     * The split of a transaction as its page shows it: the parts, the parts advanced for a person and, when its amount changed, what it was made for
+     * and what it is now. {@code locked}: a repayment is linked to one of the advances, so the split cannot change until it is unlinked (issue #156).
+     */
+    record SplitView(List<PartView> parts, List<AdvanceView> advances, boolean needsReview, String madeFor, String now, boolean locked) {
+
+        public boolean hasParts() {
+            return !parts.isEmpty();
+        }
+
+        public boolean hasAdvances() {
+            return !advances.isEmpty();
+        }
+    }
+
+    static SplitView splitView(Split split, List<Advance> advances) {
         List<PartView> parts = split.parts().stream()
                 .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), Money.eur(p.amountCents()).format(),
                         TransactionViews.isIncoming(Money.eur(p.amountCents())), p.note()))
                 .toList();
-        return new SplitView(parts, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format());
+        Map<Long, Advance> byId = new HashMap<>();
+        advances.forEach(a -> byId.put(a.id(), a));
+        List<AdvanceView> advanced = split.advances().stream().map(a -> {
+            Advance known = byId.get(a.id());
+            String state = known == null || !known.counted() ? "notCounted" : known.hasOpenRest() ? known.partlyRepaid() ? "partly" : "open" : "repaid";
+            return new AdvanceView(a.person(), Money.eur(Math.abs(a.amountCents())).format(), a.note(),
+                    known == null ? Money.eur(0).format() : Money.eur(known.openCents()).format(), state);
+        }).toList();
+        boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty());
+        return new SplitView(parts, advanced, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format(),
+                locked);
     }
 
-    /** One row of the split form: what was typed (or the part it comes from) and the categories it can be given. */
-    record SplitRow(int number, String amount, String note, List<Option> options) {
+    /** One row of the split form: what was typed (or the part it comes from), the name it is advanced for (issue #156) and the categories it can be given. */
+    record SplitRow(int number, String person, String amount, String note, List<Option> options) {
     }
 
     /**
@@ -524,18 +567,19 @@ final class CategoryViews {
     }
 
     /** What a form typed, as lists that go with each other by position; a list that is shorter counts as empty text. */
-    record Typed(List<String> category, List<String> amount, List<String> note) {
+    record Typed(List<String> category, List<String> person, List<String> amount, List<String> note) {
 
-        static final Typed NONE = new Typed(List.of(), List.of(), List.of());
+        static final Typed NONE = new Typed(List.of(), List.of(), List.of(), List.of());
 
         Typed {
             category = category == null ? List.of() : category;
+            person = person == null ? List.of() : person;
             amount = amount == null ? List.of() : amount;
             note = note == null ? List.of() : note;
         }
 
         int size() {
-            return Math.max(category.size(), Math.max(amount.size(), note.size()));
+            return Math.max(Math.max(category.size(), person.size()), Math.max(amount.size(), note.size()));
         }
 
         private static String at(List<String> list, int i) {
@@ -545,7 +589,7 @@ final class CategoryViews {
         List<SplitParts.Row> rows() {
             List<SplitParts.Row> rows = new ArrayList<>();
             for (int i = 0; i < size(); i++) {
-                rows.add(new SplitParts.Row(at(category, i), at(amount, i), at(note, i)));
+                rows.add(new SplitParts.Row(at(category, i), at(person, i), at(amount, i), at(note, i)));
             }
             return rows;
         }
@@ -558,25 +602,32 @@ final class CategoryViews {
         return (size / 100) + "." + (fraction < 10 ? "0" : "") + fraction;
     }
 
+    /** The rows of a stored split for the form: the parts with a category first, then the parts advanced for a person (issue #156). */
+    private static List<SplitParts.Row> stored(Split split) {
+        List<SplitParts.Row> rows = new ArrayList<>();
+        split.parts().forEach(p -> rows.add(new SplitParts.Row(String.valueOf(p.categoryId()), "", plain(p.amountCents()), p.note() == null ? "" : p.note())));
+        split.advances().forEach(a -> rows.add(new SplitParts.Row("", a.person(), plain(a.amountCents()), a.note() == null ? "" : a.note())));
+        return rows;
+    }
+
     /**
      * The form for a transaction. What was typed is shown when there is any; else the parts of its split; else empty rows. The rows shown are
      * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
      */
     static SplitForm splitForm(Transaction t, Scope accountScope, List<Category> categories, Split split, Typed typed, int wanted, String error,
             String errorValue) {
-        List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : split.parts().stream()
-                .map(p -> new SplitParts.Row(String.valueOf(p.categoryId()), plain(p.amountCents()), p.note() == null ? "" : p.note())).toList();
+        List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : stored(split);
         int shown = Math.min(SplitParts.MAX_PARTS, Math.max(Math.max(MIN_ROWS, wanted), split != null && typed.size() == 0 ? rows.size() + 1 : rows.size()));
         List<SplitRow> out = new ArrayList<>();
         for (int i = 0; i < shown; i++) {
-            SplitParts.Row row = i < rows.size() ? rows.get(i) : new SplitParts.Row("", "", "");
+            SplitParts.Row row = i < rows.size() ? rows.get(i) : new SplitParts.Row("", "", "", "");
             Long current = null;
             try {
                 current = row.category().isEmpty() ? null : Long.parseLong(row.category());
             } catch (NumberFormatException e) {
                 current = null;
             }
-            out.add(new SplitRow(i + 1, row.amount(), row.note(), optionsFor(categories, accountScope, current)));
+            out.add(new SplitRow(i + 1, row.person(), row.amount(), row.note(), optionsFor(categories, accountScope, current)));
         }
         return new SplitForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,

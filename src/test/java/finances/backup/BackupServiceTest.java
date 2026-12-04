@@ -254,7 +254,50 @@ class BackupServiceTest {
         assertThat(restored.count("business_fixed_cost")).isZero();
         assertThat(restored.count("business_fixed_costs_fetch")).isZero();
         assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(38);
+                .isEqualTo(NewestMigration.version());
+    }
+
+    /** A backup made before advances existed (database version 38) still restores and gets two empty advance tables (issue #156). */
+    @Test
+    void aBackupFromBeforeAdvancesRestoresWithEmptyAdvanceTables() throws Exception {
+        Path old = folder("old38");
+        BackupFixtures older = BackupFixtures.openOlder(old, "38");
+        older.fill();
+        Path file = backup(old, temp.resolve("v38.zip"));
+
+        Path fresh = folder("fresh38");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("38");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("split_advance")).isZero();
+        assertThat(restored.count("advance_settlement")).isZero();
+        assertThat(restored.count("transaction_split_part")).isEqualTo(2);
+    }
+
+    /** Advances and what was paid back of them are owner-entered data: a restore brings them back exactly, over a later change (issue #156). */
+    @Test
+    void advancesAndTheirSettlementsTravelInABackupByteForByte() throws Exception {
+        Path folder = folder("advances");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        String before = live.content();
+        assertThat(before).contains("Robin Example", "Alex Sample", "Coffee for two");
+        assertThat(live.count("split_advance")).isEqualTo(2);
+        assertThat(live.count("advance_settlement")).isEqualTo(1);
+        Path file = backup(folder, temp.resolve("advances.zip"));
+        live.jdbc.sql("delete from advance_settlement").update();
+        live.jdbc.sql("update split_advance set person = 'Someone Else' where id = 2").update();
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.content()).isEqualTo(before);
+        assertThat(restored.count("advance_settlement")).isEqualTo(1);
     }
 
     /** The weekly digest's day and time are owner-entered data: a backup keeps them and a restore brings them back over a later change. */

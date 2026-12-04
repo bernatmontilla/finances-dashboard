@@ -47,6 +47,7 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `note` | the owner's note; may be empty |
 | `delivered_counterparty` | the counterparty exactly as the source delivered it |
 | `delivered_description` | the description exactly as the source delivered it |
+| `advances` | empty unless the split of the transaction has parts advanced for a person (issue #156); then each as `<person>: <amount>`, joined by `; `, in order, e.g. `Robin Example: -30.00; Alex Sample: -30.00` |
 
 ## Adding it up like the page
 
@@ -59,9 +60,12 @@ category, while the file lists such a transaction whole: read the amounts of its
 `split_parts`. The parts are what the owner entered: when the bank later changed the
 transaction's amount, they may no longer add up to `amount`.
 
+`split_parts` lists only the parts that have a category. A part advanced for a person (issue #156) is in `advances` instead, so on such a row the
+`split_parts` do not add up to `amount`: the advanced parts are the rest. An advanced part is not the owner's spending and is in no category.
+
 ## Example
 
 ```
-id,booking_date,value_date,account,scope,status,amount,amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,delivered_counterparty,delivered_description
-42,2026-10-10,,Everyday,private,booked,-12.34,-1234,EUR,Corner Grocery,NL10SHOP0000000101,Weekly groceries,Groceries,,no,,CORNER GROCERY,Weekly groceries
+id,booking_date,value_date,account,scope,status,amount,amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,delivered_counterparty,delivered_description,advances
+42,2026-10-10,,Everyday,private,booked,-12.34,-1234,EUR,Corner Grocery,NL10SHOP0000000101,Weekly groceries,Groceries,,no,,CORNER GROCERY,Weekly groceries,
 ```

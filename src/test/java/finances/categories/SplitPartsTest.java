@@ -161,4 +161,65 @@ class SplitPartsTest {
         assertThatThrownBy(() -> SplitParts.build(-12345, List.of(row("1", "60.00"), row("2", "39.99"))))
                 .hasMessageNotContaining("60").hasMessageNotContaining("39").hasMessageNotContaining("123");
     }
+
+    // ----- advanced parts (issue #156): a free name in place of a category
+
+    private static Row advanced(String person, String amount) {
+        return new Row("", person, amount, "");
+    }
+
+    @Test
+    void aRowWithAPersonAndAnAmountIsAnAdvancedPartWithNoCategory() {
+        List<SplitParts.Part> parts = SplitParts.build(-9000, List.of(row("1", "30.00"), advanced("  Robin Example ", "30.00"), advanced("Alex Sample", "30.00")));
+
+        assertThat(parts).extracting(SplitParts.Part::categoryId).containsExactly(1L, null, null);
+        assertThat(parts).extracting(SplitParts.Part::person).containsExactly(null, "Robin Example", "Alex Sample");
+        assertThat(parts).extracting(SplitParts.Part::amountCents).containsExactly(-3000L, -3000L, -3000L);
+        assertThat(parts).extracting(SplitParts.Part::isAdvance).containsExactly(false, true, true);
+    }
+
+    @Test
+    void aCategoryAndAPersonInOneRowIsRefused() {
+        assertThatThrownBy(() -> SplitParts.build(-9000, List.of(new Row("1", "Robin Example", "30.00", ""), row("2", "60.00"))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(Reason.SPLIT_PART_BOTH);
+                    assertThat(e.field()).isEqualTo("person");
+                }).hasMessageNotContaining("Robin");
+    }
+
+    @Test
+    void aPersonOverAHundredCharactersIsRefusedAndOneOfExactlyAHundredIsKept() {
+        assertThat(refusedWith(-1000, advanced("x".repeat(101), "4.00"), row("1", "6.00"))).isEqualTo(Reason.ADVANCE_PERSON_TOO_LONG);
+
+        List<SplitParts.Part> parts = SplitParts.build(-1000, List.of(advanced("x".repeat(100), "4.00"), row("1", "6.00")));
+
+        assertThat(parts.getFirst().person()).hasSize(100);
+    }
+
+    @Test
+    void aRowWithOnlyAPersonTakesTheRemainderWhenItIsTheLastOne() {
+        List<SplitParts.Part> parts = SplitParts.build(-9000, List.of(row("1", "30.00"), advanced("Robin Example", "30.00"), advanced("Alex Sample", "")));
+
+        assertThat(parts).extracting(SplitParts.Part::amountCents).containsExactly(-3000L, -3000L, -3000L);
+        assertThat(parts.getLast().person()).isEqualTo("Alex Sample");
+    }
+
+    @Test
+    void anAdvancedPartCountsInTheSumLikeAnyOther() {
+        assertThatThrownBy(() -> SplitParts.build(-9000, List.of(row("1", "30.00"), advanced("Robin Example", "30.00"), advanced("Alex Sample", "29.99"))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(Reason.SPLIT_SUM_SHORT);
+                    assertThat(e.count()).isEqualTo(1);
+                });
+    }
+
+    @Test
+    void aRowWithAnAmountButNeitherCategoryNorPersonIsStillRefusedOnTheCategory() {
+        assertThat(refusedWith(-9000, row("1", "30.00"), advanced("", "60.00"))).isEqualTo(Reason.UNKNOWN_CATEGORY);
+    }
+
+    @Test
+    void aPersonAloneWithNoAmountIsAPartThatCountsTowardsTheMinimumOfTwo() {
+        assertThat(refusedWith(-1000, advanced("Robin Example", ""))).isEqualTo(Reason.SPLIT_TOO_FEW);
+    }
 }

@@ -20,9 +20,11 @@ import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.accounts.TransferService;
+import finances.categories.AdvanceService;
 import finances.categories.BudgetService;
 import finances.categories.Category;
 import finances.categories.CategoryService;
+import finances.categories.SplitParts;
 import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.NotificationService;
@@ -52,7 +54,7 @@ public final class DemoData {
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
 
     /** Every counterparty name the demo may use: the fictional table of AGENTS.md. */
-    public static final Set<String> NAMES = Set.of(OWNER, "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
+    public static final Set<String> NAMES = Set.of(OWNER, "Robin Example", "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
             "Example Landlord", "Example Gym", "Example Client BV");
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
@@ -71,6 +73,7 @@ public final class DemoData {
     private final JdbcClient jdbc;
     private final TransactionService transactions;
     private final CategoryService categories;
+    private final AdvanceService advances;
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
@@ -92,6 +95,7 @@ public final class DemoData {
         this.jdbc = context.getBean(JdbcClient.class);
         this.transactions = context.getBean(TransactionService.class);
         this.categories = context.getBean(CategoryService.class);
+        this.advances = context.getBean(AdvanceService.class);
         this.reservations = context.getBean(ReservationService.class);
         this.fixedCosts = context.getBean(FixedCostService.class);
         this.proposals = context.getBean(FixedCostProposalService.class);
@@ -131,6 +135,7 @@ public final class DemoData {
         transactions.deliver(saving.id(), Source.CSV, savings);
         transactions.deliver(company.id(), Source.CSV, business);
         transfers.recognise();
+        advance();
 
         accounts.addBalance(current.id(), Money.eur(245_067), today.minusDays(1));
         // Older than the limit for a savings account: the stale mark shows on the overview and the account page.
@@ -166,6 +171,19 @@ public final class DemoData {
         // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
         // message has no facts in it. Without a channel configured nothing is sent and nothing is stored.
         notifications.sendTest();
+    }
+
+    /**
+     * Money advanced for someone else (issue #156): a dinner of 90.00 for three, 30.00 of it in Eating out and 30.00 advanced for each of Robin Example
+     * and Alex Sample, and 20.00 that came back from Robin Example: his advance is partly repaid (10.00 of 30.00 is still owed), Alex Sample's is open.
+     */
+    private void advance() {
+        long dinner = jdbc.sql("select id from transactions where description = 'Dinner for three'").query(Long.class).single();
+        categories.setSplit(dinner, List.of(new SplitParts.Row(String.valueOf(categoryId("Eating out")), "", "30.00", ""),
+                new SplitParts.Row("", "Robin Example", "30.00", "Birthday dinner"), new SplitParts.Row("", "Alex Sample", "", "")));
+        long back = jdbc.sql("select id from transactions where description = 'Dinner, my part'").query(Long.class).single();
+        long robin = categories.split(dinner).orElseThrow().advances().getFirst().id();
+        advances.link(back, List.of(new AdvanceService.Entry(String.valueOf(robin), "20.00")));
     }
 
     /**
@@ -311,6 +329,9 @@ public final class DemoData {
             everyday.add(row(today.minusDays(1 + (i * 3) / 2), -GROCERY_CENTS[i % GROCERY_CENTS.length], "Corner Grocery", null,
                     "Groceries"));
         }
+        // Issue #156: a dinner for three, partly advanced for two people, and 20.00 of it paid back by one of them.
+        everyday.add(row(today.minusDays(9), -9_000, "Corner Grocery", null, "Dinner for three"));
+        everyday.add(row(today.minusDays(4), 2_000, "Robin Example", null, "Dinner, my part"));
         // One grocery payment today, so this month has spending in Groceries whatever the day of the month is (the budget of the demo).
         everyday.add(row(today, -9_000, "Corner Grocery", null, "Groceries"));
         // The worst cases of a page: a name and a description far too long for a row, and an amount with many digits.

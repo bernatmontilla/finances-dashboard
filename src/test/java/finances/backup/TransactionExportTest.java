@@ -113,7 +113,7 @@ class TransactionExportTest {
         assertThat(file).startsWith(0xEF, 0xBB, 0xBF);
         assertThat(new String(file, StandardCharsets.UTF_8)).isEqualTo("﻿id,booking_date,value_date,account,scope,status,amount,"
                 + "amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,"
-                + "delivered_counterparty,delivered_description\r\n");
+                + "delivered_counterparty,delivered_description,advances\r\n");
     }
 
     @Test
@@ -197,6 +197,37 @@ class TransactionExportTest {
         assertThat(row.get("category")).isEmpty();
         assertThat(row.get("split_parts")).isEqualTo("Groceries: -60.00; Eating out: -30.00; Energy: -10.00");
         assertThat(row.get("amount")).isEqualTo("-100.00");
+    }
+
+    @Test
+    void theColumnsEndWithAdvancesAndTheEarlierOnesAreUnchanged() {
+        assertThat(TransactionExport.COLUMNS).containsExactly("id", "booking_date", "value_date", "account", "scope", "status", "amount",
+                "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
+                "delivered_counterparty", "delivered_description", "advances");
+    }
+
+    @Test
+    void aDinnerHasItsCategoryPartInSplitPartsAndItsAdvancedPartsInAdvancesAndARowWithoutAdvancesHasNone() throws IOException {
+        deliver(everyday, booked(DAY, -9000, "Corner Grocery", "dinner for three", "D1"), booked(DAY, -1000, "Corner Grocery", "bread", "D2"));
+        long id = idOf("D1");
+        categories.setSplit(id, List.of(new SplitParts.Row(Long.toString(category("Eating out")), "30.00", ""),
+                new SplitParts.Row("", "Robin Example", "30.00", ""), new SplitParts.Row("", "Alex Sample", "", "")));
+
+        List<Map<String, String>> rows = rows(TransactionFilter.none());
+
+        assertThat(rows).filteredOn(r -> r.get("delivered_description").equals("dinner for three")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("category", "").containsEntry("split_parts", "Eating out: -30.00")
+                .containsEntry("advances", "Robin Example: -30.00; Alex Sample: -30.00").containsEntry("amount", "-90.00"));
+        assertThat(rows).filteredOn(r -> r.get("delivered_description").equals("bread")).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("advances", "").containsEntry("split_parts", ""));
+    }
+
+    @Test
+    void aPersonThatStartsLikeAFormulaIsGuardedInTheAdvancesColumn() throws IOException {
+        deliver(everyday, booked(DAY, -6000, "Corner Grocery", "dinner", "D3"));
+        categories.setSplit(idOf("D3"), List.of(new SplitParts.Row("", "=cmd", "30.00", ""), new SplitParts.Row(Long.toString(category("Eating out")), "", "")));
+
+        assertThat(rows(TransactionFilter.none()).getFirst().get("advances")).isEqualTo("'=cmd: -30.00");
     }
 
     @Test

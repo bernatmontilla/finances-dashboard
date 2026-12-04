@@ -18,40 +18,64 @@ public final class SplitParts {
     public static final int MIN_PARTS = 2;
     public static final int MAX_PARTS = 10;
     public static final int MAX_NOTE_LENGTH = 200;
+    /** The longest name a part can be advanced for (issue #156); the same limit as the database check. */
+    public static final int MAX_PERSON_LENGTH = 100;
 
     private SplitParts() {
     }
 
-    /** One row of the form as typed: the category id, the size of the part and an optional note. */
-    public record Row(String category, String amount, String note) {
+    /**
+     * One row of the form as typed: the category id, or the name of the person the part is advanced for (issue #156), the size of the part and
+     * an optional note.
+     */
+    public record Row(String category, String person, String amount, String note) {
 
         public Row {
             category = category == null ? "" : category.strip();
+            person = person == null ? "" : person.strip();
             amount = amount == null ? "" : amount.strip();
             note = note == null ? "" : note.strip();
         }
 
-        /** A row with neither a category nor an amount is ignored (a note alone does not make it a part). */
+        /** A row for a category only, as the form was before advances. */
+        public Row(String category, String amount, String note) {
+            this(category, "", amount, note);
+        }
+
+        /** A row with no category, no person and no amount is ignored (a note alone does not make it a part). */
         boolean used() {
-            return !category.isEmpty() || !amount.isEmpty();
+            return !category.isEmpty() || !person.isEmpty() || !amount.isEmpty();
         }
     }
 
     /**
-     * A part ready to be stored.
+     * A part ready to be stored: exactly one of {@code categoryId} and {@code person} is set. A part with a person is advanced for that person
+     * and counts in no category (issue #156).
      *
+     * @param categoryId null for an advanced part
+     * @param person the stripped name the part is advanced for, null for a category part
      * @param amountCents signed like the transaction, never 0
      * @param note null when there is none
      */
-    public record Part(long categoryId, long amountCents, String note) {
+    public record Part(Long categoryId, String person, long amountCents, String note) {
+
+        public Part {
+            if ((categoryId == null) == (person == null)) {
+                throw new IllegalArgumentException("a part has a category or a person, not both and not neither");
+            }
+        }
+
+        public boolean isAdvance() {
+            return person != null;
+        }
     }
 
     /**
      * Builds the parts of a transaction of {@code transactionCents} from the rows of the form. The last used row may leave its amount empty and
      * then takes the remainder; when every row has an amount they must add up to the size of the transaction exactly.
      *
-     * @throws CategoryException the reason is one of the {@code SPLIT_*} ones, or {@code UNKNOWN_CATEGORY} for a row whose category is missing or
-     *     not a number
+     * @throws CategoryException the reason is one of the {@code SPLIT_*} ones, {@code ADVANCE_PERSON_TOO_LONG} for a name over
+     *     {@link #MAX_PERSON_LENGTH}, or {@code UNKNOWN_CATEGORY} for a row that has no person and whose category is missing or not a number
      */
     public static List<Part> build(long transactionCents, List<Row> rows) {
         if (transactionCents == 0) {
@@ -67,12 +91,22 @@ public final class SplitParts {
         long size = Math.abs(transactionCents);
         long sign = Long.signum(transactionCents);
         long[] sizes = new long[used.size()];
-        long[] categories = new long[used.size()];
+        Long[] categories = new Long[used.size()];
+        String[] people = new String[used.size()];
         long others = 0;
         boolean remainder = false;
         for (int i = 0; i < used.size(); i++) {
             Row row = used.get(i);
-            categories[i] = category(row.category());
+            if (!row.category().isEmpty() && !row.person().isEmpty()) {
+                throw new CategoryException(Reason.SPLIT_PART_BOTH, "person");
+            }
+            if (row.person().isEmpty()) {
+                categories[i] = category(row.category());
+            } else if (row.person().length() > MAX_PERSON_LENGTH) {
+                throw new CategoryException(Reason.ADVANCE_PERSON_TOO_LONG, "person");
+            } else {
+                people[i] = row.person();
+            }
             if (row.note().length() > MAX_NOTE_LENGTH) {
                 throw new CategoryException(Reason.SPLIT_NOTE_TOO_LONG, "note");
             }
@@ -106,7 +140,7 @@ public final class SplitParts {
         List<Part> parts = new ArrayList<>();
         for (int i = 0; i < used.size(); i++) {
             String note = used.get(i).note();
-            parts.add(new Part(categories[i], sign * sizes[i], note.isEmpty() ? null : note));
+            parts.add(new Part(categories[i], people[i], sign * sizes[i], note.isEmpty() ? null : note));
         }
         return List.copyOf(parts);
     }

@@ -985,4 +985,103 @@ class TransactionsPagesTest {
                 .contains("name=\"q\" value=\"Corner\"").contains("name=\"from\" value=\"2026-10-01\"");
         assertThat(invalid).doesNotContain("Export to CSV");
     }
+
+    // ----- marking a part of a split as advanced for a person (issue #156)
+
+    private long dinnerOf(String reference) {
+        splitAccount = accounts.addManual("Dinner Account " + reference, Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(splitAccount, Source.CSV, List.of(bookedWithout(null, -9000, "Corner Grocery", "Dinner for three " + reference, reference)));
+        return idOf(splitAccount, reference);
+    }
+
+    private HttpResponse<String> postDinner(long id, String robin, String alex) throws Exception {
+        return postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Eating out")), "person", "", "amount", "30.00", "note", "",
+                "category", "", "person", robin, "amount", "30.00", "note", "my share of the cake",
+                "category", "", "person", alex, "amount", "", "note", "",
+                "category", "", "person", "", "amount", "", "note", "");
+    }
+
+    @Test
+    void theSplitFormHasAnAdvancedForFieldPerRowAndSaysWhatItIsFor() throws Exception {
+        long id = dinnerOf("AD-1");
+
+        String page = get("/transactions/" + id + "/split").body();
+
+        assertThat(page.split("name=\"person\"", -1)).hasSize(4);
+        assertThat(page).contains("Advanced for (name), part 1").contains("maxlength=\"100\"").contains("not your spending")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+        assertThat(get("/transactions/" + id + "/split?rows=99").body().split("name=\"person\"", -1)).hasSize(11);
+    }
+
+    @Test
+    void aPersonPostedWithTheSplitIsStoredAsAnAdvanceAndTheTransactionPageShowsIt() throws Exception {
+        long id = dinnerOf("AD-2");
+
+        HttpResponse<String> saved = postDinner(id, "Robin Example", "Alex Sample");
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + id + "#split");
+        assertThat(categories.split(id).orElseThrow().advances()).extracting(finances.categories.Split.AdvancePart::person)
+                .containsExactly("Robin Example", "Alex Sample");
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("Advanced for Robin Example").contains("Advanced for Alex Sample").contains("Still owed: €30.00")
+                .contains("my share of the cake").contains("Eating out").contains("Edit split").contains("Remove split");
+        assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(get("/transactions/" + id + "/split").body()).contains("value=\"Robin Example\"").contains("value=\"Alex Sample\"")
+                .contains("value=\"my share of the cake\"");
+    }
+
+    @Test
+    void aRefusedFormShowsAgainWithWhatWasTypedIncludingTheNamesAndStoresNothing() throws Exception {
+        long id = dinnerOf("AD-3");
+
+        HttpResponse<String> refused = postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Eating out")), "person", "", "amount", "30.00", "note", "",
+                "category", "", "person", "Robin Example", "amount", "30.00", "note", "keep me",
+                "category", "", "person", "Alex Sample", "amount", "29.99", "note", "");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("role=\"alert\"").contains("€0.01").contains("value=\"Robin Example\"").contains("value=\"Alex Sample\"")
+                .contains("value=\"keep me\"").contains("Nothing was saved");
+        assertThat(categories.split(id)).isEmpty();
+        HttpResponse<String> both = postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Eating out")), "person", "Robin Example", "amount", "30.00", "note", "",
+                "category", String.valueOf(categoryByName("Shopping")), "person", "", "amount", "", "note", "");
+        assertThat(both.body()).contains("not both").contains("value=\"Robin Example\"");
+        assertThat(categories.split(id)).isEmpty();
+    }
+
+    @Test
+    void anAdvanceOnAnIncomingTransactionIsRefusedOnThePage() throws Exception {
+        splitAccount = accounts.addManual("Incoming Account AD-4", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(splitAccount, Source.CSV, List.of(bookedWithout(null, 9000, "Example Client BV", "Incoming AD-4", "AD-4")));
+        long id = idOf(splitAccount, "AD-4");
+
+        HttpResponse<String> refused = postDinner(id, "Robin Example", "Alex Sample");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("only on money that went out").contains("value=\"Robin Example\"");
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(get("/transactions/" + id + "/split").body()).doesNotContain("not your spending");
+    }
+
+    @Test
+    void aSplitWithASettledAdvanceShowsItIsLockedAndTheRemoveIsRefusedWithAMessage() throws Exception {
+        long id = dinnerOf("AD-5");
+        postDinner(id, "Robin Example", "Alex Sample");
+        transactions.deliver(splitAccount, Source.CSV, List.of(bookedWithout("NL80SHOP0000000102", 3000, "Robin Example", "Back AD-5", "AD-5-back")));
+        long back = idOf(splitAccount, "AD-5-back");
+        long robin = categories.split(id).orElseThrow().advances().getFirst().id();
+        assertThat(post("/transactions/" + back + "/payback", Map.of("advance", String.valueOf(robin), "amount", "30.00")).statusCode()).isEqualTo(302);
+
+        String page = get("/transactions/" + id).body();
+
+        assertThat(page).contains("unlink it first").contains("Paid back").doesNotContain("Edit split").doesNotContain("Remove split");
+        HttpResponse<String> removed = post("/transactions/" + id + "/split/remove", Map.of());
+        assertThat(removed.statusCode()).isEqualTo(200);
+        assertThat(removed.body()).contains("Unlink it first").contains("Advanced for Robin Example");
+        assertThat(categories.split(id)).isPresent();
+        assertThat(postDinner(id, "Robin Example", "Alex Sample").body()).contains("Unlink it first");
+    }
 }

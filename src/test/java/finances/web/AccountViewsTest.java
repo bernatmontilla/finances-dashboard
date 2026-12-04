@@ -165,4 +165,37 @@ class AccountViewsTest {
         assertThat(old.shortAge()).isEqualTo(new ShortAge("age.short.days", 10));
         assertThat(old.hasAgeNote()).isFalse();
     }
+
+    // ----- the accounts list groups by scope, then by kind (issue #315)
+
+    private static finances.accounts.AccountSummary summary(long id, finances.accounts.Scope scope, finances.accounts.Kind kind) {
+        var account = new finances.accounts.Account(id, "Account " + id, scope, kind, finances.accounts.Source.MANUAL, null, false);
+        return new finances.accounts.AccountSummary(account, java.util.Optional.empty());
+    }
+
+    @Test
+    void kindGroupsKeepTheOrderOfScopesAndKindsAndLeaveOutWhatIsEmpty() {
+        var summaries = java.util.List.of(
+                summary(1, finances.accounts.Scope.BUSINESS, finances.accounts.Kind.CURRENT),
+                summary(2, finances.accounts.Scope.PRIVATE, finances.accounts.Kind.DEBT),
+                summary(3, finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT),
+                summary(4, finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT));
+
+        var groups = AccountViews.kindGroups(summaries, TODAY, java.util.Map.of(), ZoneOffset.UTC, java.util.Map.of(), java.util.Map.of());
+
+        assertThat(groups).extracting(AccountViews.ScopeGroup::labelKey).containsExactly("scope.private", "scope.business");
+        assertThat(groups.get(0).kinds()).extracting(AccountViews.Group::labelKey).containsExactly("kind.current", "kind.debt");
+        assertThat(groups.get(0).kinds().get(0).rows()).extracting(AccountViews.AccountRow::id).containsExactly(3L, 4L);
+        assertThat(groups.get(0).kinds().get(1).rows().get(0).debt()).isTrue();
+        assertThat(groups.get(1).kinds()).extracting(AccountViews.Group::labelKey).containsExactly("kind.current");
+    }
+
+    @Test
+    void kindGroupsOfNoAccountsAreEmptyAndOneScopeOnlyGivesOneGroup() {
+        assertThat(AccountViews.kindGroups(java.util.List.of(), TODAY, java.util.Map.of(), ZoneOffset.UTC, java.util.Map.of(), java.util.Map.of())).isEmpty();
+        var only = AccountViews.kindGroups(java.util.List.of(summary(1, finances.accounts.Scope.BUSINESS, finances.accounts.Kind.SAVINGS)), TODAY,
+                java.util.Map.of(), ZoneOffset.UTC, java.util.Map.of(), java.util.Map.of());
+        assertThat(only).hasSize(1);
+        assertThat(only.get(0).labelKey()).isEqualTo("scope.business");
+    }
 }

@@ -659,4 +659,135 @@ class AccountsPagesTest {
         }
         assertThat(get("/app.css").body()).contains("prefers-color-scheme: dark");
     }
+
+    // ----- the list and the account page in the new style (issue #315)
+
+    /** The opening tag of the element with this id, to look at its attributes. */
+    private static String tagOf(String page, String id) {
+        int at = page.indexOf("id=\"" + id + "\"");
+        assertThat(at).as("an element with id " + id).isNotNegative();
+        return page.substring(page.lastIndexOf('<', at), page.indexOf('>', at) + 1);
+    }
+
+    @Test
+    void theAccountListGroupsByScopeThenKindShowsADebtAsOwedAndFoldsTheArchivedOnes() throws Exception {
+        createAccount("Kinds Current", "private", "current", "");
+        long debt = createAccount("Kinds Debt", "private", "debt", "");
+        createAccount("Kinds Shop", "business", "current", "");
+        long old = createAccount("Kinds Old", "private", "savings", "");
+        post("/accounts/" + debt + "/balances", Map.of("amount", "777,00", "date", days(0)));
+        post("/accounts/" + old + "/archive", Map.of());
+
+        String page = get("/accounts").body();
+
+        int privateAt = page.indexOf("<h2>Private</h2>");
+        int businessAt = page.indexOf("<h2>Business</h2>");
+        assertThat(privateAt).isNotNegative();
+        assertThat(businessAt).isGreaterThan(privateAt);
+        String privateScope = page.substring(privateAt, businessAt);
+        assertThat(privateScope.indexOf("<h3>Current</h3>")).isNotNegative().isLessThan(privateScope.indexOf("<h3>Debt</h3>"));
+        assertThat(privateScope.indexOf("Kinds Current")).isGreaterThan(privateScope.indexOf("<h3>Current</h3>"));
+        assertThat(privateScope.indexOf("Kinds Debt")).isGreaterThan(privateScope.indexOf("<h3>Debt</h3>"));
+        assertThat(privateScope).contains("Owes €777.00");
+        assertThat(page.indexOf("Kinds Shop")).isGreaterThan(businessAt);
+
+        // The archived account is only in the fold, which is closed and counts what is inside.
+        int foldAt = page.indexOf("id=\"archived-accounts\"");
+        assertThat(foldAt).isNotNegative();
+        assertThat(tagOf(page, "archived-accounts")).doesNotContain("open");
+        assertThat(page.indexOf("Kinds Old")).isGreaterThan(foldAt);
+        assertThat(page.indexOf("Kinds Current")).isLessThan(foldAt);
+        assertThat(page).containsPattern("Archived accounts \\(\\d+\\)").doesNotContain("??").doesNotContain("style=\"");
+    }
+
+    @Test
+    void theAccountPageLeadsWithTheNewestBalanceAndThenTheChartAndFoldsTheHistory() throws Exception {
+        long saving = createAccount("Lead Savings", "private", "savings", "");
+        post("/accounts/" + saving + "/balances", Map.of("amount", "1.000,00", "date", days(10)));
+        post("/accounts/" + saving + "/balances", Map.of("amount", "2.500,00", "date", days(0)));
+
+        String page = get("/accounts/" + saving).body();
+
+        int figure = page.indexOf("id=\"account-balance\"");
+        assertThat(figure).isNotNegative().isLessThan(page.indexOf("<figure class=\"line-chart\""));
+        assertThat(page.substring(figure, page.indexOf("<figure class=\"line-chart\""))).contains("€2,500.00").contains("today").doesNotContain("class=\"stale\"");
+        assertThat(page).as("a fresh balance has no stale mark anywhere").doesNotContain("class=\"stale\"");
+        // The history is a table behind Details, newest first, one Correct link per entry.
+        String history = page.substring(page.indexOf("id=\"balance-history\""));
+        assertThat(tagOf(page, "balance-history")).doesNotContain("open");
+        assertThat(history).contains("<table class=\"balance-history\">");
+        assertThat(history.indexOf("€2,500.00")).isLessThan(history.indexOf("€1,000.00"));
+        assertThat(count(page, "/balances/")).as("two Correct links").isEqualTo(2);
+        // Entering a balance is one tap away, and closed on a plain page.
+        assertThat(tagOf(page, "balance-new")).doesNotContain("open");
+    }
+
+    @Test
+    void aStaleBalanceMarksTheKeyFigureAndADebtShowsAsOwed() throws Exception {
+        long saving = createAccount("Stale Lead Savings", "private", "savings", "");
+        post("/accounts/" + saving + "/balances", Map.of("amount", "10,00", "date", days(200)));
+        long loan = debtWithBalance("777,00", 1);
+
+        String stale = get("/accounts/" + saving).body();
+        String owed = get("/accounts/" + loan).body();
+
+        int figure = stale.indexOf("id=\"account-balance\"");
+        assertThat(stale.substring(figure, stale.indexOf("<h2", figure))).contains("class=\"stale\"");
+        assertThat(owed.substring(owed.indexOf("id=\"account-balance\""))).startsWith("id=\"account-balance\"");
+        assertThat(owed.substring(owed.indexOf("id=\"account-balance\""), owed.indexOf("id=\"account-debt\""))).contains("Owes €777.00");
+    }
+
+    @Test
+    void anAccountWithoutABalanceShowsNoAmountAndAnArchivedOneHasNoCorrectLink() throws Exception {
+        long none = createAccount("Lead Empty", "private", "current", "");
+        long archived = createAccount("Lead Archived", "private", "current", "");
+        post("/accounts/" + archived + "/balances", Map.of("amount", "5,00", "date", days(0)));
+        post("/accounts/" + archived + "/archive", Map.of());
+
+        String empty = get("/accounts/" + none).body();
+        String old = get("/accounts/" + archived).body();
+
+        assertThat(empty).contains("No balance yet").doesNotContain("€0.00");
+        assertThat(old).contains("€5.00").doesNotContain("/balances/").doesNotContain("id=\"balance-new\"");
+        assertThat(tagOf(old, "balance-history")).doesNotContain("open");
+    }
+
+    @Test
+    void aRefusedBalanceOpensTheFormWithItsReasonInsideAndARefusedFlowOpensItsFold() throws Exception {
+        long saving = createAccount("Refused Savings", "private", "savings", "");
+        HttpResponse<String> refused = post("/accounts/" + saving + "/balances", Map.of("amount", "abc", "date", days(0)));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(tagOf(refused.body(), "balance-new")).contains("open");
+        String fold = refused.body().substring(refused.body().indexOf("id=\"balance-new\""));
+        assertThat(fold.indexOf("role=\"alert\"")).isNotNegative().isLessThan(fold.indexOf("</details>"));
+
+        long fund = investmentWithValues();
+        assertThat(get("/accounts/" + fund).body()).doesNotContain("<details class=\"details\" open");
+        HttpResponse<String> flow = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1)));
+        assertThat(flow.statusCode()).isEqualTo(400);
+        String body = flow.body();
+        int flows = body.indexOf("Deposits and withdrawals");
+        assertThat(body.substring(body.lastIndexOf("<details", flows), flows)).contains("open");
+        assertThat(body.indexOf("role=\"alert\"", flows)).isNotNegative();
+
+        long loan = debtWithBalance("1.000,00", 10);
+        String terms = terms(loan, "general", days(5), "6%", "100,00").body();
+        assertThat(terms.substring(terms.lastIndexOf("<details", terms.indexOf("id=\"terms\"")), terms.indexOf("id=\"terms\""))).contains("open");
+        String plain = get("/accounts/" + loan).body();
+        assertThat(plain.substring(plain.lastIndexOf("<details", plain.indexOf("id=\"terms\"")), plain.indexOf("id=\"terms\""))).doesNotContain("open");
+    }
+
+    @Test
+    void theKindsOfAnAccountPageAreCardsAndASavingsAccountHasNoDebtOrInvestmentCard() throws Exception {
+        long fund = investmentWithValues();
+        long loan = debtWithBalance("1.000,00", 3);
+        long saving = createAccount("Cards Savings " + System.nanoTime(), "private", "savings", "");
+
+        assertThat(get("/accounts/" + fund).body()).contains("<section id=\"account-investment\" class=\"card\"").doesNotContain("id=\"account-debt\"");
+        assertThat(get("/accounts/" + loan).body()).contains("<section id=\"account-debt\" class=\"card\"").doesNotContain("id=\"account-investment\"");
+        String savings = get("/accounts/" + saving).body();
+        assertThat(savings).contains("<section id=\"account-goals\" class=\"card\"").doesNotContain("id=\"account-debt\"")
+                .doesNotContain("id=\"account-investment\"");
+    }
 }

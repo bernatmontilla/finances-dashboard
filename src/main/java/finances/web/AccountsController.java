@@ -88,8 +88,10 @@ class AccountsController {
         Map<Long, Instant> delivered = transactions.lastDelivered();
         var banks = accounts.latestBankBalances();
         var active = accounts.list(false);
-        model.addAttribute("groups", AccountViews.groups(active, today, delivered, transactions.zone(), banks, freshness.stale(active)));
-        model.addAttribute("archivedGroups", AccountViews.groups(accounts.list(true), today, delivered, transactions.zone(), banks));
+        model.addAttribute("scopes", AccountViews.kindGroups(active, today, delivered, transactions.zone(), banks, freshness.stale(active)));
+        var archivedGroups = AccountViews.groups(accounts.list(true), today, delivered, transactions.zone(), banks);
+        model.addAttribute("archivedGroups", archivedGroups);
+        model.addAttribute("archivedCount", archivedGroups.stream().mapToInt(group -> group.rows().size()).sum());
         return "accounts";
     }
 
@@ -377,6 +379,9 @@ class AccountsController {
         model.addAttribute("bookkeeping", account.source() == Source.BOOKKEEPING);
         model.addAttribute("csv", account.source() == Source.CSV);
         var entries = accounts.history(account.id());
+        // The key figure: the newest balance, by the same rule as the row of the list (the bank's own type and age included).
+        model.addAttribute("latest", entries.isEmpty() ? null
+                : AccountViews.balance(entries.getFirst(), today, accounts.latestBankBalance(account.id()).orElse(null), transactions.zone()));
         model.addAttribute("history", entries.stream()
                 .map(e -> new AccountViews.EntryRow(e.id(), AccountViews.balance(e, today)))
                 .toList());

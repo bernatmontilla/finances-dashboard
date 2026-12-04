@@ -226,7 +226,7 @@ class NotificationSettingsPagesTest {
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
         // every kind shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
-        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_passed&shown=free_to_spend_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=weekly_digest")
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_passed&shown=free_to_spend_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=goal_past_date&shown=weekly_digest")
                 .statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 

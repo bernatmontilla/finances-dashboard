@@ -39,6 +39,9 @@ public enum NotificationKind {
     /** The balance of a savings account is below what is assigned to its goals (issue #321); once per goal until it is back above. */
     GOAL_UNDER_WATER("goal_under_water", true, true),
 
+    /** An open savings goal's target date passed and its balance does not meet the target (issue #458); once per goal and target date. */
+    GOAL_PAST_DATE("goal_past_date", true, true),
+
     /** How many rows wait in the inbox and how many proposals wait (issue #322); once per ISO week. */
     WEEKLY_DIGEST("weekly_digest", true, true);
 

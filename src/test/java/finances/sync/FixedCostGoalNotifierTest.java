@@ -53,6 +53,7 @@ class FixedCostGoalNotifierTest {
         List<FixedCostGoalNotifier.PriceChange> prices = List.of();
         List<FixedCostGoalNotifier.MissingCharge> missing = List.of();
         List<FixedCostGoalNotifier.Goal> goals = List.of();
+        List<FixedCostGoalNotifier.PastDateGoal> pastDates = List.of();
         boolean goalsFail;
         int reads;
 
@@ -75,6 +76,12 @@ class FixedCostGoalNotifierTest {
                 throw new IllegalStateException("Holiday Everyday current account 1,234.56 NL51XMPL0000000001");
             }
             return goals;
+        }
+
+        @Override
+        public List<FixedCostGoalNotifier.PastDateGoal> pastDateGoals() {
+            reads++;
+            return pastDates;
         }
     }
 
@@ -319,6 +326,65 @@ class FixedCostGoalNotifierTest {
 
         assertThat(ntfy.requests()).hasSize(2);
         assertThat(sentRows()).isEqualTo(2);
+    }
+
+    // ----- a goal past its target date (issue #458)
+
+    private static FixedCostGoalNotifier.PastDateGoal pastDate(long id, String date) {
+        return new FixedCostGoalNotifier.PastDateGoal(id, "Holiday", Money.eur(123456), LocalDate.parse(date));
+    }
+
+    @Test
+    void aGoalPastItsDateSendsOneMessageNamingTheGoalAndNoAmountOrDateAndTheNextDaySendsNothing() {
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"));
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Savings goal Holiday is past its target date");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56").doesNotContain("2026");
+        assertThat(subjects()).containsExactly("goal_past_date:5:2026-11-20");
+    }
+
+    @Test
+    void aGoalMovedToALaterDateThatThenPassesIsANewEventAndTwoGoalsSendTwoMessages() {
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"), pastDate(6, "2026-11-20"));
+        notifier.check();
+        facts.pastDates = List.of(pastDate(5, "2026-12-31"), pastDate(6, "2026-11-20"));
+
+        notifier.check();
+
+        assertThat(subjects()).containsExactly("goal_past_date:5:2026-11-20", "goal_past_date:6:2026-11-20", "goal_past_date:5:2026-12-31");
+    }
+
+    @Test
+    void thePastDateMessageAddsTheTargetAndTheDateOnlyWhenTheOwnerAllowsIt() {
+        notifications.save(true, Map.of());
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().getFirst().body()).contains("The target was €1,234.56, due on 2026-11-20.");
+    }
+
+    @Test
+    void thePastDateKindCanBeSwitchedOffAndAFailedSendIsTriedAgainTheNextDay() {
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"));
+        notifications.save(false, Map.of(NotificationKind.GOAL_PAST_DATE, false));
+        notifier.check();
+        assertThat(ntfy.requests()).isEmpty();
+        notifications.save(false, Map.of(NotificationKind.GOAL_PAST_DATE, true));
+        ntfy.answer(500);
+        notifier.check();
+        assertThat(sentRows()).isZero();
+        ntfy.answer(200);
+        nextDay();
+
+        notifier.check();
+
+        assertThat(subjects()).containsExactly("goal_past_date:5:2026-11-20");
     }
 
     // ----- a failed send, the switches, no channel

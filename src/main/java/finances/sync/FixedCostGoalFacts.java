@@ -58,4 +58,21 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
         }
         return result;
     }
+
+    @Override
+    public List<FixedCostGoalNotifier.PastDateGoal> pastDateGoals() {
+        List<FixedCostGoalNotifier.PastDateGoal> result = new ArrayList<>();
+        for (AccountGoals account : goals.everyAccountWithGoals()) {
+            if (account.account().archived()) {
+                continue;
+            }
+            for (SavingsGoalStanding standing : account.open()) {
+                if (standing.pastDate() && !standing.targetMet()) {
+                    SavingsGoal goal = standing.goal();
+                    result.add(new FixedCostGoalNotifier.PastDateGoal(goal.id(), goal.name(), goal.target(), goal.targetDate()));
+                }
+            }
+        }
+        return result;
+    }
 }

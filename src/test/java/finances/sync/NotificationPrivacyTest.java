@@ -55,6 +55,9 @@ class NotificationPrivacyTest {
         FIXTURES.put(NotificationKind.FIXED_COST_MISSING,
                 include -> NotificationMessages.fixedCostMissing("Gym membership", LocalDate.parse("2026-11-05"), Money.eur(123456), include));
         FIXTURES.put(NotificationKind.GOAL_UNDER_WATER, include -> NotificationMessages.goalUnderWater("Holiday", Money.eur(123456), include));
+        // Issue #458: a goal past its target date knows the owner's own label, the target amount and its date; the switch adds the amount and the date.
+        FIXTURES.put(NotificationKind.GOAL_PAST_DATE,
+                include -> NotificationMessages.goalPastDate("Holiday", Money.eur(123456), LocalDate.parse("2026-11-20"), include));
         FIXTURES.put(NotificationKind.WEEKLY_DIGEST, include -> NotificationMessages.weeklyDigest(3, 1, 2));
     }
 

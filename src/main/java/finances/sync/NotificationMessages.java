@@ -144,6 +144,18 @@ public final class NotificationMessages {
         return message(NotificationKind.GOAL_UNDER_WATER, format("notification.goalUnderWater.title", goalName), body, 4, "/goals");
     }
 
+    /**
+     * The message of {@link NotificationKind#GOAL_PAST_DATE} (issue #458): the title names the savings goal as the owner typed it. The target amount
+     * and the date are added only with the switch on. Never the account's name.
+     */
+    public static NotificationMessage goalPastDate(String goalName, Money target, LocalDate targetDate, boolean include) {
+        String body = text("notification.goalPastDate.text");
+        if (include) {
+            body = body + " " + format("notification.goalPastDate.detail", target.format(), targetDate.toString());
+        }
+        return message(NotificationKind.GOAL_PAST_DATE, format("notification.goalPastDate.title", goalName), body, 3, "/goals");
+    }
+
     /** A figure with a stale part carries no amount (hard rule 9); this sentence says why, whatever the switch says (issue #463). */
     private static String withStaleNote(String body, boolean stale) {
         return stale ? body + " " + text("notification.staleFigure") : body;

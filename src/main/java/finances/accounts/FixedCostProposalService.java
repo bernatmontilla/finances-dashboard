@@ -119,18 +119,34 @@ public class FixedCostProposalService {
      * several accounts or on an archived one, or no transaction is left. Changes nothing and logs nothing.
      */
     public Optional<Long> proposedAccount(long proposalId) {
-        if (open(proposalId).isEmpty()) {
-            return Optional.empty();
+        return Optional.ofNullable(proposedAccounts().get(proposalId));
+    }
+
+    /**
+     * {@link #proposedAccount} of every open proposal at once (issue #140, for the proposal rows): proposal id to account id, one query. A
+     * proposal without a usable single account is not in the map. Changes nothing and logs nothing.
+     */
+    public Map<Long, Long> proposedAccounts() {
+        Set<Long> open = new HashSet<>();
+        for (FixedCostProposal proposal : proposals()) {
+            open.add(proposal.id());
         }
-        List<Long> usable = jdbc.sql("""
-                select distinct t.account_id
+        Map<Long, Set<Long>> perProposal = new HashMap<>();
+        jdbc.sql("""
+                select distinct c.proposal_id, t.account_id
                 from fixed_cost_proposal_charge c
-                join transactions t on t.id = c.transaction_id
-                where c.proposal_id = ?""").param(proposalId).query(Long.class).list();
-        if (usable.size() != 1) {
-            return Optional.empty();
-        }
-        return accounts.find(usable.get(0)).filter(account -> !account.archived()).map(Account::id);
+                join transactions t on t.id = c.transaction_id""").query((RowCallbackHandler) rs -> {
+                    if (open.contains(rs.getLong(1))) {
+                        perProposal.computeIfAbsent(rs.getLong(1), k -> new HashSet<>()).add(rs.getLong(2));
+                    }
+                });
+        Map<Long, Long> result = new HashMap<>();
+        perProposal.forEach((proposal, usable) -> {
+            if (usable.size() == 1) {
+                accounts.find(usable.iterator().next()).filter(account -> !account.archived()).ifPresent(account -> result.put(proposal, account.id()));
+            }
+        });
+        return result;
     }
 
     /** Every stored proposal, also one that a fixed cost or a rejection now hides, in {@code id} order (the CSV export, issue #212). */

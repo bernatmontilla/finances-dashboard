@@ -154,7 +154,7 @@ final class FixedCostViews {
      * age (hard rule 9); {@code scopeKey} is the message key of its scope.
      */
     record ProposalRow(long id, String name, String amount, String rhythmKey, String scopeKey, int charges, String latestBooked,
-            String counterpartyIban, List<ChargeRow> chargeList) {
+            String counterpartyIban, String proposedAccount, List<ChargeRow> chargeList) {
 
         public boolean hasChargeList() {
             return !chargeList.isEmpty();
@@ -162,6 +162,10 @@ final class FixedCostViews {
 
         public boolean hasCounterpartyIban() {
             return counterpartyIban != null;
+        }
+
+        public boolean hasProposedAccount() {
+            return proposedAccount != null;
         }
     }
 
@@ -173,9 +177,12 @@ final class FixedCostViews {
     record RejectionRow(long id, String name, String amount, String scopeKey) {
     }
 
-    static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges) {
+    /** {@code proposedAccount} is the name of the account confirming would preselect (issue #140), null when none. */
+    static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges,
+            String proposedAccount) {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
                 "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(), proposal.counterpartyIban(),
+                proposedAccount,
                 charges.stream().map(c -> new ChargeRow(c.transactionId(), c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
     }
 

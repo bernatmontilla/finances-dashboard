@@ -98,8 +98,10 @@ class FixedCostsController {
         model.addAttribute("fromTool", fromTool);
         model.addAttribute("groups", groups);
         Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
+        Map<Long, Long> proposedAccounts = proposals.proposedAccounts();
         model.addAttribute("proposals", proposals.proposals().stream()
-                .map(p -> FixedCostViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+                .map(p -> FixedCostViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()),
+                        proposedAccounts.containsKey(p.id()) ? accountName(proposedAccounts.get(p.id())) : null)).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(FixedCostViews::rejectionRow).toList());
         return "fixed-costs";
     }

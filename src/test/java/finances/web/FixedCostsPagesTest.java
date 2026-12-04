@@ -666,6 +666,22 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void aProposalRowShowsTheAccountConfirmingWouldPreselectAndNoneWhenTheChargesAreOnSeveral() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        String before = proposalRows(get("/fixed-costs").body()).split("proposal-charges")[0];
+        assertThat(before).contains("Account: Everyday");
+
+        transactions.deliver(other, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(3), null, -2000, "EUR",
+                "Example Telecom", "NL80SHOP0000000102", "Fictional payment", TransactionStatus.BOOKED, "TEL-X", "raw TEL-X")));
+        proposals.detect();
+        String after = proposalRows(get("/fixed-costs").body()).split("proposal-charges")[0];
+        assertThat(after).doesNotContain("Account: ");
+    }
+
+    @Test
     void confirmingAProposalFillsTheAddFormInAndPostingItMakesTheFixedCostAndHidesTheProposal() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         telecomCharges(everyday, "TEL-");

@@ -632,16 +632,17 @@ class FixedCostsPagesTest {
 
         String filled = get("/fixed-costs/new?proposal=" + id).body();
         assertThat(filled).containsPattern("name=\"name\"[^>]*value=\"Example Telecom\"").containsPattern("name=\"amount\"[^>]*value=\"20.00\"")
-                .containsPattern("name=\"firstDue\"[^>]*value=\"" + today() + "\"").containsPattern("value=\"NL80SHOP0000000102\"")
+                .containsPattern("name=\"firstDue\"[^>]*value=\"" + today().minusMonths(2) + "\"").containsPattern("value=\"NL80SHOP0000000102\"")
                 .containsPattern("value=\"monthly\"\\s+selected").containsPattern("name=\"counterparty\"[^>]*value=\"Example Telecom\"");
 
-        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().minusMonths(2).toString());
         create.put("counterparty", "Example Telecom");
         create.put("iban", "NL80SHOP0000000102");
         assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
 
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Integer.class).single()).isEqualTo(1);
-        assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("the newest charge is linked").isEqualTo(1);
+        // Issue #182: the form starts at the oldest charge, so the back-fill links the whole run, not only the newest charge.
+        assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("every charge of the run is linked").isEqualTo(3);
         String page = get("/fixed-costs").body();
         assertThat(page).doesNotContain("Found in your transactions").contains("Paid this month");
         assertThat(get("/").body()).doesNotContain("need a look").doesNotContain("needs a look");

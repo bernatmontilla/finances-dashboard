@@ -133,7 +133,8 @@ class FixedCostProposalServiceTest {
         FixedCostProposal telecom = proposals.proposals().stream().filter(p -> p.name().equals("Example Telecom")).findFirst().orElseThrow();
         assertThat(telecom.charges()).isEqualTo(12);
         assertThat(telecom.latestBooked()).isEqualTo(LocalDate.of(2026, 12, 3));
-        assertThat(telecom.firstDue()).isEqualTo(LocalDate.of(2026, 12, 3));
+        // Issue #182: a confirmed proposal starts at its oldest charge, so the whole run is linked.
+        assertThat(telecom.firstDue()).isEqualTo(LocalDate.of(2026, 1, 3));
         assertThat(telecom.counterpartyIban()).isEqualTo(TELECOM_IBAN);
         assertThat(telecom.scope()).isEqualTo(Scope.PRIVATE);
         FixedCostProposal energy = proposals.proposals().stream().filter(p -> p.name().equals("Example Energy")).findFirst().orElseThrow();

@@ -23,10 +23,12 @@
         <div class="filter-fields">
           <fieldset class="field account-choice">
             <legend th:text="#{transactions.filter.accounts}"></legend>
-            <label th:each="o : ${accountOptions}" class="check">
-              <input type="checkbox" name="account" th:value="${o.id}" th:checked="${o.selected}">
-              <span th:text="${o.archived} ? #{transactions.filter.accountArchived(${o.name})} : ${o.name}"></span>
-            </label>
+            <div class="account-options">
+              <label th:each="o : ${accountOptions}" class="check">
+                <input type="checkbox" name="account" th:value="${o.id}" th:checked="${o.selected}">
+                <span th:text="${o.archived} ? #{transactions.filter.accountArchived(${o.name})} : ${o.name}"></span>
+              </label>
+            </div>
             <p class="muted" th:text="#{transactions.filter.accounts.hint}"></p>
           </fieldset>
           <div class="field">

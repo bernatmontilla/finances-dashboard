@@ -904,6 +904,32 @@ class FixedCostsPagesTest {
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isZero();
     }
 
+    // ----- issue #389: a rule from a fixed cost
+
+    @Test
+    void aFixedCostWithACategoryOffersARuleFromItAndTheRuleFormStartsFilledIn() throws Exception {
+        long id = fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse("25.00"), finances.money.Rhythm.MONTHLY, today(),
+                "Example Telecom", "NL53SHOP0000000103", null, category("Telecom")).id();
+        long plain = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("30.00"), finances.money.Rhythm.MONTHLY, today(),
+                "Example Gym", null, null, null).id();
+
+        String page = get("/fixed-costs").body();
+        assertThat(page).contains("href=\"/rules/new?fixedCost=" + id + "\"").doesNotContain("href=\"/rules/new?fixedCost=" + plain + "\"");
+
+        String form = get("/rules/new?fixedCost=" + id).body();
+        assertThat(form).containsPattern("name=\"counterparty\"[^>]*value=\"Example Telecom\"").containsPattern("name=\"iban\"[^>]*value=\"NL53SHOP0000000103\"")
+                .containsPattern("value=\"" + category("Telecom") + "\"[^>]*selected").containsPattern("value=\"private\"[^>]*selected")
+                .containsPattern("value=\"out\"[^>]*selected");
+        assertThat(jdbc.sql("select count(*) from category_rule").query(Long.class).single()).as("nothing is stored until the owner saves").isZero();
+    }
+
+    @Test
+    void anUnknownFixedCostGivesTheEmptyRuleForm() throws Exception {
+        HttpResponse<String> response = get("/rules/new?fixedCost=4711");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).containsPattern("name=\"counterparty\"[^>]*value=\"\"");
+    }
+
     // ----- the new style (issue #313)
 
     /** The table row of one running fixed cost, by its id. */

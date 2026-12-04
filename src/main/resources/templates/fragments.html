@@ -480,6 +480,7 @@
         <button type="submit" class="secondary" th:text="#{fixedcosts.untick}"></button>
       </form>
       <a th:unless="${row.ended()}" th:href="@{/fixed-costs/{id}/edit(id=${row.id})}" th:text="#{fixedcosts.edit}"></a>
+      <a th:if="${row.hasCategory()}" th:href="@{/rules/new(fixedCost=${row.id})}" th:text="#{fixedcosts.makeRule}"></a>
       <form method="post" th:if="${!row.paused() and !row.ended()}" th:action="@{/fixed-costs/{id}/pause(id=${row.id})}" class="inline">
         <button type="submit" class="link" th:text="#{fixedcosts.pause}"></button>
       </form>

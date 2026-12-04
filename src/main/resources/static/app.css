@@ -912,12 +912,12 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 
 /* The advances (issue #156): the total first and large (the headline of the overview), then the open ones as one table in the pattern of the fixed costs:
    below 64rem each row is a small grid (who and what is still owed, then what for and since), from 64rem it is a real table. */
-.advances-table { display: block; width: 100%; margin: 0.5rem 0; }
+.advances-table { display: block; width: 100%; margin: var(--space-2) 0; }
 .advances-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .advances-table tbody { display: block; }
 .advances-table tr {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: baseline;
-  padding: 0.625rem 0 0.625rem 0.5rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline;
+  padding: 0.625rem 0 0.625rem var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
 }
 .advances-table tr.partly { border-left-color: var(--planned); }
 .advances-table td { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
@@ -928,7 +928,7 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-table td.col-what { grid-column: 1; grid-row: 2; }
 .advances-table td.col-since { grid-column: 2; grid-row: 2; text-align: right; color: var(--muted); white-space: nowrap; }
 .advances-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.advances-repaid-list li { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+.advances-repaid-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .advances-repaid-list a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .advances-repaid-list .amount { margin-left: auto; white-space: nowrap; }
 details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: 2.75rem; cursor: pointer; }
@@ -941,21 +941,21 @@ details.advances-repaid > summary { display: inline-flex; align-items: center; m
   .advances-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
   .advances-table tbody { display: table-row-group; }
   .advances-table tr { display: table-row; padding: 0; border: 0; }
-  .advances-table th { padding: 0.5rem 0.75rem; text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
+  .advances-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
   .advances-table th.col-open { text-align: right; }
-  .advances-table td { display: table-cell; padding: 0.5rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .advances-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
   .advances-table td:first-child { border-left: 3px solid transparent; }
   .advances-table tr.partly td:first-child { border-left-color: var(--planned); }
   .advances-table td.col-since { text-align: left; color: inherit; }
   .advances-table td.col-open { text-align: right; }
-  .advances-table td a { display: inline-block; min-height: 0; padding: 0.25rem 0; }
+  .advances-table td a { display: inline-block; min-height: 0; padding: var(--space-1) 0; }
 }
 
 /* Linking the money that came back (issue #156): a row is stacked (what it pays back, then the amount); every control is at least 2.75 rem tall. */
-.payback li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.125rem 0.75rem; padding: 0.5rem 0; }
+.payback li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.125rem var(--space-3); padding: var(--space-2) 0; }
 .payback input[type="text"], .payback-form button { min-height: 2.75rem; }
 .payback-form .actions a, .payback-links a, .split-advances a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.payback-links li { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+.payback-links li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 @media (min-width: 40rem) {
   .payback li { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: end; }
   .payback li label { grid-column: 1; grid-row: 1; }

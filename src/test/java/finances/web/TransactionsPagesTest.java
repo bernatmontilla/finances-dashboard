@@ -391,6 +391,39 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void chosenRowsGetOneCategoryFromThePageAndARefusalStoresNothingAndKeepsTheTicks() throws Exception {
+        long id = accounts.addManual("Choose Rows Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.of(2026, 10, 5), -100, "Axolotl Shop", "Axolotl one", "CR1"),
+                booked(LocalDate.of(2026, 10, 6), -200, "Axolotl Cafe", "Axolotl two", "CR2"),
+                booked(LocalDate.of(2026, 10, 7), -300, "Axolotl Other", "Axolotl three", "CR3")));
+        long one = idOf(id, "CR1");
+        long two = idOf(id, "CR2");
+        long three = idOf(id, "CR3");
+        long groceries = categories.categories().stream().filter(c -> c.name().equals("Groceries")).findFirst().orElseThrow().id();
+
+        String plain = get("/transactions?q=axolotl").body();
+        assertThat(plain).contains("Choose several rows").doesNotContain("name=\"ids\"").doesNotContain("action=\"/transactions/categorise\"");
+        String choosing = get("/transactions?q=axolotl&select=1").body();
+        assertThat(choosing).contains("Stop choosing rows").contains("action=\"/transactions/categorise\"").contains("name=\"pick\"")
+                .contains("name=\"ids\" value=\"" + one + "\"").contains("name=\"q\" value=\"axolotl\"")
+                .contains("aria-label=\"Choose the transaction of 2026-10-05, Axolotl Shop, -€1.00\"");
+
+        HttpResponse<String> done = post("/transactions/categorise", Map.of("q", "axolotl", "ids", one + "," + "x", "pick", String.valueOf(groceries)));
+        assertThat(done.statusCode()).isEqualTo(302);
+        assertThat(done.headers().firstValue("Location").orElseThrow()).endsWith("/transactions?q=axolotl&set=1#set");
+        String after = get("/transactions?q=axolotl&set=1").body();
+        assertThat(after).contains("1 transaction given the chosen category.");
+        assertThat(categories.assignment(one).categoryName()).isEqualTo("Groceries");
+        assertThat(categories.assignment(two).has()).isFalse();
+
+        HttpResponse<String> nothing = post("/transactions/categorise", Map.of("q", "axolotl", "pick", String.valueOf(groceries)));
+        assertThat(nothing.statusCode()).isEqualTo(200);
+        assertThat(nothing.body()).contains("No transaction is ticked. Nothing was saved.").contains("name=\"pick\"");
+        assertThat(categories.assignment(three).has()).isFalse();
+    }
+
+    @Test
     void withoutFiltersThePageSaysSoAndTheOtherFiltersAreFolded() throws Exception {
         String page = get("/transactions").body();
 

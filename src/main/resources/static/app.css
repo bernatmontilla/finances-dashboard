@@ -447,6 +447,7 @@ textarea { resize: vertical; }
 .several-rows .tick .meta { grid-column: 2 / -1; font-size: 0.875rem; }
 .several-rows .tick .what { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
 .several-rows .tick .amount { grid-column: 3; }
+.select-toggle a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .several-form .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-3); }
 .several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: 2.75rem; }
 .several-form .pick button { flex: 1 1 auto; min-height: 2.75rem; }
@@ -641,6 +642,9 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table td.col-date { grid-column: 1; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-account { grid-column: 2 / 4; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-description { grid-column: 1 / -1; grid-row: 3; }
+.transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 5; }
+.transactions-table td.col-pick label.check { min-height: 2.75rem; }
+.transactions-table td.col-pick input { width: 1.5rem; height: 1.5rem; }
 .transactions-table td.col-category { grid-column: 1 / -1; grid-row: 4; }
 .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: none; }
 .transactions-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }

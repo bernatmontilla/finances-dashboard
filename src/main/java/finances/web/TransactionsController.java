@@ -86,7 +86,8 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
             @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
-            @RequestParam(defaultValue = "0") String page, Model model) {
+            @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String select,
+            @RequestParam(defaultValue = "") String set, Model model) {
         LocalDate today = accounts.today();
         TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
         TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
@@ -105,6 +106,15 @@ class TransactionsController {
         model.addAttribute("sortInForm", !sorted.isDefault());
         model.addAttribute("sortCode", sorted.code());
         model.addAttribute("orderCode", sorted.orderCode());
+        // Choosing several rows (issue #262): a mode of the page, not a filter; every link that changes the list leaves it.
+        boolean selecting = "1".equals(select);
+        model.addAttribute("selecting", selecting);
+        model.addAttribute("pageNumber", TransactionViews.pageNumber(page));
+        String listHref = TransactionViews.href(PATH, form, sorted, TransactionViews.pageNumber(page));
+        model.addAttribute("selectHref", selecting ? listHref : listHref + (listHref.contains("?") ? "&" : "?") + "select=1");
+        if (set.matches("[0-9]{1,4}") && Integer.parseInt(set) > 0) {
+            model.addAttribute("setCount", Integer.parseInt(set));
+        }
         if (parsed.valid()) {
             String accountName = TransactionViews.accountNames(parsed.filter(), everyAccount);
             String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
@@ -113,6 +123,10 @@ class TransactionsController {
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
             Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
             model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, true));
+            if (selecting) {
+                // The categories a row can be given by hand: active ones (a row of another scope is refused with its reason).
+                model.addAttribute("pickOptions", CategoryViews.ruleOptions(everyCategory, ""));
+            }
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
             model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName,
                     incomeSources.stream().filter(source -> parsed.filter().incomeRows() != null && source.id() == parsed.filter().incomeRows().sourceId())
@@ -121,6 +135,49 @@ class TransactionsController {
         model.addAttribute("privateExpenses", PrivateExpensesViews.line(privateExpenses, clock));
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
+    }
+
+    /**
+     * Sets one category by hand on the ticked rows of the page (issue #262), then goes back to the same list. A refusal stores nothing and
+     * shows the list again, still choosing, with the ticked rows still ticked.
+     */
+    @PostMapping(PATH + "/categorise")
+    String categorise(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
+            @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
+            @RequestParam(defaultValue = "0") String page, @RequestParam(name = "ids", required = false) List<String> ids,
+            @RequestParam(name = "pick", defaultValue = "") String pick, Model model) {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        int number = TransactionViews.pageNumber(page);
+        List<Long> ticked = new ArrayList<>();
+        if (ids != null) {
+            for (String text : ids) {
+                try {
+                    ticked.add(Long.parseLong(text.strip()));
+                } catch (NumberFormatException e) {
+                    // Not an id: it is simply not a row.
+                }
+            }
+        }
+        String error = null;
+        int set = 0;
+        try {
+            set = categories.setHandForRows(ticked, Long.parseLong(pick.strip()));
+        } catch (NumberFormatException e) {
+            error = "error.rule.unknown_category";
+        } catch (CategoryException e) {
+            error = CategoryViews.errorKey(e);
+        }
+        if (error == null) {
+            String back = TransactionViews.href(PATH, form, TransactionSort.parse(sort, order), number);
+            return "redirect:" + back + (back.contains("?") ? "&" : "?") + "set=" + set + "#set";
+        }
+        model.addAttribute("selectError", error);
+        model.addAttribute("tickedIds", ticked);
+        return list(q, account, scope, from, to, direction, min, max, category, income, sort, order, page, "1", "", model);
     }
 
     /**

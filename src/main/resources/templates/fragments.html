@@ -627,6 +627,7 @@
     <table th:unless="${view.empty}" class="transactions-table" role="table" th:attr="aria-labelledby=${labelledBy}">
       <thead role="rowgroup">
         <tr role="row">
+          <th role="columnheader" scope="col" class="col-pick" th:if="${selecting}" th:text="#{transactions.select.column}"></th>
           <th role="columnheader" scope="col" class="col-date sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.date.ariaSort}">
             <a th:href="${view.sort.date.href}" th:text="#{transactions.column.date}"></a>
             <span th:if="${view.sort.date.current}" class="sort-order" th:text="#{${view.sort.date.orderKey}}"></span>
@@ -649,6 +650,14 @@
       </thead>
       <tbody role="rowgroup">
         <tr role="row" th:each="row : ${view.rows}" th:classappend="${row.hasRemovedExpense()} ? (${row.incoming and !row.hasTransfer()} ? 'incoming removed' : 'removed') : (${row.incoming and !row.hasTransfer()} ? 'incoming')">
+          <td role="cell" class="col-pick" th:if="${selecting}">
+            <label class="check">
+              <input type="checkbox" name="ids" th:value="${row.id}" th:disabled="${row.hasTransfer() and !row.transfer.notTransfer}"
+                     th:checked="${tickedIds != null and tickedIds.contains(row.id)}"
+                     th:attr="aria-label=#{transactions.select.row(${row.date}, ${row.hasCounterparty() ? row.counterparty : ''}, ${row.amount})}">
+              <span th:text="#{transactions.select.column}"></span>
+            </label>
+          </td>
           <td role="cell" class="col-date">
             <span th:text="${row.date}"></span>
             <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>

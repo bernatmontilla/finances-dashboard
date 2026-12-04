@@ -1109,6 +1109,61 @@ public class CategoryService {
         return done;
     }
 
+    /**
+     * Gives the ticked rows of the transactions page the same category by hand, in one step and without a rule (issue #262). Unlike
+     * {@link #setHandForCounterparty} the rows need not be in the review inbox or of one counterparty: a row that has a rule category or an earlier
+     * hand choice gets this one, as {@link #setHand} does for one row. All is checked before anything is written and one refusal stores nothing:
+     * no id or more than {@link TransactionService#PAGE_SIZE} ({@code NOTHING_CHOSEN}, {@code TOO_MANY_CHOSEN}), an unknown category or id, an
+     * archived category, a transfer between own accounts ({@code TRANSFER}) or a row whose account scope the category does not fit
+     * ({@code SCOPE_CONFLICT}). Returns how many rows were set. No rule is added or run.
+     */
+    public synchronized int setHandForRows(Collection<Long> ids, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
+        }
+        for (long id : chosen) {
+            var row = jdbc.sql("select a.scope, t.is_transfer from transactions t join account a on a.id = t.account_id where t.id = ?")
+                    .param(id)
+                    .query((rs, n) -> Map.entry(rs.getString("scope"), rs.getInt("is_transfer") == 1))
+                    .optional()
+                    .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+            if (row.getValue()) {
+                throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
+            }
+            if (!category.appliesTo(Scope.parse(row.getKey()))) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> {
+            for (long id : chosen) {
+                // The three writes of setHand, for each row: the choice, no skip mark and no "no category" mark.
+                jdbc.sql("""
+                                insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
+                                on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
+                                """)
+                        .params(id, categoryId, now)
+                        .update();
+                jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(id).update();
+                jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(id).update();
+            }
+        });
+        LOG.info("Set a category by hand on {} transactions chosen on the transactions page", chosen.size());
+        return chosen.size();
+    }
+
     // ----- the history clean-up (issue #311, docs/decisions/311-history-clean-up.md)
 
     /** How the groups of old rows are ordered: by how many rows they hold, or by how much money they cover (the sum of absolute amounts). */

@@ -5,6 +5,7 @@ import finances.outbound.NtfyClient;
 import finances.outbound.NtfyException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +64,19 @@ public class NotificationService {
      * the first).
      */
     public record StoredSettings(boolean includeAmountsAndNames, long freeToSpendBelowCents, Instant changedAt) {}
+
+    /** When the weekly digest is due (issue #322): the ISO day of the week (1 = Monday ... 7 = Sunday) and the time of day. */
+    public record DigestSchedule(int day, LocalTime time) {}
+
+    /** The digest's default: Sunday evening. */
+    static final DigestSchedule DEFAULT_DIGEST = new DigestSchedule(7, LocalTime.of(19, 0));
+
+    private static final Pattern DIGEST_TIME = Pattern.compile("([01]\\d|2[0-3]):[0-5]\\d");
+
+    /** Whether a text is a time of day as {@code HH:mm}. */
+    public static boolean validDigestTime(String time) {
+        return time != null && DIGEST_TIME.matcher(time).matches();
+    }
 
     /** The most the free-to-spend threshold can be, in cents (one million euros). */
     public static final long MAX_THRESHOLD_CENTS = 100_000_000L;
@@ -320,8 +334,23 @@ public class NotificationService {
      * above {@value #MAX_THRESHOLD_CENTS} cents is refused ({@link IllegalArgumentException}) and nothing is stored.
      */
     public void save(boolean includeAmountsAndNames, Long freeToSpendBelowCents, Map<NotificationKind, Boolean> switches) {
+        save(includeAmountsAndNames, freeToSpendBelowCents, null, null, switches);
+    }
+
+    /**
+     * The same, and the day ({@code 1} to {@code 7}) and time ({@code HH:mm}) of the weekly digest (issue #322); {@code null} keeps the stored
+     * one. A day or a time that is not valid is refused ({@link IllegalArgumentException}) and nothing is stored.
+     */
+    public void save(boolean includeAmountsAndNames, Long freeToSpendBelowCents, Integer digestDay, String digestTime,
+            Map<NotificationKind, Boolean> switches) {
         if (freeToSpendBelowCents != null && (freeToSpendBelowCents < 0 || freeToSpendBelowCents > MAX_THRESHOLD_CENTS)) {
             throw new IllegalArgumentException("The threshold is from zero to one million euros.");
+        }
+        if (digestDay != null && (digestDay < 1 || digestDay > 7)) {
+            throw new IllegalArgumentException("The digest day is from 1 to 7.");
+        }
+        if (digestTime != null && !validDigestTime(digestTime)) {
+            throw new IllegalArgumentException("The digest time is a time of day like 19:00.");
         }
         for (NotificationKind kind : switches.keySet()) {
             if (!switchable.test(kind)) {
@@ -330,15 +359,17 @@ public class NotificationService {
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(tx -> {
-            if (freeToSpendBelowCents == null) {
-                jdbc.sql("insert into notification_settings (id, include_amounts_and_names, changed_at) values (1, :include, :at) "
-                        + "on conflict (id) do update set include_amounts_and_names = excluded.include_amounts_and_names, changed_at = excluded.changed_at")
-                        .param("include", includeAmountsAndNames ? 1 : 0).param("at", now).update();
-            } else {
-                jdbc.sql("insert into notification_settings (id, include_amounts_and_names, free_to_spend_below_cents, changed_at) "
-                        + "values (1, :include, :below, :at) on conflict (id) do update set include_amounts_and_names = excluded.include_amounts_and_names, "
-                        + "free_to_spend_below_cents = excluded.free_to_spend_below_cents, changed_at = excluded.changed_at")
-                        .param("include", includeAmountsAndNames ? 1 : 0).param("below", freeToSpendBelowCents).param("at", now).update();
+            jdbc.sql("insert into notification_settings (id, include_amounts_and_names, changed_at) values (1, :include, :at) "
+                    + "on conflict (id) do update set include_amounts_and_names = excluded.include_amounts_and_names, changed_at = excluded.changed_at")
+                    .param("include", includeAmountsAndNames ? 1 : 0).param("at", now).update();
+            if (freeToSpendBelowCents != null) {
+                jdbc.sql("update notification_settings set free_to_spend_below_cents = :below where id = 1").param("below", freeToSpendBelowCents).update();
+            }
+            if (digestDay != null) {
+                jdbc.sql("update notification_settings set digest_day = :day where id = 1").param("day", digestDay).update();
+            }
+            if (digestTime != null) {
+                jdbc.sql("update notification_settings set digest_time = :time where id = 1").param("time", digestTime).update();
             }
             switches.forEach((kind, on) -> {
                 if (enabled(kind) != on) {
@@ -356,6 +387,13 @@ public class NotificationService {
                 .query((rs, row) -> new StoredSettings(rs.getInt("include_amounts_and_names") == 1, rs.getLong("free_to_spend_below_cents"),
                         rs.getString("changed_at") == null ? null : Instant.parse(rs.getString("changed_at"))))
                 .optional().orElse(new StoredSettings(false, 0, null));
+    }
+
+    /** When the weekly digest is due (issue #322), read each time: a restore swaps the database file under a running application. */
+    public DigestSchedule digestSchedule() {
+        return jdbc.sql("select digest_day, digest_time from notification_settings where id = 1")
+                .query((rs, row) -> new DigestSchedule(rs.getInt("digest_day"), LocalTime.parse(rs.getString("digest_time"))))
+                .optional().orElse(DEFAULT_DIGEST);
     }
 
     /** The threshold below which Private free to spend is announced; zero means only below zero. */

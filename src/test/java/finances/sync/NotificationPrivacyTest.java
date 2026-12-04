@@ -55,6 +55,7 @@ class NotificationPrivacyTest {
         FIXTURES.put(NotificationKind.FIXED_COST_MISSING,
                 include -> NotificationMessages.fixedCostMissing("Gym membership", LocalDate.parse("2026-11-05"), Money.eur(123456), include));
         FIXTURES.put(NotificationKind.GOAL_UNDER_WATER, include -> NotificationMessages.goalUnderWater("Holiday", Money.eur(123456), include));
+        FIXTURES.put(NotificationKind.WEEKLY_DIGEST, include -> NotificationMessages.weeklyDigest(3, 1, 2));
     }
 
     /** Issue #463: one builder call per money warning with a stale part. Whatever the switch says, no amount leaves (hard rule 9). */

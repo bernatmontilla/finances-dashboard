@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Map;
 import java.util.List;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -225,7 +226,7 @@ class NotificationSettingsPagesTest {
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
         // every kind shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
-        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_passed&shown=free_to_spend_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water")
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_passed&shown=free_to_spend_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=weekly_digest")
                 .statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
@@ -251,7 +252,8 @@ class NotificationSettingsPagesTest {
 
         assertThat(names).hasSize(35);
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
-        assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents").containsPattern("no,[^,\\r\\n]*,0\r\n");
+        assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")
+                .containsPattern("no,[^,\\r\\n]*,0,7,19:00\r\n");
     }
 
     @Test
@@ -384,5 +386,59 @@ class NotificationSettingsPagesTest {
         assertThat(page).doesNotContain("NL51XMPL0000000001");
         assertThat(NTFY.requests()).hasSize((int) requests);
         assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).isEqualTo(sent);
+    }
+
+    private Map<String, Object> digestRow() {
+        return jdbc.sql("select digest_day, digest_time, include_amounts_and_names, free_to_spend_below_cents from notification_settings where id = 1")
+                .query().singleRow();
+    }
+
+    /** The weekly digest (issue #322): the form shows Sunday 19:00 and saving stores the day and time with the rest. */
+    @Test
+    @Order(14)
+    void theFormShowsTheDigestDayAndTimeAndSavingStoresThem() throws Exception {
+        String section = section(get("/settings").body());
+        assertThat(section).contains("Weekly to-do: day").contains("Weekly to-do: time").contains("The weekly to-do digest")
+                .containsPattern("<option[^>]*value=\"7\"[^>]*selected").contains("Wednesday").containsPattern("<input[^>]*name=\"digestTime\"[^>]*type=\"time\"")
+                .contains("value=\"19:00\"");
+
+        assertThat(post("/settings/notifications", "digestDay=3&digestTime=08%3A00").statusCode()).isEqualTo(302);
+
+        assertThat(digestRow()).containsEntry("digest_day", 3).containsEntry("digest_time", "08:00");
+        String saved = section(get("/settings").body());
+        assertThat(saved).containsPattern("<option[^>]*value=\"3\"[^>]*selected").contains("value=\"08:00\"");
+    }
+
+    @Test
+    @Order(15)
+    void aDigestDayOrTimeThatIsNotValidAnswers400AndStoresNothing() throws Exception {
+        post("/settings/notifications", "include=yes&freeToSpendBelow=25.00&digestDay=3&digestTime=08%3A00&shown=budget_passed&kind=budget_passed");
+        Map<String, Object> before = digestRow();
+        String changedAt = jdbc.sql("select changed_at from notification_settings").query(String.class).single();
+        long switches = jdbc.sql("select count(*) from notification_switches").query(Long.class).single();
+
+        for (String bad : new String[] {"digestDay=8", "digestDay=x", "digestDay=0", "digestDay=", "digestTime=25%3A00", "digestTime=", "digestTime=7pm",
+                "digestTime=19%3A60"}) {
+            HttpResponse<String> response = post("/settings/notifications", "freeToSpendBelow=1.00&shown=consent_ending&kind=consent_ending&" + bad);
+
+            assertThat(response.statusCode()).as(bad).isEqualTo(400);
+            assertThat(section(response.body())).as(bad).contains(bad.startsWith("digestDay") ? "Choose a day of the week." : "Enter a time of day like 19:00.")
+                    .contains("aria-invalid=\"true\"");
+        }
+
+        assertThat(digestRow()).isEqualTo(before);
+        assertThat(jdbc.sql("select changed_at from notification_settings").query(String.class).single()).isEqualTo(changedAt);
+        assertThat(jdbc.sql("select count(*) from notification_switches").query(Long.class).single()).isEqualTo(switches);
+    }
+
+    @Test
+    @Order(16)
+    void aPostWithoutTheDigestFieldsKeepsTheStoredDayAndTime() throws Exception {
+        post("/settings/notifications", "digestDay=2&digestTime=09%3A30");
+
+        assertThat(post("/settings/notifications", "include=yes&shown=consent_ending&kind=consent_ending").statusCode()).isEqualTo(302);
+
+        assertThat(digestRow()).containsEntry("digest_day", 2).containsEntry("digest_time", "09:30");
+        post("/settings/notifications", "digestDay=7&digestTime=19%3A00");
     }
 }

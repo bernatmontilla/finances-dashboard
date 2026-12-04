@@ -37,7 +37,10 @@ public enum NotificationKind {
     FIXED_COST_MISSING("fixed_cost_missing", true, true),
 
     /** The balance of a savings account is below what is assigned to its goals (issue #321); once per goal until it is back above. */
-    GOAL_UNDER_WATER("goal_under_water", true, true);
+    GOAL_UNDER_WATER("goal_under_water", true, true),
+
+    /** How many rows wait in the inbox and how many proposals wait (issue #322); once per ISO week. */
+    WEEKLY_DIGEST("weekly_digest", true, true);
 
     private final String code;
     private final boolean switchable;

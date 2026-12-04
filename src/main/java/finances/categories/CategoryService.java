@@ -932,7 +932,7 @@ public class CategoryService {
     private static final String OLDER_KEY = "lower(trim(coalesce(" + TransactionService.SHOWN_NOW + ", '')))";
 
     /** The rows of the clean-up: old, uncategorised, not a transfer (it has no category, issue #96), on the alias {@code t} joined with {@code a}. */
-    private static final String OLDER_ROWS = TransactionService.OLDER_UNCATEGORISED_WHERE + " and t.is_transfer = 0";
+    private static final String OLDER_ROWS = TransactionService.OLDER_UNCATEGORISED_WHERE;
 
     /**
      * The old uncategorised rows grouped by counterparty within a scope, one query, {@link TransactionService#PAGE_SIZE} groups a page

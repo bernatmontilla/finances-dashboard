@@ -180,6 +180,21 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aLongDescriptionInTheHeaderOfTheSplitPageIsCutOffAndOpensToTheWholeText() throws Exception {
+        long id = accounts.addManual("Clip Split Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longText = "Annual premium of the car policy " + "y".repeat(100);
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.now().minusDays(2), -1000, "Clipsplit Insurance", longText, "CS-LONG"),
+                booked(LocalDate.now().minusDays(3), -1000, "Clipsplit Gym", "Short description", "CS-SHORT")));
+
+        String page = get("/transactions/" + idOf(id, "CS-LONG") + "/split").body();
+        assertThat(page).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
+        assertThat(page.split(longText, -1).length - 1).isEqualTo(1);
+        String shortPage = get("/transactions/" + idOf(id, "CS-SHORT") + "/split").body();
+        assertThat(shortPage).contains("<span class=\"muted\">Short description</span>").doesNotContain("class=\"clip");
+    }
+
+    @Test
     void anAccountPageListsItsTransactionsNewestFirstWithPendingMarkAndDeliveryDate() throws Exception {
         long id = accounts.addManual("Everyday Spending", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
         LocalDate today = LocalDate.now();

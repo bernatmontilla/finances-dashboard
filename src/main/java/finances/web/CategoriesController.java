@@ -176,8 +176,11 @@ class CategoriesController {
     @GetMapping("/rules")
     String rules(Model model) {
         List<CategoryRule> rules = categories.rules();
-        model.addAttribute("rules", CategoryViews.ruleRows(rules, CategoryViews.categoryNames(categories.categories()),
-                CategoryViews.accountNames(everyAccount())));
+        List<Account> accounts = everyAccount();
+        List<CategoryViews.RuleRow> rows = CategoryViews.ruleRows(rules, CategoryViews.categoryNames(categories.categories()),
+                CategoryViews.accountNames(accounts), CategoryViews.accountScopes(accounts));
+        model.addAttribute("rules", rows);
+        model.addAttribute("contradicting", rows.stream().filter(CategoryViews.RuleRow::contradicts).count());
         return "rules";
     }
 

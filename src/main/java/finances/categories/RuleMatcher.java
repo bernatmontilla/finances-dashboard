@@ -74,6 +74,15 @@ public final class RuleMatcher {
         return true;
     }
 
+    /**
+     * Whether a rule limited to an account can never match it, because the scope the rule is limited to, or the scope of its category, is not
+     * the scope of that account (issue #359). A rule with no account limit never contradicts: its scope limit just makes it apply elsewhere.
+     */
+    public static boolean contradicts(CategoryRule rule, Scope accountScope) {
+        return rule.accountId() != null
+                && ((rule.scope() != null && rule.scope() != accountScope) || (rule.categoryScope() != null && rule.categoryScope() != accountScope));
+    }
+
     /** Lower case, white space collapsed and trimmed; never null. */
     static String fold(String text) {
         return text == null ? "" : text.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);

@@ -892,4 +892,60 @@ class AccountsPagesTest {
                 .statusCode()).isEqualTo(302);
         assertThat(jdbc.sql(parts).param(row).query(String.class).single()).isEqualTo(partsBefore);
     }
+
+    // ----- rules that a scope change would leave in contradiction (issue #359)
+
+    private long ruleOn(long account, String counterparty) {
+        return categories.addRule(new finances.categories.CategoryService.RuleInput(counterparty, null, null, account, null, null, categoryId("Groceries"))).id();
+    }
+
+    private String ruleRow(long rule) {
+        return jdbc.sql("select id || '|' || position || '|' || coalesce(account_id, '') || '|' || coalesce(scope, '') || '|' || category_id || '|' || coalesce(counterparty, '') from category_rule where id = ?")
+                .param(rule).query(String.class).single();
+    }
+
+    @Test
+    void aScopeChangeThatOnlyLeavesARuleInContradictionWarnsWithTheRuleAndSavesOnlyWhenConfirmedWithoutChangingTheRule() throws Exception {
+        long id = createAccount("Rule Warn Current", "private", "current", "");
+        long rule = ruleOn(id, "rulewarn shop");
+        String before = ruleRow(rule);
+        Map<String, String> change = Map.of("name", "Rule Warn Current", "scope", "business", "kind", "current", "iban", "");
+
+        HttpResponse<String> warned = post("/accounts/" + id, change);
+
+        assertThat(warned.statusCode()).isEqualTo(200);
+        assertThat(warned.body()).contains("Some rules would never match").contains("sets Groceries").contains("href=\"/rules/" + rule + "/edit\"")
+                .contains("name=\"confirmScope\" value=\"business\"").doesNotContain("Some rows have a category of the old scope").doesNotContain("rulewarn");
+        assertThat(scopeOf(id)).isEqualTo("private");
+
+        assertThat(post("/accounts/" + id, Map.of("name", "Rule Warn Current", "scope", "business", "kind", "current", "iban", "", "confirmScope", "business"))
+                .statusCode()).isEqualTo(302);
+        assertThat(scopeOf(id)).isEqualTo("business");
+        assertThat(ruleRow(rule)).isEqualTo(before);
+    }
+
+    @Test
+    void oneWarningListsBothTheRowsAndTheRulesAndASaveWithoutAScopeChangeNeverWarnsEvenWithAFlaggedRule() throws Exception {
+        long id = createAccount("Both Current", "private", "current", "");
+        chooseGroceries(id, 1, "B");
+        long rule = ruleOn(id, "both shop");
+
+        HttpResponse<String> warned = post("/accounts/" + id, Map.of("name", "Both Current", "scope", "business", "kind", "current", "iban", ""));
+
+        assertThat(warned.body()).contains("Some rows have a category of the old scope").contains("<h3>Some rules would never match</h3>")
+                .contains("href=\"/rules/" + rule + "/edit\"");
+        assertThat(post("/accounts/" + id, Map.of("name", "Both Current", "scope", "business", "kind", "current", "iban", "", "confirmScope", "business"))
+                .statusCode()).isEqualTo(302);
+        assertThat(post("/accounts/" + id, Map.of("name", "Both Renamed", "scope", "business", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void aScopeChangeWithNoRowsAndNoContradictingRulesSavesAtOnce() throws Exception {
+        long id = createAccount("No Rule Current", "private", "current", "");
+        long other = createAccount("Other Rule Current", "private", "current", "");
+        ruleOn(other, "norule shop");
+
+        assertThat(post("/accounts/" + id, Map.of("name", "No Rule Current", "scope", "business", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
+        assertThat(scopeOf(id)).isEqualTo("business");
+    }
 }

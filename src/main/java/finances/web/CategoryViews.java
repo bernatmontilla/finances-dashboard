@@ -12,6 +12,7 @@ import finances.categories.CategoryColour;
 import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
+import finances.categories.RuleMatcher;
 import finances.categories.RuleOffer;
 import finances.categories.Split;
 import finances.categories.SplitParts;
@@ -214,7 +215,8 @@ final class CategoryViews {
 
     // ----- the rules page
 
-    record RuleRow(long id, int number, List<Part> parts, long categoryId, String categoryName, boolean first, boolean last) {
+    record RuleRow(long id, int number, List<Part> parts, long categoryId, String categoryName, boolean first, boolean last,
+            boolean contradicts) {
 
         /** The colour class of the dot of the category the rule sets (issue #302). */
         public String colourClass() {
@@ -222,18 +224,25 @@ final class CategoryViews {
         }
     }
 
-    static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName) {
+    static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName,
+            Function<Long, Scope> accountScope) {
         List<RuleRow> rows = new ArrayList<>();
         for (int i = 0; i < rules.size(); i++) {
             CategoryRule rule = rules.get(i);
             rows.add(new RuleRow(rule.id(), i + 1, parts(rule, accountName), rule.categoryId(), categoryNames.getOrDefault(rule.categoryId(), ""), i == 0,
-                    i == rules.size() - 1));
+                    i == rules.size() - 1, rule.accountId() != null && accountScope.apply(rule.accountId()) != null
+                            && RuleMatcher.contradicts(rule, accountScope.apply(rule.accountId()))));
         }
         return rows;
     }
 
     static Map<Long, String> categoryNames(List<Category> categories) {
         return categories.stream().collect(Collectors.toMap(Category::id, Category::name));
+    }
+
+    static Function<Long, Scope> accountScopes(List<Account> accounts) {
+        Map<Long, Scope> scopes = accounts.stream().collect(Collectors.toMap(Account::id, Account::scope));
+        return scopes::get;
     }
 
     static Function<Long, String> accountNames(List<Account> accounts) {

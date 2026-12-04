@@ -15,6 +15,7 @@
       <a th:href="@{/categories}" th:text="#{rules.categories}"></a>
     </p>
     <p th:if="${rules.empty}" th:text="#{rules.none}"></p>
+    <p th:if="${contradicting != 0}" class="notice warning" role="status" th:text="#{rules.contradicts.count(${contradicting})}"></p>
     <ol th:unless="${rules.empty}" class="list rules">
       <li th:each="row : ${rules}" th:id="${'rule-' + row.id}">
         <span class="who">
@@ -25,6 +26,7 @@
             <span class="dot" th:classappend="${row.colourClass()}" aria-hidden="true"></span>
             <strong th:text="#{rules.sets(${row.categoryName})}"></strong>
           </span>
+          <span th:if="${row.contradicts}" class="muted" th:text="#{rules.contradicts.flag}"></span>
         </span>
         <span class="actions">
           <form method="post" th:unless="${row.first}" th:action="@{/rules/{id}/up(id=${row.id})}" class="inline">

@@ -109,4 +109,19 @@ class RuleMatcherTest {
         assertThat(RuleMatcher.firstMatch(List.of(second, first), subject(-100, "Corner Grocery", "x", null))).contains(second);
         assertThat(RuleMatcher.firstMatch(List.of(first, second), subject(-100, "Example Gym", "x", null))).isEmpty();
     }
+
+    // ----- a rule that an account's new scope leaves in contradiction (issue #359)
+
+    @Test
+    void aRuleLimitedToAnAccountContradictsWhenItsScopeLimitOrItsCategoryIsOfTheOtherScope() {
+        assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, PRIVATE_ACCOUNT, Scope.PRIVATE, null, 10, null), Scope.BUSINESS)).isTrue();
+        assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, PRIVATE_ACCOUNT, null, null, 10, Scope.PRIVATE), Scope.BUSINESS)).isTrue();
+    }
+
+    @Test
+    void aRuleWithoutAnAccountLimitABothScopesCategoryOrFittingLimitsNeverContradicts() {
+        assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, null, Scope.PRIVATE, null, 10, null), Scope.BUSINESS)).isFalse();
+        assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, PRIVATE_ACCOUNT, null, null, 10, null), Scope.BUSINESS)).isFalse();
+        assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, PRIVATE_ACCOUNT, Scope.BUSINESS, null, 10, Scope.BUSINESS), Scope.BUSINESS)).isFalse();
+    }
 }

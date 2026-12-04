@@ -329,4 +329,27 @@ class CategoriesPagesTest {
         assertThat(categories.assignment(tx).categoryName()).isEqualTo("Shopping");
         assertThat(categories.assignment(tx).ruleId()).isEqualTo(rule);
     }
+
+    // ----- rules that never match after a scope change (issue #359)
+
+    @Test
+    void theRulesPageFlagsARuleWhoseAccountIsNowOfTheOtherScopeAndTheFlagGoesWhenItIsFixedAndSavingItUnchangedIsRefused() throws Exception {
+        long account = accounts.addManual("Flag Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long rule = categories.addRule(new CategoryService.RuleInput("flagrule shop", null, null, account, null, null, categoryId("Groceries"))).id();
+        assertThat(get("/rules").body()).doesNotContain("Never matches").doesNotContain("never match");
+
+        accounts.update(account, "Flag Account", Scope.BUSINESS, Kind.CURRENT, "");
+
+        String flagged = get("/rules").body();
+        assertThat(flagged).contains("Never matches: its account is now of the other scope. Edit or delete it.");
+        assertThat(flagged).containsPattern("\\d+ rules? never match");
+        HttpResponse<String> refused = post("/rules/" + rule, Map.of("counterparty", "flagrule shop", "iban", "", "words", "", "account", String.valueOf(account),
+                "scope", "", "direction", "", "category", String.valueOf(categoryId("Groceries"))));
+        assertThat(refused.body()).contains("this account is of a scope the category does not fit. Nothing was saved.");
+        assertThat(categories.rule(rule).accountId()).isEqualTo(account);
+
+        assertThat(post("/rules/" + rule, Map.of("counterparty", "flagrule shop", "iban", "", "words", "", "account", "", "scope", "", "direction", "",
+                "category", String.valueOf(categoryId("Groceries")))).statusCode()).isEqualTo(302);
+        assertThat(get("/rules").body()).doesNotContain("Never matches");
+    }
 }

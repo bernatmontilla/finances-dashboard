@@ -2,7 +2,9 @@ package finances.dev;
 
 import finances.FinancesApplication;
 import finances.sync.AfterTaxService;
+import finances.sync.BusinessFixedCostsService;
 import finances.sync.FakeAfterTaxSource;
+import finances.sync.FakeBusinessFixedCostsSource;
 import finances.sync.FakeNtfy;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,7 +21,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  * <p>Arguments: the data folder (it must exist and be empty: this refuses any folder that holds anything, so it can never fill or open
  * an installation) and the port. Everything the application is told is a command-line argument, which beats the environment, so a
  * {@code FINANCES_DATA_DIR} of the caller never reaches it. Nothing is reached outside this machine (AGENTS.md hard rule 7): the sync
- * is off, the bank address is a closed local port, and the after-tax source is a fake on this machine, and so is the notification server.
+ * is off, the bank address is a closed local port, and the after-tax source and the business-fixed-costs source are fakes on this machine, and so is the notification server.
  */
 public final class DemoApplication {
 
@@ -46,14 +48,16 @@ public final class DemoApplication {
         Files.writeString(folder.resolve("secrets").resolve("after-tax-token"), TOKEN + "\n");
         FakeAfterTaxSource source = new FakeAfterTaxSource();
         FakeNtfy ntfy = new FakeNtfy();
+        FakeBusinessFixedCostsSource costs = new FakeBusinessFixedCostsSource();
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
         ConfigurableApplicationContext context;
         try {
             context = SpringApplication.run(FinancesApplication.class,
-                    arguments(folder, args[1], source.url(), ntfy.url()).toArray(String[]::new));
+                    arguments(folder, args[1], source.url(), ntfy.url(), costs.url()).toArray(String[]::new));
         } catch (RuntimeException e) {
             source.close();
             ntfy.close();
+            costs.close();
             throw e;
         }
         try {
@@ -70,12 +74,15 @@ public final class DemoApplication {
             }
             source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
             afterTax.test();
+            costs.answerCosts(java.time.Instant.now(), demoCosts());
+            context.getBean(BusinessFixedCostsService.class).test();
         } catch (RuntimeException e) {
             // A demo that is only half filled is worse than none: stop it (the web server's threads would keep it alive).
             System.err.println("The demo data could not be filled: " + e);
             context.close();
             source.close();
             ntfy.close();
+            costs.close();
             System.exit(REFUSED);
         }
         String port = context.getEnvironment().getProperty("local.server.port", args[1]);
@@ -83,7 +90,22 @@ public final class DemoApplication {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             source.close();
             ntfy.close();
+            costs.close();
         }));
+    }
+
+    /**
+     * The fictional business fixed costs of the bookkeeping tool (issue #175): one due at the end of this month, one whose date has passed and
+     * one next month, so the overview and the fixed costs page show every state.
+     */
+    public static String[] demoCosts() {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        return new String[] {
+                FakeBusinessFixedCostsSource.cost("fc-0007", "Office rent", 100000, "monthly", today.withDayOfMonth(today.lengthOfMonth()).toString(),
+                        "Example Landlord"),
+                FakeBusinessFixedCostsSource.cost("fc-0008", "Business phone", 2500, "quarterly", today.minusDays(3).toString(), "Example Telecom"),
+                FakeBusinessFixedCostsSource.cost("fc-0009", "Liability insurance", 123456, "yearly", today.plusMonths(1).withDayOfMonth(1).toString(),
+                        "Example Insurance")};
     }
 
     /** The folder must exist and hold nothing at all. */
@@ -102,7 +124,7 @@ public final class DemoApplication {
     }
 
     /** What the application is told: only this machine, no sync, the new folder. */
-    static List<String> arguments(Path folder, String port, String afterTaxUrl, String ntfyUrl) {
+    static List<String> arguments(Path folder, String port, String afterTaxUrl, String ntfyUrl, String businessFixedCostsUrl) {
         return List.of(
                 "--finances.data-dir=" + folder,
                 // Only the bundled settings: a ./application.properties or ./config/ of the checkout is not read.
@@ -112,6 +134,7 @@ public final class DemoApplication {
                 "--finances.sync.enabled=false",
                 "--finances.outbound.enable-banking.base-url=http://127.0.0.1:9",
                 "--finances.outbound.after-tax.url=" + afterTaxUrl,
-                "--finances.outbound.ntfy.url=" + ntfyUrl);
+                "--finances.outbound.ntfy.url=" + ntfyUrl,
+                "--finances.outbound.business-fixed-costs.url=" + businessFixedCostsUrl);
     }
 }

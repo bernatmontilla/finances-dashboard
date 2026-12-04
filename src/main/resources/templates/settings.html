@@ -18,6 +18,7 @@
       <li><a href="#bank" th:text="#{settings.hub.bank}"></a></li>
       <li><a href="#after-tax" th:text="#{settings.hub.afterTax}"></a></li>
       <li><a href="#private-expenses" th:text="#{settings.hub.privateExpenses}"></a></li>
+      <li><a href="#business-fixed-costs" th:text="#{settings.hub.businessFixedCosts}"></a></li>
       <li><a href="#notifications" th:text="#{settings.hub.notifications}"></a></li>
       <li><a href="#backup" th:text="#{settings.hub.backup}"></a></li>
     </ul>
@@ -215,6 +216,58 @@
           <p class="muted" th:text="#{privateexpenses.confirm.hint}"></p>
           <p class="actions">
             <button type="submit" class="danger" th:text="#{privateexpenses.confirm(${privateExpenses.wouldRemove})}"></button>
+          </p>
+        </form>
+      </th:block>
+    </section>
+
+    <section id="business-fixed-costs">
+      <h2 th:text="#{businessfixedcosts.title}"></h2>
+      <p th:text="#{businessfixedcosts.intro}"></p>
+      <p th:if="${businessFixedCosts.hasNotice()}" class="notice" role="status" th:text="#{${businessFixedCosts.noticeKey}}"></p>
+      <p th:unless="${businessFixedCosts.configured}" class="muted" th:text="#{businessfixedcosts.notConfigured}"></p>
+      <th:block th:if="${businessFixedCosts.configured}">
+        <p th:text="${businessFixedCosts.https} ? #{businessfixedcosts.configured.https} : #{businessfixedcosts.configured.http}"></p>
+        <p th:text="${businessFixedCosts.tokenPresent} ? #{businessfixedcosts.token.present} : #{businessfixedcosts.token.absent}"></p>
+        <p th:if="${businessFixedCosts.tokenOverPlainHttp}" class="notice" th:text="#{businessfixedcosts.token.plainHttp}"></p>
+
+        <h3 th:text="#{businessfixedcosts.list}"></h3>
+        <p th:unless="${businessFixedCosts.hasAge()}" class="muted" th:text="#{businessfixedcosts.noList}"></p>
+        <div th:if="${businessFixedCosts.hasAge()}">
+          <span th:replace="~{fragments :: sourceAge(${businessFixedCosts.age})}"></span>
+          <th:block th:replace="~{fragments :: stale(${businessFixedCosts.stale})}"></th:block>
+        </div>
+
+        <h3 th:text="#{businessfixedcosts.last}"></h3>
+        <p th:unless="${businessFixedCosts.hasLast()}" class="muted" th:text="#{businessfixedcosts.noFetches}"></p>
+        <p th:if="${businessFixedCosts.hasLast() and businessFixedCosts.last.ok()}">
+          <span class="muted" th:text="${businessFixedCosts.last.when}"></span>
+          <strong th:text="#{businessfixedcosts.fetch.ok}"></strong>
+          <span class="muted" th:text="#{businessfixedcosts.fetch.stored(${businessFixedCosts.last.stored})}"></span>
+          <span th:if="${businessFixedCosts.last.olderNote}" class="muted" th:text="#{${businessFixedCosts.last.reasonKey}}"></span>
+        </p>
+        <p th:if="${businessFixedCosts.hasLast() and businessFixedCosts.last.failed()}">
+          <span class="muted" th:text="${businessFixedCosts.last.when}"></span>
+          <strong class="error source-status" th:text="#{businessfixedcosts.fetch.failed(#{${businessFixedCosts.last.reasonKey}})}"></strong>
+          <span th:if="${businessFixedCosts.last.hasField()}" class="muted" th:text="#{businessfixedcosts.fetch.field(${businessFixedCosts.last.field})}"></span>
+        </p>
+
+        <h3 th:text="#{businessfixedcosts.fetches}"></h3>
+        <p th:unless="${businessFixedCosts.hasFetches()}" class="muted" th:text="#{businessfixedcosts.noFetches}"></p>
+        <ul class="list runs" th:if="${businessFixedCosts.hasFetches()}">
+          <li th:each="fetch : ${businessFixedCosts.fetches}" class="bank-row">
+            <span class="muted" th:text="${fetch.when}"></span>
+            <span class="muted" th:text="#{${fetch.triggerKey}}"></span>
+            <strong th:if="${fetch.ok()}" th:text="#{businessfixedcosts.fetch.ok}"></strong>
+            <span th:if="${fetch.ok() and fetch.olderNote}" class="muted" th:text="#{${fetch.reasonKey}}"></span>
+            <strong th:if="${fetch.failed()}" class="error source-status" th:text="#{businessfixedcosts.fetch.failed(#{${fetch.reasonKey}})}"></strong>
+            <span th:if="${fetch.failed() and fetch.hasField()}" class="muted" th:text="#{businessfixedcosts.fetch.field(${fetch.field})}"></span>
+          </li>
+        </ul>
+
+        <form method="post" th:action="@{/settings/business-fixed-costs/test}">
+          <p class="actions">
+            <button type="submit" class="secondary" th:text="#{businessfixedcosts.test}"></button>
           </p>
         </form>
       </th:block>

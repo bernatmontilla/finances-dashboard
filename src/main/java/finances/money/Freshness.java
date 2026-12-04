@@ -48,7 +48,7 @@ public final class Freshness {
      * for what is updated by hand, per kind of account.
      */
     public record Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays, int afterTaxHours,
-            int privateExpensesHours) {
+            int privateExpensesHours, int businessFixedCostsHours) {
 
         public static final int DEFAULT_BANK_SYNC_HOURS = 36;
         public static final int DEFAULT_CURRENT_DAYS = 14;
@@ -57,10 +57,11 @@ public final class Freshness {
         public static final int DEFAULT_DEBT_DAYS = 100;
         public static final int DEFAULT_AFTER_TAX_HOURS = 48;
         public static final int DEFAULT_PRIVATE_EXPENSES_HOURS = 48;
+        public static final int DEFAULT_BUSINESS_FIXED_COSTS_HOURS = 48;
 
         public Limits {
             if (bankSyncHours < 1 || currentDays < 1 || savingsDays < 1 || investmentDays < 1 || debtDays < 1 || afterTaxHours < 1
-                    || privateExpensesHours < 1) {
+                    || privateExpensesHours < 1 || businessFixedCostsHours < 1) {
                 throw new IllegalArgumentException("Every freshness limit under finances.freshness must be 1 or more.");
             }
         }
@@ -75,9 +76,16 @@ public final class Freshness {
             this(bankSyncHours, currentDays, savingsDays, investmentDays, debtDays, afterTaxHours, DEFAULT_PRIVATE_EXPENSES_HOURS);
         }
 
+        /** Every limit but the one of the business-fixed-costs source (issue #175), which has its default. */
+        public Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays, int afterTaxHours,
+                int privateExpensesHours) {
+            this(bankSyncHours, currentDays, savingsDays, investmentDays, debtDays, afterTaxHours, privateExpensesHours,
+                    DEFAULT_BUSINESS_FIXED_COSTS_HOURS);
+        }
+
         public static Limits defaults() {
             return new Limits(DEFAULT_BANK_SYNC_HOURS, DEFAULT_CURRENT_DAYS, DEFAULT_SAVINGS_DAYS, DEFAULT_INVESTMENT_DAYS,
-                    DEFAULT_DEBT_DAYS, DEFAULT_AFTER_TAX_HOURS, DEFAULT_PRIVATE_EXPENSES_HOURS);
+                    DEFAULT_DEBT_DAYS, DEFAULT_AFTER_TAX_HOURS, DEFAULT_PRIVATE_EXPENSES_HOURS, DEFAULT_BUSINESS_FIXED_COSTS_HOURS);
         }
 
         public Duration afterTax() {
@@ -87,6 +95,11 @@ public final class Freshness {
         /** How old the {@code as_of} of the private-expenses source may get (issue #117); the rule is the one of {@link Freshness#afterTax}. */
         public Duration privateExpenses() {
             return Duration.ofHours(privateExpensesHours);
+        }
+
+        /** How old the {@code as_of} of the business-fixed-costs source may get (issue #175); the rule is the one of {@link Freshness#afterTax}. */
+        public Duration businessFixedCosts() {
+            return Duration.ofHours(businessFixedCostsHours);
         }
 
         public Duration bankSync() {

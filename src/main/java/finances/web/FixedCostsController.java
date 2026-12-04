@@ -19,8 +19,10 @@ import finances.money.AmountFormatException;
 import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.Rhythm;
+import finances.sync.BusinessFixedCostsService;
 import finances.sync.FreshnessService;
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -54,9 +56,13 @@ class FixedCostsController {
     private final FreshnessService freshness;
     private final FixedCostProposalService proposals;
     private final CategoryService categories;
+    private final BusinessFixedCostsService businessFixedCosts;
+    private final Clock clock;
 
     FixedCostsController(FixedCostService fixedCosts, FixedCostProposalService proposals, AccountService accounts,
-            FreshnessService freshness, CategoryService categories) {
+            FreshnessService freshness, CategoryService categories, BusinessFixedCostsService businessFixedCosts, Clock clock) {
+        this.businessFixedCosts = businessFixedCosts;
+        this.clock = clock;
         this.categories = categories;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
@@ -83,6 +89,13 @@ class FixedCostsController {
                 groups.add(group);
             }
         }
+        // The costs the bookkeeping tool reports (issue #175) sit under the business group, even when the owner entered none of their own.
+        BusinessFixedCostsViews.Block fromTool = BusinessFixedCostsViews.block(businessFixedCosts, clock);
+        if (fromTool != null && groups.stream().noneMatch(group -> group.slug().equals(Scope.BUSINESS.code()))) {
+            groups.add(FixedCostViews.group(Scope.BUSINESS, fixedCosts.summary(Scope.BUSINESS), List.of(), this::accountName, this::categoryName, null,
+                    Map.of()));
+        }
+        model.addAttribute("fromTool", fromTool);
         model.addAttribute("groups", groups);
         Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
         model.addAttribute("proposals", proposals.proposals().stream()

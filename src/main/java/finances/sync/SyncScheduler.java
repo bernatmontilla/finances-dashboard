@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
  * A run missed because the application was not running is not made up: the next run fetches from the last
  * success, so nothing is lost.
  *
- * <p>After the bank sync the run waits (bounded) for the two fetches it started, then {@link DataProblemNotifier#check()} looks for data
+ * <p>After the bank sync the run waits (bounded) for the fetches it started, then {@link DataProblemNotifier#check()} looks for data
  * problems to tell the owner about (issue #319), {@link MoneyWarningNotifier#check()} for money warnings (issue #320) and {@link FixedCostGoalNotifier#check()} for fixed costs and goals (issue #321). Neither the wait nor any check can stop the next run from being scheduled.
  */
 @Component
@@ -36,6 +36,7 @@ class SyncScheduler {
     private final BankSyncService sync;
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final BusinessFixedCostsService businessFixedCosts;
     private final DataProblemNotifier notifier;
     private final MoneyWarningNotifier moneyWarnings;
     private final FixedCostGoalNotifier fixedCostGoals;
@@ -56,11 +57,15 @@ class SyncScheduler {
     }
 
     @Autowired
-    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
-            MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock, @Value("${finances.sync.enabled:true}") boolean enabled,
-            @Value("${finances.sync.time:04:30}") String time) {
-        this(sync, afterTax, privateExpenses, notifier, moneyWarnings, fixedCostGoals, clock, enabled, time,
-                fetchWaitCap(afterTax, privateExpenses), Duration.ofSeconds(1));
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock,
+            @Value("${finances.sync.enabled:true}") boolean enabled, @Value("${finances.sync.time:04:30}") String time) {
+        this(sync, afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarnings, fixedCostGoals, clock, enabled, time,
+                slowest(fetchWaitCap(afterTax, privateExpenses), businessFixedCosts.timeout().plus(WAIT_EXTRA)), Duration.ofSeconds(1));
+    }
+
+    private static Duration slowest(Duration first, Duration second) {
+        return first.compareTo(second) >= 0 ? first : second;
     }
 
     /** Without a notifier: the run starts the fetches and the bank sync and checks nothing. */
@@ -84,9 +89,17 @@ class SyncScheduler {
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
             MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock, boolean enabled, String time, Duration waitCap,
             Duration poll) {
+        this(sync, afterTax, privateExpenses, null, notifier, moneyWarnings, fixedCostGoals, clock, enabled, time, waitCap, poll);
+    }
+
+    /** With the business-fixed-costs source too (issue #175), all notifiers and the wait for the fetches given. */
+    SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, Clock clock, boolean enabled,
+            String time, Duration waitCap, Duration poll) {
         this.sync = sync;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.businessFixedCosts = businessFixedCosts;
         this.notifier = notifier;
         this.moneyWarnings = moneyWarnings;
         this.fixedCostGoals = fixedCostGoals;
@@ -138,6 +151,13 @@ class SyncScheduler {
             } catch (RuntimeException e) {
                 LOG.warn("The daily private-expenses fetch could not be started ({}).", e.getClass().getSimpleName());
             }
+            if (businessFixedCosts != null) {
+                try {
+                    businessFixedCosts.start(BusinessFixedCostsService.Trigger.SCHEDULED); // the same: its own thread
+                } catch (RuntimeException e) {
+                    LOG.warn("The daily business-fixed-costs fetch could not be started ({}).", e.getClass().getSimpleName());
+                }
+            }
             try {
                 sync.syncAll(SyncTrigger.SCHEDULED, Map.of());
             } catch (RuntimeException e) {
@@ -163,7 +183,7 @@ class SyncScheduler {
     }
 
     /**
-     * Waits until both fetches are idle (at most {@code waitCap}: a fetch still running is judged the next day), then checks for data problems
+     * Waits until the fetches are idle (at most {@code waitCap}: a fetch still running is judged the next day), then checks for data problems
      * for money warnings (issue #320) and for fixed costs and goals (issue #321), each in its own try so neither can stop the other. An interrupt (the application is stopping) skips
      * the checks.
      */
@@ -171,7 +191,7 @@ class SyncScheduler {
         if (notifier == null && moneyWarnings == null && fixedCostGoals == null) {
             return;
         }
-        if (!waitUntil(() -> afterTax.idle() && privateExpenses.idle(), waitCap, poll)) {
+        if (!waitUntil(() -> afterTax.idle() && privateExpenses.idle() && (businessFixedCosts == null || businessFixedCosts.idle()), waitCap, poll)) {
             return;
         }
         if (notifier != null) {

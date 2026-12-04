@@ -17,6 +17,7 @@ import finances.sync.BankStatus;
 import finances.sync.LinkException;
 import finances.sync.NotificationKind;
 import finances.sync.NotificationService;
+import finances.sync.BusinessFixedCostsService;
 import finances.sync.PrivateExpensesService;
 import finances.sync.WeeklyDigestScheduler;
 import jakarta.servlet.http.HttpServletResponse;
@@ -59,6 +60,7 @@ class SettingsController {
     private final BankStatus bank;
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final BusinessFixedCostsService businessFixedCosts;
     private final NotificationService notifications;
     private final Clock clock;
     private final CategoryService categories;
@@ -67,13 +69,14 @@ class SettingsController {
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
-            NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
+            BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
             ThemeService themes) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.businessFixedCosts = businessFixedCosts;
         this.notifications = notifications;
         this.digestScheduler = digestScheduler;
         this.clock = clock;
@@ -85,7 +88,8 @@ class SettingsController {
     @GetMapping("/settings")
     String settings(@RequestParam(required = false) String done, @RequestParam(required = false) String failed,
             @RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
-            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String notification,
+            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String businessFixedCosts,
+            @RequestParam(required = false) String notification,
             @RequestParam(required = false) String theme, Model model) {
         model.addAttribute("themeSaved", "saved".equals(theme));
         String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
@@ -104,7 +108,8 @@ class SettingsController {
         }
         error = bankError(bankFailed, error);
         String testNotice = AfterTaxViews.testNotice(afterTax);
-        return settingsPage(model, notice, error, testNotice, PrivateExpensesViews.notice(privateExpenses), NotificationViews.notice(notification));
+        return settingsPage(model, notice, error, testNotice, PrivateExpensesViews.notice(privateExpenses), BusinessFixedCostsViews.notice(businessFixedCosts),
+                NotificationViews.notice(notification));
     }
 
     /** Only a reason this application names becomes a message: whatever else is in the address is ignored. */
@@ -126,14 +131,15 @@ class SettingsController {
     }
 
     private String settingsPage(Model model, String notice, String error) {
-        return settingsPage(model, notice, error, null, null, null);
+        return settingsPage(model, notice, error, null, null, null, null);
     }
 
     private String settingsPage(Model model, String notice, String error, String afterTaxNotice, String privateExpensesNotice,
-            String notificationNotice) {
+            String businessFixedCostsNotice, String notificationNotice) {
         model.addAttribute("bank", BankViews.settings(bank, clock.getZone()));
         model.addAttribute("afterTax", AfterTaxViews.section(afterTax, clock, afterTaxNotice));
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
+        model.addAttribute("businessFixedCosts", BusinessFixedCostsViews.section(businessFixedCosts, clock, businessFixedCostsNotice));
         model.addAttribute("notification", NotificationViews.section(notifications, clock, notificationNotice));
         model.addAttribute("themeChoice", themes.current().value());
         model.addAttribute("themeOptions", Theme.values());
@@ -199,6 +205,19 @@ class SettingsController {
             case FAILED -> "?privateExpenses=failed#private-expenses";
             case BUSY -> "?privateExpenses=busy#private-expenses";
             case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "";
+        };
+    }
+
+    // ----- business-fixed-costs source (issue #175)
+
+    /** Fetches the source once and waits for the answer (the exchange has a hard cap); a valid answer is stored like any other. */
+    @PostMapping("/settings/business-fixed-costs/test")
+    String testBusinessFixedCosts() {
+        return "redirect:/settings" + switch (businessFixedCosts.test()) {
+            case OK -> "?businessFixedCosts=ok#business-fixed-costs";
+            case FAILED -> "?businessFixedCosts=failed#business-fixed-costs";
+            case BUSY -> "?businessFixedCosts=busy#business-fixed-costs";
+            case NOT_CONFIGURED -> "";
         };
     }
 

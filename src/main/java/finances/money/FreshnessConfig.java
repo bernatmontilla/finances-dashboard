@@ -19,7 +19,9 @@ public class FreshnessConfig {
             @Value("${finances.freshness.investment-days:" + Freshness.Limits.DEFAULT_INVESTMENT_DAYS + "}") int investmentDays,
             @Value("${finances.freshness.debt-days:" + Freshness.Limits.DEFAULT_DEBT_DAYS + "}") int debtDays,
             @Value("${finances.freshness.after-tax-hours:" + Freshness.Limits.DEFAULT_AFTER_TAX_HOURS + "}") int afterTaxHours,
-            @Value("${finances.freshness.private-expenses-hours:" + Freshness.Limits.DEFAULT_PRIVATE_EXPENSES_HOURS + "}") int privateExpensesHours) {
-        return new Freshness.Limits(bankSyncHours, currentDays, savingsDays, investmentDays, debtDays, afterTaxHours, privateExpensesHours);
+            @Value("${finances.freshness.private-expenses-hours:" + Freshness.Limits.DEFAULT_PRIVATE_EXPENSES_HOURS + "}") int privateExpensesHours,
+            @Value("${finances.freshness.business-fixed-costs-hours:" + Freshness.Limits.DEFAULT_BUSINESS_FIXED_COSTS_HOURS + "}") int businessFixedCostsHours) {
+        return new Freshness.Limits(bankSyncHours, currentDays, savingsDays, investmentDays, debtDays, afterTaxHours, privateExpensesHours,
+                businessFixedCostsHours);
     }
 }

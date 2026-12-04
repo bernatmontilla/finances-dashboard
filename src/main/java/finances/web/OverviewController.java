@@ -14,12 +14,14 @@ import finances.money.BalanceSeries;
 import finances.money.Freshness;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
+import finances.sync.BusinessFixedCostsService;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
 import finances.sync.NetWorthService;
 import finances.sync.NotificationService;
 import finances.sync.RunwayService;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -55,12 +57,16 @@ class OverviewController {
     private final RunwayService runway;
     private final NetWorthService netWorth;
     private final NotificationService notifications;
+    private final BusinessFixedCostsService businessFixedCosts;
+    private final Clock clock;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
-            NotificationService notifications) {
+            NotificationService notifications, BusinessFixedCostsService businessFixedCosts, Clock clock) {
+        this.businessFixedCosts = businessFixedCosts;
+        this.clock = clock;
         this.accounts = accounts;
         this.bank = bank;
         this.freshness = freshness;
@@ -124,6 +130,8 @@ class OverviewController {
         // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top
         // below counts accounts in use only.
         model.addAttribute("fixedCostsComing", fixedCostsComing(FixedCostViews.staleOfAll(accounts, freshness)));
+        // The business fixed costs the bookkeeping tool reports (issue #175): shown only, with their own age, never in a headline number.
+        model.addAttribute("businessComing", BusinessFixedCostsViews.coming(businessFixedCosts, clock));
         // The line counts what needs a look: the flags and the open proposals (issue #71).
         model.addAttribute("fixedCostFlags", fixedCosts.flags().size() + proposals.proposals().size());
         // The transactions waiting in the review inbox (issue #92): a count of rows, no figure from a source, so no age.

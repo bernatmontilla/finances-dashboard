@@ -134,4 +134,33 @@ class FreshnessTest {
         assertThat(new Freshness.Limits(36, 14, 45, 100, 100).afterTax()).isEqualTo(Duration.ofHours(48));
         assertThatThrownBy(() -> new Freshness.Limits(36, 14, 45, 100, 100, 0)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    // ----- the business-fixed-costs source (issue #175)
+
+    @Test
+    void theBusinessFixedCostsLimitDefaultsToFortyEightHoursAndTheOlderConstructorsKeepTheirDefaults() {
+        assertThat(Freshness.Limits.defaults().businessFixedCosts()).isEqualTo(Duration.ofHours(48));
+        assertThat(new Freshness.Limits(36, 14, 45, 100, 100).businessFixedCosts()).isEqualTo(Duration.ofHours(48));
+        assertThat(new Freshness.Limits(36, 14, 45, 100, 100, 24).businessFixedCosts()).isEqualTo(Duration.ofHours(48));
+        Freshness.Limits seven = new Freshness.Limits(36, 14, 45, 100, 100, 24, 12);
+        assertThat(seven.businessFixedCosts()).isEqualTo(Duration.ofHours(48));
+        assertThat(seven.privateExpenses()).isEqualTo(Duration.ofHours(12));
+        assertThat(new Freshness.Limits(36, 14, 45, 100, 100, 24, 12, 6).businessFixedCosts()).isEqualTo(Duration.ofHours(6));
+    }
+
+    @Test
+    void aBusinessFixedCostsLimitBelowOneIsRefusedAtStart() {
+        assertThatThrownBy(() -> new Freshness.Limits(36, 14, 45, 100, 100, 48, 48, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new FreshnessConfig().freshnessLimits(36, 14, 45, 100, 100, 48, 48, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new FreshnessConfig().freshnessLimits(36, 14, 45, 100, 100, 48, 48, 12).businessFixedCosts()).isEqualTo(Duration.ofHours(12));
+    }
+
+    @Test
+    void theBusinessFixedCostsListIsFreshAtItsLimitAndStaleOneSecondLater() {
+        Duration limit = Duration.ofHours(48);
+
+        assertThat(Freshness.afterTax(NOW, NOW.minus(limit), null, limit)).isEmpty();
+        assertThat(Freshness.afterTax(NOW, NOW.minus(limit).minusSeconds(1), null, limit)).hasValueSatisfying(
+                stale -> assertThat(stale.reason()).isEqualTo(Freshness.Reason.SOURCE_OLD));
+    }
 }

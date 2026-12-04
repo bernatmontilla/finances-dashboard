@@ -23,7 +23,7 @@
         <strong class="amount" th:text="#{fixedcosts.perMonth(${group.perMonth})}"></strong>
         <span class="muted" th:text="#{fixedcosts.perYear(${group.perYear})}"></span>
       </p>
-      <p th:unless="${group.hasRunning()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
+      <p th:if="${!group.hasRunning() and !group.isEmpty()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
       <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
       <table th:if="${group.hasRunning()}" class="fixed-costs-table" role="table" th:attr="aria-label=#{${group.labelKey}}">
         <thead role="rowgroup">
@@ -39,6 +39,32 @@
           <th:block th:each="row : ${group.running}"><tr th:replace="~{fragments :: fixedCostRow(${row})}"></tr></th:block>
         </tbody>
       </table>
+      <div th:if="${fromTool != null and group.slug == 'business'}" id="business-fixed-costs" class="business-fixed-costs">
+        <h3 th:text="#{businessfixedcosts.heading}"></h3>
+        <p class="scope-total">
+          <strong class="amount" th:text="#{fixedcosts.perMonth(${fromTool.perMonth})}"></strong>
+          <span class="muted" th:text="#{fixedcosts.perYear(${fromTool.perYear})}"></span>
+        </p>
+        <div class="muted fixed-basis">
+          <span th:replace="~{fragments :: sourceAge(${fromTool.age})}"></span>
+          <th:block th:replace="~{fragments :: stale(${fromTool.stale})}"></th:block>
+        </div>
+        <ul class="list fixed-costs rows">
+          <li th:each="row : ${fromTool.rows}">
+            <span class="row-name" th:text="${row.name}"></span>
+            <span class="row-amount">
+              <span class="amount" th:text="${row.amount}"></span>
+              <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+            </span>
+            <span class="row-detail">
+              <span class="nowrap" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
+              <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+              <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+            </span>
+          </li>
+        </ul>
+        <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
+      </div>
       <details th:if="${!group.paused.empty}" class="details fixed-costs-paused">
         <summary th:text="#{fixedcosts.paused.summary(${group.paused.size()})}"></summary>
         <p class="muted" th:text="#{fixedcosts.pausedNote}"></p>

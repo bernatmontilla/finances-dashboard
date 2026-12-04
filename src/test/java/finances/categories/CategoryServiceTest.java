@@ -1005,6 +1005,64 @@ class CategoryServiceTest {
                 .noneMatch(m -> m.contains("Corner") || m.contains("12.34") || m.contains("NL10"));
     }
 
+    @Test
+    void severalRowsAreLeftUncategorisedWithSkipMarksOnlyAndAgainStoresNothingTwice() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Corner Grocery", "three", "G3"), booked(-1300, "Corner Grocery", "four", "G4"));
+        long rules = categories.rules().size();
+
+        int first = categories.skipForCounterparty(txId("G1"), List.of(txId("G1"), txId("G2")));
+        int again = categories.skipForCounterparty(txId("G3"), List.of(txId("G1"), txId("G3")));
+
+        assertThat(first).isEqualTo(2);
+        assertThat(again).isEqualTo(1);
+        assertThat(categories.skipped(txId("G1"))).isTrue();
+        assertThat(categories.skipped(txId("G3"))).isTrue();
+        assertThat(handChoices()).isZero();
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()).isZero();
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(categories.skipForCounterparty(txId("G4"), List.of(txId("G1"), txId("G2"), txId("G3")))).isZero();
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isEqualTo(3);
+    }
+
+    @Test
+    void aRowThatLeftTheInboxBeforeTheSkipWriteIsLeftAloneAndNotCounted() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Corner Grocery", "three", "G3"), booked(-1300, "Corner Grocery", "four", "G4"));
+        List<Long> shownIds = groupOf("G1");
+        categories.setHand(txId("G2"), groceries);
+        categories.setNone(txId("G3"));
+
+        int left = categories.skipForCounterparty(txId("G1"), shownIds);
+
+        assertThat(left).isEqualTo(2);
+        assertThat(shown("G2")).isEqualTo("Groceries|HAND");
+        assertThat(categories.skipped(txId("G2"))).isFalse();
+        assertThat(categories.skipped(txId("G3"))).isFalse();
+    }
+
+    @Test
+    void leavingSeveralRowsUncategorisedIsRefusedWithNothingStoredForTheSameReasonsAsSettingACategory() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Example Energy", "two", "G2"),
+                booked(-1300, "Corner Grocery", "transfer", "G4"));
+        deliver(company, booked(-1400, "Corner Grocery", "business", "G5"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("G4")).update();
+        List<Long> tooMany = new ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        java.util.Map<Reason, java.util.function.Supplier<Object>> cases = new java.util.LinkedHashMap<>();
+        cases.put(Reason.NOT_SAME_COUNTERPARTY, () -> categories.skipForCounterparty(txId("G1"), List.of(txId("G1"), txId("G2"))));
+        cases.put(Reason.TRANSFER, () -> categories.skipForCounterparty(txId("G1"), List.of(txId("G1"), txId("G4"))));
+        cases.put(Reason.NOTHING_CHOSEN, () -> categories.skipForCounterparty(txId("G1"), List.of()));
+        cases.put(Reason.TOO_MANY_CHOSEN, () -> categories.skipForCounterparty(txId("G1"), tooMany));
+        cases.put(Reason.NOT_FOUND, () -> categories.skipForCounterparty(99999, List.of(txId("G1"))));
+        cases.forEach((reason, call) -> assertThatThrownBy(call::get).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason)));
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
+    }
+
     // ----- transfers have no category (issue #96)
 
     @Test

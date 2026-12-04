@@ -372,6 +372,53 @@ class ReviewPagesTest {
     }
 
     @Test
+    void theGroupPageHasALeaveUncategorisedButtonInTheSameFormAndPostingItMarksTheTickedRowsAndTheNoticeSaysHowMany() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Leave Shop", "one", "LV1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Leave Shop", "two", "LV2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Leave Shop", "three", "LV3", DAY.minusDays(2)));
+        long first = idOf("LV1");
+        String group = get("/review/counterparty/" + first).body();
+        assertThat(group).contains("formaction=\"/review/counterparty/" + first + "/skip\"").contains("Leave the ticked uncategorised")
+                .contains("formnovalidate").contains("or leave them uncategorised");
+
+        HttpResponse<String> left = postRaw("/review/counterparty/" + first + "/skip", "ids=" + first + "&ids=" + idOf("LV3") + "&category=&page=0");
+
+        assertThat(left.statusCode()).isEqualTo(302);
+        assertThat(left.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&left=2#left");
+        assertThat(categories.skipped(first)).isTrue();
+        assertThat(categories.skipped(idOf("LV3"))).isTrue();
+        assertThat(categories.skipped(idOf("LV2"))).isFalse();
+        assertThat(categories.assignment(first).has()).isFalse();
+        String inbox = get("/review?page=0&left=2").body();
+        assertThat(listed(inbox)).isEqualTo(1);
+        assertThat(inbox).contains("id=\"left\"").contains("2 transactions were left uncategorised.").doesNotContain("Remember this as a rule?");
+        assertThat(get("/review?left=1").body()).contains("1 transaction was left uncategorised.");
+        assertThat(get("/review?left=0").body()).contains("No transaction was left out");
+        assertThat(get("/review?left=abc").statusCode()).isEqualTo(200);
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+    }
+
+    @Test
+    void aRefusedLeavePostShowsTheErrorKeepsTheTicksAsPostedAndStoresNothingAndAnUnknownGroupIsNotFound() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Leave Shop", "one", "LV1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Leave Shop", "two", "LV2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Other Shop", "three", "LV3", DAY));
+        long first = idOf("LV1");
+        String path = "/review/counterparty/" + first + "/skip";
+
+        HttpResponse<String> noRows = post(path, Map.of());
+        HttpResponse<String> foreign = postRaw(path, "ids=" + first + "&ids=" + idOf("LV3"));
+
+        assertThat(noRows.statusCode()).isEqualTo(200);
+        assertThat(noRows.body()).contains("No transaction is ticked");
+        assertThat(foreign.body()).contains("does not belong to this counterparty").contains("value=\"" + first + "\" checked=\"checked\"");
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
+        assertThat(post("/review/counterparty/999999/skip", Map.of("ids", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
     void aRefusedGroupPostShowsTheErrorKeepsTheTicksAsPostedAndStoresNothing() throws Exception {
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),

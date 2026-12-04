@@ -1122,12 +1122,35 @@ public class CategoryService {
         if (category.archived()) {
             throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
         }
+        List<Long> chosen = chosenOfGroup(sourceId, ids, category);
+        String now = Instant.now(clock).toString();
+        Integer set = inTransaction.execute(status -> {
+            int count = 0;
+            for (long id : chosen) {
+                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.INBOX_LISTED_WHERE + FITS_SCOPE_NOW)
+                        .params(categoryId, now, id, scopeCode(category), scopeCode(category))
+                        .update();
+            }
+            return count;
+        });
+        int done = set == null ? 0 : set;
+        LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        return done;
+    }
+
+    /**
+     * The checks every write over several rows of one counterparty makes before it writes (issues #147, #261): the group of {@code sourceId}, then
+     * {@code category} (when not null) against the group's scope, then the ids. Returns the distinct ids; throws and writes nothing otherwise.
+     */
+    private List<Long> chosenOfGroup(long sourceId, Collection<Long> ids, Category category) {
         Source group = source(sourceId).filter(Source::inInbox).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
         String own = RuleMatcher.fold(group.counterparty());
         if (own.isEmpty()) {
             throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
         }
-        if (!category.appliesTo(Scope.parse(group.scope()))) {
+        if (category != null && !category.appliesTo(Scope.parse(group.scope()))) {
             throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
         }
         List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
@@ -1146,20 +1169,29 @@ public class CategoryService {
                 throw new CategoryException(CategoryException.Reason.NOT_SAME_COUNTERPARTY, "transaction");
             }
         }
+        return chosen;
+    }
+
+    /**
+     * Leaves several review-inbox rows of one counterparty out of the inbox in one step (issue #261): the skip mark of {@link #skip}, no category,
+     * no rule. Checked as {@link #setHandForCounterparty} is (without a category) and all or nothing. A row that left the inbox since it was shown
+     * is left alone and not counted (hard rule 10). Returns how many rows were marked.
+     */
+    public synchronized int skipForCounterparty(long sourceId, Collection<Long> ids) {
+        List<Long> chosen = chosenOfGroup(sourceId, ids, null);
         String now = Instant.now(clock).toString();
-        Integer set = inTransaction.execute(status -> {
+        Integer marked = inTransaction.execute(status -> {
             int count = 0;
             for (long id : chosen) {
-                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
-                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
-                                + TransactionService.INBOX_LISTED_WHERE + FITS_SCOPE_NOW)
-                        .params(categoryId, now, id, scopeCode(category), scopeCode(category))
+                count += jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select t.id, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.INBOX_LISTED_WHERE + " on conflict (transaction_id) do nothing")
+                        .params(now, id)
                         .update();
             }
             return count;
         });
-        int done = set == null ? 0 : set;
-        LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        int done = marked == null ? 0 : marked;
+        LOG.info("Left {} transactions of one counterparty uncategorised", done);
         return done;
     }
 

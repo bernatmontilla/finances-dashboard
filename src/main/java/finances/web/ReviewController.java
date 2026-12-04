@@ -59,7 +59,8 @@ class ReviewController {
 
     @GetMapping(PATH)
     String inbox(@RequestParam(defaultValue = "0") String page, @RequestParam(required = false) String offer,
-            @RequestParam(required = false) String caught, @RequestParam(required = false) String set, Model model) {
+            @RequestParam(required = false) String caught, @RequestParam(required = false) String set,
+            @RequestParam(required = false) String left, Model model) {
         int number = TransactionViews.pageNumber(page);
         CategoryViews.OfferView view = null;
         Long source = offer == null ? null : number(offer);
@@ -71,7 +72,8 @@ class ReviewController {
         }
         Long caughtCount = caught == null ? null : number(caught);
         Long setCount = set == null ? null : number(set);
-        return show(model, number, null, view, caughtCount, setCount);
+        Long leftCount = left == null ? null : number(left);
+        return show(model, number, null, view, caughtCount, setCount, leftCount);
     }
 
     /** Set the category of a row from the inbox: the same hand choice as on the transaction's page, then the rule is offered. */
@@ -167,6 +169,32 @@ class ReviewController {
         return "redirect:" + PATH + "?page=" + number + "&set=" + set + "#set";
     }
 
+    /** Leave the ticked rows of a counterparty uncategorised: skip marks, no category chosen or needed, no rule (issue #261). */
+    @PostMapping(PATH + "/counterparty/{id}/skip")
+    String skipCounterparty(@PathVariable long id, @RequestParam(name = "ids", required = false) List<String> ids,
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "0") String page, Model model) {
+        int number = TransactionViews.pageNumber(page);
+        Set<Long> ticked = new LinkedHashSet<>();
+        if (ids != null) {
+            for (String text : ids) {
+                Long value = number(text);
+                if (value != null) {
+                    ticked.add(value);
+                }
+            }
+        }
+        int left;
+        try {
+            left = categories.skipForCounterparty(id, ticked);
+        } catch (CategoryException e) {
+            if (e.reason() == CategoryException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return showGroup(model, id, number, CategoryViews.errorKey(e), ticked, number(category));
+        }
+        return "redirect:" + PATH + "?page=" + number + "&left=" + left + "#left";
+    }
+
     /**
      * The rows of one inbox page that have a suggestion, with what would be stored: the page the owner confirms before every suggestion on it is
      * accepted (issue #310). Writes nothing. A page without a suggestion goes back to the inbox.
@@ -241,6 +269,10 @@ class ReviewController {
     }
 
     private String show(Model model, int number, String error, CategoryViews.OfferView offer, Long caught, Long set) {
+        return show(model, number, error, offer, caught, set, null);
+    }
+
+    private String show(Model model, int number, String error, CategoryViews.OfferView offer, Long caught, Long set, Long left) {
         TransactionPage found = transactions.reviewInbox(number);
         List<Category> every = categories.categories();
         Map<Long, Scope> scopes = new HashMap<>();
@@ -279,6 +311,7 @@ class ReviewController {
         model.addAttribute("offer", offer);
         model.addAttribute("caught", caught);
         model.addAttribute("handSet", set);
+        model.addAttribute("leftOut", left);
         if (error != null) {
             model.addAttribute("error", error);
         }

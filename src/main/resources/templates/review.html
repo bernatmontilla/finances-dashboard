@@ -29,6 +29,7 @@
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${caught != null}" id="caught" class="notice" role="status" th:text="#{review.caught(${caught})}"></p>
     <p th:if="${handSet != null}" id="set" class="notice" role="status" th:text="#{review.set.done(${handSet})}"></p>
+    <p th:if="${leftOut != null}" id="left" class="notice" role="status" th:text="#{review.left.done(${leftOut})}"></p>
     <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer}, '/review/rule')}"></div></th:block>
 
     <p th:if="${rows.empty and !hasPrevious}" th:text="#{review.empty(${inboxStartDate})}"></p>

@@ -111,6 +111,78 @@
     });
   }
 
+  // Review inbox shortcuts (issue #403): they press the buttons the server already put on the row. Enter on the row itself accepts its suggestion,
+  // 1 to 9 choose the category the server listed in the row's data-digits (ids, in the order of the keys), s leaves it uncategorised, ? opens the help.
+  // Nothing happens while a field or list has focus, and a row without a suggestion or without that digit ignores the key.
+  function inbox(list) {
+    function typing(element) {
+      var tag = element && element.tagName;
+      return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (element && element.isContentEditable === true);
+    }
+
+    function press(row, selector) {
+      var button = row.querySelector(selector);
+      if (!button) {
+        return false;
+      }
+      button.click();
+      return true;
+    }
+
+    function choose(row, digit) {
+      var ids = (row.getAttribute("data-digits") || "").split(",");
+      var form = row.querySelector("form.pick");
+      var select = form && form.querySelector("select");
+      if (!select || digit > ids.length || ids[digit - 1] === "") {
+        return false;
+      }
+      select.value = ids[digit - 1];
+      if (select.value !== ids[digit - 1]) {
+        return false;
+      }
+      if (typeof form.requestSubmit === "function") {
+        form.requestSubmit();
+      } else {
+        form.submit();
+      }
+      return true;
+    }
+
+    document.addEventListener("keydown", function (event) {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) {
+        return;
+      }
+      var handled = false;
+      if (event.key === "?") {
+        // Only with focus on a row or on the help itself (single-character shortcuts are never global, WCAG 2.1.4).
+        var help = document.querySelector("main details.help");
+        var inside = event.target.closest && (event.target.closest("ul.review > li") || event.target.closest("details.help"));
+        if (help && inside) {
+          help.open = !help.open;
+          handled = true;
+        }
+      } else {
+        var row = event.target.closest ? event.target.closest("ul.review > li") : null;
+        if (!row) {
+          return;
+        }
+        if (event.key === "Enter" && event.target === row) {
+          handled = press(row, "form.suggest button[type=submit]");
+        } else if (event.key === "s") {
+          handled = press(row, "form.skip button[type=submit]");
+        } else if (/^[1-9]$/.test(event.key)) {
+          handled = choose(row, Number(event.key));
+        }
+      }
+      if (handled) {
+        event.preventDefault();
+      }
+    });
+  }
+
+  if (document.querySelector("ul.review")) {
+    inbox();
+  }
   Array.prototype.forEach.call(document.querySelectorAll("figure.line-chart"), lineChart);
   Array.prototype.forEach.call(document.querySelectorAll("#months ol.month-chart"), bars);
 })();

@@ -384,4 +384,110 @@ class HistoryCleanupTest {
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
         assertThat(everything).isNotEmpty().doesNotContainIgnoringCase("secret").doesNotContain("12.34", "1234", "NL10SHOP0000000101");
     }
+
+    // ----- several groups and ticked rows (issue #418)
+
+    @Test
+    void severalGroupsGetOneHandChoiceOnEveryOldRowWithoutARuleAndTheKeyIsTheListsKey() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "A1"), booked(OLD, -200, " corner  grocery".replace("  ", " "), "A2"),
+                booked(OLD, -300, "Example Gym", "B1"), booked(OLD, -400, "Example Energy", "C1"), booked(START, -500, "Corner Grocery", "NEW"));
+        deliver(company, booked(OLD, -600, "Example Client BV", "D1"));
+        long both = categories.add("Both scopes", null).id();
+        long rules = categories.rules().size();
+
+        int set = categories.setHandForOlderGroups(List.of(new CategoryService.OlderRef(Scope.PRIVATE, "corner grocery"),
+                new CategoryService.OlderRef(Scope.PRIVATE, "example gym"), new CategoryService.OlderRef(Scope.BUSINESS, "example client bv")), both);
+
+        assertThat(set).isEqualTo(4);
+        assertThat(hand("A1")).isEqualTo(String.valueOf(both));
+        assertThat(hand("A2")).isEqualTo(String.valueOf(both));
+        assertThat(hand("D1")).isEqualTo(String.valueOf(both));
+        assertThat(hand("C1")).isEqualTo("-");
+        assertThat(hand("NEW")).isEqualTo("-");
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(categories.setHandForOlderGroups(List.of(new CategoryService.OlderRef(Scope.PRIVATE, "corner grocery"),
+                new CategoryService.OlderRef(Scope.PRIVATE, "example energy")), both)).isEqualTo(1);
+    }
+
+    @Test
+    void severalGroupsAreRefusedWithNothingStoredForACategoryThatFitsNotEveryScopeNoGroupTooManyAndABlankKey() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "A1"));
+        deliver(company, booked(OLD, -600, "Example Client BV", "D1"));
+        CategoryService.OlderRef privateGroup = new CategoryService.OlderRef(Scope.PRIVATE, "corner grocery");
+        CategoryService.OlderRef businessGroup = new CategoryService.OlderRef(Scope.BUSINESS, "example client bv");
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+        List<CategoryService.OlderRef> tooMany = new java.util.ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            tooMany.add(new CategoryService.OlderRef(Scope.PRIVATE, "group " + i));
+        }
+        java.util.Map<CategoryException.Reason, java.util.function.Supplier<Object>> cases = new java.util.LinkedHashMap<>();
+        cases.put(CategoryException.Reason.SCOPE_CONFLICT, () -> categories.setHandForOlderGroups(List.of(privateGroup, businessGroup), groceries));
+        cases.put(CategoryException.Reason.NOTHING_CHOSEN, () -> categories.setHandForOlderGroups(List.of(), groceries));
+        cases.put(CategoryException.Reason.TOO_MANY_CHOSEN, () -> categories.setHandForOlderGroups(tooMany, groceries));
+        cases.put(CategoryException.Reason.NOT_FOUND, () -> categories.setHandForOlderGroups(List.of(privateGroup, new CategoryService.OlderRef(Scope.PRIVATE, " ")), groceries));
+        cases.put(CategoryException.Reason.UNKNOWN_CATEGORY, () -> categories.setHandForOlderGroups(List.of(privateGroup), 999_999));
+        cases.put(CategoryException.Reason.ARCHIVED, () -> categories.setHandForOlderGroups(List.of(privateGroup), archived));
+        cases.forEach((reason, call) -> assertThatThrownBy(call::get).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason)));
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void theRowsOfAGroupAreFoundByAnyRowNewestFirstAndOnlyTheOldUncategorisedOnesAreListed() {
+        deliver(everyday, booked(LocalDate.of(2026, 8, 1), -100, "Corner Grocery", "A1"), booked(OLD, -200, "corner grocery", "A2"),
+                booked(START, -300, "Corner Grocery", "NEW"), booked(OLD, -400, "Corner Grocery", "HAND"), booked(OLD, -500, "Example Gym", "B1"),
+                new DeliveredTransaction(OLD, null, -600, "EUR", null, null, "no name", TransactionStatus.BOOKED, "NONAME", "raw"));
+        categories.setHand(txId("HAND"), groceries);
+
+        CategoryService.OlderRows rows = categories.olderGroupRows(txId("A1")).orElseThrow();
+
+        assertThat(rows.ids()).containsExactly(txId("A2"), txId("A1"));
+        assertThat(rows.more()).isFalse();
+        assertThat(rows.scope()).isEqualTo(Scope.PRIVATE);
+        assertThat(rows.name()).isEqualTo("Corner Grocery");
+        assertThat(categories.olderGroupRows(99999)).isEmpty();
+        assertThat(categories.olderGroupRows(txId("NONAME"))).isEmpty();
+    }
+
+    @Test
+    void tickedOldRowsGetTheCategoryAndTheIdsCanOnlyNarrowTheGroupNeverWidenIt() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "A1"), booked(OLD, -200, "Corner Grocery", "A2"), booked(OLD, -300, "Corner Grocery", "A3"),
+                booked(OLD, -400, "Corner Grocery", "HAND"), booked(START, -500, "Corner Grocery", "NEW"), booked(OLD, -600, "Example Gym", "OTHER"),
+                booked(OLD, -700, "Corner Grocery", "TRANSFER"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("TRANSFER")).update();
+        categories.setHand(txId("HAND"), energy);
+
+        int set = categories.setHandForOlderRows(txId("A1"), List.of(txId("A1"), txId("A3"), txId("HAND"), txId("NEW"), txId("OTHER"), txId("TRANSFER"), 99999L),
+                groceries);
+
+        assertThat(set).isEqualTo(2);
+        assertThat(hand("A1")).isEqualTo(String.valueOf(groceries));
+        assertThat(hand("A3")).isEqualTo(String.valueOf(groceries));
+        assertThat(hand("A2")).isEqualTo("-");
+        assertThat(hand("HAND")).isEqualTo(String.valueOf(energy));
+        assertThat(hand("NEW")).isEqualTo("-");
+        assertThat(hand("OTHER")).isEqualTo("-");
+        assertThat(hand("TRANSFER")).isEqualTo("-");
+        assertThat(categories.setHandForOlderRows(txId("A1"), List.of(txId("A1"), txId("A3")), groceries)).isZero();
+    }
+
+    @Test
+    void tickedOldRowsAreRefusedForAWrongCategoryNoIdsTooManyIdsAndAnUnknownGroup() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "A1"));
+        long source = txId("A1");
+        List<Long> tooMany = new java.util.ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        assertThatThrownBy(() -> categories.setHandForOlderRows(source, List.of(source), businessCosts)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.SCOPE_CONFLICT));
+        assertThatThrownBy(() -> categories.setHandForOlderRows(source, List.of(), groceries)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.NOTHING_CHOSEN));
+        assertThatThrownBy(() -> categories.setHandForOlderRows(source, tooMany, groceries)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.TOO_MANY_CHOSEN));
+        assertThatThrownBy(() -> categories.setHandForOlderRows(99999, List.of(source), groceries)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.NOT_FOUND));
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
 }

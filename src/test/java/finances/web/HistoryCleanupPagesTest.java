@@ -286,4 +286,124 @@ class HistoryCleanupPagesTest {
                 .query(Long.class).single();
         assertThat(after).isEqualTo(before);
     }
+
+    private HttpResponse<String> postRaw(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long idOf(String reference) {
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    @Test
+    void everyGroupCardHasATickBoxForTheSeveralFormAndALinkToItsRowsAndTheFormListsActiveCategories() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -300, "Example Gym", "X1"));
+
+        String page = get("/history-cleanup").body();
+
+        assertThat(page).contains("<input type=\"checkbox\" form=\"several\" name=\"group\" value=\"private:corner grocery\">")
+                .contains("<input type=\"checkbox\" form=\"several\" name=\"group\" value=\"private:example gym\">")
+                .contains("Choose Corner Grocery for one category").contains("<form id=\"several\" method=\"post\" action=\"/history-cleanup/several\"")
+                .contains("Set on the ticked groups").contains("href=\"/history-cleanup/group/" + idOf("G1") + "?sort=count&amp;page=0\"");
+        assertThat(page.substring(page.indexOf("id=\"several\""))).contains(">Groceries</option>");
+        assertThat(page).doesNotContain("<script>").doesNotContain("onclick=");
+    }
+
+    @Test
+    void postingSeveralGroupsSetsTheCategoryOnEveryOldRowRedirectsWithTheCountMakesNoRuleAndOffersNone() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -100, "Corner Grocery", "G2"), row(OLD, -300, "Example Gym", "X1"),
+                row(OLD, -400, "Example Energy", "E1"));
+        long groceries = categoryByName("Groceries");
+
+        HttpResponse<String> response = postRaw("/history-cleanup/several",
+                "group=private%3Acorner+grocery&group=private%3Aexample+gym&category=" + groceries + "&sort=count&page=0");
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location").orElseThrow()).endsWith("/history-cleanup?sort=count&page=0&set=3#set");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from category_rule").query(Long.class).single()).isZero();
+        String page = get("/history-cleanup?sort=count&page=0&set=3").body();
+        assertThat(page).contains("3 transactions were given their category").doesNotContain("Remember this as a rule?");
+    }
+
+    @Test
+    void aRefusedSeveralGroupsPostShowsTheErrorKeepsTheTicksAndTheCategoryAndStoresNothingBadValuesAreRefused() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -300, "Example Gym", "X1"));
+        long business = categoryByName("Business costs");
+
+        HttpResponse<String> wrongScope = postRaw("/history-cleanup/several", "group=private%3Acorner+grocery&category=" + business);
+        HttpResponse<String> noGroup = postRaw("/history-cleanup/several", "category=" + categoryByName("Groceries"));
+        HttpResponse<String> noCategory = postRaw("/history-cleanup/several", "group=private%3Aexample+gym&category=");
+
+        assertThat(wrongScope.statusCode()).isEqualTo(200);
+        assertThat(wrongScope.body()).contains("role=\"alert\"").contains("name=\"group\" value=\"private:corner grocery\" checked=\"checked\"")
+                .doesNotContain("value=\"private:example gym\" checked=\"checked\"");
+        assertThat(noGroup.statusCode()).isEqualTo(200);
+        assertThat(noGroup.body()).contains("role=\"alert\"");
+        assertThat(noCategory.body()).contains("value=\"private:example gym\" checked=\"checked\"");
+        assertThat(postRaw("/history-cleanup/several", "group=nocolon&category=1").statusCode()).isEqualTo(400);
+        assertThat(postRaw("/history-cleanup/several", "group=nonsense%3Aa&category=1").statusCode()).isEqualTo(400);
+        assertThat(postRaw("/history-cleanup/several", "group=private%3A+&category=" + categoryByName("Groceries")).statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void theRowPageListsTheOldRowsOfOneGroupAllTickedAndPostingSetsOnlyTheTickedOnes() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD.minusDays(1), -100, "Corner Grocery", "G2"), row(OLD.minusDays(2), -300, "Corner Grocery", "G3"),
+                row(OLD, -400, "Example Gym", "X1"), row(LocalDate.of(2026, 10, 2), -500, "Corner Grocery", "NEW"));
+        long first = idOf("G1");
+        long groceries = categoryByName("Groceries");
+
+        String page = get("/history-cleanup/group/" + first + "?sort=count&page=0").body();
+
+        assertThat(page).contains("Old rows of one counterparty").contains("Corner Grocery: 3 old rows without a category")
+                .contains("<input type=\"checkbox\" name=\"ids\" value=\"" + first + "\" checked=\"checked\">")
+                .doesNotContain("name=\"ids\" value=\"" + idOf("X1") + "\"").doesNotContain("name=\"ids\" value=\"" + idOf("NEW") + "\"")
+                .contains("action=\"/history-cleanup/group/" + first + "/category\"").contains(">Groceries</option>");
+        assertThat(page).doesNotContain("<script>");
+        assertThat(page.indexOf("value=\"" + first + "\"")).isLessThan(page.indexOf("value=\"" + idOf("G3") + "\""));
+
+        HttpResponse<String> set = postRaw("/history-cleanup/group/" + first + "/category",
+                "ids=" + first + "&ids=" + idOf("G3") + "&ids=" + idOf("X1") + "&ids=" + idOf("NEW") + "&category=" + groceries + "&sort=count&page=0");
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElseThrow()).endsWith("/history-cleanup?sort=count&page=0&set=2#set");
+        assertThat(categories.assignment(first).has()).isTrue();
+        assertThat(categories.assignment(idOf("G3")).has()).isTrue();
+        assertThat(categories.assignment(idOf("G2")).has()).isFalse();
+        assertThat(categories.assignment(idOf("X1")).has()).isFalse();
+        assertThat(jdbc.sql("select count(*) from category_rule").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aRefusedRowPagePostShowsTheErrorWithTheTicksAsPostedAndAnUnknownOrUnnamedRowIsNotFound() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -100, "Corner Grocery", "G2"),
+                new DeliveredTransaction(OLD, null, -50, "EUR", null, null, "no name", TransactionStatus.BOOKED, "NONAME", "raw"));
+        long first = idOf("G1");
+        String path = "/history-cleanup/group/" + first + "/category";
+
+        HttpResponse<String> noRows = postRaw(path, "category=" + categoryByName("Groceries"));
+        HttpResponse<String> noCategory = postRaw(path, "ids=" + first + "&category=");
+        HttpResponse<String> wrongScope = postRaw(path, "ids=" + first + "&category=" + categoryByName("Business costs"));
+
+        assertThat(noRows.statusCode()).isEqualTo(200);
+        assertThat(noRows.body()).contains("role=\"alert\"");
+        assertThat(noCategory.body()).contains("value=\"" + first + "\" checked=\"checked\"").doesNotContain("value=\"" + idOf("G2") + "\" checked=\"checked\"");
+        assertThat(wrongScope.body()).contains("role=\"alert\"");
+        assertThat(get("/history-cleanup/group/999999").statusCode()).isEqualTo(404);
+        assertThat(get("/history-cleanup/group/" + idOf("NONAME")).statusCode()).isEqualTo(404);
+        assertThat(postRaw("/history-cleanup/group/999999/category", "ids=1&category=" + categoryByName("Groceries")).statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aRowPageWhoseRowsWereAllDealtWithSaysSo() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"));
+        long first = idOf("G1");
+        categories.setHand(first, categoryByName("Groceries"));
+
+        assertThat(get("/history-cleanup/group/" + first).body()).contains("already dealt with");
+    }
 }

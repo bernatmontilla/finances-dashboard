@@ -19,6 +19,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -126,18 +127,53 @@ public class CategoryService {
         }
     }
 
+    /**
+     * A rule result that shows (issues #351, #271): the row is not a transfer between own accounts (it shows no category, #96) and has neither a
+     * hand choice nor a split on top of it ("no category" marks keep the rule columns empty). Rule columns that sit under one of those are hidden,
+     * so usage, a rule's set-by count and the category delete guard leave them out. On the alias {@code t}.
+     */
+    private static final String RULE_RESULT_SHOWS = "t.is_transfer = 0 and not exists (select 1 from transaction_category h where h.transaction_id = t.id)"
+            + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+            + " and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)";
+
     public Usage usage(long id) {
-        return jdbc.sql("""
-                        select (select count(*) from category_rule where category_id = :id) as rules,
-                               (select count(*) from transaction_category where category_id = :id) as hand,
-                               (select count(*) from transactions where rule_category_id = :id) as byrule,
-                               (select count(*) from transaction_split_part where category_id = :id) as bysplit,
-                               (select count(*) from fixed_cost where category_id = :id) as fixedcosts
-                        """)
+        return jdbc.sql("select (select count(*) from category_rule where category_id = :id) as rules,"
+                        + " (select count(*) from transaction_category where category_id = :id) as hand,"
+                        + " (select count(*) from transactions t where t.rule_category_id = :id and " + RULE_RESULT_SHOWS + ") as byrule,"
+                        + " (select count(*) from transaction_split_part where category_id = :id) as bysplit,"
+                        + " (select count(*) from fixed_cost where category_id = :id) as fixedcosts")
                 .param("id", id)
                 .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule"), rs.getLong("bysplit"),
                         rs.getLong("fixedcosts")))
                 .single();
+    }
+
+    /**
+     * How many transactions stand on each category as the owner sees them (issue #403): a hand choice, a rule result under neither a hand choice,
+     * a "no category" mark nor a split, and the parts of a split. A category without any is not in the map. Read only.
+     */
+    public Map<Long, Long> rowsPerCategory() {
+        Map<Long, Long> rows = new HashMap<>();
+        jdbc.sql("""
+                        select category_id, count(*) as n from (
+                            select h.category_id from transaction_category h join transactions ht on ht.id = h.transaction_id
+                              where ht.is_transfer = 0
+                                and not exists (select 1 from transaction_split sp where sp.transaction_id = h.transaction_id)
+                            union all
+                            select t.rule_category_id from transactions t
+                              where t.rule_category_id is not null and t.is_transfer = 0
+                                and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+                                and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
+                                and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                            union all
+                            select p.category_id from transaction_split_part p
+                        ) group by category_id
+                        """)
+                .query((rs, row) -> {
+                    rows.put(rs.getLong("category_id"), rs.getLong("n"));
+                    return null;
+                }).list();
+        return rows;
     }
 
     public synchronized Category add(String name, Scope scope) {
@@ -214,6 +250,10 @@ public class CategoryService {
             throw new CategoryException(CategoryException.Reason.BUDGET_HISTORY, "category", budgets);
         }
         inTransaction.executeWithoutResult(status -> {
+            // The rule results under a hand choice, a split or a transfer do not count as use (issue #351): they are derived data, so they are emptied
+            // here; a result that shows still stops the delete in the statement below.
+            jdbc.sql("update transactions as t set rule_category_id = null, rule_id = null where t.rule_category_id = ? and not (" + RULE_RESULT_SHOWS + ")")
+                    .param(id).update();
             int gone = jdbc.sql("delete from category where id = ? and not exists (select 1 from category_rule where category_id = ?)"
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
                             + " and not exists (select 1 from transactions where rule_category_id = ?)"
@@ -319,11 +359,12 @@ public class CategoryService {
     }
 
     /**
-     * How many transactions a rule set. A transfer has no category (issue #96), so one the rule matched is not counted, although its rule
-     * columns stay filled; marked as not a transfer, it counts again (issue #151).
+     * How many transactions a rule set, as they show (issues #151, #351): a transfer has no category (issue #96) and a hand choice or a split
+     * decides over the rule, so a row the rule matched under one of those is not counted, although its rule columns stay filled; when the
+     * transfer is freed or the choice or split is removed, it counts again.
      */
     public long setBy(long ruleId) {
-        return jdbc.sql("select count(*) from transactions where rule_id = ? and is_transfer = 0").param(ruleId).query(Long.class).single();
+        return jdbc.sql("select count(*) from transactions t where t.rule_id = ? and " + RULE_RESULT_SHOWS).param(ruleId).query(Long.class).single();
     }
 
     public synchronized CategoryRule addRule(RuleInput input) {
@@ -454,6 +495,18 @@ public class CategoryService {
     // ----- what the owner chose by hand
 
     /**
+     * Binds a hand-choice write to the scope of the row's account as it is when the write runs (issue #501): the category is for both scopes
+     * ({@code ? is null}) or its scope is the account's now. The scope the caller read before the write transaction can be one change old;
+     * this is checked in the statement itself, so a scope change that committed in between lets nothing of the old scope in. Two parameters
+     * follow the others, both the scope code of the category (null for both scopes), see {@link #scopeCode}.
+     */
+    private static final String FITS_SCOPE_NOW = " and (? is null or ? = (select a.scope from account a where a.id = t.account_id))";
+
+    private static String scopeCode(Category category) {
+        return category.scope() == null ? null : category.scope().code();
+    }
+
+    /**
      * Sets the category of one transaction by hand: from then on it wins over every rule, and nothing but {@link #removeHand} takes it away
      * (hard rule 10). The category must exist, be active and fit the scope of the transaction's account.
      */
@@ -479,13 +532,21 @@ public class CategoryService {
             throw new CategoryException(CategoryException.Reason.TRANSFER, "transaction");
         }
         String now = Instant.now(clock).toString();
+        String code = scopeCode(category);
         inTransaction.executeWithoutResult(status -> {
-            jdbc.sql("""
-                            insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
+            int written = jdbc.sql("""
+                            insert into transaction_category (transaction_id, category_id, set_at)
+                            select t.id, ?, ? from transactions t where t.id = ?""" + FITS_SCOPE_NOW + """
+
                             on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
                             """)
-                    .params(transactionId, categoryId, now)
+                    .params(categoryId, now, transactionId, code, code)
                     .update();
+            if (written == 0) {
+                // The account's scope changed since it was read (issue #501), or the row is gone: nothing was written, so the rollback is empty.
+                boolean exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Long.class).single() > 0;
+                throw new CategoryException(exists ? CategoryException.Reason.SCOPE_CONFLICT : CategoryException.Reason.NOT_FOUND, exists ? "category" : "transaction");
+            }
             // A transaction with a category is not "left uncategorised" any more (issue #92).
             jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(transactionId).update();
             // A category chosen by hand replaces "no category" chosen by hand (issue #144).
@@ -749,6 +810,13 @@ public class CategoryService {
                             """)
                     .params(transactionId, target.amountCents(), now)
                     .update();
+            // The first write holds the database's write lock, so the scope read here cannot change again before the commit (issue #501): if it is
+            // not the one the parts were checked against, nothing is kept (the rollback undoes the write above).
+            String scopeNow = jdbc.sql("select a.scope from transactions t join account a on a.id = t.account_id where t.id = ?").param(transactionId)
+                    .query(String.class).optional().orElse(null);
+            if (!target.scope().equals(scopeNow)) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
             for (int i = 0; i < parts.size(); i++) {
                 SplitParts.Part part = parts.get(i);
                 int changed = jdbc.sql("update transaction_split_part set amount_cents = ?, category_id = ?, note = ? where transaction_id = ? and position = ?")
@@ -1008,6 +1076,46 @@ public class CategoryService {
     }
 
     /**
+     * For each of the given inbox rows, how many inbox rows its counterparty has on its scope: what {@link #inboxOfCounterparty} would find, before
+     * its page limit (issue #263). Two statements however many ids and however long the inbox: the shown rows, and one aggregate over the
+     * listed inbox grouped by scope and shown counterparty; the names are folded in Java ({@link RuleMatcher#fold}, which SQL cannot do) and
+     * summed. Transfers between own accounts are not counted, as in the group. An id that is unknown, not in the inbox or without a counterparty
+     * is not in the result. Reads only, outside any write transaction; logs nothing.
+     */
+    public Map<Long, Long> inboxCountsOfCounterparty(Collection<Long> inboxIds) {
+        Map<Long, Long> result = new HashMap<>();
+        if (inboxIds == null || inboxIds.isEmpty()) {
+            return result;
+        }
+        record Shown(long id, String scope, String counterparty) {
+        }
+        List<Long> ids = inboxIds.stream().distinct().toList();
+        String marks = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Shown> shown = jdbc.sql("select t.id, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty from transactions t join account a on a.id = t.account_id "
+                        + "where t.id in (" + marks + ") and " + TransactionService.INBOX_LISTED_WHERE)
+                .params(new ArrayList<Object>(ids))
+                .query((rs, i) -> new Shown(rs.getLong("id"), rs.getString("scope"), rs.getString("counterparty")))
+                .list();
+        Map<String, Long> counts = new HashMap<>();
+        jdbc.sql("select a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, count(*) as n from transactions t join account a on a.id = t.account_id "
+                        + "where t.is_transfer = 0 and " + TransactionService.INBOX_LISTED_WHERE + " group by a.scope, counterparty")
+                .query((rs, i) -> {
+                    String folded = RuleMatcher.fold(rs.getString("counterparty"));
+                    if (!folded.isEmpty()) {
+                        counts.merge(rs.getString("scope") + "\u0000" + folded, rs.getLong("n"), Long::sum);
+                    }
+                    return null;
+                }).list();
+        for (Shown row : shown) {
+            String folded = RuleMatcher.fold(row.counterparty());
+            if (!folded.isEmpty()) {
+                result.put(row.id(), counts.getOrDefault(row.scope() + "\u0000" + folded, 0L));
+            }
+        }
+        return result;
+    }
+
+    /**
      * The review-inbox rows that have the same counterparty (equal after {@link RuleMatcher#fold}, never empty) and the same account scope as
      * this one, the rows the owner can give one category in one step. Empty when the transaction is not in the inbox or has no counterparty.
      * A transfer between own accounts is left out: it has no category (issue #96). Read in batches outside any write transaction; writes nothing.
@@ -1068,12 +1176,35 @@ public class CategoryService {
         if (category.archived()) {
             throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
         }
+        List<Long> chosen = chosenOfGroup(sourceId, ids, category);
+        String now = Instant.now(clock).toString();
+        Integer set = inTransaction.execute(status -> {
+            int count = 0;
+            for (long id : chosen) {
+                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.INBOX_LISTED_WHERE + FITS_SCOPE_NOW)
+                        .params(categoryId, now, id, scopeCode(category), scopeCode(category))
+                        .update();
+            }
+            return count;
+        });
+        int done = set == null ? 0 : set;
+        LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        return done;
+    }
+
+    /**
+     * The checks every write over several rows of one counterparty makes before it writes (issues #147, #261): the group of {@code sourceId}, then
+     * {@code category} (when not null) against the group's scope, then the ids. Returns the distinct ids; throws and writes nothing otherwise.
+     */
+    private List<Long> chosenOfGroup(long sourceId, Collection<Long> ids, Category category) {
         Source group = source(sourceId).filter(Source::inInbox).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
         String own = RuleMatcher.fold(group.counterparty());
         if (own.isEmpty()) {
             throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
         }
-        if (!category.appliesTo(Scope.parse(group.scope()))) {
+        if (category != null && !category.appliesTo(Scope.parse(group.scope()))) {
             throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
         }
         List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
@@ -1092,20 +1223,29 @@ public class CategoryService {
                 throw new CategoryException(CategoryException.Reason.NOT_SAME_COUNTERPARTY, "transaction");
             }
         }
+        return chosen;
+    }
+
+    /**
+     * Leaves several review-inbox rows of one counterparty out of the inbox in one step (issue #261): the skip mark of {@link #skip}, no category,
+     * no rule. Checked as {@link #setHandForCounterparty} is (without a category) and all or nothing. A row that left the inbox since it was shown
+     * is left alone and not counted (hard rule 10). Returns how many rows were marked.
+     */
+    public synchronized int skipForCounterparty(long sourceId, Collection<Long> ids) {
+        List<Long> chosen = chosenOfGroup(sourceId, ids, null);
         String now = Instant.now(clock).toString();
-        Integer set = inTransaction.execute(status -> {
+        Integer marked = inTransaction.execute(status -> {
             int count = 0;
             for (long id : chosen) {
-                // Only a row still in the inbox that is not a transfer by now (recognition does not take this lock): it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
-                count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
-                                + TransactionService.INBOX_LISTED_WHERE)
-                        .params(categoryId, now, id)
+                count += jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select t.id, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
+                                + TransactionService.INBOX_LISTED_WHERE + " on conflict (transaction_id) do nothing")
+                        .params(now, id)
                         .update();
             }
             return count;
         });
-        int done = set == null ? 0 : set;
-        LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        int done = marked == null ? 0 : marked;
+        LOG.info("Left {} transactions of one counterparty uncategorised", done);
         return done;
     }
 
@@ -1246,14 +1386,140 @@ public class CategoryService {
             if (newest == null) {
                 return new OlderSet(0, 0);
             }
-            int count = jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ?" + where)
-                    .params(categoryId, now, scope.code(), key)
-                    .update();
+            int count = insertOlderGroup(scope, key, categoryId, now);
             return new OlderSet(count, count == 0 ? 0 : newest);
         });
         OlderSet result = done == null ? new OlderSet(0, 0) : done;
         LOG.info("Set a category by hand on {} old transactions of one counterparty", result.count());
         return result;
+    }
+
+    /** The one statement every group write uses: the old-row where of the group, never a list of ids from the page (docs/gotchas.md, #311). */
+    private int insertOlderGroup(Scope scope, String key, long categoryId, String now) {
+        return jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t join account a on a.id = t.account_id "
+                        + "where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS)
+                .params(categoryId, now, scope.code(), key)
+                .update();
+    }
+
+    /** One group of the clean-up as the page posts it: its scope and its key. */
+    public record OlderRef(Scope scope, String key) {
+    }
+
+    /**
+     * Gives every old uncategorised row of several groups the same category by hand, without a rule (issue #418). All is checked before anything is
+     * written and one refusal stores nothing: the category ({@code UNKNOWN_CATEGORY}, {@code ARCHIVED}), no group ({@code NOTHING_CHOSEN}), more than
+     * {@link TransactionService#PAGE_SIZE} groups ({@code TOO_MANY_CHOSEN}), a blank key ({@code NOT_FOUND}), a category that does not fit the scope
+     * of one chosen group ({@code SCOPE_CONFLICT}). Each group is then written as {@link #setHandForOlderGroup} writes one; a group that was dealt with
+     * in the meantime adds nothing. Returns how many rows were set; logs the count only.
+     */
+    public synchronized int setHandForOlderGroups(List<OlderRef> groups, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        List<OlderRef> chosen = groups == null ? List.of() : groups.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "groups");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "groups");
+        }
+        for (OlderRef group : chosen) {
+            if (group.key() == null || group.key().isBlank()) {
+                throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
+            }
+            if (!category.appliesTo(group.scope())) {
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+            }
+        }
+        String now = Instant.now(clock).toString();
+        Integer total = inTransaction.execute(status -> {
+            int count = 0;
+            for (OlderRef group : chosen) {
+                count += insertOlderGroup(group.scope(), group.key(), categoryId, now);
+            }
+            return count;
+        });
+        int done = total == null ? 0 : total;
+        LOG.info("Set a category by hand on {} old transactions of {} counterparties", done, chosen.size());
+        return done;
+    }
+
+    /**
+     * The old rows of one group, found by any row of it: its scope, its key, the counterparty as that row shows it, and the ids of the rows still
+     * in the clean-up, newest first, at most {@link TransactionService#PAGE_SIZE}.
+     *
+     * @param more there are rows beyond those listed
+     */
+    public record OlderRows(Scope scope, String key, String name, List<Long> ids, boolean more) {
+    }
+
+    /** Empty when the row is unknown or has no counterparty (it is in no group). Reads only. */
+    public Optional<OlderRows> olderGroupRows(long sourceId) {
+        record Found(String scope, String key, String name) {
+        }
+        Optional<Found> found = jdbc.sql("select a.scope, " + OLDER_KEY + " as k, " + SHOWN_COUNTERPARTY + " as n from transactions t join account a on a.id = t.account_id where t.id = ?")
+                .param(sourceId)
+                .query((rs, i) -> new Found(rs.getString("scope"), rs.getString("k"), rs.getString("n")))
+                .optional()
+                .filter(f -> !f.key().isEmpty());
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Scope scope = Scope.parse(found.get().scope());
+        List<Long> ids = jdbc.sql("select t.id from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS
+                        + " order by t.booking_date desc, t.id desc limit ?")
+                .params(scope.code(), found.get().key(), TransactionService.PAGE_SIZE + 1)
+                .query(Long.class)
+                .list();
+        boolean more = ids.size() > TransactionService.PAGE_SIZE;
+        return Optional.of(new OlderRows(scope, found.get().key(), found.get().name().strip(), more ? ids.subList(0, TransactionService.PAGE_SIZE) : ids, more));
+    }
+
+    /**
+     * Gives the ticked old rows of one group a category by hand, without a rule (issue #418). The group is the one of {@code sourceId}; the category
+     * is checked as {@link #setHandForOlderGroup} checks it against the group's scope. The posted ids can only narrow the old-row where of the
+     * group, never widen it: an id that is unknown, of another group, a transfer, booked on or after the start date or already dealt with is not
+     * written and not counted (hard rule 10). Returns how many rows were set.
+     */
+    public synchronized int setHandForOlderRows(long sourceId, Collection<Long> ids, long categoryId) {
+        Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
+                .param(categoryId)
+                .query(CategoryService::category)
+                .optional()
+                .orElseThrow(() -> new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category"));
+        if (category.archived()) {
+            throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+        }
+        OlderRows group = olderGroupRows(sourceId).orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
+        if (!category.appliesTo(group.scope())) {
+            throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+        }
+        List<Long> chosen = ids == null ? List.of() : ids.stream().distinct().toList();
+        if (chosen.isEmpty()) {
+            throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
+        }
+        if (chosen.size() > TransactionService.PAGE_SIZE) {
+            throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
+        }
+        String now = Instant.now(clock).toString();
+        String marks = String.join(",", Collections.nCopies(chosen.size(), "?"));
+        List<Object> params = new ArrayList<>(List.of(categoryId, now));
+        params.addAll(chosen);
+        params.add(group.scope().code());
+        params.add(group.key());
+        Integer set = inTransaction.execute(status -> jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t "
+                        + "join account a on a.id = t.account_id where t.id in (" + marks + ") and a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS)
+                .params(params)
+                .update());
+        int done = set == null ? 0 : set;
+        LOG.info("Set a category by hand on {} ticked old transactions of one counterparty", done);
+        return done;
     }
 
     /**
@@ -1388,6 +1654,38 @@ public class CategoryService {
      * inbox since it was shown is left alone and not counted (hard rule 10). Returns how many rows were set. No rule is added or run.
      */
     public synchronized int acceptSuggestions(Map<Long, Long> picks) {
+        int done = setHandOnRows(picks);
+        LOG.info("Accepted a suggested category on {} transactions", done);
+        return done;
+    }
+
+    /**
+     * Gives several review-inbox rows, whatever their counterparty, the same category by hand and without a rule (issue #260). Checked as
+     * {@link #acceptSuggestions} is, all or nothing: no id or more than {@link TransactionService#PAGE_SIZE} ({@code NOTHING_CHOSEN},
+     * {@code TOO_MANY_CHOSEN}), an unknown row ({@code NOT_FOUND}), a transfer ({@code TRANSFER}), an unknown, archived or wrong-scope category for
+     * any ticked row. A row that left the inbox since it was shown is left alone and not counted (hard rule 10). Returns how many rows were set.
+     */
+    public synchronized int setHandForRows(Collection<Long> ids, long categoryId) {
+        Map<Long, Long> picks = new LinkedHashMap<>();
+        if (ids != null) {
+            ids.forEach(id -> picks.put(id, categoryId));
+        }
+        int done = setHandOnRows(picks);
+        LOG.info("Set a category by hand on {} transactions chosen from the inbox", done);
+        return done;
+    }
+
+    /** Which of these transactions are transfers between own accounts: they have no category, so a page that offers one leaves them out. */
+    public Set<Long> transfersAmong(Collection<Long> ids) {
+        Set<Long> found = new HashSet<>();
+        for (Long id : ids) {
+            jdbc.sql("select id from transactions where id = ? and is_transfer = 1").param(id).query(Long.class).list().forEach(found::add);
+        }
+        return found;
+    }
+
+    /** The checks and the guarded write of {@link #acceptSuggestions} and {@link #setHandForRows}: row to category pairs. Logs nothing. */
+    private int setHandOnRows(Map<Long, Long> picks) {
         if (picks == null || picks.isEmpty()) {
             throw new CategoryException(CategoryException.Reason.NOTHING_CHOSEN, "transactions");
         }
@@ -1417,16 +1715,15 @@ public class CategoryService {
             int count = 0;
             for (Map.Entry<Long, Long> pick : picks.entrySet()) {
                 // Only a row still in the inbox that is not a transfer by now: it has no hand choice, no "no category" mark and no skip mark, so there is nothing to replace or delete.
+                String code = scopeCode(checked.get(pick.getValue()));
                 count += jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0 and "
-                                + TransactionService.INBOX_LISTED_WHERE)
-                        .params(pick.getValue(), now, pick.getKey())
+                                + TransactionService.INBOX_LISTED_WHERE + FITS_SCOPE_NOW)
+                        .params(pick.getValue(), now, pick.getKey(), code, code)
                         .update();
             }
             return count;
         });
-        int done = set == null ? 0 : set;
-        LOG.info("Accepted a suggested category on {} transactions", done);
-        return done;
+        return set == null ? 0 : set;
     }
 
     /**
@@ -1758,7 +2055,7 @@ public class CategoryService {
 
     /**
      * Runs the rules on the existing transactions: every transaction without a category chosen by hand then has what the current rules
-     * give. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
+     * give. The rule columns under a hand choice or a split are refreshed as well (issue #352) but not counted: what shows does not change. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
      * written. Written in batches, each in its own transaction, and a row the owner set by hand in between is left alone, and so is a row whose
      * counterparty, description, IBAN or direction a delivery changed since it was read: it stays unchecked and is not counted (issue #344).
      */
@@ -1783,9 +2080,7 @@ public class CategoryService {
             }
             List<Row> batch = jdbc.sql(ROW_SELECT + """
                             where t.id > ? and t.clean_version is not null
-                              and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
                               and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
-                              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                             order by t.id limit ?
                             """)
                     .params(after, batchSize)
@@ -1794,6 +2089,13 @@ public class CategoryService {
             if (batch.isEmpty()) {
                 return;
             }
+            // A row under a hand choice or a split (issue #352) has its rule columns refreshed like any other, but its visible category does not
+            // change, so it is written and never counted. A "no category" row keeps its columns empty and is not read at all.
+            Set<Long> hidden = new HashSet<>(jdbc.sql("select t.id from transactions t where t.id in (" + String.join(",", Collections.nCopies(batch.size(), "?"))
+                            + ") and (exists (select 1 from transaction_category h where h.transaction_id = t.id)"
+                            + " or exists (select 1 from transaction_split sp where sp.transaction_id = t.id))")
+                    .params(new ArrayList<Object>(batch.stream().map(Row::id).toList()))
+                    .query(Long.class).list());
             record Change(Row row, Long category, Long rule, int kind) {
             }
             List<Change> changes = new ArrayList<>();
@@ -1806,7 +2108,7 @@ public class CategoryService {
                     continue;
                 }
                 int kind = -1;
-                if (!same) {
+                if (!same && !hidden.contains(row.id())) {
                     kind = row.ruleCategoryId() == null ? 0 : category == null ? 2 : category.equals(row.ruleCategoryId()) ? 3 : 1;
                 }
                 changes.add(new Change(row, category, rule, kind));
@@ -1816,13 +2118,16 @@ public class CategoryService {
                     for (Change change : changes) {
                         // Bound to the old rule columns and, as #273 does, to the four values read (issue #344): a delivery that changed one of
                         // them has reset the row to 0, and this write must not set it back to 1.
+                        // A row that showed its rule result when read is left alone, and not counted, when the owner chose by hand or split it in
+                        // between; a row that was already under a choice or a split only has its hidden columns refreshed.
+                        String visibleGuard = hidden.contains(change.row().id()) ? ""
+                                : " and not exists (select 1 from transaction_category h where h.transaction_id = t.id)"
+                                        + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)";
                         int done = jdbc.sql("""
                                         update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1
                                         where t.id = ? and t.rule_category_id is ? and t.rule_id is ?
-                                          and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
                                           and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
-                                          and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
-                                          and\s""" + READ_VALUES_UNCHANGED)
+                                        """ + visibleGuard + " and " + READ_VALUES_UNCHANGED)
                                 .params(concat(new Object[] {change.category(), change.rule(), change.row().id(), change.row().ruleCategoryId(),
                                         change.row().ruleId()}, readValues(change.row().subject())))
                                 .update();

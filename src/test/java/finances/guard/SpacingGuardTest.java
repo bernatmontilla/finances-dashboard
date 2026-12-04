@@ -21,7 +21,7 @@ class SpacingGuardTest {
     private static final Path CSS = Path.of("src/main/resources/static/app.css");
 
     private static final Pattern DECLARATION = Pattern
-            .compile("(?<![\\w-])(?:margin|padding|gap|row-gap|column-gap|inset|top|right|bottom|left|scroll-padding)(?:-[a-z-]+)?\\s*:([^;}]*)");
+            .compile("(?<![\\w.#-])(?:margin|padding|gap|row-gap|column-gap|inset|top|right|bottom|left|scroll-padding)(?:-[a-z-]+)?\\s*:([^;}]*)");
     private static final Pattern STEP = Pattern.compile("(?<![\\w.])-?(?:0\\.25|0\\.5|0\\.75|1|1\\.5|2)rem(?![\\w.])");
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
 
@@ -73,6 +73,7 @@ class SpacingGuardTest {
                 @media (min-width: 64rem) { b { margin: var(--space-4) calc(-1 * var(--space-2)); padding: 0 0.125rem 11rem 1.25rem; } }
                 /* margin: 1rem in a comment */
                 c { border-top: 1rem solid; clip-path: inset(50%); }
+                .top:hover { font-size: 1rem; }
                 """;
         assertThat(violations(css)).isEmpty();
     }

@@ -25,7 +25,7 @@ Rounding them would change the layout, so they stay as written. Whether they bec
 | 0.125rem | badge padding (3 places) | hairline gap, between no steps |
 | 0.3125rem | bottom of a phone menu entry | with the 0.625rem paddings it keeps entries at the 2.75rem tap height |
 | 0.375rem | 11 paddings and margins | between `--space-2` and `--space-3` |
-| 0.625rem | 9 list-row paddings | keeps link rows at the 2.75rem tap height |
+| 0.625rem | 9 paddings, mostly list rows | keeps link rows at the 2.75rem tap height |
 | 1.25rem | 2 indents | between `--space-4` and `--space-5` |
 | 5.5rem | `scroll-padding-bottom` and the bottom padding under the phone menu | the height of the bar (#513) |
 | 15rem | `body { padding-left }` | the width of the sidebar menu (#513) |

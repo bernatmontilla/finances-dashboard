@@ -27,8 +27,9 @@
     files API's names.
   - The gather step sets `risky_count` as a step output. The post step tests that output (a missing
     one counts as risky), never `risky-files.txt`, which the model can write.
-  - The post step removes `ready-to-merge` before it posts the review and `ready-to-merge` is added
-    only after a PASS review was posted, so a failed POST (a 422 after a force-push) leaves none.
+  - The post step removes `ready-to-merge` at its start (next to `re-check`), before any early exit
+    and before the post, and adds it only after a PASS review was posted, so an unfinished review or
+    a failed POST (a 422 after a force-push) leaves none.
 - Guard (`scripts/dev/test-risky-files.sh`): every line with `startswith("**Claude review (")` also
   names `github-actions[bot]`, and no line greps `conversation.txt` for `Claude review`. The test
   also checks that the guard fails on a copy without the bot filter and on a copy with such a grep.
@@ -40,3 +41,7 @@
   review, and that a person's comment starting with `**Claude review (` changes neither.
 - Left out: more `labeler.yml` forms (needs a YAML parser, a new dependency), point 6, checking
   from the action's log that the risk-checker ran (#394).
+- Seen in the local risk-check and accepted, not in this issue: a glob item followed by a more
+  indented `- x` line is one YAML scalar but two globs here; a changed path with a newline in it is
+  split by the files list; the post step still shares the job's environment with the model (a
+  separate job would close that). Each needs its own issue if the owner wants it.

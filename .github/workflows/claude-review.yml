@@ -188,6 +188,9 @@ jobs:
           dir="$RUNNER_TEMP/pr"
           verdict="$(tr -d '[:space:]' < "$dir/verdict.txt" 2>/dev/null || true)"
           gh pr edit "$PR" --remove-label re-check >/dev/null 2>&1 || true
+          # An earlier PASS must not outlive an unfinished review or a failed post (a 422 after a
+          # force-push, say): the label goes first and comes back only after a PASS review was posted.
+          gh pr edit "$PR" --remove-label ready-to-merge >/dev/null 2>&1 || true
           if [[ ! -s "$dir/review.md" || ! "$verdict" =~ ^(PASS|BLOCK|OWNER)$ ]]; then
             echo "::error::The review did not finish: re-run it or add the label re-check"
             exit 1
@@ -200,9 +203,6 @@ jobs:
             exit 1
           fi
           { echo "**Claude review (${MODE:-full}): $verdict**"; echo; cat "$dir/review.md"; } > "$dir/post.md"
-          # An earlier PASS must not outlive a failed post (a 422 after a force-push, say): the label
-          # goes first and comes back only after a PASS review was posted.
-          gh pr edit "$PR" --remove-label ready-to-merge >/dev/null 2>&1 || true
           # On the commit that was reviewed, not on a newer head pushed meanwhile: a re-check diffs from it.
           gh api -X POST "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
             -f event=COMMENT -f commit_id="$HEAD_SHA" -F body=@"$dir/post.md" >/dev/null

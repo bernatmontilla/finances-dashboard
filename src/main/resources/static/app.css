@@ -312,7 +312,9 @@ label.check input { width: auto; }
 .goal-block p { margin: 0.25rem 0; }
 .goal-row { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
 .goal-row > strong:first-child { flex-basis: 100%; }
-.goal-mark { display: inline-block; border: 1px solid var(--over); border-radius: 0.25rem; padding: 0 0.375rem; color: var(--over); font-weight: 600; }
+.goal-mark { display: inline-block; border: 1px solid currentColor; border-radius: 0.25rem; padding: 0 0.375rem; font-weight: 600; }
+.goal-mark.under-water { border-color: var(--over); color: var(--over); }
+.goal-mark.past-date { border-color: var(--attention); color: var(--attention); }
 
 /* A stale figure: a word and a sign (never colour alone); the reason opens on tap, with the keyboard or on hover. */
 details.stale { display: inline-block; vertical-align: middle; max-width: 100%; }

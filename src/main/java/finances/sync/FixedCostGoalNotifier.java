@@ -1,0 +1,121 @@
+package finances.sync;
+
+import finances.money.Money;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/**
+ * Tells the owner when a fixed cost or a savings goal needs them (issue #321), after each daily sync run: a confirmed fixed cost whose latest charge
+ * changed price, one whose charge did not arrive, and a savings goal that is under water. Every message goes through {@link NotificationService#send},
+ * which never throws, checks the owner's switch and sends an event once. The facts, and so the rules (the flags of a fixed cost, what "under water"
+ * means), come from the same services the fixed costs page and the goals page use, so a page and a message cannot disagree.
+ *
+ * <p>Once per event: a price change's subject holds the fixed cost and the charge, a missing charge's the fixed cost and the month of the
+ * occurrence, so neither needs stored state. A goal that stays under water is one <em>episode</em> ({@link NotificationService#openGoalEpisode}), whose
+ * start is the subject; it ends when the goal is on an account with a balance that covers the shares, or when the goal is reached or removed. A goal
+ * whose state is unknown (no balance, paused, on an archived account) sends nothing and ends nothing. A send that failed keeps its episode, so the
+ * same event is tried again the next day. Each step is tried on its own, and a failure logs only the step and the class of the exception (hard rule 11).
+ */
+@Component
+public class FixedCostGoalNotifier {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FixedCostGoalNotifier.class);
+
+    /** A running, confirmed fixed cost whose latest charge differs from its stored amount and was not kept: the charge (a transaction id) and the amounts. */
+    public record PriceChange(long fixedCostId, long transactionId, String name, Money charged, Money stored) {
+    }
+
+    /** A running, confirmed fixed cost whose expected charge did not arrive: the month and date of the occurrence. */
+    public record MissingCharge(long fixedCostId, YearMonth month, String name, LocalDate expected, Money stored) {
+    }
+
+    /** Where a goal stands: under water, covered, or not known (no balance, paused, no share, on an archived account). */
+    public enum GoalState {
+        UNDER_WATER, COVERED, UNKNOWN
+    }
+
+    /** An open goal (a reached one is not listed): its id, the owner's own label, where it stands, and how much its account is short (null unless under water). */
+    public record Goal(long goalId, String name, GoalState state, Money shortfall) {
+    }
+
+    /** Where the facts come from: the real one reads the services, a test hands in fixed ones. */
+    interface Facts {
+
+        List<PriceChange> priceChanges();
+
+        List<MissingCharge> missingCharges();
+
+        /** Every open goal of every account, reached ones left out. */
+        List<Goal> goals();
+    }
+
+    private final NotificationService notifications;
+    private final Facts facts;
+
+    @Autowired
+    FixedCostGoalNotifier(NotificationService notifications, Facts facts) {
+        this.notifications = notifications;
+        this.facts = facts;
+    }
+
+    /** Looks at everything and sends what is due. Never throws. Does nothing without a channel. */
+    public void check() {
+        try {
+            if (!notifications.configured()) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("The fixed-cost and goal check could not start ({}).", e.getClass().getSimpleName());
+            return;
+        }
+        step("price", this::prices);
+        step("missing", this::missing);
+        step("goals", this::goals);
+    }
+
+    private void step(String name, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            LOG.warn("The fixed-cost and goal check of {} failed ({}).", name, e.getClass().getSimpleName());
+        }
+    }
+
+    private void prices() {
+        for (PriceChange change : facts.priceChanges()) {
+            notifications.send(NotificationKind.FIXED_COST_PRICE_CHANGED, "fixed_cost_price:" + change.fixedCostId() + ":" + change.transactionId(),
+                    NotificationMessages.fixedCostPriceChanged(change.name(), change.charged(), change.stored(), notifications.includeAmountsAndNames()));
+        }
+    }
+
+    private void missing() {
+        for (MissingCharge charge : facts.missingCharges()) {
+            notifications.send(NotificationKind.FIXED_COST_MISSING, "fixed_cost_missing:" + charge.fixedCostId() + ":" + charge.month(),
+                    NotificationMessages.fixedCostMissing(charge.name(), charge.expected(), charge.stored(), notifications.includeAmountsAndNames()));
+        }
+    }
+
+    private void goals() {
+        Set<Long> open = new HashSet<>();
+        for (Goal goal : facts.goals()) {
+            open.add(goal.goalId());
+            switch (goal.state()) {
+                case UNDER_WATER -> notifications.send(NotificationKind.GOAL_UNDER_WATER,
+                        "goal_under_water:" + goal.goalId() + ":" + notifications.openGoalEpisode(goal.goalId()),
+                        NotificationMessages.goalUnderWater(goal.name(), goal.shortfall(), notifications.includeAmountsAndNames()));
+                case COVERED -> notifications.closeGoalEpisode(goal.goalId());
+                case UNKNOWN -> {
+                    // unknown is not "back above": nothing is sent and an open episode stays open
+                }
+            }
+        }
+        notifications.closeGoalEpisodesExcept(open);
+    }
+}

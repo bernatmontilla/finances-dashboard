@@ -103,6 +103,42 @@ public final class NotificationMessages {
                 body, 4, "/forecast");
     }
 
+    /**
+     * The message of {@link NotificationKind#FIXED_COST_PRICE_CHANGED} (issue #321): the title names only the kind of event. With the switch on it
+     * adds the fixed cost's name, the amount charged and the stored amount. Never the counterparty.
+     */
+    public static NotificationMessage fixedCostPriceChanged(String fixedCostName, Money charged, Money stored, boolean include) {
+        String body = text("notification.fixedCostPrice.text");
+        if (include) {
+            body = body + " " + format("notification.fixedCostPrice.detail", fixedCostName, charged.format(), stored.format());
+        }
+        return message(NotificationKind.FIXED_COST_PRICE_CHANGED, text("notification.fixedCostPrice.title"), body, 4, "/fixed-costs");
+    }
+
+    /**
+     * The message of {@link NotificationKind#FIXED_COST_MISSING} (issue #321): the title names only the kind of event. With the switch on it adds
+     * the fixed cost's name, the expected date and the stored amount. Never the counterparty.
+     */
+    public static NotificationMessage fixedCostMissing(String fixedCostName, LocalDate expected, Money stored, boolean include) {
+        String body = text("notification.fixedCostMissing.text");
+        if (include) {
+            body = body + " " + format("notification.fixedCostMissing.detail", fixedCostName, expected.toString(), stored.format());
+        }
+        return message(NotificationKind.FIXED_COST_MISSING, text("notification.fixedCostMissing.title"), body, 4, "/fixed-costs");
+    }
+
+    /**
+     * The message of {@link NotificationKind#GOAL_UNDER_WATER} (issue #321): the title names the savings goal as the owner typed it. The
+     * shortfall of the account is added only with the switch on. Never the account's name.
+     */
+    public static NotificationMessage goalUnderWater(String goalName, Money shortfall, boolean include) {
+        String body = text("notification.goalUnderWater.text");
+        if (include) {
+            body = body + " " + format("notification.goalUnderWater.shortfall", shortfall.format());
+        }
+        return message(NotificationKind.GOAL_UNDER_WATER, format("notification.goalUnderWater.title", goalName), body, 4, "/goals");
+    }
+
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */
     static NotificationMessage message(NotificationKind kind, String title, String text, int priority, String pagePath) {
         return new NotificationMessage(kind, cut(title, NotificationMessage.MAX_TITLE), cut(text, NotificationMessage.MAX_TEXT), priority, pagePath);

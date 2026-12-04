@@ -330,6 +330,39 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void severalAccountsAreTickedInTheFormListedTogetherAndKeptInTheLinks() throws Exception {
+        long one = accounts.addManual("Several Account Alpha", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long two = accounts.addManual("Several Account Beta", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long three = accounts.addManual("Several Account Gamma", Scope.BUSINESS, Kind.CURRENT, "").id();
+        transactions.deliver(one, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -100, "Okapi Shop", "Okapi in alpha", "SV1")));
+        transactions.deliver(two, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 6), -200, "Okapi Shop", "Okapi in beta", "SV2")));
+        transactions.deliver(three, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 7), -400, "Okapi Shop", "Okapi in gamma", "SV3")));
+
+        String page = get("/transactions?q=okapi&account=" + one + "&account=" + three).body();
+
+        assertThat(page).contains("Okapi in alpha").contains("Okapi in gamma").doesNotContain("Okapi in beta");
+        assertThat(page).contains("account Several Account Alpha, Several Account Gamma").contains("2 transactions").contains("Out: -€5.00");
+        assertThat(page).containsPattern("name=\"account\" value=\"" + one + "\" checked")
+                .doesNotContainPattern("name=\"account\" value=\"" + two + "\" checked")
+                .containsPattern("name=\"account\" value=\"" + three + "\" checked");
+        assertThat(page).contains("<details class=\"filters\" open=\"open\"");
+        assertThat(get("/transactions?account=" + one + "&account=x").body()).contains("Account: this is not an account.");
+    }
+
+    @Test
+    void theSearchFindsACounterpartyByItsIban() throws Exception {
+        long id = accounts.addManual("Iban Search Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                bookedWithout("NL80SHOP0000000102", -100, "Ibantest Shop", "Ibantest second", "IB1"),
+                bookedWithout("NL53SHOP0000000103", -200, "Ibantest Shop", "Ibantest third", "IB2")));
+
+        String page = get("/transactions?q=NL80+SHOP0000000102").body();
+
+        assertThat(page).contains("Ibantest second").doesNotContain("Ibantest third");
+        assertThat(get("/transactions").body()).contains("Search counterparty, description or IBAN");
+    }
+
+    @Test
     void withoutFiltersThePageSaysSoAndTheOtherFiltersAreFolded() throws Exception {
         String page = get("/transactions").body();
 
@@ -710,9 +743,11 @@ class TransactionsPagesTest {
         String closed = get("/transactions").body();
         String open = get("/transactions?direction=out").body();
 
-        for (String field : List.of("q", "account", "scope", "from", "to", "direction", "category", "min", "max")) {
+        for (String field : List.of("q", "scope", "from", "to", "direction", "category", "min", "max")) {
             assertThat(closed).contains("id=\"" + field + "\" name=\"" + field + "\"");
         }
+        // The account is a group of boxes since issue #136: one name, one box per account.
+        assertThat(closed).contains("<legend>Accounts</legend>").contains("type=\"checkbox\" name=\"account\"");
         assertThat(closed).contains("<details class=\"filters\">").doesNotContain("<details class=\"filters\" open");
         assertThat(open).contains("<details class=\"filters\" open=\"open\">");
         assertThat(open).containsOnlyOnce("action=\"/transactions/export\"").containsOnlyOnce("name=\"direction\" value=\"out\"");

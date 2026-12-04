@@ -62,6 +62,20 @@ class TransactionViewsTest {
     }
 
     @Test
+    void severalAccountsAreSeveralIdsInOneParameterAndOneAccountStaysTheSingleAccountOfTheFilter() {
+        TransactionFilter two = TransactionViews.parse(form("", "7,9", "", "", "", "", "", "")).filter();
+        assertThat(two.accountId()).isNull();
+        assertThat(two.accountIds()).containsExactly(7L, 9L);
+        TransactionFilter one = TransactionViews.parse(form("", "7", "", "", "", "", "", "")).filter();
+        assertThat(one.accountId()).isEqualTo(7L);
+        assertThat(one.accountIds()).isEmpty();
+        assertThat(TransactionViews.parse(form("", "7,7", "", "", "", "", "", "")).filter().accountId()).isEqualTo(7L);
+        assertThat(TransactionViews.parse(form("", "7,x", "", "", "", "", "", "")).errors()).containsExactly("transactions.filter.error.account");
+        assertThat(TransactionViews.href("/transactions", form("", "7,9", "", "", "", "", "", ""), 0)).isEqualTo("/transactions?account=7,9");
+        assertThat(TransactionViews.accountOptions(List.of(), "7,9")).isEmpty();
+    }
+
+    @Test
     void theAddressKeepsEveryFilterAndOnlyTheFiltersThatAreSet() {
         TransactionViews.FilterForm both = form("corner & co", "", "private", "2026-10-01", "", "", "", "");
 

@@ -21,14 +21,14 @@
       <details class="filters" th:attr="open=${filtersOpen} ? 'open'">
         <summary th:text="#{transactions.filter.more}"></summary>
         <div class="filter-fields">
-          <div class="field">
-            <label for="account" th:text="#{transactions.filter.account}"></label>
-            <select id="account" name="account">
-              <option value="" th:text="#{transactions.filter.any}"></option>
-              <option th:each="o : ${accountOptions}" th:value="${o.id}" th:selected="${o.selected}"
-                      th:text="${o.archived} ? #{transactions.filter.accountArchived(${o.name})} : ${o.name}"></option>
-            </select>
-          </div>
+          <fieldset class="field account-choice">
+            <legend th:text="#{transactions.filter.accounts}"></legend>
+            <label th:each="o : ${accountOptions}" class="check">
+              <input type="checkbox" name="account" th:value="${o.id}" th:checked="${o.selected}">
+              <span th:text="${o.archived} ? #{transactions.filter.accountArchived(${o.name})} : ${o.name}"></span>
+            </label>
+            <p class="muted" th:text="#{transactions.filter.accounts.hint}"></p>
+          </fieldset>
           <div class="field">
             <label for="scope" th:text="#{transactions.filter.scope}"></label>
             <select id="scope" name="scope">

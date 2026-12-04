@@ -98,8 +98,7 @@ class TransactionsController {
         model.addAttribute("sortCode", sorted.code());
         model.addAttribute("orderCode", sorted.orderCode());
         if (parsed.valid()) {
-            String accountName = everyAccount.stream().filter(a -> parsed.filter().accountId() != null && a.id() == parsed.filter().accountId())
-                    .map(Account::name).findFirst().orElse(null);
+            String accountName = TransactionViews.accountNames(parsed.filter(), everyAccount);
             String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
                     .map(Category::name).findFirst().orElse(null);
             var found = transactions.search(parsed.filter(), sorted, TransactionViews.pageNumber(page));

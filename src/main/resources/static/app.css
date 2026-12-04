@@ -658,6 +658,9 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
    Without that support (or below 64rem) it stays the folded <details>: the summary is never hidden outside the @supports block. */
 .filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-4); }
 .filter-fields .quick { grid-column: 1 / -1; }
+.account-choice { border: 0; padding: 0; min-width: 0; }
+.account-choice legend { padding: 0; }
+.account-choice p { margin: var(--space-1) 0 0; }
 @media (min-width: 40rem) { .filter-fields { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); } }
 @supports selector(::details-content) {
   @media (min-width: 64rem) {

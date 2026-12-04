@@ -280,14 +280,7 @@ final class TransactionViews {
 
     static Parsed parse(FilterForm form) {
         List<String> errors = new ArrayList<>();
-        Long accountId = null;
-        if (!form.account().isEmpty()) {
-            try {
-                accountId = Long.parseLong(form.account());
-            } catch (NumberFormatException e) {
-                errors.add("transactions.filter.error.account");
-            }
-        }
+        List<Long> accountIds = accountIds(form.account(), errors);
         Scope scope = null;
         if (!form.scope().isEmpty()) {
             try {
@@ -330,7 +323,34 @@ final class TransactionViews {
                 errors.add("transactions.filter.error.category");
             }
         }
-        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category), List.copyOf(errors));
+        // One account is the single account of the filter, two or more are the several accounts (issue #136).
+        Long accountId = accountIds.size() == 1 ? accountIds.get(0) : null;
+        List<Long> moreAccountIds = accountIds.size() > 1 ? accountIds : List.of();
+        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds),
+                List.copyOf(errors));
+    }
+
+    /** The accounts of the {@code account} parameter: one id, or several separated by commas (a repeated parameter arrives like that). */
+    static List<Long> accountIds(String text, List<String> errors) {
+        List<Long> ids = new ArrayList<>();
+        if (text.isEmpty()) {
+            return ids;
+        }
+        for (String part : text.split(",", -1)) {
+            if (part.isBlank()) {
+                continue;
+            }
+            try {
+                long id = Long.parseLong(part.strip());
+                if (!ids.contains(id)) {
+                    ids.add(id);
+                }
+            } catch (NumberFormatException e) {
+                errors.add("transactions.filter.error.account");
+                return List.of();
+            }
+        }
+        return ids;
     }
 
     private static LocalDate date(String text, String errorKey, List<String> errors) {
@@ -431,7 +451,7 @@ final class TransactionViews {
         if (filter.text() != null) {
             chips.add(new Chip("transactions.filter.summary.q", filter.text()));
         }
-        if (filter.accountId() != null) {
+        if (filter.accountId() != null || !filter.accountIds().isEmpty()) {
             chips.add(new Chip("transactions.filter.summary.account", accountName == null ? "#" + filter.accountId() : accountName));
         }
         if (filter.scope() != null) {
@@ -594,7 +614,28 @@ final class TransactionViews {
     record AccountOption(long id, String name, boolean archived, boolean selected) {
     }
 
+    /** The accounts to choose from; {@code selected} is the {@code account} parameter: one id or several separated by commas (issue #136). */
     static List<AccountOption> accountOptions(List<Account> accounts, String selected) {
-        return accounts.stream().map(a -> new AccountOption(a.id(), a.name(), a.archived(), String.valueOf(a.id()).equals(selected))).toList();
+        List<String> chosen = List.of(selected.split(","));
+        return accounts.stream().map(a -> new AccountOption(a.id(), a.name(), a.archived(), chosen.contains(String.valueOf(a.id())))).toList();
+    }
+
+    /** The names of the accounts a filter is for, in the order of the list, joined for the summary; null when it has no account part. */
+    static String accountNames(TransactionFilter filter, List<Account> accounts) {
+        List<Long> ids = new ArrayList<>(filter.accountIds());
+        if (filter.accountId() != null) {
+            ids.add(filter.accountId());
+        }
+        if (ids.isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        for (Account account : accounts) {
+            if (ids.contains(account.id())) {
+                names.add(account.name());
+            }
+        }
+        // An id that is no account is shown as it is: the filter then lists nothing for it.
+        return names.size() == ids.size() ? String.join(", ", names) : null;
     }
 }

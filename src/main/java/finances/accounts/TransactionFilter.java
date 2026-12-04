@@ -1,11 +1,15 @@
 package finances.accounts;
 
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * What narrows the list of transactions (issue #84); every part that is null does not narrow. The parts combine with AND.
  *
- * @param text a phrase searched in the clean and the delivered counterparty and description, any case (ASCII letters)
+ * @param text a phrase searched in the clean and the delivered counterparty and description, any case (ASCII letters); a phrase
+ *     that reads as the start of an IBAN (issue #136, see {@link #ibanPhrase()}) is searched in the counterparty IBAN as well
  * @param accountId one account, archived ones included
  * @param scope the scope of the account
  * @param from the first booking day, included
@@ -15,9 +19,14 @@ import java.time.LocalDate;
  * @param maxCents the largest size of an amount in cents, included
  * @param categoryId the category a transaction has (the owner's choice, else what a rule gave it, issue #88), or {@link #NO_CATEGORY}
  *     for the ones that have none, or {@link #TRANSFERS} for the transfers between own accounts (issue #96), which have no category
+ * @param accountIds several accounts (issue #136), archived ones included; a row of any of them matches. Together with {@code accountId}
+ *     a row of any of the accounts of both matches. The page sets {@code accountId} for one account and this for two or more.
  */
 public record TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction,
-        Long minCents, Long maxCents, Long categoryId) {
+        Long minCents, Long maxCents, Long categoryId, List<Long> accountIds) {
+
+    /** What reads as the start of an IBAN: two letters and two digits, then letters and digits (spaces are taken out first). */
+    private static final Pattern IBAN_START = Pattern.compile("[A-Za-z]{2}[0-9]{2}[A-Za-z0-9]*");
 
     /** The longest search phrase; a longer one is cut. */
     public static final int MAX_TEXT_LENGTH = 100;
@@ -36,10 +45,17 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
     /** A filter without a category part. */
     public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
             Long maxCents) {
-        this(text, accountId, scope, from, to, direction, minCents, maxCents, null);
+        this(text, accountId, scope, from, to, direction, minCents, maxCents, null, List.of());
+    }
+
+    /** A filter for one account at most. */
+    public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
+            Long maxCents, Long categoryId) {
+        this(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, List.of());
     }
 
     public TransactionFilter {
+        accountIds = accountIds == null ? List.of() : List.copyOf(accountIds);
         text = text == null ? null : cut(text.strip());
         if (text != null && text.isEmpty()) {
             text = null;
@@ -50,8 +66,21 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
         return new TransactionFilter(null, null, null, null, null, null, null, null, null);
     }
 
+    /**
+     * The phrase as an IBAN to look for (issue #136), or null when it does not read as the start of one: spaces taken out, at least four
+     * characters, two letters and two digits first. A shorter or any other phrase never reaches the IBAN column, so searching "nl" or a
+     * word does not list every Dutch counterparty.
+     */
+    public String ibanPhrase() {
+        if (text == null) {
+            return null;
+        }
+        String compact = text.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+        return compact.length() >= 4 && IBAN_START.matcher(compact).matches() ? compact : null;
+    }
+
     public boolean isEmpty() {
-        return text == null && accountId == null && scope == null && from == null && to == null && direction == null
+        return text == null && accountId == null && accountIds.isEmpty() && scope == null && from == null && to == null && direction == null
                 && minCents == null && maxCents == null && categoryId == null;
     }
 

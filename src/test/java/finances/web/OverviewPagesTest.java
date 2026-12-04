@@ -458,6 +458,28 @@ class OverviewPagesTest {
         assertThat(group.substring(0, fold)).doesNotContain("Matched against transactions");
     }
 
+    private void fetchAfterTax(Instant asOf) throws Exception {
+        SOURCE.answer(FakeAfterTaxSource.available(asOf, 10_000));
+        HttpResponse<String> fetched = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/test"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(fetched.statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void aStaleAfterTaxSourceIsAnItemOfTheNeedsYouCardWithItsReasonAndAFreshOneIsNot() throws Exception {
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
+        fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
+
+        String needs = card(overview(), "needs-you");
+        assertThat(needs).contains("id=\"stale-after-tax\"").contains("The after-tax source is out of date.").contains("the figure from the source is 30 days old")
+                .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you").doesNotContain("id=\"stale-private-expenses\"");
+        assertThat(needs).containsPattern("<summary>[^<]*Stale</summary>");
+
+        fetchAfterTax(Instant.now(clock).minusSeconds(600));
+
+        assertThat(card(overview(), "needs-you")).as("a fresh answer takes the item away").doesNotContain("id=\"stale-after-tax\"").contains("Nothing needs you");
+    }
+
     @Test
     void thePrivateAndBusinessNumbersAreNeverSummedAnywhereOnThePage() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());

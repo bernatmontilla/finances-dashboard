@@ -280,6 +280,9 @@ class PrivateExpensesPagesTest {
                 .doesNotContain("leaky-secret");
         assertNoSecretsIn(failed);
         assertThat(get("/transactions").body()).contains("Stale").contains("Corner Grocery");
+        assertThat(get("/").body()).as("the Needs you card names the stale source and links to its settings (issue #379)")
+                .contains("id=\"stale-private-expenses\"").contains("The private-expenses source is out of date.").contains("href=\"/settings#private-expenses\"")
+                .doesNotContain("leaky-secret");
 
         SOURCE.answer("{\"contract_version\": 1, \"as_of\": \"" + Instant.now() + "\", \"currency\": \"EUR\", \"expenses\": ["
                 + "{\"id\": \"a\", \"booking_date\": \"" + DAY_ONE + "\", \"amount_cents\": 12.5}]}");

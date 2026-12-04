@@ -15,7 +15,7 @@
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
     <div class="cards">
       <section class="card" id="needs-you" aria-labelledby="needs-you-title"
-               th:with="needsNothing=${attention.empty and expiring.empty and fixedCostFlags le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and forecastWarning == null and notificationFailure == null}">
+               th:with="needsNothing=${attention.empty and expiring.empty and fixedCostFlags le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and staleAfterTax == null and stalePrivateExpenses == null and forecastWarning == null and notificationFailure == null}">
         <h2 id="needs-you-title" th:text="#{overview.needsYou}"></h2>
         <p th:if="${needsNothing}"
            class="needs-none" th:text="#{overview.needsYou.none}"></p>
@@ -42,6 +42,22 @@
             <form method="post" th:action="@{/settings/bank/consents/{id}/renew(id=${expiring.consentId})}">
               <p class="actions"><button type="submit" th:text="#{bank.renew}"></button></p>
             </form>
+          </li>
+          <li th:if="${staleAfterTax != null}" id="stale-after-tax" class="warning">
+            <div>
+              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
+              <span th:text="#{overview.staleSource.afterTax}"></span>
+              <th:block th:replace="~{fragments :: stale(${staleAfterTax})}"></th:block>
+              <a th:href="@{/settings#after-tax}" th:text="#{overview.staleSource.link}"></a>
+            </div>
+          </li>
+          <li th:if="${stalePrivateExpenses != null}" id="stale-private-expenses" class="warning">
+            <div>
+              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
+              <span th:text="#{overview.staleSource.privateExpenses}"></span>
+              <th:block th:replace="~{fragments :: stale(${stalePrivateExpenses})}"></th:block>
+              <a th:href="@{/settings#private-expenses}" th:text="#{overview.staleSource.link}"></a>
+            </div>
           </li>
           <li th:if="${!attention.empty}" class="warning">
             <div id="attention">

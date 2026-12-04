@@ -97,6 +97,11 @@ final class TransactionViews {
         public boolean hasNote() {
             return note != null;
         }
+
+        /** The note is too long for the row (issue #221): it is cut off and opens to the whole text, like a description. */
+        public boolean hasLongNote() {
+            return LongText.isLong(note, LongText.NOTE);
+        }
     }
 
     /** The links of the pager are ready-made, with the filters in them (issue #84). */

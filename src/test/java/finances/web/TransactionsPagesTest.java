@@ -159,6 +159,27 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aLongNoteIsCutOffInTheListsAndOpensToTheWholeTextAndAShortOneIsLeftAlone() throws Exception {
+        long id = accounts.addManual("Clip Note Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longNote = "Remember to ask about the invoice " + "n".repeat(60);
+        String shortNote = "Remember the invoice";
+        assertThat(longNote.length()).isGreaterThan(70);
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.now().minusDays(2), -1000, "Clipnote Insurance", "Policy one", "CN-LONG"),
+                booked(LocalDate.now().minusDays(3), -1000, "Clipnote Gym", "Policy two", "CN-SHORT")));
+        transactions.setNote(idOf(id, "CN-LONG"), longNote);
+        transactions.setNote(idOf(id, "CN-SHORT"), shortNote);
+
+        for (String path : List.of("/transactions?q=clipnote", "/accounts/" + id)) {
+            String page = get(path).body();
+            assertThat(page).as(path).contains("<details class=\"clip note\"><summary><span class=\"clip-text\">" + longNote + "</span></summary></details>");
+            assertThat(page.split(longNote, -1).length - 1).as(path + ": the whole note once").isEqualTo(1);
+            assertThat(page).as(path).contains("<span class=\"note\">" + shortNote + "</span>");
+        }
+        assertThat(get("/transactions/" + idOf(id, "CN-LONG")).body()).contains(longNote);
+    }
+
+    @Test
     void anAccountPageListsItsTransactionsNewestFirstWithPendingMarkAndDeliveryDate() throws Exception {
         long id = accounts.addManual("Everyday Spending", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
         LocalDate today = LocalDate.now();

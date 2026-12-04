@@ -601,7 +601,8 @@
               <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
             </th:block>
           </span>
-          <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+          <span th:if="${row.hasNote() and !row.hasLongNote()}" class="note" th:text="${row.note}"></span>
+          <details th:if="${row.hasLongNote()}" class="clip note"><summary><span class="clip-text" th:text="${row.note}"></span></summary></details>
           <details th:if="${row.hasDelivered()}" class="as-delivered">
             <summary th:text="#{transactions.asDelivered}"></summary>
             <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
@@ -677,7 +678,8 @@
           <td role="cell" class="col-description">
             <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
             <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
-            <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+            <span th:if="${row.hasNote() and !row.hasLongNote()}" class="note" th:text="${row.note}"></span>
+            <details th:if="${row.hasLongNote()}" class="clip note"><summary><span class="clip-text" th:text="${row.note}"></span></summary></details>
           </td>
           <td role="cell" class="col-category">
             <span th:if="${row.hasTransfer()}" class="category transfer">

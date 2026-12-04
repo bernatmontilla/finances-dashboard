@@ -9,6 +9,9 @@ final class LongText {
     /** A transaction description: about two lines of a row at 360 px. */
     static final int DESCRIPTION = 70;
 
+    /** A note the owner wrote on a transaction (issue #221): it may be up to a thousand characters, in a list it is cut like a description. */
+    static final int NOTE = 70;
+
     /** A cell or header of the import preview: about what fits in 14rem. */
     static final int CELL = 24;
 

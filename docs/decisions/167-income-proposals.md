@@ -42,7 +42,7 @@ Checked in `detect()` and again when the proposals are read, so creating a sourc
 
 ## Storage and writers
 
-V38 only adds `income_proposal`, `income_proposal_charge` and `income_rejection`. `IncomeProposalService` is the only writer of the
+V39 only adds `income_proposal`, `income_proposal_charge` and `income_rejection`. `IncomeProposalService` is the only writer of the
 three. `detect()` reads outside any write transaction and replaces the proposals in one short one that begins with a no-op update, so
 the single SQLite writer is taken at once; ids are kept by `group_key`. It writes no table of the owner. It runs after the fixed-cost
 detection in the sync and the import, each in its own try that logs only the exception class.

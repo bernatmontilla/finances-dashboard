@@ -92,12 +92,14 @@
           <span class="row-detail">
             <span th:text="#{fixedcosts.proposal.seen(#{${proposal.scopeKey}}, ${proposal.charges})}"></span>
             <span class="nowrap" th:text="#{fixedcosts.proposal.latest(${proposal.latestBooked})}"></span>
+            <span th:if="${proposal.hasCounterpartyIban()}" class="nowrap" th:text="#{fixedcosts.proposal.iban(${proposal.counterpartyIban})}"></span>
+            <span th:if="${proposal.hasProposedAccount()}" th:text="#{fixedcosts.proposal.account(${proposal.proposedAccount})}"></span>
           </span>
           <details th:if="${proposal.hasChargeList()}" class="proposal-charges">
             <summary th:text="#{fixedcosts.proposal.charges}"></summary>
             <ul>
               <li th:each="charge : ${proposal.chargeList}">
-                <span class="nowrap" th:text="${charge.booked}"></span>
+                <a class="nowrap" th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
                 <span class="amount" th:text="${charge.amount}"></span>
                 <span class="muted" th:text="${charge.account}"></span>
               </li>

@@ -154,25 +154,36 @@ final class FixedCostViews {
      * age (hard rule 9); {@code scopeKey} is the message key of its scope.
      */
     record ProposalRow(long id, String name, String amount, String rhythmKey, String scopeKey, int charges, String latestBooked,
-            List<ChargeRow> chargeList) {
+            String counterpartyIban, String proposedAccount, List<ChargeRow> chargeList) {
 
         public boolean hasChargeList() {
             return !chargeList.isEmpty();
         }
+
+        public boolean hasCounterpartyIban() {
+            return counterpartyIban != null;
+        }
+
+        public boolean hasProposedAccount() {
+            return proposedAccount != null;
+        }
     }
 
-    /** One charge of a proposal's run (issue #74): its booking date, the amount paid and the account it was booked on. */
-    record ChargeRow(String booked, String amount, String account) {
+    /** One charge of a proposal's run (issue #74): the transaction (issue #131), its booking date, the amount paid and the account it was booked on. */
+    record ChargeRow(long transactionId, String booked, String amount, String account) {
     }
 
     /** A rejected proposal, kept until the owner undoes it. */
     record RejectionRow(long id, String name, String amount, String scopeKey) {
     }
 
-    static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges) {
+    /** {@code proposedAccount} is the name of the account confirming would preselect (issue #140), null when none. */
+    static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges,
+            String proposedAccount) {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
-                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(),
-                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
+                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(), proposal.counterpartyIban(),
+                proposedAccount,
+                charges.stream().map(c -> new ChargeRow(c.transactionId(), c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
     }
 
     static RejectionRow rejectionRow(finances.accounts.FixedCostRejection rejection) {

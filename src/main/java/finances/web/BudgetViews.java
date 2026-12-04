@@ -30,7 +30,7 @@ final class BudgetViews {
      */
     record RowView(long id, String name, boolean archived, String spent, String limit, String limitPlain, int percent, int drawnPercent, String amountKey,
             String amount, String stateKey, String paceKey, boolean over, boolean near, String committed,
-            List<CommittedView> committedCosts, String colourClass, int monthMark, String wordKey, String wordClass) {
+            String committedOverdue, String committedLater, List<CommittedView> committedCosts, String colourClass, int monthMark, String wordKey, String wordClass) {
 
         /** Where the month stands on the bar, as a whole percent; -1 for a month that is not the current one (no line is drawn). */
         public boolean hasMonthMark() {
@@ -40,6 +40,11 @@ final class BudgetViews {
         /** Fixed costs still to come this month are counted against it (issue #194). */
         public boolean hasCommitted() {
             return !committedCosts.isEmpty();
+        }
+
+        /** Some of the committed fixed costs are overdue: the line then says how much of it is overdue and how much is due later (issue #388). */
+        public boolean hasCommittedOverdue() {
+            return committedOverdue != null;
         }
 
         public boolean hasState() {
@@ -133,6 +138,8 @@ final class BudgetViews {
                 Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(), progress.drawnPercent(),
                 left >= 0 ? "budgets.left" : "budgets.overBy", Money.eur(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
                 progress.near(), Money.eur(progress.committedCents()).format(),
+                row.overdueCommittedCents() > 0 ? Money.eur(row.overdueCommittedCents()).format() : null,
+                Money.eur(row.dueLaterCommittedCents()).format(),
                 row.committed().stream().map(cost -> new CommittedView(cost.cost().name(), cost.amount().format(),
                         cost.expected().map(Object::toString).orElse(null), cost.overdue())).toList(),
                 CategoryColour.cssClass(category.id()), monthMark, wordKey, wordClass);

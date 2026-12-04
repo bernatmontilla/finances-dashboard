@@ -35,6 +35,26 @@ final class RepeatingCharges {
         Charge newest() {
             return charges.getFirst();
         }
+
+        /**
+         * The date a confirmed proposal starts at (issue #182): the booking date of the oldest charge from which every newer charge of the
+         * run still falls within {@link FixedCostService#MATCH_DAYS} days of the schedule counted from it (the way matching counts, never
+         * chained), so the current month is never the one left unlinked. The newest charge's date when no older one fits.
+         */
+        LocalDate firstDue() {
+            for (int start = charges.size() - 1; start > 0; start--) {
+                LocalDate first = charges.get(start).booked();
+                boolean fits = true;
+                for (int j = 0; j < start && fits; j++) {
+                    LocalDate expected = first.plusMonths((long) (start - j) * rhythm.months());
+                    fits = Math.abs(ChronoUnit.DAYS.between(charges.get(j).booked(), expected)) <= FixedCostService.MATCH_DAYS;
+                }
+                if (fits) {
+                    return first;
+                }
+            }
+            return newest().booked();
+        }
     }
 
     /** How many charges a run needs: three for a rhythm of up to a quarter, two for half-yearly and yearly (a year is long to wait). */

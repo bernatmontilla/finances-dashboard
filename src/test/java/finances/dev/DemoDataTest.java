@@ -279,6 +279,16 @@ class DemoDataTest {
         }
     }
 
+    /**
+     * Issue #573: the demo reads only the bundled settings, so the test build's switch does not reach it. The start-up catch-up would
+     * then write at the same moment as {@link DemoData#fill} and one of them would get {@code SQLITE_BUSY}.
+     */
+    @Test
+    void theDemoStartsWithoutTheStartUpCatchUp() {
+        assertThat(DemoApplication.arguments(Path.of("demo"), "8080", "http://127.0.0.1:1", "http://127.0.0.1:2",
+                "http://127.0.0.1:3")).contains("--finances.start-up-catch-up.enabled=false");
+    }
+
     @Test
     void theEnvironmentOfTheCallerNeverReachesTheDemo() throws Exception {
         Path own = Files.createTempDirectory("finances-test-demo-own");

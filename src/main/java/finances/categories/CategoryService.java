@@ -30,8 +30,6 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -1639,7 +1637,7 @@ public class CategoryService {
 
     /**
      * Catches up after a restore or an undo has swapped the database (issue #145): the clean fields of rows that have none, transfers,
-     * then the rules for rows they have not looked at, in the order of {@link #start()}. The change is already committed, so a failure in
+     * then the rules for rows they have not looked at, in the order of {@link #startUpPass()}. The change is already committed, so a failure in
      * one step never undoes it nor stops the next: it is logged by its exception class only (hard rule 11) and the next start-up, sync or
      * import catches up. Never {@link #apply}: a row the rules already looked at keeps the result the backup holds.
      */
@@ -1676,27 +1674,26 @@ public class CategoryService {
         }
     }
 
-    /** Once at start-up, on a thread of its own, after the clean fields are there, so installing this version never delays the pages. */
-    @EventListener(ApplicationReadyEvent.class)
-    void start() {
-        Thread thread = new Thread(() -> {
+    /**
+     * The start-up pass (issue #378 moved its thread to {@code finances.sync.StartUpCatchUp}, which runs the fixed-cost steps after it): the
+     * clean fields, then transfers, then the rules for rows they have not looked at. Synchronous; the caller supplies the thread, so
+     * installing this version never delays the pages. A failure is logged by its exception class only (hard rule 11).
+     */
+    public void startUpPass() {
+        try {
+            cleaning.rederive();
             try {
-                cleaning.rederive();
-                try {
-                    transfers.recognise();
-                } catch (RuntimeException e) {
-                    LOG.warn("Recognising transfers failed: {}", e.getClass().getSimpleName());
-                }
-                int count = categoriseNew();
-                if (count > 0) {
-                    LOG.info("Looked at the category rules for {} transactions", count);
-                }
+                transfers.recognise();
             } catch (RuntimeException e) {
-                LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
+                LOG.warn("Recognising transfers failed: {}", e.getClass().getSimpleName());
             }
-        }, "categorise-transactions");
-        thread.setDaemon(true);
-        thread.start();
+            int count = categoriseNew();
+            if (count > 0) {
+                LOG.info("Looked at the category rules for {} transactions", count);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Categorising transactions failed: {}", e.getClass().getSimpleName());
+        }
     }
 
     // ----- rows

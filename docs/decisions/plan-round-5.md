@@ -13,6 +13,12 @@ installation, so the acceptance check of M6 adds to M7 or M8 later.
   private expenses was; real use waits for the endpoint on the bookkeeping side. They are **shown
   only**: among the business fixed costs and in *Still to come*, with their age, and never subtracted
   from *Business available*, because the after-tax amount from the same tool already counts them.
+- **One pull request per lane area** (the owner, later on 2026-12-04, to have as few pull
+  requests as possible): the 115 rows not yet started became 13 bundle issues (#544 to #556), each
+  one pull request with one commit and one `Fixes` line per part, so each part can still be
+  reverted alone. The cost, accepted: each review covers more code, one blocked part holds its
+  bundle back, and a bundle's parts are built one after another. The seven rows already building
+  keep their own pull requests.
 - M7's rows run beside the last rows of plan #323; those that touch the same pages wait for #316
   and #347. #317 (the accessibility pass) stays in M6 and runs before M7's restyles, which keep its
   rules.

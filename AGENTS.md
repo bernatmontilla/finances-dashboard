@@ -58,7 +58,10 @@ The order of the steps is in [docs/workflow.md](docs/workflow.md).
   `reviewer` subagent ran, with its verdict in the PR description.
 - **One topic per PR.** Several small, related issues may share one PR (one `Fixes #N` each, one
   commit per issue so each can be reverted alone) when none of them touches a `risk:*` path; the
-  lead says so in the specs.
+  lead says so in the specs. For M7 the owner chose one PR per lane area: a *bundle issue*
+  (`M7 bundle: …`) lists its parts, risky ones included, in build order; it becomes one PR with one
+  commit and one `Fixes #N` line per part, and a part that needs the owner is left out with its
+  question posted on that part's issue.
 - Before marking a PR ready, check that it merges cleanly: a conflicting PR gets no CI and no review.
 - Write a PR's design decisions in a new file `docs/decisions/<issue>-<topic>.md`. Never edit shared
   lines of `docs/NEXT.md` in a feature PR (the lead does that), so PRs don't conflict.

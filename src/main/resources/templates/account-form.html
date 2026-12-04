@@ -42,12 +42,12 @@
         <p th:text="#{account.scopeWarning.text(${scopeWarning.total})}"></p>
         <ul>
           <li th:each="row : ${scopeWarning.rows}">
-            <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + ${row.counterparty}"></a>:
+            <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + ${row.counterparty}"></a>
             <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
             <span th:if="${row.split}" class="muted" th:text="#{account.scopeWarning.split}"></span>
           </li>
         </ul>
-        <p th:if="${scopeWarningMore > 0}" class="muted" th:text="#{account.scopeWarning.more(${scopeWarningMore})}"></p>
+        <p th:if="${scopeWarningMore != 0}" class="muted" th:text="#{account.scopeWarning.more(${scopeWarningMore})}"></p>
         <input type="hidden" name="confirmScope" th:value="${confirmScope}">
       </section>
       <p class="actions">

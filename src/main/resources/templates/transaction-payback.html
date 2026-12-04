@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{payback.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{payback.title}"></h1>
+    <p>
+      <strong th:if="${form.hasCounterparty()}" th:text="${form.counterparty}"></strong>
+      <strong th:unless="${form.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+      <span th:if="${form.hasDescription()}" class="muted" th:text="${form.description}"></span>
+    </p>
+    <p>
+      <span th:text="${form.date}"></span>
+      <span class="amount incoming" th:text="${form.amount}"></span>
+    </p>
+    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}(${form.errorValue})}"></p>
+
+    <th:block th:if="${form.hasRows()}">
+      <p class="muted" th:text="#{payback.intro(${form.amount})}"></p>
+      <form method="post" th:action="@{/transactions/{id}/payback(id=${form.id})}" class="payback-form">
+        <ul class="list payback">
+          <li th:each="row, n : ${form.rows}">
+            <input type="hidden" name="advance" th:value="${row.advanceId}">
+            <label th:for="${'amount-' + n.count}"
+                   th:text="#{payback.field.amount(${row.person}, ${row.since}, ${row.open})}"></label>
+            <span class="muted" th:if="${row.hasWhatFor()}" th:text="#{payback.what(${row.whatFor})}"></span>
+            <input th:id="${'amount-' + n.count}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.typed}">
+          </li>
+        </ul>
+        <p class="actions">
+          <button type="submit" th:text="#{payback.save}"></button>
+          <a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{payback.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <th:block th:unless="${form.hasRows()}">
+      <p th:unless="${form.hasError()}" th:text="#{payback.none}"></p>
+      <p><a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{payback.cancel}"></a></p>
+    </th:block>
+    <footer th:replace="~{fragments :: footer}"></footer>
+  </main>
+</body>
+</html>

@@ -126,6 +126,7 @@
 
     <section id="split">
       <h2 th:text="#{transaction.split}"></h2>
+      <p th:if="${splitError != null}" class="error" role="alert" th:text="#{${splitError}}"></p>
       <th:block th:if="${split != null}">
         <p th:if="${split.needsReview}" class="notice warning" role="status" th:text="#{transaction.split.review(${split.madeFor}, ${split.now})}"></p>
         <p class="muted" th:text="#{transaction.split.intro}"></p>
@@ -137,16 +138,53 @@
             <span th:if="${part.hasNote()}" class="note" th:text="${part.note}"></span>
           </li>
         </ul>
-        <p class="actions">
+        <th:block th:if="${split.hasAdvances()}">
+          <p class="muted" th:text="#{transaction.split.advances.intro}"></p>
+          <ul class="list split-parts split-advances">
+            <li th:each="advance : ${split.advances}">
+              <strong th:text="#{transaction.advance.for(${advance.person})}"></strong>
+              <span class="amount" th:text="${advance.amount}"></span>
+              <span th:if="${advance.hasNote()}" class="note" th:text="${advance.note}"></span>
+              <span class="pending" th:text="#{${advance.stateKey}(${advance.open})}"></span>
+            </li>
+          </ul>
+        </th:block>
+        <p th:if="${split.locked}" class="notice warning" role="status" th:text="#{transaction.split.locked}"></p>
+        <p th:unless="${split.locked}" class="actions">
           <a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
         </p>
-        <form method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
+        <form th:unless="${split.locked}" method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
           <p><button type="submit" class="danger" th:text="#{transaction.split.remove}"></button></p>
         </form>
       </th:block>
       <th:block th:if="${split == null and canSplit}">
         <p class="muted" th:text="#{transaction.split.none}"></p>
         <p><a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.start}"></a></p>
+      </th:block>
+    </section>
+
+    <section id="payback" th:if="${payback != null}">
+      <h2 th:text="#{transaction.payback}"></h2>
+      <th:block th:if="${payback.linked()}">
+        <p class="muted" th:text="#{transaction.payback.intro}"></p>
+        <ul class="list payback-links">
+          <li th:each="link : ${payback.links}">
+            <strong th:text="${link.person}"></strong>
+            <span class="amount" th:text="${link.amount}"></span>
+            <a th:href="@{/transactions/{id}(id=${link.transactionId})}"
+               th:text="${link.hasWhatFor()} ? #{transaction.payback.line(${link.whatFor}, ${link.since})} : ${link.since}"></a>
+          </li>
+        </ul>
+        <p class="actions">
+          <a class="button" th:href="@{/transactions/{id}/payback(id=${transaction.id})}" th:text="#{transaction.payback.edit}"></a>
+        </p>
+        <form method="post" th:action="@{/transactions/{id}/payback/remove(id=${transaction.id})}">
+          <p><button type="submit" class="secondary" th:text="#{transaction.payback.unlink}"></button></p>
+        </form>
+      </th:block>
+      <th:block th:unless="${payback.linked()}">
+        <p class="muted" th:text="#{transaction.payback.none}"></p>
+        <p><a class="button" th:href="@{/transactions/{id}/payback(id=${transaction.id})}" th:text="#{transaction.payback.start}"></a></p>
       </th:block>
     </section>
 

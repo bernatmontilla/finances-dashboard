@@ -116,6 +116,16 @@ charged; once it is paid, the payment counts as spent instead. Committed money c
 months show no committed amount. The figures say how old the transactions behind them are, and are marked stale when an
 account is.
 
+### Advances
+
+When you pay for someone else, mark that part of the split as **advanced for** a name (on the split form, in place of a category). An advanced part is not
+your spending: it is in no category, budget, review or forecast. *Plan, Advances* lists who still owes you what, what for, since when, and the total
+owed, with how old the figures are. When the money comes back, open the incoming transaction and choose *This pays back an advance*: type how much of
+each open advance it pays back (together exactly the incoming amount); a partly paid back advance stays open for the rest. Money linked that way is
+neither income nor a refund, and *Unlink* undoes it. Only booked money out of a private account can be advanced, and a payment from one of your own
+accounts is a transfer, never a repayment. While a repayment is linked, the split it pays back cannot change. Advances and what came back are in the
+backup and in the CSV export (`advances.csv`, `advance_settlements.csv`, and the `advances` column of the transactions file).
+
 ### Monthly review
 
 The *Monthly review* page (`/monthly-review`) is the page to open once a month. It shows one full month of your private accounts (the last

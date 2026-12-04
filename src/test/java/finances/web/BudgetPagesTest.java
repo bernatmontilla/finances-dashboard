@@ -99,7 +99,7 @@ class BudgetPagesTest {
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept",
-                "fixed_cost", "budget", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+                "fixed_cost", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
                 "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -147,6 +147,21 @@ class BudgetPagesTest {
 
     private long budgetRows() {
         return jdbc.sql("select count(*) from budget").query(Long.class).single();
+    }
+
+    @Test
+    void aSplitWithAdvancedPartsCountsOnlyItsCategoryPartAgainstTheBudget() throws Exception {
+        String reference = "BUD-ADV";
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(thisMonth().atDay(1), null, -9000, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional dinner", TransactionStatus.BOOKED, reference, "raw")));
+        long id = jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+        categories.setSplit(id, List.of(new finances.categories.SplitParts.Row(String.valueOf(category("Eating out")), "", "30.00", ""),
+                new finances.categories.SplitParts.Row("", "Robin Example", "30.00", ""), new finances.categories.SplitParts.Row("", "Alex Sample", "", "")));
+        post("/budgets", Map.of("category", Long.toString(category("Eating out")), "amount", "100.00"));
+
+        String page = get("/budgets").body();
+
+        assertThat(page).contains("€30.00 of €100.00").contains("€70.00 left").doesNotContain("€90.00");
     }
 
     // ----- the journey

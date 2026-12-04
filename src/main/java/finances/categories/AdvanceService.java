@@ -96,8 +96,13 @@ public class AdvanceService {
 
     /** What is owed in all, in cents: the sum of the open rests of the advances that count. */
     public long totalOwedCents() {
+        return totalOwed(advances());
+    }
+
+    /** The sum of the open rests of these advances, in cents: the one place that adds them up, for the page too. */
+    public static long totalOwed(List<Advance> advances) {
         long total = 0;
-        for (Advance advance : advances()) {
+        for (Advance advance : advances) {
             total = Math.addExact(total, advance.openCents());
         }
         return total;

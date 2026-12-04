@@ -147,6 +147,7 @@ class DemoDataTest {
                 .contains("Example Telecom").contains("Liability insurance");
         assertThat(overview).contains("id=\"business-fixed-costs-coming\"").contains("(bookkeeping tool)").contains("Office rent");
         assertThat(page("/income")).contains("Salary");
+        assertThat(page("/advances")).contains("Owed to you").contains("€40.00").contains("Robin Example").contains("Alex Sample").contains("of €30.00");
         assertThat(page("/budgets")).contains("Groceries").contains("Eating out").contains("Subscriptions").contains("Near the limit");
         assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries:");
         assertThat(page("/categories")).contains("Groceries");

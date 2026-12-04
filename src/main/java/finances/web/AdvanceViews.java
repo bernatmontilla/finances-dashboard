@@ -1,0 +1,169 @@
+package finances.web;
+
+import finances.accounts.Transaction;
+import finances.categories.Advance;
+import finances.categories.AdvanceException.Reason;
+import finances.categories.AdvanceService;
+import finances.money.Money;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What the Advances page and the form that links a repayment show (issue #156). Texts are message keys in the templates; a name, a note and a
+ * counterparty are data and are only ever shown. A view never adds or compares amounts: the total owed and every open rest come from
+ * {@link AdvanceService}.
+ */
+final class AdvanceViews {
+
+    private AdvanceViews() {
+    }
+
+    /** The message key that says why linking was refused. */
+    static String errorKey(Reason reason) {
+        return switch (reason) {
+            case NOT_FOUND -> "error.payback.not_found";
+            case NOT_A_REPAYMENT -> "error.payback.not_incoming";
+            case OWN_ACCOUNT -> "error.payback.own_account";
+            case HAS_SPLIT -> "error.payback.has_split";
+            case HAS_INCOME_LINK -> "error.payback.has_income_link";
+            case NOTHING_FILLED -> "error.payback.nothing_filled";
+            case AMOUNT_INVALID -> "error.payback.amount_invalid";
+            case UNKNOWN_ADVANCE -> "error.payback.unknown_advance";
+            case DUPLICATE_ADVANCE -> "error.payback.duplicate";
+            case MORE_THAN_OPEN -> "error.payback.more_than_open";
+            case SUM_SHORT -> "error.payback.sum_short";
+            case SUM_OVER -> "error.payback.sum_over";
+        };
+    }
+
+    // ----- the Advances page
+
+    /**
+     * One advance in a list. {@code whatFor} is the part's note, else the shown counterparty of the transaction (null when there is neither).
+     * {@code of} is the whole amount and is shown only when {@code partly}: some of it was paid back and some is still owed.
+     */
+    record Row(long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+    }
+
+    /** The page: what is owed in all, the open advances oldest first, the ones paid back in full, and what the figures rest on. */
+    record Page(String owed, List<Row> open, List<Row> repaid, IncomeViews.Basis basis) {
+
+        public boolean hasOpen() {
+            return !open.isEmpty();
+        }
+
+        public boolean hasRepaid() {
+            return !repaid.isEmpty();
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+    }
+
+    static Page page(List<Advance> advances, IncomeViews.Basis basis) {
+        List<Row> open = advances.stream().filter(Advance::hasOpenRest).map(AdvanceViews::row).toList();
+        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest()).map(AdvanceViews::row).toList();
+        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), open, repaid, basis);
+    }
+
+    private static Row row(Advance advance) {
+        String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
+        return new Row(advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
+                Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
+    }
+
+    // ----- the transaction page of an incoming row
+
+    /** What an incoming row pays back, one line per advance. */
+    record LinkView(long transactionId, String person, String whatFor, String since, String amount) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+    }
+
+    /** The section of the transaction page: what the row pays back, or the offer to link it. {@code canLink}: there are open advances to link. */
+    record PaybackSection(List<LinkView> links, boolean canLink) {
+
+        public boolean linked() {
+            return !links.isEmpty();
+        }
+    }
+
+    /** Null when the row pays back nothing and cannot be linked (no section is shown). */
+    static PaybackSection paybackSection(List<AdvanceService.Link> links, boolean canLink) {
+        if (links.isEmpty() && !canLink) {
+            return null;
+        }
+        return new PaybackSection(links.stream().map(AdvanceViews::link).toList(), canLink);
+    }
+
+    private static LinkView link(AdvanceService.Link link) {
+        return new LinkView(link.advanceTransactionId(), link.person(), link.hasNote() ? link.note() : link.counterparty(), link.advanceBooked().toString(),
+                Money.eur(link.amountCents()).format());
+    }
+
+    // ----- the form
+
+    /** One open advance in the form with the amount typed for it (empty when none). */
+    record PaybackRow(long advanceId, String person, String whatFor, String since, String open, String typed) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+    }
+
+    /**
+     * The form of one incoming transaction. {@code error} is the message key of why a save (or the row itself) was refused and {@code errorValue} the
+     * formatted difference it names; with a refusal of the row there are no rows to fill in.
+     */
+    record PaybackForm(long id, String date, String counterparty, String description, String amount, List<PaybackRow> rows, String error,
+            String errorValue) {
+
+        public boolean hasError() {
+            return error != null;
+        }
+
+        public boolean hasRows() {
+            return !rows.isEmpty();
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null;
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    /**
+     * The form: every open advance of {@code open} with what was typed ({@code typed}), else the amount this row already pays back, else empty.
+     */
+    static PaybackForm payback(Transaction t, List<Advance> open, List<AdvanceService.Link> links, List<AdvanceService.Entry> typed, String error,
+            String errorValue) {
+        Map<Long, String> filled = new HashMap<>();
+        if (typed != null) {
+            typed.forEach(entry -> {
+                try {
+                    filled.put(Long.parseLong(entry.advance()), entry.amount());
+                } catch (NumberFormatException e) {
+                    // an advance that is not a number has no row to fill in
+                }
+            });
+        } else {
+            links.forEach(link -> filled.put(link.advanceId(), CategoryViews.plain(link.amountCents())));
+        }
+        List<PaybackRow> rows = open.stream()
+                .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), a.booked().toString(),
+                        Money.eur(a.openCents()).format(), filled.getOrDefault(a.id(), "")))
+                .toList();
+        return new PaybackForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(), rows, error, errorValue);
+    }
+}

@@ -137,7 +137,49 @@ Acceptance:
 
 Plan issue: #323 (starts after the last M5 rows)
 
+## M7: everything in place
+**Delivers**: every page in the new style with the Settings sections in the menu; the known wrong
+numbers fixed (a fixed cost between two counted accounts in the forecast, an account's scope
+change, fixed-cost links after a change and at start-up); notifications after *Sync now*, a budget
+near its limit, a goal past its date, a business warning and a steadier digest; faster daily use
+(sortable tables, filters without a reload, the inbox by keyboard, history clean-up in groups with
+undo, fixed-cost and income-source proposals); wealth deeper (balances and investment values from
+CSV, investment and debt flows from transactions, gain per scope, debt interest still to pay,
+runway with investments, archive dates in past net worth); the business side (business runway,
+*Business available* over time, business fixed costs from the bookkeeping tool, shown only); a
+complete data export; and a CI review that holds every risky pull request.
+
+After this I can use every page the same way on a phone and a laptop, trust that the forecast,
+reviews and wealth figures match my own sums, keep the inbox and old history tidy in a few minutes
+a week, and see the business side as clearly as the private one.
+
+Planned in round 5 as one milestone with five lanes; the answers are in
+`docs/decisions/plan-round-5.md`.
+
+Acceptance:
+- [ ] Every page, Settings and the forms included, is in the new style; the Settings sections are
+      in the menu.
+- [ ] A fixed cost that moves money between two of my counted accounts no longer lowers the
+      forecast, and the forecast includes my average spending in categories without a budget.
+- [ ] Changing an account's scope warns me about choices and rules of the old scope and changes
+      nothing I entered.
+- [ ] After *Sync now* a data problem or a missing fixed cost notifies me without waiting for the
+      night; a budget near its limit notifies me once that month.
+- [ ] Transactions and fixed costs sort by any column; the transactions filter applies without a
+      reload; I can work through the inbox with the keyboard only.
+- [ ] In the history clean-up I can pick several groups at once and undo a whole group.
+- [ ] A CSV with a balance column fills the balance history; investment values come from a CSV;
+      a transfer to an investment account is proposed as a deposit.
+- [ ] The wealth pages show gain per scope, debt interest still to pay and runway with
+      investments; an account archived from now on still counts in past net worth.
+- [ ] The business build-up shows *Business available* over time and the business runway; business
+      fixed costs from a fake bookkeeping server show with their age and do not change *Business
+      available*.
+- [ ] The data export holds the own IBANs and the "no category" marks; an older backup still
+      restores.
+- [ ] A pull request touching a risky path always gets the full review.
+
+Plan issue: #478 (starts beside the last rows of plan #323).
+
 ## Later
-- Business fixed costs from the bookkeeping tool, through another endpoint. Low priority: they
-  are already reflected in *Business available*.
-- Small polish without a milestone yet: #44, #45, #49, #53, #54, #55, #67, #68.
+- Nothing yet: what the acceptance checks of M3 to M7 turn up.

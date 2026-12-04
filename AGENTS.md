@@ -96,8 +96,9 @@ Use the `explorer` subagent for searches across many files, so your own context 
 2. **No new dependencies** without the owner's explicit approval in the issue or PR.
 3. **Never change, loosen or delete an existing assertion** to get a green build, unless the spec
    changes that behaviour; say so in the PR.
-4. **Keep what other things depend on**: the two source contracts
-   (`docs/contracts/after-tax-source.md`, `docs/contracts/private-expenses-source.md`), the transactions CSV format
+4. **Keep what other things depend on**: the source contracts
+   (`docs/contracts/after-tax-source.md`, `docs/contracts/private-expenses-source.md`, and from M7
+   `docs/contracts/business-fixed-costs-source.md`), the transactions CSV format
    (`docs/contracts/transactions-csv.md`), the data export CSV zip (`docs/contracts/data-export-csv.md`), merged database migrations (never edited, only added),
    the backup file format (an older backup always restores), the release asset names
    `finances-dashboard.jar` and `.sha256` that `deploy/update.sh` fetches, the health endpoint,
@@ -107,7 +108,7 @@ Use the `explorer` subagent for searches across many files, so your own context 
 6. **Read-only**: no code that moves money or starts a payment, and no payment scope requested
    from a bank API.
 7. **Nothing leaves the machine** except through `finances.outbound`, to the hosts the installer
-   configured (Enable Banking, the after-tax and private-expenses sources, the notification channel). No telemetry; no
+   configured (Enable Banking, the after-tax, private-expenses and business-fixed-costs sources, the notification channel). No telemetry; no
    font, script, stylesheet or image loaded from another host. A notification carries no amount, counterparty,
    fixed-cost or account name unless the owner turned on *include amounts and names*; a person's name
    and an IBAN never.

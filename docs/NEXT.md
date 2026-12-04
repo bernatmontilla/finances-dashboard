@@ -7,9 +7,8 @@ file current; feature PRs never edit it.
 _Last updated: planning round 5 (M7 planned)_
 
 ## Now
-1. M6 simple and clear: plan #323, its last rows (#316 settings and forms, then #347, #156, #317;
-   #401 the CI review matcher).
-2. M7 everything in place: one plan with five lanes (finish M6 everywhere, faster daily use, wealth
+1. M6 simple and clear: plan #323, its last rows (#316 settings and forms, then #347, #156, #317).
+2. M7 everything in place: plan #478, five lanes (finish M6 everywhere, faster daily use, wealth
    deeper, the business side, CI and tooling), `Parallel: 6`, beside the last M6 rows; rows on the
    pages M6 still restyles wait for them. The owner's answers: `docs/decisions/plan-round-5.md`.
 

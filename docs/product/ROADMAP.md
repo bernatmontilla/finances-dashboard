@@ -179,7 +179,7 @@ Acceptance:
       restores.
 - [ ] A pull request touching a risky path always gets the full review.
 
-Plan issue: see `docs/NEXT.md` (starts beside the last rows of plan #323).
+Plan issue: #478 (starts beside the last rows of plan #323).
 
 ## Later
 - Nothing yet: what the acceptance checks of M3 to M7 turn up.

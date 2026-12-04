@@ -1238,7 +1238,7 @@ class FixedCostServiceTest {
     }
 
     @Test
-    void changingOnlyTheAmountOrTheRhythmLeavesEveryEarlierLinkAlone() {
+    void changingOnlyTheAmountLeavesEveryEarlierLinkAlone() {
         Account account = everyday();
         FixedCost cost = energy();
         paidEnergy(account, "2026-01-15", -10000, "K-JAN");
@@ -1247,10 +1247,107 @@ class FixedCostServiceTest {
 
         fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("50.00"), cost.rhythm(), cost.firstDue(), cost.counterpartyName(),
                 cost.counterpartyIban(), null);
+
         assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
-        fixedCosts.update(cost.id(), cost.name(), cost.scope(), eur("50.00"), Rhythm.QUARTERLY, cost.firstDue(), cost.counterpartyName(),
+    }
+
+    // ----- earlier links in a month without a charge after a change of rhythm or first charge (issue #375)
+
+    private FixedCost reschedule(FixedCost cost, Rhythm rhythm, String firstDue) {
+        return fixedCosts.update(cost.id(), cost.name(), cost.scope(), cost.amount(), rhythm, date(firstDue), cost.counterpartyName(),
                 cost.counterpartyIban(), null);
+    }
+
+    @Test
+    void changingToQuarterlyDropsTheLinksOfMonthsOffTheRhythmAndFreesTheirPayments() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "Q-JAN");
+        long feb = paidEnergy(account, "2026-02-15", -10000, "Q-FEB");
+        fixedCosts.matchPayments();
         assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
+
+        reschedule(cost, Rhythm.QUARTERLY, "2026-01-15");
+
+        assertThat(linkedMonths()).containsExactly("2026-01");
+        assertThat(fixedCosts.matchOf(feb)).isEmpty();
+        FixedCost second = fixedCosts.create("Example Energy again", Scope.PRIVATE, eur("100.00"), Rhythm.MONTHLY, date("2026-01-15"), null,
+                ENERGY_IBAN, null);
+        assertThat(fixedCosts.matchOf(feb)).hasValueSatisfying(match -> assertThat(match.fixedCostId()).isEqualTo(second.id()));
+        assertThat(fixedCosts.matchPayments()).isZero();
+    }
+
+    @Test
+    void movingTheFirstChargeLaterDropsTheLinksBeforeItsMonthAndKeepsThatMonth() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "L-JAN");
+        paidEnergy(account, "2026-02-15", -10000, "L-FEB");
+        paidEnergy(account, "2026-03-15", -10000, "L-MAR");
+        fixedCosts.matchPayments();
+        assertThat(linkedMonths()).containsExactly("2026-01", "2026-02", "2026-03");
+
+        reschedule(cost, cost.rhythm(), "2026-03-15");
+
+        assertThat(linkedMonths()).containsExactly("2026-03");
+    }
+
+    @Test
+    void movingTheFirstChargeLaterInTheSameMonthOrToAnEarlierDayKeepsEveryEarlierLink() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "W-JAN");
+        paidEnergy(account, "2026-02-15", -10000, "W-FEB");
+        fixedCosts.matchPayments();
+
+        FixedCost later = reschedule(cost, cost.rhythm(), "2026-01-25");
+        assertThat(linkedMonths()).as("the window is not checked again").containsExactly("2026-01", "2026-02");
+        reschedule(later, later.rhythm(), "2026-01-01");
+        assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
+    }
+
+    @Test
+    void aLinkOfAnUntickedMonthStaysAndNoTickSkipOrKeptPriceIsTouchedAfterARhythmChange() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "R-JAN");
+        long feb = paidEnergy(account, "2026-02-15", -10000, "R-FEB");
+        paidEnergy(account, "2026-03-15", -10000, "R-MAR");
+        fixedCosts.matchPayments();
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-02', '2026-03-01T00:00:00Z')")
+                .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-03', '2026-04-01T00:00:00Z')")
+                .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-05', '2026-06-01T00:00:00Z')")
+                .param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_price_kept (fixed_cost_id, transaction_id, kept_at, amount_cents) values (?, ?, '2026-03-01T00:00:00Z', 10000)")
+                .params(cost.id(), feb).update();
+        var ticks = fixedCosts.ticks();
+        var unticks = fixedCosts.unticks();
+        var skips = fixedCosts.skips();
+
+        reschedule(cost, Rhythm.QUARTERLY, "2026-01-15");
+
+        assertThat(linkedMonths()).as("March is off the rhythm and goes, unticked February stays").containsExactly("2026-01", "2026-02");
+        assertThat(fixedCosts.ticks()).isEqualTo(ticks).hasSize(1);
+        assertThat(fixedCosts.unticks()).isEqualTo(unticks).hasSize(1);
+        assertThat(fixedCosts.skips()).isEqualTo(skips).hasSize(1);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_price_kept").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void anEarlierLinkInAMonthWithAChargeKeepsItsRowAndItsMomentAfterARhythmChange() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-01-15", -10000, "M-JAN");
+        paidEnergy(account, "2026-02-15", -10000, "M-FEB");
+        fixedCosts.matchPayments();
+        jdbc.sql("update fixed_cost_match set matched_at = '2026-02-01T00:00:00Z'").update();
+
+        reschedule(cost, Rhythm.QUARTERLY, "2026-01-15");
+
+        assertThat(jdbc.sql("select month, matched_at from fixed_cost_match").query((rs, n) -> rs.getString(1) + " " + rs.getString(2)).list())
+                .containsExactly("2026-01 2026-02-01T00:00:00Z");
     }
 
     // ----- a booked charge that was never matched counts the month as paid (issue #384)

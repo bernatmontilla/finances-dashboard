@@ -154,7 +154,7 @@
           <input type="hidden" name="order" th:value="${orderCode}">
           <input type="hidden" name="page" th:value="${pageNumber}">
         </th:block>
-        <th:block th:replace="~{fragments :: transactionsTable(${transactions}, 'transactions-heading')}"></th:block>
+        <th:block th:replace="~{fragments :: transactionsTable(${transactions}, 'transactions-heading', true)}"></th:block>
         <div class="pick" th:if="${selecting and !transactions.empty}">
           <select name="pick" required th:aria-label="#{transactions.select.choose}">
             <option value="" th:text="#{transaction.category.placeholder}"></option>

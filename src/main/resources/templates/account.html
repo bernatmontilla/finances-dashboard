@@ -297,9 +297,9 @@
       </table>
     </details>
 
-    <h2 th:text="#{transactions.title}"></h2>
+    <h2 id="account-transactions-heading" th:text="#{transactions.title}"></h2>
     <p><span th:replace="~{fragments :: delivered(${delivery})}"></span></p>
-    <th:block th:replace="~{fragments :: transactions(${transactions}, false)}"></th:block>
+    <th:block th:replace="~{fragments :: transactionsTable(${transactions}, 'account-transactions-heading', false)}"></th:block>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

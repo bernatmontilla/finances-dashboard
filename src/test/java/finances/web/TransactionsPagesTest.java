@@ -246,10 +246,10 @@ class TransactionsPagesTest {
 
         String page = get("/accounts/" + id).body();
 
-        assertThat(page).containsOnlyOnce("<li class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
+        assertThat(page).containsOnlyOnce("<tr role=\"row\" class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
         assertThat(page).contains(">€1,234.56<").contains(">-€12.34<");
-        String incoming = page.substring(page.indexOf("<li class=\"incoming\">"));
-        assertThat(incoming.substring(0, incoming.indexOf("</li>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
+        String incoming = page.substring(page.indexOf("<tr role=\"row\" class=\"incoming\">"));
+        assertThat(incoming.substring(0, incoming.indexOf("</tr>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
     }
 
     @Test

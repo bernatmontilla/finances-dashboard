@@ -1038,3 +1038,6 @@ label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-t
 .choice-detail { flex: 1 1 100%; font-size: 0.875rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 .choice-flag { flex: 1 1 100%; font-size: 0.875rem; }
 .choice-flag.likely-word { color: var(--in); }
+
+/* The account page's transaction list is the same table without the account column (issue #396): below 64rem the date takes the whole second line. */
+.transactions-table.no-account td.col-date { grid-column: 1 / -1; }

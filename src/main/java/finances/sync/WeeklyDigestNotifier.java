@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
  * <p>The event is the ISO week of the <em>latest due moment that has passed</em> ({@link #latestDue}); {@link NotificationService#send} sends an
  * event once, so a week is sent at most once whatever the number of checks, a restart or a day moved within the week. A week missed while the
  * application was down is made up once, by the check at start-up, and only the latest one: older weeks' counts no longer exist. A failed send
- * stores nothing, so the next check of the same week tries again. {@code check} never throws and logs at most the class of an exception (hard rule 11).
+ * stores nothing, so the next check (at the next start-up or due moment; retrying within the week is #464) tries again. {@code check} never throws and logs at most the class of an exception (hard rule 11).
  */
 @Component
 public class WeeklyDigestNotifier {

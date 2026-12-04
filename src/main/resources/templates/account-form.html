@@ -37,8 +37,21 @@
         <label for="iban" th:text="#{account.field.iban}"></label>
         <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" th:value="${iban}">
       </p>
+      <section th:if="${scopeWarning != null}" class="notice warning" role="status" aria-labelledby="scope-warning-title">
+        <h2 id="scope-warning-title" th:text="#{account.scopeWarning.title}"></h2>
+        <p th:text="#{account.scopeWarning.text(${scopeWarning.total})}"></p>
+        <ul>
+          <li th:each="row : ${scopeWarning.rows}">
+            <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + ${row.counterparty}"></a>:
+            <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
+            <span th:if="${row.split}" class="muted" th:text="#{account.scopeWarning.split}"></span>
+          </li>
+        </ul>
+        <p th:if="${scopeWarningMore > 0}" class="muted" th:text="#{account.scopeWarning.more(${scopeWarningMore})}"></p>
+        <input type="hidden" name="confirmScope" th:value="${confirmScope}">
+      </section>
       <p class="actions">
-        <button type="submit" th:text="#{account.save}"></button>
+        <button type="submit" th:text="${scopeWarning != null} ? #{account.scopeWarning.confirm} : #{account.save}"></button>
         <a th:href="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
       </p>
     </form>

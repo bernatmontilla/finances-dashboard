@@ -128,10 +128,22 @@ class AccountsController {
     @PostMapping("/accounts/{id}")
     String update(@PathVariable long id, @RequestParam(defaultValue = "") String name,
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String kind,
-            @RequestParam(defaultValue = "") String iban, Model model, HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String confirmScope, Model model,
+            HttpServletResponse response) {
         Account account = found(id);
         try {
-            accounts.update(id, name, Scope.parse(scope), Kind.parse(kind), iban);
+            Scope newScope = Scope.parse(scope);
+            if (newScope != account.scope() && !newScope.code().equals(confirmScope)) {
+                // A scope change that leaves hand choices or splits of the old scope is allowed, after a warning (issue #358): nothing is saved yet.
+                CategoryService.OutOfScopeChoices old = categories.outOfScopeChoices(id, newScope, SCOPE_WARNING_ROWS);
+                if (old.total() > 0) {
+                    model.addAttribute("scopeWarning", old);
+                    model.addAttribute("scopeWarningMore", old.total() - old.rows().size());
+                    model.addAttribute("confirmScope", newScope.code());
+                    return accountForm(model, account, name, scope, kind, iban, account.source().code());
+                }
+            }
+            accounts.update(id, name, newScope, Kind.parse(kind), iban);
             transfers.recogniseAfterChange();
             categories.categoriseAfterChange();
             return "redirect:/accounts/" + id;
@@ -342,6 +354,9 @@ class AccountsController {
     }
 
     // ----- pages
+
+    /** The rows the scope-change warning lists; the rest is a count. */
+    private static final int SCOPE_WARNING_ROWS = 20;
 
     private String accountForm(Model model, Account account, String name, String scope, String kind, String iban, String source) {
         model.addAttribute("account", account);

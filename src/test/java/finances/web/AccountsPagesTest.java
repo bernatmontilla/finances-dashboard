@@ -61,6 +61,15 @@ class AccountsPagesTest {
     @LocalServerPort
     int port;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    finances.accounts.TransactionService transactions;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    finances.categories.CategoryService categories;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -789,5 +798,74 @@ class AccountsPagesTest {
         String savings = get("/accounts/" + saving).body();
         assertThat(savings).contains("<section id=\"account-goals\" class=\"card\"").doesNotContain("id=\"account-debt\"")
                 .doesNotContain("id=\"account-investment\"");
+    }
+
+    // ----- a scope change that leaves choices of the old scope warns first (issue #358)
+
+    private long categoryId(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    /** Puts {@code count} hand-categorised rows (Groceries, a private category) on the account, one per day, and returns the first one's id. */
+    private long chooseGroceries(long account, int count, String prefix) {
+        long first = 0;
+        for (int i = 0; i < count; i++) {
+            transactions.deliver(account, finances.accounts.Source.CSV, java.util.List.of(new finances.accounts.DeliveredTransaction(
+                    LocalDate.of(2026, 10, 1).plusDays(i), null, -1234, "EUR", "Corner Grocery", "NL10SHOP0000000101", "Weekly shop",
+                    finances.accounts.TransactionStatus.BOOKED, prefix + i, "raw")));
+            long id = jdbc.sql("select id from transactions where account_id = ? and reference = ?").params(account, prefix + i).query(Long.class).single();
+            categories.setHand(id, categoryId("Groceries"));
+            if (i == 0) {
+                first = id;
+            }
+        }
+        return first;
+    }
+
+    private String scopeOf(long account) {
+        return jdbc.sql("select scope from account where id = ?").param(account).query(String.class).single();
+    }
+
+    @Test
+    void aScopeChangeWithHandChoicesOfTheOldScopeWarnsFirstAndSavesOnlyWhenConfirmed() throws Exception {
+        long id = createAccount("Warn Current", "private", "current", "");
+        long first = chooseGroceries(id, 21, "W");
+        Map<String, String> change = Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "");
+
+        HttpResponse<String> warned = post("/accounts/" + id, change);
+
+        assertThat(warned.statusCode()).isEqualTo(200);
+        assertThat(warned.body()).contains("Some rows have a category of the old scope").contains("21 transactions").contains("Corner Grocery")
+                .contains("Groceries").contains("href=\"/transactions/").contains("and 1 more").contains("name=\"confirmScope\" value=\"business\"")
+                .contains("Change the scope anyway").doesNotContain("12.34");
+        String list = warned.body().substring(warned.body().indexOf("scope-warning-title"));
+        assertThat(list.split("<li>", -1).length - 1).isEqualTo(20);
+        assertThat(scopeOf(id)).isEqualTo("private");
+
+        HttpResponse<String> stale = post("/accounts/" + id, Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "",
+                "confirmScope", "private"));
+        assertThat(stale.statusCode()).isEqualTo(200);
+        assertThat(scopeOf(id)).isEqualTo("private");
+
+        HttpResponse<String> confirmed = post("/accounts/" + id, Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "",
+                "confirmScope", "business"));
+        assertThat(confirmed.statusCode()).isEqualTo(302);
+        assertThat(scopeOf(id)).isEqualTo("business");
+        assertThat(categories.assignment(first).categoryName()).isEqualTo("Groceries"); // what the owner chose is kept
+        assertThat(jdbc.sql("select count(*) from transaction_category where category_id = ?").param(categoryId("Groceries")).query(Long.class).single())
+                .isGreaterThanOrEqualTo(21L);
+    }
+
+    @Test
+    void aSaveThatDoesNotChangeTheScopeNeverWarnsAndAConfirmedSaveStillChecksTheOtherFields() throws Exception {
+        long id = createAccount("Quiet Current", "private", "current", "");
+        chooseGroceries(id, 1, "Q");
+
+        assertThat(post("/accounts/" + id, Map.of("name", "Quiet Renamed", "scope", "private", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
+
+        HttpResponse<String> refused = post("/accounts/" + id, Map.of("name", "Quiet Renamed", "scope", "business", "kind", "current", "iban", "NL00 BAD",
+                "confirmScope", "business"));
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(scopeOf(id)).isEqualTo("private");
     }
 }

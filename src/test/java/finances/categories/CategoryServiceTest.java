@@ -2917,4 +2917,77 @@ class CategoryServiceTest {
         assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).contains("Accepted a suggested category on 1 transactions")
                 .noneMatch(m -> m.contains("Corner") || m.contains("12.34") || m.contains("NL10"));
     }
+
+    // ----- rows that would not fit a new scope of their account (issue #358)
+
+    @Test
+    void outOfScopeChoicesCountsHandChoicesOfTheOldScopeButNotBothScopeCategoriesRuleResultsMarksOrOtherAccounts() {
+        deliver(everyday, on(DAY, -1234, "Corner Grocery", "H1"), on(DAY, -2000, "Example Gym", "H2"), on(DAY, -3000, "Example Energy", "H3"),
+                on(DAY, -4000, "Example Telecom", "H4"), on(DAY, -5000, "Example Landlord", "H5"));
+        deliver(company, on(DAY, -6000, "Example Insurance", "H6"));
+        categories.setHand(txId("H1"), groceries);
+        categories.setHand(txId("H2"), eatingOut); // both scopes
+        categories.addRule(byCounterparty("example energy", energy));
+        categories.categoriseNew(); // H3 gets a rule result of the old scope
+        categories.setNone(txId("H4"));
+        categories.setHand(txId("H6"), businessCosts);
+
+        CategoryService.OutOfScopeChoices found = categories.outOfScopeChoices(everyday.id(), Scope.BUSINESS, 20);
+
+        assertThat(found.total()).isEqualTo(1);
+        assertThat(found.rows()).singleElement().satisfies(row -> {
+            assertThat(row.transactionId()).isEqualTo(txId("H1"));
+            assertThat(row.counterparty()).isEqualTo("Corner Grocery");
+            assertThat(row.categories()).containsExactly("Groceries");
+            assertThat(row.split()).isFalse();
+        });
+        assertThat(categories.outOfScopeChoices(everyday.id(), Scope.PRIVATE, 20).total()).isZero();
+        assertThat(categories.outOfScopeChoices(company.id(), Scope.PRIVATE, 20).rows()).singleElement()
+                .satisfies(row -> assertThat(row.categories()).containsExactly("Business costs"));
+        assertThat(categories.assignment(txId("H1")).categoryName()).isEqualTo("Groceries"); // nothing was changed
+    }
+
+    @Test
+    void outOfScopeChoicesCountsASplitOnceAndLetsTheSplitDecideOverAHiddenHandChoice() {
+        deliver(everyday, on(DAY, -10000, "Corner Grocery", "P1"), on(DAY, -10000, "Example Gym", "P2"));
+        categories.setSplit(txId("P1"), List.of(part(groceries, "60.00"), part(shopping(), "")));
+        categories.setHand(txId("P2"), groceries);
+        categories.setSplit(txId("P2"), List.of(part(eatingOut, "60.00"), part(income, "")));
+
+        CategoryService.OutOfScopeChoices found = categories.outOfScopeChoices(everyday.id(), Scope.BUSINESS, 20);
+
+        assertThat(found.total()).isEqualTo(1);
+        assertThat(found.rows()).singleElement().satisfies(row -> {
+            assertThat(row.transactionId()).isEqualTo(txId("P1"));
+            assertThat(row.split()).isTrue();
+            assertThat(row.categories()).containsExactly("Groceries", "Shopping");
+        });
+    }
+
+    @Test
+    void outOfScopeChoicesReturnsTheTrueTotalAndOnlyTheNewestRowsUpToTheLimit() {
+        for (int i = 1; i <= 5; i++) {
+            deliver(everyday, on(DAY.plusDays(i), -100 * i, "Corner Grocery", "L" + i));
+            categories.setHand(txId("L" + i), groceries);
+        }
+
+        CategoryService.OutOfScopeChoices found = categories.outOfScopeChoices(everyday.id(), Scope.BUSINESS, 3);
+
+        assertThat(found.total()).isEqualTo(5);
+        assertThat(found.rows()).extracting(CategoryService.OutOfScopeRow::transactionId).containsExactly(txId("L5"), txId("L4"), txId("L3"));
+    }
+
+    @Test
+    void aSplitMayKeepACategoryOfTheOldScopeItAlreadyHasButCannotAddAnotherOne() {
+        deliver(everyday, on(DAY, -10000, "Corner Grocery", "K1"));
+        long id = txId("K1");
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(eatingOut, "")));
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+
+        categories.setSplit(id, List.of(part(groceries, "70.00"), part(eatingOut, "")));
+
+        assertThat(categories.split(id).orElseThrow().parts()).extracting(Split.Part::amountCents).containsExactly(-7000L, -3000L);
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "70.00"), part(shopping(), ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.SCOPE_CONFLICT));
+    }
 }

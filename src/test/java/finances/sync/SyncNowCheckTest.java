@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import finances.LogCapture;
 import finances.money.Freshness;
+import finances.money.Money;
 import finances.outbound.AfterTaxClient;
 import finances.outbound.AfterTaxToken;
 import finances.outbound.NtfyClient;
@@ -14,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The data-problem check after *Sync now* (issue #413): it returns at once, runs in the background after the two fetches have ended (or the
+ * The checks after *Sync now* (issues #413 and #460): it returns at once, runs in the background after the two fetches have ended (or the
  * bounded wait is over), at most one is pending, a failure never reaches the caller and never leaves the flag set, and the messages stay once
  * per episode together with the daily check. Fictional data only.
  */
@@ -268,6 +270,191 @@ class SyncNowCheckTest {
                     Duration.ofSeconds(5), Duration.ofMillis(20));
 
             check.afterSyncNow();
+            Thread.sleep(300);
+
+            assertThat(ntfy.requests()).isEmpty();
+            check.stop();
+        }
+    }
+
+    // ----- the fixed-cost and goal check (issue #460)
+
+    private FixedCostGoalNotifier recordingFixedCostGoal() {
+        return new FixedCostGoalNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("fixed-cost and goal check");
+            }
+        };
+    }
+
+    private DataProblemNotifier recordingDataProblems() {
+        return new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("data-problem check");
+            }
+        };
+    }
+
+    @Test
+    void theFixedCostAndGoalCheckRunsOnceAfterTheDataProblemCheckOnTheBackgroundThread() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        source.hang();
+        FixedCostGoalNotifier fixedCostGoal = new FixedCostGoalNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("fixed-cost and goal check on " + Thread.currentThread().getName() + ", after-tax idle: " + service.idle());
+            }
+        };
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), fixedCostGoal, Duration.ofSeconds(20),
+                Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        long started = System.nanoTime();
+        check.afterSyncNow();
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).as("the caller is not held up by the hanging source").isLessThan(Duration.ofMillis(500));
+        assertThat(events).isEmpty();
+
+        awaitEvents(2);
+        Thread.sleep(200);
+        assertThat(events).containsExactly("data-problem check", "fixed-cost and goal check on sync-now-check, after-tax idle: true");
+        check.stop();
+    }
+
+    @Test
+    void aDataProblemCheckThatThrowsDoesNotStopTheFixedCostAndGoalCheck() throws Exception {
+        DataProblemNotifier throwing = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+            @Override
+            public void check() {
+                events.add("data-problem check");
+                throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
+            }
+        };
+        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, throwing, recordingFixedCostGoal(),
+                Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        check.afterSyncNow();
+        awaitEvents(2);
+
+        assertThat(events).containsExactly("data-problem check", "fixed-cost and goal check");
+        check.stop();
+    }
+
+    @Test
+    void aFixedCostAndGoalCheckThatThrowsNeverReachesTheCallerLogsOnlyTheClassAndALaterCallChecksAgain() throws Exception {
+        FixedCostGoalNotifier throwing = new FixedCostGoalNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("fixed-cost and goal check");
+                throw new IllegalStateException("Holiday goal NL24XMPL0000000002");
+            }
+        };
+        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), throwing,
+                Duration.ofSeconds(5), Duration.ofMillis(20));
+
+        LogCapture logs = LogCapture.open();
+        try (logs) {
+            check.afterSyncNow();
+            awaitEvents(2);
+            waitUntilNotPending(check);
+            check.afterSyncNow();
+            awaitEvents(4);
+
+            assertThat(events).containsExactly("data-problem check", "fixed-cost and goal check", "data-problem check", "fixed-cost and goal check");
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(message -> message.contains("NL24") || message.contains("Holiday"))
+                    .anyMatch(message -> message.contains("fixed-cost and goal check") && message.contains("IllegalStateException"));
+        }
+        check.stop();
+    }
+
+    @Test
+    void anInterruptWhileWaitingSkipsBothChecks() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(5));
+        source.hang();
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), recordingFixedCostGoal(), Duration.ofSeconds(20),
+                Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        check.afterSyncNow();
+        Thread.sleep(100);
+        check.stop();
+        Thread.sleep(300);
+
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void twoCallsWhileOneCheckIsWaitingRunEachCheckOnce() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        source.hang();
+        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), recordingFixedCostGoal(), Duration.ofSeconds(20),
+                Duration.ofMillis(20));
+        service.start(AfterTaxService.Trigger.USER);
+
+        check.afterSyncNow();
+        check.afterSyncNow();
+        awaitEvents(2);
+        Thread.sleep(300);
+
+        assertThat(events).containsExactly("data-problem check", "fixed-cost and goal check");
+        check.stop();
+    }
+
+    @Test
+    void withoutAFixedCostAndGoalNotifierOnlyTheDataProblemCheckRuns() throws Exception {
+        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), Duration.ofSeconds(5),
+                Duration.ofMillis(20));
+
+        check.afterSyncNow();
+        awaitEvents(1);
+        Thread.sleep(200);
+
+        assertThat(events).containsExactly("data-problem check");
+        check.stop();
+    }
+
+    @Test
+    void aFixedCostAndGoalCheckAfterSyncNowAndTheDailyCheckSendEachEventOnce() throws Exception {
+        try (FakeNtfy ntfy = new FakeNtfy()) {
+            Clock clock = Clock.fixed(NOW, ZoneId.of("Europe/Amsterdam"));
+            NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), ntfy.url(), "", Duration.ofSeconds(5)),
+                    clock, h.manager);
+            FixedCostGoalNotifierTest.FakeFacts facts = new FixedCostGoalNotifierTest.FakeFacts();
+            facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", Money.eur(123456), Money.eur(1000)));
+            facts.missing = List.of(new FixedCostGoalNotifier.MissingCharge(4, YearMonth.of(2026, 11), "Example Telecom", LocalDate.parse("2026-11-05"),
+                    Money.eur(1000)));
+            facts.goals = List.of(new FixedCostGoalNotifier.Goal(5, "Holiday goal", FixedCostGoalNotifier.GoalState.UNDER_WATER, Money.eur(5000)));
+            FixedCostGoalNotifier notifier = new FixedCostGoalNotifier(notifications, facts);
+            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), notifier,
+                    Duration.ofSeconds(5), Duration.ofMillis(20));
+
+            check.afterSyncNow();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (ntfy.requests().size() < 3 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            notifier.check(); // the daily run, same events
+
+            assertThat(ntfy.requests()).as("a price change, a missing charge and a goal under water, never repeated").hasSize(3);
+            check.stop();
+        }
+    }
+
+    @Test
+    void withoutAChannelAFixedCostAndGoalCheckAfterSyncNowSendsNothing() throws Exception {
+        try (FakeNtfy ntfy = new FakeNtfy()) {
+            Clock clock = Clock.fixed(NOW, ZoneId.of("Europe/Amsterdam"));
+            NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), "", "", Duration.ofSeconds(5)),
+                    clock, h.manager);
+            FixedCostGoalNotifierTest.FakeFacts facts = new FixedCostGoalNotifierTest.FakeFacts();
+            facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", Money.eur(123456), Money.eur(1000)));
+            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(),
+                    new FixedCostGoalNotifier(notifications, facts), Duration.ofSeconds(5), Duration.ofMillis(20));
+
+            check.afterSyncNow();
+            awaitEvents(1);
             Thread.sleep(300);
 
             assertThat(ntfy.requests()).isEmpty();

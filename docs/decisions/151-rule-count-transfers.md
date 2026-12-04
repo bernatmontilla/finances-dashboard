@@ -8,6 +8,7 @@
   again at once.
 - A row where the rule matched but the owner's hand choice wins still counts, as before.
 - The one caller is the delete confirmation of a rule (`/rules/{id}/delete`).
+- `deleteRule`'s return value (rows it cleared) is intentionally unchanged; its only caller ignores it.
 
 ## Left for later
 

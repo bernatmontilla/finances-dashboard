@@ -1133,6 +1133,48 @@ class CategoryServiceTest {
         assertThat(categories.inboxCountsOfCounterparty(List.of())).isEmpty();
     }
 
+    @Test
+    void usageSetByAndTheDeleteGuardCountOnlyTheRuleResultsThatShow() {
+        deliver(everyday, booked(-100, "Corner Grocery", "shows", "U1"), booked(-200, "Corner Grocery", "under hand", "U2"),
+                booked(-300, "Corner Grocery", "under split", "U3"), booked(-400, "Corner Grocery", "transfer", "U4"));
+        long rule = categories.addRule(byCounterparty("corner grocery", groceries)).id();
+        categories.categoriseNew();
+        categories.setHand(txId("U2"), eatingOut);
+        categories.setSplit(txId("U3"), List.of(part(eatingOut, "1.00"), part(energy, "")));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("U4")).update();
+
+        assertThat(categories.usage(groceries).byRule()).isEqualTo(1);
+        assertThat(categories.setBy(rule)).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transactions where rule_category_id = ?").param(groceries).query(Long.class).single()).isEqualTo(4);
+
+        categories.removeHand(txId("U2"));
+        assertThat(categories.setBy(rule)).isEqualTo(2);
+        categories.removeSplit(txId("U3"));
+        assertThat(categories.usage(groceries).byRule()).isEqualTo(3);
+    }
+
+    @Test
+    void aCategoryWhoseOnlyRuleResultsAreHiddenCanBeDeletedAndTheHiddenColumnsAreEmptiedButAShowingOneStopsIt() {
+        long spare = categories.add("Spare", Scope.PRIVATE).id();
+        deliver(everyday, booked(-100, "Corner Grocery", "under hand", "U1"), booked(-200, "Corner Grocery", "transfer", "U2"));
+        jdbc.sql("update transactions set rule_category_id = ? where id in (?, ?)").params(spare, txId("U1"), txId("U2")).update();
+        categories.setHand(txId("U1"), groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("U2")).update();
+        assertThat(categories.usage(spare).unused()).isTrue();
+
+        categories.delete(spare);
+
+        assertThat(categories.categories()).noneMatch(c -> c.id() == spare);
+        assertThat(jdbc.sql("select count(*) from transactions where rule_category_id is not null or rule_id is not null").query(Long.class).single()).isZero();
+        assertThat(shown("U1")).isEqualTo("Groceries|HAND");
+
+        long other = categories.add("Other spare", Scope.PRIVATE).id();
+        deliver(everyday, booked(-300, "Corner Grocery", "shows", "U3"));
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(other, txId("U3")).update();
+        assertThatThrownBy(() -> categories.delete(other)).isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.IN_USE));
+        assertThat(categories.categories()).anyMatch(c -> c.id() == other);
+    }
+
     // ----- transfers have no category (issue #96)
 
     @Test
@@ -2230,8 +2272,9 @@ class CategoryServiceTest {
         deliver(everyday, booked(-1500, "Example Gym", "Membership", "Y1"));
         categories.categoriseNew();
         categories.setHand(txId("Y1"), groceries);
-        assertThat(categories.usage(eatingOut).byRule()).isEqualTo(1);
-        assertThat(categories.setBy(gymRule)).isEqualTo(1);
+        // The rule result sits under the hand choice: it is hidden, so it counts for nothing (issue #351 changes these two lines from 1 to 0).
+        assertThat(categories.usage(eatingOut).byRule()).isZero();
+        assertThat(categories.setBy(gymRule)).isZero();
 
         deliver(everyday, booked(-1500, "Example Landlord", "Rent", "Y1"));
         categories.categoriseNew();

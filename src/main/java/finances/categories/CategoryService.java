@@ -127,14 +127,21 @@ public class CategoryService {
         }
     }
 
+    /**
+     * A rule result that shows (issues #351, #271): the row is not a transfer between own accounts (it shows no category, #96) and has neither a
+     * hand choice nor a split on top of it ("no category" marks keep the rule columns empty). Rule columns that sit under one of those are hidden,
+     * so usage, a rule's set-by count and the category delete guard leave them out. On the alias {@code t}.
+     */
+    private static final String RULE_RESULT_SHOWS = "t.is_transfer = 0 and not exists (select 1 from transaction_category h where h.transaction_id = t.id)"
+            + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+            + " and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)";
+
     public Usage usage(long id) {
-        return jdbc.sql("""
-                        select (select count(*) from category_rule where category_id = :id) as rules,
-                               (select count(*) from transaction_category where category_id = :id) as hand,
-                               (select count(*) from transactions where rule_category_id = :id) as byrule,
-                               (select count(*) from transaction_split_part where category_id = :id) as bysplit,
-                               (select count(*) from fixed_cost where category_id = :id) as fixedcosts
-                        """)
+        return jdbc.sql("select (select count(*) from category_rule where category_id = :id) as rules,"
+                        + " (select count(*) from transaction_category where category_id = :id) as hand,"
+                        + " (select count(*) from transactions t where t.rule_category_id = :id and " + RULE_RESULT_SHOWS + ") as byrule,"
+                        + " (select count(*) from transaction_split_part where category_id = :id) as bysplit,"
+                        + " (select count(*) from fixed_cost where category_id = :id) as fixedcosts")
                 .param("id", id)
                 .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule"), rs.getLong("bysplit"),
                         rs.getLong("fixedcosts")))
@@ -242,6 +249,10 @@ public class CategoryService {
             throw new CategoryException(CategoryException.Reason.BUDGET_HISTORY, "category", budgets);
         }
         inTransaction.executeWithoutResult(status -> {
+            // The rule results under a hand choice, a split or a transfer do not count as use (issue #351): they are derived data, so they are emptied
+            // here; a result that shows still stops the delete in the statement below.
+            jdbc.sql("update transactions as t set rule_category_id = null, rule_id = null where t.rule_category_id = ? and not (" + RULE_RESULT_SHOWS + ")")
+                    .param(id).update();
             int gone = jdbc.sql("delete from category where id = ? and not exists (select 1 from category_rule where category_id = ?)"
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
                             + " and not exists (select 1 from transactions where rule_category_id = ?)"
@@ -347,11 +358,12 @@ public class CategoryService {
     }
 
     /**
-     * How many transactions a rule set. A transfer has no category (issue #96), so one the rule matched is not counted, although its rule
-     * columns stay filled; marked as not a transfer, it counts again (issue #151).
+     * How many transactions a rule set, as they show (issues #151, #351): a transfer has no category (issue #96) and a hand choice or a split
+     * decides over the rule, so a row the rule matched under one of those is not counted, although its rule columns stay filled; when the
+     * transfer is freed or the choice or split is removed, it counts again.
      */
     public long setBy(long ruleId) {
-        return jdbc.sql("select count(*) from transactions where rule_id = ? and is_transfer = 0").param(ruleId).query(Long.class).single();
+        return jdbc.sql("select count(*) from transactions t where t.rule_id = ? and " + RULE_RESULT_SHOWS).param(ruleId).query(Long.class).single();
     }
 
     public synchronized CategoryRule addRule(RuleInput input) {

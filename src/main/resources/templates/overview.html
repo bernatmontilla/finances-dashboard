@@ -85,6 +85,27 @@
           </details>
           <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
         </div>
+        <div th:if="${businessComing != null}" class="fixed-costs-glance" id="business-fixed-costs-coming">
+          <details>
+            <summary th:text="#{overview.businessFixedCostsComing(${businessComing.total})}"></summary>
+            <ul class="list rows">
+              <li th:each="row : ${businessComing.rows}">
+                <span class="row-name" th:text="${row.name}"></span>
+                <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
+                <span class="row-detail">
+                  <span class="nowrap" th:text="#{fixedcosts.expected(${row.nextDue})}"></span>
+                  <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+                </span>
+              </li>
+            </ul>
+            <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
+            <p><a th:href="@{/fixed-costs#business-fixed-costs}" th:text="#{overview.fixedCostsAll}"></a></p>
+          </details>
+          <p class="muted fixed-basis">
+            <span th:replace="~{fragments :: sourceAge(${businessComing.age})}"></span>
+            <th:block th:replace="~{fragments :: stale(${businessComing.stale})}"></th:block>
+          </p>
+        </div>
         <div th:each="group : ${reservationGroups}" class="reservations-glance">
           <h3><a th:href="@{/reservations}" th:text="#{overview.reservations(#{${group.labelKey}})}"></a></h3>
           <p><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
@@ -93,7 +114,7 @@
             <li th:each="row : ${group.open}"><th:block th:replace="~{fragments :: reservationDue(${row}, false)}"></th:block></li>
           </ul>
         </div>
-        <th:block th:if="${fixedCostsComing.empty and reservationGroups.empty}">
+        <th:block th:if="${fixedCostsComing.empty and reservationGroups.empty and businessComing == null}">
           <p th:text="#{overview.stillToCome.none}"></p>
           <p class="card-links">
             <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsAll}"></a>

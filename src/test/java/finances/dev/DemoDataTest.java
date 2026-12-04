@@ -6,6 +6,8 @@ import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.TransferService;
 import finances.sync.AfterTaxService;
+import finances.sync.BusinessFixedCostsService;
+import finances.sync.FakeBusinessFixedCostsSource;
 import finances.sync.FakeAfterTaxSource;
 import finances.sync.FakeNtfy;
 import java.io.IOException;
@@ -41,6 +43,7 @@ class DemoDataTest {
     private static final Path DATA = createTempDataFolder();
     private static FakeAfterTaxSource source;
     private static FakeNtfy ntfy;
+    private static FakeBusinessFixedCostsSource costs;
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
@@ -50,11 +53,14 @@ class DemoDataTest {
         source = new FakeAfterTaxSource();
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
         ntfy = new FakeNtfy();
+        costs = new FakeBusinessFixedCostsSource();
+        costs.answerCosts(java.time.Instant.now(), DemoApplication.demoCosts());
         registry.add("finances.data-dir", DATA::toString);
         registry.add("finances.sync.enabled", () -> "false");
         registry.add("finances.outbound.enable-banking.base-url", () -> "http://127.0.0.1:9");
         registry.add("finances.outbound.after-tax.url", source::url);
         registry.add("finances.outbound.ntfy.url", ntfy::url);
+        registry.add("finances.outbound.business-fixed-costs.url", costs::url);
     }
 
     private static Path createTempDataFolder() {
@@ -69,6 +75,7 @@ class DemoDataTest {
     static void cleanUp() throws IOException {
         source.close();
         ntfy.close();
+        costs.close();
         delete(DATA);
     }
 
@@ -98,10 +105,14 @@ class DemoDataTest {
     @Autowired
     AfterTaxService afterTax;
 
+    @Autowired
+    BusinessFixedCostsService businessFixedCosts;
+
     private void fillOnce() {
         if (!filled) {
             DemoData.fill(context);
             afterTax.test();
+            businessFixedCosts.test();
             filled = true;
         }
     }
@@ -132,7 +143,9 @@ class DemoDataTest {
         assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
         assertThat(page("/goals")).contains("New bike").contains("Holiday fund").contains("Pension top-up").contains("Winter tyres")
                 .contains("Past its target date").contains("Reached goals");
-        assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym");
+        assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym").contains("From the bookkeeping tool").contains("Office rent")
+                .contains("Example Telecom").contains("Liability insurance");
+        assertThat(overview).contains("id=\"business-fixed-costs-coming\"").contains("from the bookkeeping tool").contains("Office rent");
         assertThat(page("/income")).contains("Salary");
         assertThat(page("/budgets")).contains("Groceries").contains("Eating out").contains("Subscriptions").contains("Near the limit");
         assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries:");
@@ -207,6 +220,7 @@ class DemoDataTest {
                 .list()).isNotEmpty().allMatch(DemoData.IBANS::contains);
         assertThat(jdbc.sql("select iban from account where iban is not null").query(String.class).list()).allMatch(DemoData.IBANS::contains);
         assertThat(jdbc.sql("select counterparty_name from fixed_cost").query(String.class).list()).allMatch(DemoData.NAMES::contains);
+        assertThat(jdbc.sql("select counterparty from business_fixed_cost").query(String.class).list()).isNotEmpty().allMatch(DemoData.NAMES::contains);
 
         List<DeliveredTransaction> delivered = DemoData.everything(context);
         assertThat(delivered).allSatisfy(row -> {
@@ -221,9 +235,10 @@ class DemoDataTest {
     @Test
     void theApplicationIsOnlyToldAddressesOnThisMachine() {
         List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json",
-                "http://127.0.0.1:12346/topic");
+                "http://127.0.0.1:12346/topic", "http://127.0.0.1:12347/business-fixed-costs.json");
         assertThat(arguments).contains("--finances.sync.enabled=false", "--server.address=127.0.0.1");
-        assertThat(arguments).contains("--finances.outbound.ntfy.url=http://127.0.0.1:12346/topic");
+        assertThat(arguments).contains("--finances.outbound.ntfy.url=http://127.0.0.1:12346/topic",
+                "--finances.outbound.business-fixed-costs.url=http://127.0.0.1:12347/business-fixed-costs.json");
         assertThat(arguments).filteredOn(argument -> argument.contains("http")).isNotEmpty()
                 .allMatch(argument -> argument.contains("=http://127.0.0.1:"));
     }

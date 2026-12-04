@@ -235,6 +235,28 @@ class BackupServiceTest {
         assertThat(restored.jdbc.sql("select digest_time from notification_settings where id = 1").query(String.class).single()).isEqualTo("19:00");
     }
 
+    /** A backup made before the business-fixed-costs source existed (database version 37) still restores and ends at the newest version, with no costs (issue #175). */
+    @Test
+    void aBackupFromBeforeTheBusinessFixedCostsSourceRestoresWithAnEmptyList() throws Exception {
+        Path old = folder("old37");
+        BackupFixtures older = BackupFixtures.openOlder(old, "37");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(old, temp.resolve("v37.zip"));
+
+        Path fresh = folder("fresh37");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("37");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.count("business_fixed_cost")).isZero();
+        assertThat(restored.count("business_fixed_costs_fetch")).isZero();
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(38);
+    }
+
     /** The weekly digest's day and time are owner-entered data: a backup keeps them and a restore brings them back over a later change. */
     @Test
     void theDigestDayAndTimeTravelInABackup() throws Exception {

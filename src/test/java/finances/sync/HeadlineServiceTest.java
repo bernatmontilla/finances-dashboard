@@ -176,6 +176,29 @@ class HeadlineServiceTest {
     }
 
     @Test
+    void businessAvailableAndItsBuildUpAreIdenticalWithAndWithoutAStoredBusinessFixedCostsAnswer() throws Exception {
+        afterTax.test();
+        HeadlineService.BusinessNumber before = headlines.headlines().business();
+        try (FakeBusinessFixedCostsSource costs = new FakeBusinessFixedCostsSource()) {
+            costs.answerCosts(Instant.parse("2026-11-26T06:00:00Z"),
+                    FakeBusinessFixedCostsSource.cost("fc-1", "Office rent", 100000, "monthly", "2026-11-30", "Example Landlord"));
+            BusinessFixedCostsService service = new BusinessFixedCostsService(new finances.outbound.BusinessFixedCostsClient(
+                    new finances.outbound.BusinessFixedCostsToken(h.dataFolder), costs.url(), Duration.ofSeconds(5)), new BusinessFixedCostsStore(h.jdbc),
+                    Freshness.Limits.defaults(), h.clock, h.manager);
+
+            assertThat(service.test()).isEqualTo(BusinessFixedCostsService.Result.OK);
+            assertThat(service.costs()).hasSize(1);
+        }
+
+        HeadlineService.BusinessNumber after = headlines.headlines().business();
+
+        assertThat(after.result()).isEqualTo(before.result());
+        assertThat(after.result().total().format()).isEqualTo("€12,345.00");
+        assertThat(after.result().lines()).isEqualTo(before.result().lines());
+        assertThat(after.afterTax()).isEqualTo(before.afterTax());
+    }
+
+    @Test
     void aBusinessCurrentAccountIsListedAsNotCountedAndChangesNeitherTheNumberNorItsStaleState() {
         afterTax.test();
         BuildUp.Result before = headlines.headlines().business().result();

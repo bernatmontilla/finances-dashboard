@@ -169,6 +169,7 @@ you may read it (`chmod 700`), and updates never touch it.
 | `secrets/enable-banking-session-<n>` | the session id of bank consent `<n>`, written by the app | **no, on purpose** |
 | `secrets/after-tax-token` | the token of the after-tax source, optional (you put it there) | **no, on purpose** |
 | `secrets/private-expenses-token` | the token of the private-expenses source, optional (you put it there) | **no, on purpose** |
+| `secrets/business-fixed-costs-token` | the token of the business-fixed-costs source, optional (you put it there) | **no, on purpose** |
 | `secrets/ntfy-token` | the access token of the notification channel (ntfy), optional (you put it there) | **no, on purpose** |
 | `secrets/enable-banking-session-<n>.tag` | a random tag next to that file; it must equal the tag stored on the consent, else the file is not used (a leftover of another consent after a restore) | **no, on purpose** |
 
@@ -349,6 +350,40 @@ python3 -m http.server 8098 --bind 127.0.0.1
 
 Press *Test the source*: the two expenses are on the *Transactions* page, in the review inbox, and *Private free to spend* and
 *Business available* are exactly as before.
+
+## Connecting a business-fixed-costs source
+
+The business has fixed costs of its own, and your bookkeeping tool knows them and which charge it has not yet seen paid. The dashboard
+reads them through `docs/contracts/business-fixed-costs-source.md` and **shows** them, with their age, under *Fixed costs* (business) and
+in *Still to come this month* on the overview. They are never subtracted from *Business available*: the after-tax amount from the same
+tool already counts them. They are not added to the business fixed costs you entered yourself. Without a source nothing about it is shown.
+
+1. **The address.** Set `finances.outbound.business-fixed-costs.url` (environment variable `FINANCES_OUTBOUND_BUSINESS_FIXED_COSTS_URL`) to
+   the endpoint, for example `https://<host>/business-fixed-costs`. The same rules as the after-tax address: an `http` or `https` address
+   of a host, no credentials, **no query**, no fragment. Anything else stops the application at start with a message that names the
+   property and not its value. Nothing is ever sent to any other host.
+2. **The token** (only when the source wants one). Put it in `secrets/business-fixed-costs-token` in the data folder, one line, readable
+   by the service user only, exactly as for the after-tax token. It is sent as `Authorization: Bearer <token>`, read again on every fetch,
+   never shown, never logged and never in a backup.
+3. **Try it.** *Settings*, *Business-fixed-costs source*, **Test the source** fetches once and waits for the answer (at most 10
+   seconds). The daily sync and *Sync now* fetch it on their own thread, so a slow source never delays the bank sync.
+4. **What the section shows.** Whether a source and a token are configured (never the address or the token), how old the stored list is
+   (the moment the tool says its books were brought up to date), the last fetch, the last ten fetches, and the *Stale* mark with its
+   reason: the last fetch failed (what is stored is kept) or the list's own moment is older than
+   `finances.freshness.business-fixed-costs-hours` (48 by default).
+
+**Trying it with a static file.** A static file served on this machine is a valid source. Give it a recent `as_of`:
+
+```bash
+mkdir -p /tmp/business-fixed-costs && cd /tmp/business-fixed-costs
+printf '{"contract_version": 1, "as_of": "%s", "currency": "EUR", "fixed_costs": [{"id": "fc-1", "name": "Office rent", "amount_cents": 100000, "rhythm": "monthly", "next_due": "%s", "counterparty": "Example Landlord"}, {"id": "fc-2", "name": "Liability insurance", "amount_cents": 123456, "rhythm": "yearly", "next_due": "%s"}]}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u -d '+1 day' +%F)" "$(date -u -d '+40 days' +%F)" > business-fixed-costs.json
+python3 -m http.server 8099 --bind 127.0.0.1
+# then: finances.outbound.business-fixed-costs.url=http://127.0.0.1:8099/business-fixed-costs.json
+```
+
+Press *Test the source*: the two costs are on the *Fixed costs* page under *From the bookkeeping tool*, and *Business available* is exactly as
+before.
 
 ## Notifications through ntfy
 

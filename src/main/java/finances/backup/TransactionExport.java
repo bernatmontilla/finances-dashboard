@@ -35,7 +35,7 @@ public class TransactionExport {
     /** The column names, in order. The format is a public interface: columns are only ever added at the end. */
     public static final List<String> COLUMNS = List.of("id", "booking_date", "value_date", "account", "scope", "status", "amount",
             "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-            "delivered_counterparty", "delivered_description");
+            "delivered_counterparty", "delivered_description", "advances");
 
     /** Rows per read. */
     static final int BATCH = 200;
@@ -118,12 +118,20 @@ public class TransactionExport {
         row.add(t.note());
         row.add(t.counterpartyName());
         row.add(t.description());
+        row.add(split == null ? "" : advances(split));
         return row;
     }
 
     private static String parts(Split split) {
         return String.join("; ", split.parts().stream()
                 .map(p -> p.categoryName() + ": " + Money.eur(p.amountCents()).plain())
+                .toList());
+    }
+
+    /** The parts advanced for a person (issue #156), each as {@code <person>: <amount>}; empty when there are none. */
+    private static String advances(Split split) {
+        return String.join("; ", split.advances().stream()
+                .map(a -> a.person() + ": " + Money.eur(a.amountCents()).plain())
                 .toList());
     }
 

@@ -23,13 +23,13 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
   cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv`, `source_id` an income source's
-  `id` in `income_sources.csv`; `with_transaction_id`, `out_transaction_id` and `in_transaction_id`
+  `id` in `income_sources.csv`, `advance_id` an advance's `id` in `advances.csv`; `with_transaction_id`, `out_transaction_id` and `in_transaction_id`
   are transaction ids in `transactions.csv`.
 
 ## Every file
@@ -51,8 +51,8 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`). `split_parts.csv` is ordered by `transaction_id` then `position`, not
-  by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`). `split_parts.csv` and `advances.csv` are ordered by
+  `transaction_id` then `position`, not by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
 
@@ -410,7 +410,9 @@ the amount since and the split needs review (worked out by the reader, not a col
 
 ## split_parts.csv
 
-The parts of each split, in the owner's order.
+The parts of each split that have a category, in the owner's order. A part that is advanced for a person (issue #156) is not here: it is in
+`advances.csv`, so a name never stands where a category belongs. On a split with advanced parts these parts therefore do not add up to the amount
+of `splits.csv`; the advanced parts make up the rest.
 
 | Column | Content |
 |---|---|
@@ -566,3 +568,39 @@ The kinds of notification the owner switched on or off (issue #318), one row per
 | `kind` | the kind of notification, as a lower-case code (`budget_passed`, for example) |
 | `enabled` | `yes` when the kind is on, `no` when the owner switched it off |
 | `changed_at` | when the owner last changed this kind (UTC) |
+
+## advances.csv
+
+The parts of a split that the owner advanced for a person (issue #156), in the owner's order within each transaction. Money paid for someone else: such
+a part is no spending of the owner, so it is in no category and not in `split_parts.csv`. Added at the end of the zip, after
+`notification_switches.csv`, so the first 35 entries are unchanged and the contract stays at version 1. Ordered by `transaction_id` then `position`. A
+file with no rows is still there, holding the header line only.
+
+| Column | Content |
+|---|---|
+| `id` | the advance's number; it stays the same while the split's advanced part keeps its place |
+| `transaction_id` | the transaction that was paid, in `transactions.csv` |
+| `position` | the place among the advanced parts of that transaction, from 1 (its own count, apart from the category parts) |
+| `person` | the name the part is advanced for, as the owner typed it (text) |
+| `amount` | what was advanced, decimal euros, negative like the transaction |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `note` | the owner's note; may be empty |
+
+What is still open of an advance is not a column: it is the size minus the matching rows of `advance_settlements.csv` whose transaction is still
+booked, not a transfer and still reported (worked out by the reader).
+
+## advance_settlements.csv
+
+What an incoming transaction paid back of an advance (issue #156): one row per advance and incoming transaction. The amounts of one transaction add up
+to its own amount. Added at the end of the zip, after `advances.csv`. Ordered by `advance_id` then `transaction_id`. A file with no rows is still
+there, holding the header line only.
+
+| Column | Content |
+|---|---|
+| `advance_id` | the advance, in `advances.csv` |
+| `transaction_id` | the incoming transaction that paid back, in `transactions.csv` |
+| `amount` | the part of that transaction that paid back this advance, decimal euros, more than zero |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `set_at` | when the owner linked it (UTC) |

@@ -101,6 +101,17 @@ final class BackupFixtures {
                 + "(select id from category where name = 'Groceries'), 'Fruit and bread')").param(split).update();
         jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, 2, -234, "
                 + "(select id from category where name = 'Shopping'))").param(split).update();
+        // An advance (issue #156): a split of a coffee advanced for two people, and the incoming row that paid part of the first one back.
+        if (has("split_advance")) {
+            long coffee = jdbc.sql("select min(id) from transactions where description = 'Coffee'").query(Long.class).single();
+            jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -250, '2026-06-07T11:00:00Z')").param(coffee).update();
+            jdbc.sql("insert into split_advance (id, transaction_id, position, amount_cents, person, note) values (1, ?, 1, -150, 'Robin Example', "
+                    + "'Coffee for two')").param(coffee).update();
+            jdbc.sql("insert into split_advance (id, transaction_id, position, amount_cents, person) values (2, ?, 2, -100, 'Alex Sample')")
+                    .param(coffee).update();
+            jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) select 1, id, 100, '2026-06-08T10:00:00Z' "
+                    + "from transactions where description = 'Invoice 1'").update();
+        }
         // Transfers (issue #96): a pair, a row the owner marked by hand, and a broken pair the owner decided about are part of the backup too.
         jdbc.sql("update transactions set is_transfer = 1, transfer_with = (select id from transactions where description = 'Invoice 1') "
                 + "where description = 'Energy bill'").update();
@@ -136,7 +147,7 @@ final class BackupFixtures {
     /** Every row the owner could see, as text, so two databases can be compared exactly. */
     String content() {
         return Stream.of("account", "balance", "transactions", "transaction_note", "category", "category_rule", "transaction_category",
-                "transaction_split", "transaction_split_part", "transfer_choice", "transfer_rejection")
+                "transaction_split", "transaction_split_part", "split_advance", "advance_settlement", "transfer_choice", "transfer_rejection")
                 .filter(this::has)
                 .map(table -> table + ": " + jdbc.sql("select * from " + table + " order by 1").query().listOfRows().stream()
                         .map(Object::toString).collect(Collectors.joining(" | ")))

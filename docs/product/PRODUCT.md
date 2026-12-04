@@ -107,6 +107,11 @@ The app does a lot; it should look simple. These hold for every page:
 - Fixed costs are proposed from repeating transactions and count only after being confirmed; they
   can be edited, rejected or added by hand. Totals are shown per month and per scope.
 - A fixed cost that changes price or does not arrive is flagged.
+- Business fixed costs can be read from the bookkeeping tool through a third small contract
+  ([docs/contracts/business-fixed-costs-source.md](../contracts/business-fixed-costs-source.md)).
+  They are shown, with their age, among the business fixed costs and in *Still to come*, and never
+  subtracted again: the after-tax amount from the same tool already counts them. The source is
+  optional and read-only.
 
 ### Income, budgets, review and forecast
 - Income comes from several **income sources**, each with its own rhythm: a repeating one (a
@@ -118,7 +123,8 @@ The app does a lot; it should look simple. These hold for every page:
 - A monthly and a yearly review: income, spending per category compared with the average,
   savings rate and the biggest changes.
 - A forecast of private balances to the end of the month and the next three months, from income
-  sources, fixed costs and reservations, showing the lowest expected balance.
+  sources, fixed costs, reservations and the average spending of categories without a budget,
+  showing the lowest expected balance.
 
 ### Savings, investments and debt
 - Savings, investments and debts as balances over time, and net worth.
@@ -146,19 +152,20 @@ The app does a lot; it should look simple. These hold for every page:
 - The link needs the address the dashboard is reached at on the private network; without it a
   message has no link. That address is visible to the ntfy server.
 - Sent once per event, never repeated every day:
-  - data problems: a bank consent ends within 7 days; the bank sync, the after-tax source or the
-    private-expenses source failed two days in a row;
-  - money warnings: a budget was passed; *Private free to spend* goes below zero or below a
+  - data problems: a bank consent ends within 7 days; the bank sync, the after-tax source, the
+    private-expenses source or the business-fixed-costs source failed two days in a row;
+  - money warnings: a budget is near its limit (the overview's *near* rule) or was passed; *Private free to spend* goes below zero or below a
     threshold the owner sets; the forecast low point goes below the threshold the overview's
-    forecast warning already uses (zero unless configured);
+    forecast warning already uses (zero unless configured); *Business available* goes below zero or
+    below a threshold the owner sets;
   - fixed costs and goals: a fixed cost changed price or did not arrive; a savings goal fell behind;
   - a weekly digest: how many rows wait in the inbox and how many proposals wait.
 - Each kind can be switched off.
 
 ## What must always hold
 1. **Read-only.** The app never moves money and never starts a payment.
-2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax
-   and private-expenses sources and the configured notification channel. No telemetry, no external fonts, scripts or
+2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax,
+   private-expenses and business-fixed-costs sources and the configured notification channel. No telemetry, no external fonts, scripts or
    images. A notification carries no amount, counterparty, fixed-cost or account name
    unless the owner turned on *include amounts and names*; a person's name and an IBAN never.
 3. **Amounts are integer cents with a currency**, never floating point.

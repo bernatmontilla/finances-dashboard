@@ -119,9 +119,10 @@ jobs:
           cp "$RUNNER_TEMP/pr/risky-all.txt" "$risky"
           if [[ "$MODE" == recheck && -s "$risky" ]]; then
             last="$(jq -r '.[-1].commit_id // empty' "$RUNNER_TEMP/pr/earlier-reviews.json")"
-            # core.quotePath=false: names come out as UTF-8, like the files API, not C-quoted.
+            # -z: names come out raw, like the files API, never C-quoted (a name with a quote, a
+            # backslash or a control character is quoted even when non-ASCII names are not).
             if [[ -n "$last" ]] && git fetch --quiet --depth=1 origin "$last" \
-                && git -c core.quotePath=false diff --no-renames --name-only "$last" HEAD > "$RUNNER_TEMP/pr/since.txt"; then
+                && git diff -z --no-renames --name-only "$last" HEAD | tr '\0' '\n' > "$RUNNER_TEMP/pr/since.txt"; then
               grep -Fx -f "$RUNNER_TEMP/pr/since.txt" "$RUNNER_TEMP/pr/risky-all.txt" > "$risky" || true
             else
               { echo "# The last reviewed commit could not be found: all risky files of the PR."
@@ -196,7 +197,8 @@ jobs:
             exit 1
           fi
           # The risk-checker runs only here, so a review of risky files without its line is no
-          # review: post nothing and change no label. The count is the step output of the gather step
+          # review: post nothing (re-check and ready-to-merge are already removed above, so it
+          # cannot merge on an old PASS). The count is the step output of the gather step
           # (the model can write risky-files.txt); a missing count counts as risky.
           if [[ "${RISKY_COUNT:-}" != 0 ]] && ! grep -q '^risk-checker:' "$dir/review.md"; then
             echo "::error::The review did not run the risk-checker on the risky files: re-run it or add the label re-check"

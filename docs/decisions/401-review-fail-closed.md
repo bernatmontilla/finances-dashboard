@@ -33,6 +33,13 @@
 - Guard (`scripts/dev/test-risky-files.sh`): every line with `startswith("**Claude review (")` also
   names `github-actions[bot]`, and no line greps `conversation.txt` for `Claude review`. The test
   also checks that the guard fails on a copy without the bot filter and on a copy with such a grep.
+- Second round (local risk-check): the re-check lists changed files with `git diff -z` piped through
+  `tr '\0' '\n'`, because `core.quotePath=false` only stops quoting of non-ASCII bytes (a name with a
+  quote, backslash or control character is still C-quoted and `grep -Fx` missed it, so a risky file
+  could slip past the re-check). `risky-files.sh` also refuses (exit 2) a glob with `//` or a `.`
+  or `..` segment (minimatch normalises them, bash does not), a line indented before the first
+  column-0 key (an indented root mapping), a line starting with `?` or `!`, and a quoted key with a
+  backslash (an escape can spell `risk:`). Each has a fixture in the test.
 - Cost: none at run time but a little more jq work; the test adds well under a second to the build.
 - How it is reviewed: claude-code-action refuses to run on a PR that changes its own workflow, so
   the CI review gives no verdict here. The worker's `reviewer` and, as an exception to

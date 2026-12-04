@@ -172,6 +172,30 @@ YML
 # A risk: key that is not a plain column-0 key fails wherever it is.
 refuses "risk key inside another label" 'docs:\n  - changed-files:\n      - any-glob-to-any-file:\n          - docs/**\n  "risk:x":\n    - y\nrisk:high:\n  - changed-files:\n      - any-glob-to-any-file:\n          - pom.xml\n'
 
+# minimatch collapses // and resolves . and .. segments, bash does not: refuse them (exit 2) instead of matching less.
+refuses "double slash glob"   "${risk_head}          - 'deploy//**'\n"
+refuses "dot-dot glob"        "${risk_head}          - 'src/../pom.xml'\n"
+refuses "leading dot-dot glob" "${risk_head}          - '../pom.xml'\n"
+refuses "leading dot glob"    "${risk_head}          - ./pom.xml\n"
+refuses "inner dot glob"      "${risk_head}          - src/./pom.xml\n"
+refuses "trailing dot glob"   "${risk_head}          - src/.\n"
+refuses "bare dot glob"       "${risk_head}          - .\n"
+refuses "leading slash glob"  "${risk_head}          - /pom.xml\n"
+# Dots inside a name are fine.
+printf -- "${risk_head}          - .mvn/**\n          - a/..b/c\n          - x/*.sql\n" > "$root/dots.yml"
+[ "$(printf '.mvn/w\na/..b/c\nx/y.sql\n' | risky "$root/dots.yml")" = $'.mvn/w\na/..b/c\nx/y.sql' ] || fail "dots inside names are globs"
+
+# YAML allows the whole root mapping to be indented, or a key spelled with an escape, ? or a tag:
+# nothing at column 0 must not leave has_risk unset and exit 0 with no output.
+refuses "indented root, escaped key"  '  "\\x72isk:high":\n    - changed-files:\n        - any-glob-to-any-file:\n            - pom.xml\n'
+refuses "indented root, explicit key" '  ? "risk:high"\n  : - pom.xml\n'
+refuses "indented root, tagged key"   '  !!str risk:high:\n    - pom.xml\n'
+refuses "indented root, plain key"    '  risk:high:\n    - changed-files:\n        - any-glob-to-any-file:\n            - pom.xml\n'
+refuses "indented root after comment" '# top\n\n  other:\n    - x\n'
+refuses "explicit key line"           'docs:\n  - x\n  ? "risk:high"\n'
+refuses "tag line"                    'docs:\n  - x\n  !!str y\n'
+refuses "escaped quoted key"          'docs:\n  - x\n  "\\x72isk": 1\n'
+
 # --- The workflow trusts only the bot's reviews (#401): a text guard over claude-review.yml.
 WORKFLOW=${WORKFLOW:-.github/workflows/claude-review.yml}
 check_workflow() {   # check_workflow <file>: prints a line for each violation
@@ -188,6 +212,22 @@ sed 's/ and \.user\.login == "github-actions\[bot\]"//; s/\.user\.login == "gith
 [ -n "$(check_workflow "$root/no-bot.yml")" ] || fail "the guard must notice a dropped bot filter"
 { cat "$WORKFLOW"; echo "          grep -q 'Claude review' \"\$RUNNER_TEMP/pr/conversation.txt\""; } > "$root/grep-conv.yml"
 [ -n "$(check_workflow "$root/grep-conv.yml")" ] || fail "the guard must notice a grep of conversation.txt"
+
+# The re-check lists the files changed since the last review with -z, so a name that git would
+# C-quote (a quote, a backslash, a tab) still matches the files API's raw name.
+[ "$(grep -c 'git diff -z --no-renames --name-only' "$WORKFLOW")" -eq 1 ] || fail "the re-check must list changed files with git diff -z"
+grep -q 'quotePath' "$WORKFLOW" && fail "core.quotePath does not stop C-quoting of a quote or a backslash: use -z"
+repo=$root/quoted-repo
+git init -q "$repo"
+mkdir -p "$repo/deploy"
+printf 'a\n' > "$repo/deploy/update.sh"; git -C "$repo" add -A
+git -C "$repo" -c user.email=a@example.com -c user.name=Test commit -q -m one
+first=$(git -C "$repo" rev-parse HEAD)
+printf 'b\n' > "$repo/deploy/x\"y.sh"; printf 'c\n' > "$repo/deploy/é.sh"; git -C "$repo" add -A
+git -C "$repo" -c user.email=a@example.com -c user.name=Test commit -q -m two
+printf 'deploy/update.sh\ndeploy/x"y.sh\ndeploy/é.sh\n' > "$root/risky-all.txt"
+git -C "$repo" diff -z --no-renames --name-only "$first" HEAD | tr '\0' '\n' > "$root/since.txt"
+[ "$(grep -Fx -f "$root/since.txt" "$root/risky-all.txt")" = $'deploy/x"y.sh\ndeploy/é.sh' ] || fail "the re-check must find a file with a quote or non-ASCII byte in its name"
 
 # The real labeler.yml still has globs (the test above would pass vacuously on a broken parser).
 [ -n "$(printf 'pom.xml\n' | risky .github/labeler.yml)" ] || fail "the real labeler.yml marks pom.xml risky"

@@ -39,8 +39,12 @@ The owner accepted every recommendation below on 2026-12-04.
 7. **Hidden rule columns (#350, #351, #352)**: #351 yes (usage, *set by* and the delete guard count
    only what shows, with #151); #352 yes (Apply refreshes hidden columns, the preview counts only
    visible changes); #350 no (removing a split brings back what was there, decision 99).
-8. **Account scope change (#358, #359)**: allowed, with a warning that lists the rows and rules of
-   the old scope; such rules are flagged on the rules page. Nothing the owner entered changes.
+8. **Account scope change (#358, #359)**: changed by the owner on 2026-12-04, when the worker on #358
+   showed that a choice of the old scope would keep counting in the new scope (a wrong number):
+   a scope change is **refused** while hand choices or split parts of the old scope remain on the
+   account (transfer rows do not count), like the other refusals of an account edit. #515 had
+   already built the earlier warning; #531 turns it into the refusal. Rules of the old scope
+   (#359) are flagged on the rules page.
 9. **Fixed cost's category on matched rows (#389)**: no new mechanism; the fixed-cost page offers
    "make a rule from this fixed cost", so rules stay the one way categories are set.
 10. **First due date of a confirmed proposal (#182)**: the proposal's oldest charge, so the

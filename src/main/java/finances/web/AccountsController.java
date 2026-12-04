@@ -128,30 +128,44 @@ class AccountsController {
     @PostMapping("/accounts/{id}")
     String update(@PathVariable long id, @RequestParam(defaultValue = "") String name,
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String kind,
-            @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String confirmScope, Model model,
+            @RequestParam(defaultValue = "") String iban, @RequestParam(required = false) String confirmScope, Model model,
             HttpServletResponse response) {
         Account account = found(id);
         try {
             Scope newScope = Scope.parse(scope);
             if (newScope != account.scope() && !newScope.code().equals(confirmScope)) {
-                // A scope change that leaves hand choices or splits of the old scope is allowed, after a warning (issue #358): nothing is saved yet.
-                CategoryService.OutOfScopeChoices old = categories.outOfScopeChoices(id, newScope, SCOPE_WARNING_ROWS);
-                List<CategoryService.OutOfScopeRule> rules = categories.outOfScopeRules(id, newScope); // and the rules that could never match (issue #359)
-                if (old.total() > 0 || !rules.isEmpty()) {
-                    model.addAttribute("scopeWarning", old);
+                // Rules that could never match the account once it has the new scope are a warning, not a refusal: the owner confirms (issue #359).
+                // Rows with a choice of the old scope refuse first, so the owner does not confirm a change that is then refused (issue #531).
+                List<CategoryService.OutOfScopeRule> rules = categories.outOfScopeRules(id, newScope);
+                if (!rules.isEmpty()) {
+                    CategoryService.OutOfScopeChoices blocking = categories.outOfScopeChoices(id, newScope, SCOPE_BLOCK_ROWS);
+                    if (blocking.total() > 0) {
+                        return scopeRefused(model, response, blocking, account, name, scope, kind, iban);
+                    }
                     model.addAttribute("scopeWarningRules", rules);
-                    model.addAttribute("scopeWarningMore", Math.max(0, old.total() - old.rows().size()));
                     model.addAttribute("confirmScope", newScope.code());
                     return accountForm(model, account, name, scope, kind, iban, account.source().code());
                 }
             }
-            accounts.update(id, name, newScope, Kind.parse(kind), iban);
+            // A scope change that leaves a hand choice or split part of the old scope is refused, whatever the request says (issue #531):
+            // the check and the save are one transaction. There is no way to save anyway.
+            categories.saveUnlessScopeBlocked(id, newScope, SCOPE_BLOCK_ROWS, () -> accounts.update(id, name, newScope, Kind.parse(kind), iban));
             transfers.recogniseAfterChange();
             categories.categoriseAfterChange();
             return "redirect:/accounts/" + id;
+        } catch (CategoryService.ScopeChangeRefused e) {
+            return scopeRefused(model, response, e.choices(), account, name, scope, kind, iban);
         } catch (AccountException e) {
             return refused(response, model, e, accountForm(model, account, name, scope, kind, iban, account.source().code()));
         }
+    }
+
+    private String scopeRefused(Model model, HttpServletResponse response, CategoryService.OutOfScopeChoices choices, Account account, String name,
+            String scope, String kind, String iban) {
+        model.addAttribute("scopeBlock", choices);
+        model.addAttribute("scopeBlockMore", Math.max(0, choices.total() - choices.rows().size()));
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        return accountForm(model, account, name, scope, kind, iban, account.source().code());
     }
 
     @PostMapping("/accounts/{id}/archive")
@@ -357,8 +371,8 @@ class AccountsController {
 
     // ----- pages
 
-    /** The rows the scope-change warning lists; the rest is a count. */
-    private static final int SCOPE_WARNING_ROWS = 20;
+    /** The rows the refusal of a scope change lists; the rest is a count. */
+    private static final int SCOPE_BLOCK_ROWS = 20;
 
     private String accountForm(Model model, Account account, String name, String scope, String kind, String iban, String source) {
         model.addAttribute("account", account);

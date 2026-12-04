@@ -1,6 +1,7 @@
 package finances.categories;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
@@ -100,6 +101,28 @@ class SpendingServiceTest {
 
     private long spent(Long category, String month) {
         return spending.spent(YearMonth.parse(month)).getOrDefault(category, 0L);
+    }
+
+    // ----- a scope change never leaves a category of the old scope on an account (issue #531)
+
+    @Test
+    void afterAScopeChangeThatWasRefusedUntilTheChoicesWereRemovedPrivateSpendingHoldsNoBusinessCategory() {
+        Account company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        long businessCosts = id("Business costs");
+        long row = book(company, "2026-11-05", -4000, businessCosts);
+        assertThat(spent(businessCosts, "2026-11")).isZero(); // a business account is not private spending
+
+        assertThatThrownBy(() -> categories.saveUnlessScopeBlocked(company.id(), Scope.PRIVATE, 20,
+                () -> accounts.update(company.id(), "Company", Scope.PRIVATE, Kind.CURRENT, "NL94XMPL0000000003")))
+                .isInstanceOf(CategoryService.ScopeChangeRefused.class);
+        assertThat(spending.spent(NOVEMBER)).isEmpty();
+
+        categories.removeHand(row);
+        categories.saveUnlessScopeBlocked(company.id(), Scope.PRIVATE, 20,
+                () -> accounts.update(company.id(), "Company", Scope.PRIVATE, Kind.CURRENT, "NL94XMPL0000000003"));
+
+        assertThat(spending.spent(NOVEMBER)).doesNotContainKey(businessCosts);
+        assertThat(spending.spent(NOVEMBER)).hasSize(1).containsEntry(null, 4000L); // now an uncategorised private expense, not a business category
     }
 
     // ----- what counts

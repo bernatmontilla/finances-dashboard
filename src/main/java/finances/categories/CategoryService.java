@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -554,20 +556,33 @@ public class CategoryService {
     /**
      * The rows of an account that the owner categorised by hand or split with a category whose scope is not {@code newScope} (a category for both
      * scopes never counts), for the warning before a scope change. A hand choice hidden by a split does not count: the split decides the row.
-     * A rule result never counts. Read-only: nothing the owner entered is changed (hard rule 10). Nothing here logs.
+     * A rule result never counts, and neither does a transfer between own accounts: it shows no category and the owner cannot remove a choice under
+     * it (issue #531). Read-only: nothing the owner entered is changed (hard rule 10). Nothing here logs.
      */
     public OutOfScopeChoices outOfScopeChoices(long accountId, Scope newScope, int limit) {
+        return outOfScopeChoices(accountId, newScope, limit, List.of());
+    }
+
+    /**
+     * As above, and also the rows of {@code others} (transactions of any account, already known to hold a choice of another scope than their
+     * own account's, see {@link TransferService#withChoiceOfAnotherScope}), each judged against the scope of its own account.
+     */
+    private OutOfScopeChoices outOfScopeChoices(long accountId, Scope newScope, int limit, Collection<Long> others) {
+        List<Long> extra = others.isEmpty() ? List.of(-1L) : List.copyOf(others);
         String hits = """
                 select t.id from transactions t
                   join transaction_category tc on tc.transaction_id = t.id join category c on c.id = tc.category_id
-                 where t.account_id = :account and c.scope is not null and c.scope <> :scope
+                 where t.account_id = :account and t.is_transfer = 0 and c.scope is not null and c.scope <> :scope
                    and not exists (select 1 from transaction_split s where s.transaction_id = t.id)
                 union
                 select t.id from transactions t
                   join transaction_split_part p on p.transaction_id = t.id join category c on c.id = p.category_id
-                 where t.account_id = :account and c.scope is not null and c.scope <> :scope
+                 where t.account_id = :account and t.is_transfer = 0 and c.scope is not null and c.scope <> :scope
+                union
+                select t.id from transactions t where t.id in (:extra)
                 """;
-        long total = jdbc.sql("select count(*) from (" + hits + ")").param("account", accountId).param("scope", newScope.code()).query(Long.class).single();
+        long total = jdbc.sql("select count(*) from (" + hits + ")").param("account", accountId).param("scope", newScope.code()).param("extra", extra)
+                .query(Long.class).single();
         if (total == 0 || limit <= 0) {
             return new OutOfScopeChoices(total, List.of());
         }
@@ -576,23 +591,26 @@ public class CategoryService {
         List<Head> heads = jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty, "
                         + "exists (select 1 from transaction_split s where s.transaction_id = t.id) as is_split "
                         + "from transactions t where t.id in (" + hits + ") order by t.booking_date desc, t.id desc limit :limit")
-                .param("account", accountId).param("scope", newScope.code()).param("limit", limit)
+                .param("account", accountId).param("scope", newScope.code()).param("extra", extra).param("limit", limit)
                 .query((rs, i) -> new Head(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"),
                         rs.getInt("is_split") == 1))
                 .list();
         Map<Long, List<String>> names = new HashMap<>();
         List<Long> ids = heads.stream().map(Head::id).toList();
+        // The scope a row is judged against: the new one on the account being changed, the own account's on any other.
         jdbc.sql("""
                         select x.id, x.name from (
                           select tc.transaction_id as id, c.name, 0 as position from transaction_category tc join category c on c.id = tc.category_id
-                           where c.scope is not null and c.scope <> :scope
+                            join transactions t on t.id = tc.transaction_id join account a on a.id = t.account_id
+                           where c.scope is not null and c.scope <> case when t.account_id = :account then :scope else a.scope end
                              and not exists (select 1 from transaction_split s where s.transaction_id = tc.transaction_id)
                           union all
                           select p.transaction_id, c.name, p.position from transaction_split_part p join category c on c.id = p.category_id
-                           where c.scope is not null and c.scope <> :scope
+                            join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id
+                           where c.scope is not null and c.scope <> case when t.account_id = :account then :scope else a.scope end
                         ) x where x.id in (:ids) order by x.id, x.position
                         """)
-                .param("scope", newScope.code()).param("ids", ids)
+                .param("account", accountId).param("scope", newScope.code()).param("ids", ids)
                 .query((RowCallbackHandler) rs -> {
                     List<String> list = names.computeIfAbsent(rs.getLong("id"), k -> new ArrayList<>());
                     if (!list.contains(rs.getString("name"))) {
@@ -625,6 +643,54 @@ public class CategoryService {
             }
         }
         return found;
+    }
+
+    private Set<Long> flaggedTransfers() {
+        return new HashSet<>(jdbc.sql("select id from transactions where is_transfer = 1").query(Long.class).list());
+    }
+
+    /** A scope change that {@link #saveUnlessScopeBlocked} refused: {@code choices} are the rows that block it. Nothing was saved. */
+    public static class ScopeChangeRefused extends RuntimeException {
+        private final transient OutOfScopeChoices choices;
+
+        ScopeChangeRefused(OutOfScopeChoices choices) {
+            super("refused: scope change blocked by " + choices.total() + " rows");
+            this.choices = choices;
+        }
+
+        public OutOfScopeChoices choices() {
+            return choices;
+        }
+    }
+
+    /**
+     * Runs {@code save} (the update of the account) in one transaction, but refuses with {@link ScopeChangeRefused}, saving nothing, when it
+     * changes the account's scope while a hand choice or split part of the old scope is left on it (issue #531: they would count as spending of
+     * the other scope). The check and the save are one transaction, and {@code synchronized} like the writers of the owner's choices, so a
+     * choice cannot slip in between and a request that skipped the form cannot get past it. The accounts package stays free of category
+     * knowledge: the caller hands the save in. The check runs after the save and a transfer recognition of the new scope, in the same transaction
+     * (the scope decides which rows are transfers). {@code limit} is how many blocking rows the refusal carries.
+     */
+    public synchronized <T> T saveUnlessScopeBlocked(long accountId, Scope newScope, int limit, java.util.function.Supplier<T> save) {
+        return inTransaction.execute(status -> {
+            String current = jdbc.sql("select scope from account where id = ?").param(accountId).query(String.class).optional().orElse(null);
+            T saved = save.get();
+            if (current != null && !current.equals(newScope.code())) {
+                // Whether a row is a transfer depends on the scope of its account (a move business to private never is one), so the
+                // recognition runs on the new scope inside this transaction before the check: a row it un-flags counts, and a refusal
+                // rolls the account and the recognition back together. A failure of the recognition refuses the change as well.
+                // The recognition re-evaluates every account, so it can also un-flag rows of the other side of a pair: those count too when
+                // their hidden choice is of another scope than their own account's.
+                Set<Long> transfersBefore = flaggedTransfers();
+                transfers.recognise();
+                transfersBefore.removeAll(flaggedTransfers());
+                OutOfScopeChoices blocking = outOfScopeChoices(accountId, newScope, limit, transfers.withChoiceOfAnotherScope(transfersBefore));
+                if (blocking.total() > 0) {
+                    throw new ScopeChangeRefused(blocking);
+                }
+            }
+            return saved;
+        });
     }
 
     // ----- a transaction split over several categories (issue #99, docs/decisions/99-splits.md)

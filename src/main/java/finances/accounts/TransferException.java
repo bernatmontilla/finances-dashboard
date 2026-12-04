@@ -15,7 +15,9 @@ public class TransferException extends RuntimeException {
         /** The other row is no candidate: not the opposite amount, too far apart in time, the same row, or not a current proposal (issue #148). */
         NOT_A_CANDIDATE,
         /** One of the rows is already one side of a pair; it is freed first with "Not a transfer" (issue #148). */
-        IN_PAIR
+        IN_PAIR,
+        /** Freeing the row would show a hand choice or split part of another scope than its account's, which would count as spending of that account (issue #531). */
+        SCOPE_CHOICE
     }
 
     private final Reason reason;

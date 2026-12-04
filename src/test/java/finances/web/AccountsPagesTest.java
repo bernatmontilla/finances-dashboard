@@ -800,7 +800,7 @@ class AccountsPagesTest {
                 .doesNotContain("id=\"account-investment\"");
     }
 
-    // ----- a scope change that leaves choices of the old scope warns first (issue #358)
+    // ----- a scope change that leaves choices of the old scope is refused (issues #358, #531)
 
     private long categoryId(String name) {
         return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
@@ -827,50 +827,58 @@ class AccountsPagesTest {
     }
 
     @Test
-    void aScopeChangeWithHandChoicesOfTheOldScopeWarnsFirstAndSavesOnlyWhenConfirmed() throws Exception {
+    void aScopeChangeWithHandChoicesOfTheOldScopeIsRefusedThroughTheFormAndThroughADirectPostAndListsTheBlockingRows() throws Exception {
         long id = createAccount("Warn Current", "private", "current", "");
         long first = chooseGroceries(id, 21, "W");
         Map<String, String> change = Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "");
 
-        HttpResponse<String> warned = post("/accounts/" + id, change);
+        HttpResponse<String> refused = post("/accounts/" + id, change);
 
-        assertThat(warned.statusCode()).isEqualTo(200);
-        assertThat(warned.body()).contains("Some rows have a category of the old scope").contains("21 transactions").contains("Corner Grocery")
-                .contains("Groceries").contains("href=\"/transactions/").contains("and 1 more").contains("name=\"confirmScope\" value=\"business\"")
-                .contains("Change the scope anyway").doesNotContain("12.34");
-        String list = warned.body().substring(warned.body().indexOf("scope-warning-title"));
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("The scope was not changed").contains("21 transactions").contains("Corner Grocery")
+                .contains("Groceries").contains("href=\"/transactions/").contains("and 1 more").contains("Nothing was saved")
+                .doesNotContain("confirmScope").doesNotContain("anyway").doesNotContain("12.34");
+        String list = refused.body().substring(refused.body().indexOf("scope-block-title"));
         assertThat(list.split("<li>", -1).length - 1).isEqualTo(20);
         assertThat(scopeOf(id)).isEqualTo("private");
 
-        HttpResponse<String> stale = post("/accounts/" + id, Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "",
-                "confirmScope", "private"));
-        assertThat(stale.statusCode()).isEqualTo(200);
-        assertThat(scopeOf(id)).isEqualTo("private");
-
-        HttpResponse<String> confirmed = post("/accounts/" + id, Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "",
-                "confirmScope", "business"));
-        assertThat(confirmed.statusCode()).isEqualTo(302);
-        assertThat(scopeOf(id)).isEqualTo("business");
+        for (String confirm : new String[] {"business", "private", "anything"}) {
+            HttpResponse<String> direct = post("/accounts/" + id, Map.of("name", "Warn Current", "scope", "business", "kind", "current", "iban", "",
+                    "confirmScope", confirm));
+            assertThat(direct.statusCode()).isEqualTo(400);
+            assertThat(scopeOf(id)).isEqualTo("private");
+        }
         assertThat(categories.assignment(first).categoryName()).isEqualTo("Groceries"); // what the owner chose is kept
-        assertThat(jdbc.sql("select count(*) from transaction_category where category_id = ?").param(categoryId("Groceries")).query(Long.class).single())
-                .isGreaterThanOrEqualTo(21L);
     }
 
     @Test
-    void aSaveThatDoesNotChangeTheScopeNeverWarnsAndAConfirmedSaveStillChecksTheOtherFields() throws Exception {
+    void theSameScopeChangeSavesAfterTheChoicesAreRemoved() throws Exception {
+        long id = createAccount("Free Current", "private", "current", "");
+        long first = chooseGroceries(id, 2, "F");
+        Map<String, String> change = Map.of("name", "Free Current", "scope", "business", "kind", "current", "iban", "");
+        assertThat(post("/accounts/" + id, change).statusCode()).isEqualTo(400);
+
+        jdbc.sql("select id from transactions where account_id = ?").param(id).query(Long.class).list().forEach(categories::removeHand);
+
+        assertThat(post("/accounts/" + id, change).statusCode()).isEqualTo(302);
+        assertThat(scopeOf(id)).isEqualTo("business");
+        assertThat(categories.assignment(first).categoryName()).isNotEqualTo("Groceries");
+    }
+
+    @Test
+    void aSaveThatDoesNotChangeTheScopeIsNeverBlockedAndTheOtherFieldsAreStillChecked() throws Exception {
         long id = createAccount("Quiet Current", "private", "current", "");
         chooseGroceries(id, 1, "Q");
 
         assertThat(post("/accounts/" + id, Map.of("name", "Quiet Renamed", "scope", "private", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
 
-        HttpResponse<String> refused = post("/accounts/" + id, Map.of("name", "Quiet Renamed", "scope", "business", "kind", "current", "iban", "NL00 BAD",
-                "confirmScope", "business"));
+        HttpResponse<String> refused = post("/accounts/" + id, Map.of("name", "Quiet Renamed", "scope", "private", "kind", "current", "iban", "NL00 BAD"));
         assertThat(refused.statusCode()).isEqualTo(400);
-        assertThat(scopeOf(id)).isEqualTo("private");
+        assertThat(refused.body()).doesNotContain("The scope was not changed");
     }
 
     @Test
-    void theWarningListsASplitRowAndNeitherTheWarningNorTheConfirmedChangeTouchesTheRowsOrTheirRuleState() throws Exception {
+    void theRefusalListsASplitRowAndNeitherTheRefusalNorALaterChangeTouchesTheRowsOrTheirRuleState() throws Exception {
         long id = createAccount("Split Current", "private", "current", "");
         long row = chooseGroceries(id, 1, "S");
         categories.setSplit(row, java.util.List.of(new finances.categories.SplitParts.Row(String.valueOf(categoryId("Groceries")), "5.00", ""),
@@ -881,15 +889,12 @@ class AccountsPagesTest {
         String partsBefore = jdbc.sql(parts).param(row).query(String.class).single();
         Map<String, String> change = Map.of("name", "Split Current", "scope", "business", "kind", "current", "iban", "");
 
-        HttpResponse<String> warned = post("/accounts/" + id, change);
+        HttpResponse<String> refused = post("/accounts/" + id, change);
 
-        assertThat(warned.statusCode()).isEqualTo(200);
-        assertThat(warned.body()).contains("Groceries, Shopping").contains("(split)");
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("Groceries, Shopping").contains("(split)").contains("1 transaction of this account has");
         assertThat(jdbc.sql(checked).param(id).query(Long.class).single()).isEqualTo(checkedBefore);
         assertThat(scopeOf(id)).isEqualTo("private");
-
-        assertThat(post("/accounts/" + id, Map.of("name", "Split Current", "scope", "business", "kind", "current", "iban", "", "confirmScope", "business"))
-                .statusCode()).isEqualTo(302);
         assertThat(jdbc.sql(parts).param(row).query(String.class).single()).isEqualTo(partsBefore);
     }
 
@@ -925,18 +930,20 @@ class AccountsPagesTest {
     }
 
     @Test
-    void oneWarningListsBothTheRowsAndTheRulesAndASaveWithoutAScopeChangeNeverWarnsEvenWithAFlaggedRule() throws Exception {
+    void aScopeChangeWithRowsAndRulesIsRefusedForTheRowsFirstAndASaveWithoutAScopeChangeNeverWarnsEvenWithAFlaggedRule() throws Exception {
         long id = createAccount("Both Current", "private", "current", "");
         chooseGroceries(id, 1, "B");
         long rule = ruleOn(id, "both shop");
 
-        HttpResponse<String> warned = post("/accounts/" + id, Map.of("name", "Both Current", "scope", "business", "kind", "current", "iban", ""));
+        HttpResponse<String> refused = post("/accounts/" + id, Map.of("name", "Both Current", "scope", "business", "kind", "current", "iban", ""));
 
-        assertThat(warned.body()).contains("Some rows have a category of the old scope").contains("<h3>Some rules would never match</h3>")
-                .contains("href=\"/rules/" + rule + "/edit\"");
+        assertThat(refused.statusCode()).isEqualTo(400); // the owner is not asked to confirm a change that is then refused (issue #531)
+        assertThat(refused.body()).contains("The scope was not changed").doesNotContain("Some rules would never match").doesNotContain("confirmScope");
         assertThat(post("/accounts/" + id, Map.of("name", "Both Current", "scope", "business", "kind", "current", "iban", "", "confirmScope", "business"))
-                .statusCode()).isEqualTo(302);
-        assertThat(post("/accounts/" + id, Map.of("name", "Both Renamed", "scope", "business", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
+                .statusCode()).isEqualTo(400);
+        assertThat(scopeOf(id)).isEqualTo("private");
+        assertThat(post("/accounts/" + id, Map.of("name", "Both Renamed", "scope", "private", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
+        assertThat(ruleRow(rule)).isNotEmpty();
     }
 
     @Test

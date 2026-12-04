@@ -2997,6 +2997,145 @@ class CategoryServiceTest {
     }
 
     @Test
+    void outOfScopeChoicesIgnoresATransferRowWithAHiddenHandChoice() {
+        deliver(everyday, on(DAY, -1234, "Corner Grocery", "T1"), on(DAY, -2000, "Example Gym", "T2"));
+        categories.setHand(txId("T1"), groceries);
+        categories.setHand(txId("T2"), groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("T1")).update(); // the choice stays, but is hidden
+
+        CategoryService.OutOfScopeChoices found = categories.outOfScopeChoices(everyday.id(), Scope.BUSINESS, 20);
+
+        assertThat(found.total()).isEqualTo(1);
+        assertThat(found.rows()).extracting(CategoryService.OutOfScopeRow::transactionId).containsExactly(txId("T2"));
+    }
+
+    // ----- the scope change is refused inside the save (issue #531)
+
+    @Test
+    void saveUnlessScopeBlockedRefusesAndSavesNothingWhileAnOldScopeChoiceIsLeftAndSavesAfterItIsRemoved() {
+        deliver(everyday, on(DAY, -1234, "Corner Grocery", "B1"));
+        categories.setHand(txId("B1"), groceries);
+
+        assertThatThrownBy(() -> categories.saveUnlessScopeBlocked(everyday.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(everyday.id(), "Everyday", Scope.BUSINESS, Kind.CURRENT, "NL51XMPL0000000001")))
+                .isInstanceOfSatisfying(CategoryService.ScopeChangeRefused.class, e -> {
+                    assertThat(e.choices().total()).isEqualTo(1);
+                    assertThat(e.getMessage()).doesNotContain("Corner").doesNotContain("12.34");
+                });
+        assertThat(accounts.get(everyday.id()).scope()).isEqualTo(Scope.PRIVATE);
+
+        categories.removeHand(txId("B1"));
+        Account changed = categories.saveUnlessScopeBlocked(everyday.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(everyday.id(), "Everyday", Scope.BUSINESS, Kind.CURRENT, "NL51XMPL0000000001"));
+
+        assertThat(changed.scope()).isEqualTo(Scope.BUSINESS);
+        assertThat(accounts.get(everyday.id()).scope()).isEqualTo(Scope.BUSINESS);
+    }
+
+    @Test
+    void saveUnlessScopeBlockedRefusesWhenTheRecognitionOfTheNewScopeUnflagsARowWithAHandChoiceAndRollsBackBoth() {
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "M1", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "M2", "raw"));
+        categories.setHand(txId("M1"), groceries); // the hand choice is made while the row is not yet a transfer
+        TransferService recognition = new TransferService(jdbc, CLOCK, manager);
+        recognition.recognise();
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("M1")).query(Integer.class).single()).isEqualTo(1);
+
+        assertThatThrownBy(() -> categories.saveUnlessScopeBlocked(everyday.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(everyday.id(), "Everyday", Scope.BUSINESS, Kind.CURRENT, "NL51XMPL0000000001")))
+                .isInstanceOfSatisfying(CategoryService.ScopeChangeRefused.class, e -> assertThat(e.choices().total()).isEqualTo(1));
+
+        assertThat(accounts.get(everyday.id()).scope()).isEqualTo(Scope.PRIVATE);
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("M1")).query(Integer.class).single())
+                .as("the recognition is rolled back with the account").isEqualTo(1);
+    }
+
+    @Test
+    void saveUnlessScopeBlockedLetsAScopeChangeThroughWhenTheRowStaysATransfer() {
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "M3", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "M4", "raw"));
+        categories.setHand(txId("M3"), groceries);
+        new TransferService(jdbc, CLOCK, manager).recognise();
+
+        // the savings account moves to business: private -> business stays a transfer, so the hidden choice on M3 does not block
+        Account changed = categories.saveUnlessScopeBlocked(savings.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(savings.id(), "Savings", Scope.BUSINESS, Kind.SAVINGS, "NL24XMPL0000000002"));
+
+        assertThat(changed.scope()).isEqualTo(Scope.BUSINESS);
+    }
+
+    @Test
+    void saveUnlessScopeBlockedRefusesWhenRecognitionUnflagsARowOfTheOtherAccountOfAPair() {
+        // The steps of the review: Savings to business, Everyday to business, Savings back to private must be refused at the last step.
+        TransferService recognition = new TransferService(jdbc, CLOCK, manager);
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "N1", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "N2", "raw"));
+        categories.setHand(txId("N1"), groceries); // private category, made while the row is no transfer
+        recognition.recognise();
+
+        categories.saveUnlessScopeBlocked(savings.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(savings.id(), "Savings", Scope.BUSINESS, Kind.SAVINGS, "NL24XMPL0000000002"));
+        categories.saveUnlessScopeBlocked(everyday.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(everyday.id(), "Everyday", Scope.BUSINESS, Kind.CURRENT, "NL51XMPL0000000001"));
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("N1")).query(Integer.class).single()).isEqualTo(1);
+
+        assertThatThrownBy(() -> categories.saveUnlessScopeBlocked(savings.id(), Scope.PRIVATE, 20,
+                () -> accounts.update(savings.id(), "Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002")))
+                .isInstanceOfSatisfying(CategoryService.ScopeChangeRefused.class, e -> {
+                    assertThat(e.choices().total()).isEqualTo(1);
+                    assertThat(e.choices().rows()).singleElement().satisfies(row -> {
+                        assertThat(row.transactionId()).isEqualTo(txId("N1"));
+                        assertThat(row.categories()).containsExactly("Groceries");
+                    });
+                });
+
+        assertThat(accounts.get(savings.id()).scope()).isEqualTo(Scope.BUSINESS);
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("N1")).query(Integer.class).single())
+                .as("recognition is rolled back with the account").isEqualTo(1);
+    }
+
+    @Test
+    void markNotTransferIsRefusedWhileARowItFreesCarriesAChoiceOfAnotherScopeThanItsAccountAndWorksAfterItIsRemoved() {
+        TransferService recognition = new TransferService(jdbc, CLOCK, manager);
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "U1", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "U2", "raw"));
+        categories.setHand(txId("U1"), groceries);
+        recognition.recognise();
+        categories.saveUnlessScopeBlocked(savings.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(savings.id(), "Savings", Scope.BUSINESS, Kind.SAVINGS, "NL24XMPL0000000002"));
+        categories.saveUnlessScopeBlocked(everyday.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(everyday.id(), "Everyday", Scope.BUSINESS, Kind.CURRENT, "NL51XMPL0000000001"));
+        // business to business stays a transfer, with the private choice hidden under it
+
+        for (String side : List.of("U1", "U2")) { // either side of the pair: the other half carries the choice
+            assertThatThrownBy(() -> recognition.markNotTransfer(txId(side))).isInstanceOfSatisfying(finances.accounts.TransferException.class,
+                    e -> assertThat(e.reason()).isEqualTo(finances.accounts.TransferException.Reason.SCOPE_CHOICE));
+        }
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single()).isEqualTo(2);
+        assertThat(jdbc.sql("select count(*) from transfer_choice").query(Integer.class).single()).isZero();
+
+        categories.removeHand(txId("U1"));
+        recognition.markNotTransfer(txId("U2"));
+
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void saveUnlessScopeBlockedDoesNotCheckASaveThatKeepsTheScope() {
+        deliver(everyday, on(DAY, -1234, "Corner Grocery", "B2"));
+        categories.setHand(txId("B2"), groceries);
+
+        Account renamed = categories.saveUnlessScopeBlocked(everyday.id(), Scope.PRIVATE, 20,
+                () -> accounts.update(everyday.id(), "Renamed", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"));
+
+        assertThat(renamed.name()).isEqualTo("Renamed");
+    }
+
+    @Test
     void aSplitMayKeepACategoryOfTheOldScopeItAlreadyHasButCannotAddAnotherOne() {
         deliver(everyday, on(DAY, -10000, "Corner Grocery", "K1"));
         long id = txId("K1");

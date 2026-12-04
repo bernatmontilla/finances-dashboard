@@ -63,6 +63,14 @@ class RepeatingChargesTest {
     }
 
     @Test
+    void incomeReceivedIsPositiveCentsLikeSpendingPaidAndRepeatsByTheSameRule() {
+        Run run = find(charge("2026-10-02", 123456), charge("2026-11-02", 123456), charge("2026-12-02", 123456)).orElseThrow();
+
+        assertThat(run.rhythm()).isEqualTo(Rhythm.MONTHLY);
+        assertThat(run.newest().cents()).isEqualTo(123456);
+    }
+
+    @Test
     void theRunStartsAtTheNewestChargeAndWalksBackUntilOneDoesNotFit() {
         Run run = find(charge("2026-01-03", 9900), charge("2026-09-03", 2000), charge("2026-10-03", 2000), charge("2026-11-03", 2000),
                 charge("2026-12-03", 2000)).orElseThrow();

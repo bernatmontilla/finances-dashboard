@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The rule that says whether the booked spending to one counterparty repeats like a fixed cost (issue #71). Plain values in, a run or
- * nothing out: no clock, no database, no names. The caller groups the charges by counterparty and scope (what the counterparty is
- * stays {@code FixedCostService.windowCharges}'s rule, issue #63).
+ * The rule that says whether the booked amounts of one counterparty repeat like a fixed cost (issue #71) or like an income source
+ * (issue #167). The amounts are positive cents, spending as paid and income as received, so one rule serves both and there is no second
+ * set of thresholds. Plain values in, a run or nothing out: no clock, no database, no names. The caller groups the charges by
+ * counterparty and scope (what the counterparty is stays {@code FixedCostService.windowCharges}'s rule, issue #63, and
+ * {@code IncomeAttribution}'s for income).
  *
  * <p>For each rhythm, monthly first, the run starts at the newest charge and walks back one charge at a time, never skipping one. The
  * next older charge joins when it is booked within {@link FixedCostService#MATCH_DAYS} days (both ends included) of the date one rhythm
@@ -25,7 +27,7 @@ final class RepeatingCharges {
     private RepeatingCharges() {
     }
 
-    /** One booked spending: its amount in positive cents. */
+    /** One booked amount: its cents, positive (spending as paid, income as received). */
     record Charge(long id, LocalDate booked, long cents) {
     }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.IncomeService;
 import finances.accounts.Kind;
 import finances.accounts.Removal;
@@ -92,11 +93,14 @@ class IncomePagesTest {
     @Autowired
     IncomeService income;
 
+    @Autowired
+    IncomeProposalService proposals;
+
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"private_expenses_state", "income_choice", "income_expected", "income_source", "fixed_cost_paid", "fixed_cost", "reservation",
                 "after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account", "bank_consent", "fixed_cost_proposal",
-                "fixed_cost_rejection", "transactions", "balance", "account"}) {
+                "fixed_cost_rejection", "income_proposal", "income_rejection", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
     }
@@ -476,5 +480,114 @@ class IncomePagesTest {
 
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(sourceRow(refused.body(), pay)).containsPattern("income-menu\"[^>]* open");
+    }
+
+    // ----- proposals (issue #167)
+
+    /** Three monthly payments of Example Client BV (an IBAN) ending today: a monthly proposal after detection. */
+    private void clientPayments(long account) {
+        for (int back = 2; back >= 0; back--) {
+            pay(account, today().minusMonths(back), 100000, "Example Client BV", CLIENT_IBAN, "CLI-" + back);
+        }
+    }
+
+    private long proposalId() {
+        return jdbc.sql("select id from income_proposal").query(Long.class).single();
+    }
+
+    @Test
+    void aProposalIsShownWithItsAgeAndChangesNoFigureUntilTheOwnerAddsIt() throws Exception {
+        long account = account();
+        income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null);
+        String before = get("/income").body();
+        clientPayments(account);
+        String withPayments = get("/income").body();
+
+        proposals.detect();
+
+        String page = get("/income").body();
+        assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("€1,000.00").contains("every month")
+                .contains("3 payments").contains("the latest booked " + today()).contains("Add as income source").contains("Not an income source")
+                .contains("id=\"proposals\"").doesNotContain("<details id=\"proposals\" class=\"details\" open");
+        assertThat(before).doesNotContain("Found in your transactions");
+        assertThat(totals(page)).as("a proposal changes no figure").isEqualTo(totals(withPayments));
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
+        assertThat(page).doesNotContain("style=");
+    }
+
+    private static String totals(String page) {
+        return page.split("id=\"totals\"")[1].split("</section>")[0];
+    }
+
+    @Test
+    void aProposalListsItsPaymentsInACollapsedDetails() throws Exception {
+        assertThat(get("/income").body()).doesNotContain("proposal-charges");
+        clientPayments(account());
+        proposals.detect();
+
+        String page = get("/income").body();
+
+        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The payments").contains(today().toString())
+                .contains(today().minusMonths(2).toString()).contains("Everyday");
+        assertThat(page.split("class=\"proposal-charges\"")[1].split("</details>")[0].split("<li").length - 1).isEqualTo(3);
+    }
+
+    @Test
+    void confirmingAProposalFillsTheAddFormInAndPostingItMakesTheSourceAndHidesTheProposal() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        String filled = get("/income/new?proposal=" + id).body();
+        assertThat(filled).containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"").containsPattern("name=\"amount\"[^>]*value=\"1000.00\"")
+                .containsPattern("name=\"firstDue\"[^>]*value=\"" + today() + "\"").containsPattern("name=\"iban\"[^>]*value=\"" + CLIENT_IBAN + "\"")
+                .containsPattern("name=\"payer\"[^>]*value=\"Example Client BV\"").containsPattern("value=\"monthly\"\\s+selected");
+
+        Map<String, String> create = source("Example Client BV", "repeating", "1000.00", "monthly", today().toString());
+        create.put("payer", "Example Client BV");
+        create.put("iban", CLIENT_IBAN);
+        assertThat(post("/income", create).statusCode()).isEqualTo(302);
+
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
+        String page = get("/income").body();
+        assertThat(page).doesNotContain("Found in your transactions").contains("received €1,000.00");
+    }
+
+    @Test
+    void aProposalThatIsNotOpenGivesTheEmptyFormWithStatus400AndTheMessage() throws Exception {
+        HttpResponse<String> response = get("/income/new?proposal=999");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("This proposal is no longer open").containsPattern("name=\"name\"[^>]*value=\"\"");
+    }
+
+    @Test
+    void rejectingAProposalHidesItListsTheRejectionFoldedAndUndoBringsTheProposalBack() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        assertThat(post("/income/proposals/" + id + "/reject", Map.of()).statusCode()).isEqualTo(302);
+
+        String page = get("/income").body();
+        assertThat(page).doesNotContain("Found in your transactions").contains("Not income sources (1)").contains("Example Client BV")
+                .doesNotContain("<details id=\"rejections\" class=\"details\" open");
+        long rejection = jdbc.sql("select id from income_rejection").query(Long.class).single();
+        assertThat(post("/income/rejections/" + rejection + "/undo", Map.of()).statusCode()).isEqualTo(302);
+
+        String back = get("/income").body();
+        assertThat(back).contains("Found in your transactions (1)").doesNotContain("Not income sources");
+        assertThat(jdbc.sql("select count(*) from income_rejection").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void undoingARejectionThatDoesNotExistAndRejectingAClosedProposalGiveStatus400() throws Exception {
+        HttpResponse<String> undo = post("/income/rejections/999/undo", Map.of());
+        HttpResponse<String> reject = post("/income/proposals/999/reject", Map.of());
+
+        assertThat(undo.statusCode()).isEqualTo(400);
+        assertThat(undo.body()).contains("This rejection does not exist any more");
+        assertThat(reject.statusCode()).isEqualTo(400);
+        assertThat(reject.body()).contains("This proposal is no longer open");
     }
 }

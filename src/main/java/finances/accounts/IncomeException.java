@@ -29,7 +29,9 @@ public class IncomeException extends RuntimeException {
         BUILT_IN,
         HAS_EXPENSES,
         /** The transaction is linked as the repayment of an advance (issue #156): it is no income, so no source can take it. */
-        REPAYMENT
+        REPAYMENT,
+        PROPOSAL_NOT_OPEN,
+        REJECTION_NOT_FOUND
     }
 
     private final Reason reason;

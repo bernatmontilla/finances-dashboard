@@ -7,6 +7,7 @@ import finances.accounts.TransferService;
 import finances.accounts.BankDeliveryReport;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostProposalService;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.DeliveryReport;
 import finances.accounts.TransactionService;
@@ -74,6 +75,7 @@ public class BankSyncService {
     private final TransactionService transactions;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final IncomeProposalService incomeProposals;
     private final CleaningService cleaning;
     private final TransferService transfers;
     private final CategoryService categories;
@@ -84,7 +86,7 @@ public class BankSyncService {
 
     public BankSyncService(EnableBankingClient client, BankStore store, SessionFiles sessions, AccountService accounts,
             TransactionService transactions, FixedCostService fixedCosts, FixedCostProposalService proposals, CleaningService cleaning, TransferService transfers, CategoryService categories, Clock clock, PlatformTransactionManager transactionManager,
-            @Value("${finances.sync.overlap-days:7}") int overlapDays) {
+            IncomeProposalService incomeProposals, @Value("${finances.sync.overlap-days:7}") int overlapDays) {
         this.client = client;
         this.store = store;
         this.sessions = sessions;
@@ -92,6 +94,7 @@ public class BankSyncService {
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.incomeProposals = incomeProposals;
         this.transfers = transfers;
         this.cleaning = cleaning;
         this.categories = categories;
@@ -248,6 +251,11 @@ public class BankSyncService {
             proposals.detect();
         } catch (RuntimeException e) {
             LOG.warn("Proposing fixed costs failed: {}", e.getClass().getSimpleName());
+        }
+        try {
+            incomeProposals.detect();
+        } catch (RuntimeException e) {
+            LOG.warn("Proposing income sources failed: {}", e.getClass().getSimpleName());
         }
     }
 

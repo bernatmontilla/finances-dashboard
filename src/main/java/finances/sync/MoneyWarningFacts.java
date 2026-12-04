@@ -42,6 +42,17 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
     }
 
     @Override
+    public List<MoneyWarningNotifier.NearBudget> nearBudgets() {
+        BudgetService.BudgetMonth month = budgets.month(budgets.thisMonth());
+        boolean stale = FreshnessService.firstStale(month.basis(), freshness.staleOfBasis()) != null;
+        return month.rows().stream()
+                .filter(row -> row.progress().near() && !row.category().archived())
+                .map(row -> new MoneyWarningNotifier.NearBudget(row.category().id(), row.category().name(), Money.eur(row.progress().leftCents()),
+                        Money.eur(row.progress().limitCents()), stale))
+                .toList();
+    }
+
+    @Override
     public MoneyWarningNotifier.Figure freeToSpend() {
         finances.money.BuildUp.Result result = headlines.headlines().privateNumber().result();
         // As on the overview's card: the number rests on a stale part.

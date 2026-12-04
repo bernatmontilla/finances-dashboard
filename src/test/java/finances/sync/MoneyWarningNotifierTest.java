@@ -52,6 +52,7 @@ class MoneyWarningNotifierTest {
     static final class FakeFacts implements MoneyWarningNotifier.Facts {
         YearMonth month = YearMonth.of(2026, 11);
         List<MoneyWarningNotifier.PassedBudget> budgets = List.of();
+        List<MoneyWarningNotifier.NearBudget> near = List.of();
         MoneyWarningNotifier.Figure figure = new MoneyWarningNotifier.Figure(true, Money.eur(100000), false);
         MoneyWarningNotifier.Forecast forecast = new MoneyWarningNotifier.Forecast(true, false, Money.eur(100000), LocalDate.parse("2026-12-18"), false);
         boolean budgetsFail;
@@ -69,6 +70,12 @@ class MoneyWarningNotifierTest {
                 throw new IllegalStateException("Going out Corner Grocery 1,234.56 NL51XMPL0000000001");
             }
             return budgets;
+        }
+
+        @Override
+        public List<MoneyWarningNotifier.NearBudget> nearBudgets() {
+            reads++;
+            return near;
         }
 
         @Override
@@ -140,6 +147,78 @@ class MoneyWarningNotifierTest {
 
     private void nextDay() {
         clock.set(clock.instant().plus(Duration.ofDays(1)));
+    }
+
+    // ----- a budget near its limit (issue #438)
+
+    private static MoneyWarningNotifier.NearBudget near(long id, String label, long leftCents) {
+        return new MoneyWarningNotifier.NearBudget(id, label, Money.eur(leftCents), Money.eur(100000), false);
+    }
+
+    @Test
+    void aBudgetNearItsLimitSendsOneMessageNamingTheCategoryAndNoAmountOncePerMonth() {
+        facts.near = List.of(near(12, "Going out", 123456));
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Budget Going out is close to its limit");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56");
+        assertThat(jdbc.sql("select kind || ' ' || subject from notification_sent").query(String.class).single()).isEqualTo("budget_near budget_near:12:2026-11");
+        facts.month = YearMonth.of(2026, 12);
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("a new month is a new event").hasSize(2);
+    }
+
+    @Test
+    void aBudgetThatIsNearAndLaterPassedSendsBothMessagesAndEachOnlyOnce() {
+        facts.near = List.of(near(12, "Going out", 5000));
+        notifier.check();
+        nextDay();
+        facts.near = List.of();
+        facts.budgets = List.of(passed(12, "Going out", 1));
+
+        notifier.check();
+        notifier.check();
+
+        assertThat(ntfy.requests()).extracting(MoneyWarningNotifierTest::title).containsExactly("Budget Going out is close to its limit",
+                "Budget Going out passed its limit");
+    }
+
+    @Test
+    void theNearMessageAddsWhatIsLeftAndTheLimitOnlyWithTheSwitchOnAndNoStalePart() {
+        notifications.save(true, Map.of());
+        facts.near = List.of(near(12, "Going out", 5000), new MoneyWarningNotifier.NearBudget(13, "Groceries", Money.eur(5000), Money.eur(100000), true));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().get(0).body()).contains("There is €50.00 left of the limit of €1,000.00.").doesNotContain("out of date");
+        assertThat(ntfy.requests().get(1).body()).doesNotContain("€").contains(STALE_SENTENCE);
+    }
+
+    @Test
+    void theNearKindCanBeSwitchedOffOnItsOwnAndAFailedSendIsTriedAgainTheNextDay() {
+        facts.near = List.of(near(12, "Going out", 5000));
+        facts.budgets = List.of(passed(13, "Groceries", 1));
+        notifications.save(false, Map.of(NotificationKind.BUDGET_NEAR, false));
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).extracting(MoneyWarningNotifierTest::title).containsExactly("Budget Groceries passed its limit");
+        notifications.save(false, Map.of(NotificationKind.BUDGET_NEAR, true));
+        ntfy.answer(500);
+        notifier.check();
+        assertThat(sentRows()).isEqualTo(1);
+        ntfy.answer(200);
+        nextDay();
+
+        notifier.check();
+
+        assertThat(sentRows()).isEqualTo(2);
     }
 
     // ----- a budget passed its limit

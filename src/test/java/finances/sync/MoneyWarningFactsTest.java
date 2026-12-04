@@ -99,6 +99,29 @@ class MoneyWarningFactsTest {
     }
 
     @Test
+    void aBudgetIsNearAtTheOverviewsPercentAndBelowTheLimitNotWhenOverAndNotBelowThePercent() {
+        Category exactly = budget("Exactly eighty", 10000);
+        Category close = budget("Close", 10000);
+        Category full = budget("Full", 10000);
+        Category over = budget("Over", 10000);
+        Category low = budget("Low", 10000);
+        spend(exactly, 8000);
+        spend(close, 9999);
+        spend(full, 10000);
+        spend(over, 10001);
+        spend(low, 7999);
+
+        assertThat(facts.nearBudgets()).extracting(MoneyWarningNotifier.NearBudget::label).containsExactlyInAnyOrder("Exactly eighty", "Close", "Full");
+        assertThat(facts.nearBudgets()).filteredOn(near -> near.label().equals("Close")).singleElement().satisfies(near -> {
+            assertThat(near.left()).isEqualTo(Money.eur(1));
+            assertThat(near.limit()).isEqualTo(Money.eur(10000));
+        });
+        assertThat(facts.nearBudgets()).extracting(MoneyWarningNotifier.NearBudget::label).as("the budgets page's own near flag")
+                .containsExactlyInAnyOrderElementsOf(budgets.month(budgets.thisMonth()).rows().stream().filter(row -> row.progress().near())
+                        .map(row -> row.category().name()).toList());
+    }
+
+    @Test
     void aBudgetWithNoSpendingAndOneUnderItsLimitAreNotPassed() {
         budget("Pastime", 10000);
         Category garden = budget("Garden", 10000);

@@ -46,6 +46,8 @@ class NotificationPrivacyTest {
         FIXTURES.put(NotificationKind.SOURCE_FAILED, include -> NotificationMessages.sourceFailed(NotificationMessages.Source.BANK, ACCOUNT_NAME, include));
         // Issue #320: what these events know is amounts, the date of the forecast's low point and, for a budget, the owner's own label (sent as typed).
         FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include, false));
+        FIXTURES.put(NotificationKind.BUDGET_NEAR,
+                include -> NotificationMessages.budgetNear("Going out", Money.eur(123456), Money.eur(1234567), include, false));
         FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, false));
         FIXTURES.put(NotificationKind.FORECAST_LOW, include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, false));
         // Issue #321: what these events know is amounts, the fixed cost's name, the expected date, the counterparty and, for a goal, the owner's own label
@@ -66,6 +68,7 @@ class NotificationPrivacyTest {
 
     static {
         STALE_FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.BUDGET_NEAR, include -> NotificationMessages.budgetNear("Going out", Money.eur(123456), Money.eur(1234567), include, true));
         STALE_FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, true));
         STALE_FIXTURES.put(NotificationKind.FORECAST_LOW,
                 include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, true));
@@ -136,7 +139,7 @@ class NotificationPrivacyTest {
 
     @Test
     void aMoneyWarningWithAStalePartHoldsNoAmountEvenWithTheSwitchOnAndSaysTheFigureMayBeOutOfDate() {
-        assertThat(STALE_FIXTURES.keySet()).containsExactlyInAnyOrder(NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW,
+        assertThat(STALE_FIXTURES.keySet()).containsExactlyInAnyOrder(NotificationKind.BUDGET_NEAR, NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW,
                 NotificationKind.FORECAST_LOW);
         STALE_FIXTURES.forEach((kind, build) -> {
             for (boolean include : new boolean[] {true, false}) {

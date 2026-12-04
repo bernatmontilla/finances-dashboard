@@ -79,6 +79,19 @@ public final class NotificationMessages {
     }
 
     /**
+     * The message of {@link NotificationKind#BUDGET_NEAR} (issue #438): the title names the budget's category as the owner typed it. What is left
+     * and the limit are added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9).
+     */
+    public static NotificationMessage budgetNear(String categoryLabel, Money left, Money limit, boolean include, boolean stale) {
+        String body = text("notification.budgetNear.text");
+        if (include && !stale) {
+            body = body + " " + format("notification.budgetNear.left", left.format(), limit.format());
+        }
+        body = withStaleNote(body, stale);
+        return message(NotificationKind.BUDGET_NEAR, format("notification.budgetNear.title", categoryLabel), body, 3, "/budgets");
+    }
+
+    /**
      * The message of {@link NotificationKind#FREE_TO_SPEND_LOW} (issue #320): the title says whether the figure is below zero or below the
      * owner's threshold. The figure is added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9),
      * and the threshold's amount never.

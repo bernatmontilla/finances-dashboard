@@ -47,6 +47,7 @@
                 <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
               </div>
               <p th:if="${row.hasCommitted()}" class="muted budget-committed"><span th:if="${row.hasCommittedBar()}" class="committed-swatch" aria-hidden="true"></span><span th:text="#{budgets.committed(${row.committed})}"></span></p>
+              <p th:if="${row.hasCommittedOverdue()}" class="muted budget-committed-split" th:text="#{budgets.committed.split(${row.committedOverdue}, ${row.committedLater})}"></p>
               <details th:if="${row.hasCommitted()}" class="budget-committed-list">
                 <summary th:text="#{budgets.committed.summary}"></summary>
                 <ul class="list rows">

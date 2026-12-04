@@ -74,6 +74,22 @@ public class BudgetService {
             return progress.committedCents();
         }
 
+        /** The part of {@link #committedCents()} whose charge date has passed without a tick or a matching payment (issue #388). */
+        public long overdueCommittedCents() {
+            long overdue = 0;
+            for (FixedCostMonth cost : committed) {
+                if (cost.overdue()) {
+                    overdue = Math.addExact(overdue, cost.amount().cents());
+                }
+            }
+            return overdue;
+        }
+
+        /** The rest of {@link #committedCents()}: charged later this month or today (issue #388). */
+        public long dueLaterCommittedCents() {
+            return Math.subtractExact(committedCents(), overdueCommittedCents());
+        }
+
         /** Near or over its limit: what the overview lists. */
         public boolean needsAttention() {
             return progress.near() || progress.over();

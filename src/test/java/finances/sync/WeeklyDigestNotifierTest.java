@@ -123,7 +123,19 @@ class WeeklyDigestNotifierTest {
 
         notifier.check();
 
-        assertThat(ntfy.requests().getFirst().body()).isEqualTo("1 transaction to sort, 0 transfer proposals, 1 fixed-cost proposal waiting.");
+        assertThat(ntfy.requests().getFirst().body()).isEqualTo("1 transaction to sort, 1 fixed-cost proposal waiting.");
+    }
+
+    @Test
+    void aPartWithACountOfZeroIsLeftOutOfTheSentenceWhateverTheCombination() {
+        long[][] cases = {{3, 1, 2}, {3, 0, 2}, {3, 1, 0}, {0, 1, 2}, {3, 0, 0}, {0, 1, 0}, {0, 0, 2}, {1, 1, 1}, {0, 0, 0}};
+        String[] expected = {"3 transactions to sort, 1 transfer proposal, 2 fixed-cost proposals waiting.", "3 transactions to sort, 2 fixed-cost proposals waiting.",
+                "3 transactions to sort, 1 transfer proposal waiting.", "1 transfer proposal, 2 fixed-cost proposals waiting.", "3 transactions to sort.",
+                "1 transfer proposal waiting.", "2 fixed-cost proposals waiting.", "1 transaction to sort, 1 transfer proposal, 1 fixed-cost proposal waiting.",
+                "Nothing is waiting."};
+        for (int i = 0; i < cases.length; i++) {
+            assertThat(NotificationMessages.weeklyDigest(cases[i][0], cases[i][1], cases[i][2]).text()).as(java.util.Arrays.toString(cases[i])).isEqualTo(expected[i]);
+        }
     }
 
     // ----- a failed digest is tried again within the week (issue #464)
@@ -290,7 +302,7 @@ class WeeklyDigestNotifierTest {
         notifier.check();
 
         assertThat(ntfy.requests()).hasSize(1);
-        assertThat(ntfy.requests().getFirst().body()).startsWith("2 transactions to sort, 0 transfer proposals");
+        assertThat(ntfy.requests().getFirst().body()).isEqualTo("2 transactions to sort.");
     }
 
     @Test

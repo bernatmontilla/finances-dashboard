@@ -192,11 +192,23 @@ public final class NotificationMessages {
 
     /**
      * The message of {@link NotificationKind#WEEKLY_DIGEST} (issue #322): how many inbox rows, transfer proposals and fixed-cost proposals wait.
-     * Counts only, so it is the same with the switch on or off, and it links to the inbox.
+     * A count of zero is left out of the sentence (issue #465); when only inbox rows wait, the sentence ends without "waiting", which "to sort"
+     * already says. Counts only, so it is the same with the switch on or off, and it links to the inbox.
      */
     public static NotificationMessage weeklyDigest(long toSort, long transferProposals, long fixedCostProposals) {
-        return message(NotificationKind.WEEKLY_DIGEST, text("notification.weeklyDigest.title"),
-                format("notification.weeklyDigest.text", toSort, transferProposals, fixedCostProposals), 3, "/review");
+        List<String> parts = new java.util.ArrayList<>();
+        if (toSort > 0) {
+            parts.add(format("notification.weeklyDigest.toSort", toSort));
+        }
+        if (transferProposals > 0) {
+            parts.add(format("notification.weeklyDigest.transferProposals", transferProposals));
+        }
+        if (fixedCostProposals > 0) {
+            parts.add(format("notification.weeklyDigest.fixedCostProposals", fixedCostProposals));
+        }
+        String body = parts.isEmpty() ? text("notification.weeklyDigest.nothing")
+                : format(parts.size() == 1 && toSort > 0 ? "notification.weeklyDigest.textToSortOnly" : "notification.weeklyDigest.text", String.join(", ", parts));
+        return message(NotificationKind.WEEKLY_DIGEST, text("notification.weeklyDigest.title"), body, 3, "/review");
     }
 
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */

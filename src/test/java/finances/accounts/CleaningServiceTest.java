@@ -295,6 +295,52 @@ class CleaningServiceTest {
         assertThat(shownName(1)).isEqualTo("Example Gym");
     }
 
+    // ----- a missing name is filled from the same IBAN (issue #201), a mark says so (issue #202)
+
+    @Test
+    void aRowWithoutANameTakesTheOnlyNameOfItsIbanAndNoDeliveredFieldChanges() {
+        businessAccount();
+        insertOn(1, null, GYM_IBAN, "Membership", "2026-06-01");
+        jdbc.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_name, counterparty_iban, description, status, "
+                + "source, fingerprint, occurrence, raw, first_seen_at, last_seen_at) values (2, 2, '2026-06-02', -100, 'Example Gym', "
+                + "'NL10 SHOP 0000 0001 01', 'Membership', 'booked', 'csv', 'f2', 1, 'raw line', '2026-06-16T10:00:00Z', '2026-06-16T10:00:00Z')")
+                .update();
+        var before = jdbc.sql("select counterparty_name, counterparty_iban, description from transactions where id = 1").query().singleRow();
+        String owners = owned();
+
+        new CleaningService(jdbc, manager).rederive();
+
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+        assertThat(jdbc.sql("select counterparty_name, counterparty_iban, description from transactions where id = 1").query().singleRow())
+                .isEqualTo(before);
+        assertThat(owned()).isEqualTo(owners);
+        assertThat(new CleaningService(jdbc, manager).rederive()).as("a second pass writes nothing").isZero();
+    }
+
+    @Test
+    void aRowWithoutANameStaysWithoutOneForTwoNamesNoNameOrNoIbanAndTheFillIsTakenBackWhenItsEvidenceGoes() {
+        insertOn(1, null, GYM_IBAN, "Membership", "2026-06-01");
+        insertOn(2, "Example Gym", GYM_IBAN, "Membership", "2026-06-02");
+        insertOn(3, null, null, "Membership", "2026-06-03");
+        insertOn(4, null, "NL80SHOP0000000102", "Membership", "2026-06-04");
+        CleaningService cleaning = new CleaningService(jdbc, manager);
+        cleaning.rederive();
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+        assertThat(shownName(3)).isEqualTo("-");
+        assertThat(shownName(4)).isEqualTo("-");
+
+        insertOn(5, "Example Energy", GYM_IBAN, "Bill", "2026-06-05");
+        cleaning.rederive();
+        assertThat(shownName(1)).as("two different names: the IBAN does not say who it is").isEqualTo("-");
+
+        jdbc.sql("delete from transactions where id = 5").update();
+        cleaning.rederive();
+        assertThat(shownName(1)).isEqualTo("Example Gym");
+        jdbc.sql("delete from transactions where id = 2").update();
+        cleaning.rederive();
+        assertThat(shownName(1)).as("the evidence is gone").isEqualTo("-");
+    }
+
     @Test
     void aRowThatChangedBetweenTheReadAndTheWriteIsLeftAlone() {
         insertOn(1, "Example Gy", GYM_IBAN, "Membership", "2026-06-01");

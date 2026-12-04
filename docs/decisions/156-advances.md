@@ -5,7 +5,7 @@ pays back and is neither income nor a refund. Plan, Advances lists who still owe
 
 ## What was decided
 
-- **Advanced parts live in their own table, `split_advance` (V38), not in `transaction_split_part`.** That table's `category_id` is `not null` and every
+- **Advanced parts live in their own table, `split_advance` (V39), not in `transaction_split_part`.** That table's `category_id` is `not null` and every
   reader joins `category`; keeping advances out of it leaves `split_parts.csv`, the `split_parts` column, the budgets, the reviews, runway, the category
   filter and the totals exactly as they were, with no change of their own. Only `CategoryService` writes `split_advance`. Each kind of part has its own
   positions (1..n), so editing a split still updates by position and a part keeps its id while its position stays. The form shows the category parts
@@ -43,6 +43,9 @@ pays back and is neither income nor a refund. Plan, Advances lists who still owe
 
 ## Differences from the spec
 
+- **The migration is V39, not V38**: #175 (business fixed costs) merged `V38__business_fixed_costs.sql` first, so this one took the next free number (`MigrationV39Test`).
+  The test of a backup from before the business-fixed-costs source stated the newest version as 38; it now reads `NewestMigration.version()` like the other
+  restore tests.
 - **The route and the template are `payback`, not `repayment`.** `GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope` refuses any string literal in
   `src/main/java` that contains "payment" (hard rule 6: the app is read only), and `"/transactions/{id}/repayment"`, the view name
   `transaction-repayment` and a log line "Linked a repayment" all contain it. So the web side says `payback`: `GET/POST /transactions/{id}/payback`,

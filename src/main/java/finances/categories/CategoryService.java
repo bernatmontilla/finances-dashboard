@@ -543,13 +543,77 @@ public class CategoryService {
                 .update());
     }
 
+    // ----- rows whose chosen category would not fit a new scope of their account (issue #358)
+
+    /** One row whose hand choice or split holds a category of the other scope: {@code categories} are the names that do not fit. */
+    public record OutOfScopeRow(long transactionId, LocalDate bookingDate, String counterparty, List<String> categories, boolean split) {
+    }
+
+    /** How many such rows there are, and the first of them, newest first. */
+    public record OutOfScopeChoices(long total, List<OutOfScopeRow> rows) {
+    }
+
+    /**
+     * The rows of an account that the owner categorised by hand or split with a category whose scope is not {@code newScope} (a category for both
+     * scopes never counts), for the warning before a scope change. A hand choice hidden by a split does not count: the split decides the row.
+     * A rule result never counts. Read-only: nothing the owner entered is changed (hard rule 10). Nothing here logs.
+     */
+    public OutOfScopeChoices outOfScopeChoices(long accountId, Scope newScope, int limit) {
+        String hits = """
+                select t.id from transactions t
+                  join transaction_category tc on tc.transaction_id = t.id join category c on c.id = tc.category_id
+                 where t.account_id = :account and c.scope is not null and c.scope <> :scope
+                   and not exists (select 1 from transaction_split s where s.transaction_id = t.id)
+                union
+                select t.id from transactions t
+                  join transaction_split_part p on p.transaction_id = t.id join category c on c.id = p.category_id
+                 where t.account_id = :account and c.scope is not null and c.scope <> :scope
+                """;
+        long total = jdbc.sql("select count(*) from (" + hits + ")").param("account", accountId).param("scope", newScope.code()).query(Long.class).single();
+        if (total == 0 || limit <= 0) {
+            return new OutOfScopeChoices(total, List.of());
+        }
+        record Head(long id, LocalDate date, String counterparty, boolean split) {
+        }
+        List<Head> heads = jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty, "
+                        + "exists (select 1 from transaction_split s where s.transaction_id = t.id) as is_split "
+                        + "from transactions t where t.id in (" + hits + ") order by t.booking_date desc, t.id desc limit :limit")
+                .param("account", accountId).param("scope", newScope.code()).param("limit", limit)
+                .query((rs, i) -> new Head(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"),
+                        rs.getInt("is_split") == 1))
+                .list();
+        Map<Long, List<String>> names = new HashMap<>();
+        List<Long> ids = heads.stream().map(Head::id).toList();
+        jdbc.sql("""
+                        select x.id, x.name from (
+                          select tc.transaction_id as id, c.name, 0 as position from transaction_category tc join category c on c.id = tc.category_id
+                           where c.scope is not null and c.scope <> :scope
+                             and not exists (select 1 from transaction_split s where s.transaction_id = tc.transaction_id)
+                          union all
+                          select p.transaction_id, c.name, p.position from transaction_split_part p join category c on c.id = p.category_id
+                           where c.scope is not null and c.scope <> :scope
+                        ) x where x.id in (:ids) order by x.id, x.position
+                        """)
+                .param("scope", newScope.code()).param("ids", ids)
+                .query((RowCallbackHandler) rs -> {
+                    List<String> list = names.computeIfAbsent(rs.getLong("id"), k -> new ArrayList<>());
+                    if (!list.contains(rs.getString("name"))) {
+                        list.add(rs.getString("name"));
+                    }
+                });
+        List<OutOfScopeRow> rows = heads.stream()
+                .map(h -> new OutOfScopeRow(h.id(), h.date(), h.counterparty() == null ? "" : h.counterparty().strip(), names.getOrDefault(h.id(), List.of()), h.split()))
+                .toList();
+        return new OutOfScopeChoices(total, rows);
+    }
+
     // ----- a transaction split over several categories (issue #99, docs/decisions/99-splits.md)
 
     /**
      * Splits one transaction over several categories, or replaces its split (saving it again also takes the transaction's amount of now as
      * the amount the split was made for, which clears a review mark). The rows are checked by {@link SplitParts}; then every category must
-     * exist, be active and fit the scope of the transaction's account, as for {@link #setHand}; a category that is archived but already in
-     * this transaction's split may stay, so an edit does not force a change the owner did not mean. The hand choice and the rule columns are not
+     * exist, be active and fit the scope of the transaction's account, as for {@link #setHand}; a category that is archived, or of the other
+     * scope after the account's scope changed (issue #358), but already in this transaction's split may stay, so an edit does not force a change the owner did not mean. The hand choice and the rule columns are not
      * touched: removing the split brings them back. Parts keep their id while their position stays. Refused with nothing stored when
      * anything is wrong. Nothing here logs an amount, a note or a category name.
      */
@@ -578,7 +642,7 @@ public class CategoryService {
             if (category.archived() && !held.contains(category.id())) {
                 throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
             }
-            if (!category.appliesTo(scope)) {
+            if (!category.appliesTo(scope) && !held.contains(category.id())) {
                 throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
             }
         }

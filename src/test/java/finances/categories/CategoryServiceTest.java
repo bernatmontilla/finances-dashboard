@@ -1005,6 +1005,24 @@ class CategoryServiceTest {
         assertThat(shown("R1")).isEqualTo("Energy|HAND");
     }
 
+    @Test
+    void aRulesSetByCountLeavesOutTransfersAndCountsThemAgainWhenTheyAreNoLongerOne() {
+        long gymRule = categories.addRule(byCounterparty("example gym", eatingOut)).id();
+        deliver(everyday, booked(-1500, "Example Gym", "Membership", "S1"), booked(-1500, "Example Gym", "Membership", "S2"));
+        categories.categoriseNew();
+        assertThat(categories.setBy(gymRule)).isEqualTo(2);
+
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("S2")).update();
+        assertThat(categories.setBy(gymRule)).isEqualTo(1);
+        assertThat(ruleColumns("S2")).isEqualTo(ruleColumns("S1"));
+
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("S1")).update();
+        assertThat(categories.setBy(gymRule)).isZero();
+
+        jdbc.sql("update transactions set is_transfer = 0").update();
+        assertThat(categories.setBy(gymRule)).isEqualTo(2);
+    }
+
     // ----- the review inbox and remembering a correction as a rule (issue #92)
 
     private static final String ENERGY_IBAN = "NL10SHOP0000000101";

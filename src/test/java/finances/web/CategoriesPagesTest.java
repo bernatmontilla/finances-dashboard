@@ -238,6 +238,18 @@ class CategoriesPagesTest {
         assertThat(get("/rules/" + id + "/edit").statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void theRuleDeletePageLeavesATransferOutOfTheCountOfWhatTheRuleSet() throws Exception {
+        long account = accounts.addManual("Rule Count Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long rule = categories.addRule(new CategoryService.RuleInput("rulecount shop", null, null, null, null, null, categoryId("Groceries"))).id();
+        deliverOne(account, "Rulecount Shop", "ordinary", -1234, "RC-1");
+        long transfer = deliverOne(account, "Rulecount Shop", "moved", -1000, "RC-2");
+        categories.categoriseNew();
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+
+        assertThat(get("/rules/" + rule + "/delete").body()).contains("This rule set the category of 1 transactions");
+    }
+
     // ----- a category on the transaction pages
 
     @Test

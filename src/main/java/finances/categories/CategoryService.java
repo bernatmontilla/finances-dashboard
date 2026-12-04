@@ -318,9 +318,12 @@ public class CategoryService {
                 .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "rule"));
     }
 
-    /** How many transactions a rule set. */
+    /**
+     * How many transactions a rule set. A transfer has no category (issue #96), so one the rule matched is not counted, although its rule
+     * columns stay filled; marked as not a transfer, it counts again (issue #151).
+     */
     public long setBy(long ruleId) {
-        return jdbc.sql("select count(*) from transactions where rule_id = ?").param(ruleId).query(Long.class).single();
+        return jdbc.sql("select count(*) from transactions where rule_id = ? and is_transfer = 0").param(ruleId).query(Long.class).single();
     }
 
     public synchronized CategoryRule addRule(RuleInput input) {

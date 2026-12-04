@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -876,6 +877,25 @@ class CategoryServiceTest {
     }
 
     @Test
+    void rowsPerCategoryCountsWhatShowsAHandChoiceARuleResultAndSplitPartsButNotWhatIsHidden() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "hand", "R1"), booked(-1100, "Corner Grocery", "rule", "R2"),
+                booked(-1200, "Corner Grocery", "rule under hand", "R3"), booked(-1300, "Corner Grocery", "rule under none", "R4"),
+                booked(-1400, "Corner Grocery", "split", "R5"), booked(-1500, "Corner Grocery", "rule under split", "R6"));
+        categories.setHand(txId("R1"), groceries);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R2")).update();
+        categories.setHand(txId("R3"), energy);
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R3")).update();
+        categories.setNone(txId("R4"));
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R4")).update();
+        categories.setSplit(txId("R5"), List.of(part(energy, "5.00"), part(eatingOut, "")));
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(groceries, txId("R6")).update();
+        categories.setSplit(txId("R6"), List.of(part(energy, "5.00"), part(eatingOut, "")));
+
+        assertThat(categories.rowsPerCategory()).containsOnly(java.util.Map.entry(groceries, 2L), java.util.Map.entry(energy, 3L),
+                java.util.Map.entry(eatingOut, 2L));
+    }
+
+    @Test
     void aRowWithoutACounterpartyOrOutsideTheInboxHasNoGroup() {
         deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
                 new DeliveredTransaction(DAY, null, -1200, "EUR", null, null, "no name", TransactionStatus.BOOKED, "G3", "raw"));
@@ -1034,6 +1054,197 @@ class CategoryServiceTest {
         assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
                 .contains("Set a category by hand on 1 transactions of one counterparty")
                 .noneMatch(m -> m.contains("Corner") || m.contains("12.34") || m.contains("NL10"));
+    }
+
+    @Test
+    void severalRowsAreLeftUncategorisedWithSkipMarksOnlyAndAgainStoresNothingTwice() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Corner Grocery", "three", "G3"), booked(-1300, "Corner Grocery", "four", "G4"));
+        long rules = categories.rules().size();
+
+        int first = categories.skipForCounterparty(txId("G1"), List.of(txId("G1"), txId("G2")));
+        int again = categories.skipForCounterparty(txId("G3"), List.of(txId("G1"), txId("G3")));
+
+        assertThat(first).isEqualTo(2);
+        assertThat(again).isEqualTo(1);
+        assertThat(categories.skipped(txId("G1"))).isTrue();
+        assertThat(categories.skipped(txId("G3"))).isTrue();
+        assertThat(handChoices()).isZero();
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()).isZero();
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(categories.skipForCounterparty(txId("G4"), List.of(txId("G1"), txId("G2"), txId("G3")))).isZero();
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isEqualTo(3);
+    }
+
+    @Test
+    void aRowThatLeftTheInboxBeforeTheSkipWriteIsLeftAloneAndNotCounted() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Corner Grocery", "two", "G2"),
+                booked(-1200, "Corner Grocery", "three", "G3"), booked(-1300, "Corner Grocery", "four", "G4"));
+        List<Long> shownIds = groupOf("G1");
+        categories.setHand(txId("G2"), groceries);
+        categories.setNone(txId("G3"));
+
+        int left = categories.skipForCounterparty(txId("G1"), shownIds);
+
+        assertThat(left).isEqualTo(2);
+        assertThat(shown("G2")).isEqualTo("Groceries|HAND");
+        assertThat(categories.skipped(txId("G2"))).isFalse();
+        assertThat(categories.skipped(txId("G3"))).isFalse();
+    }
+
+    @Test
+    void leavingSeveralRowsUncategorisedIsRefusedWithNothingStoredForTheSameReasonsAsSettingACategory() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "G1"), booked(-1100, "Example Energy", "two", "G2"),
+                booked(-1300, "Corner Grocery", "transfer", "G4"));
+        deliver(company, booked(-1400, "Corner Grocery", "business", "G5"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("G4")).update();
+        List<Long> tooMany = new ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        java.util.Map<Reason, java.util.function.Supplier<Object>> cases = new java.util.LinkedHashMap<>();
+        cases.put(Reason.NOT_SAME_COUNTERPARTY, () -> categories.skipForCounterparty(txId("G1"), List.of(txId("G1"), txId("G2"))));
+        cases.put(Reason.TRANSFER, () -> categories.skipForCounterparty(txId("G1"), List.of(txId("G1"), txId("G4"))));
+        cases.put(Reason.NOTHING_CHOSEN, () -> categories.skipForCounterparty(txId("G1"), List.of()));
+        cases.put(Reason.TOO_MANY_CHOSEN, () -> categories.skipForCounterparty(txId("G1"), tooMany));
+        cases.put(Reason.NOT_FOUND, () -> categories.skipForCounterparty(99999, List.of(txId("G1"))));
+        cases.forEach((reason, call) -> assertThatThrownBy(call::get).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason)));
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void rowsOfDifferentCounterpartiesGetOneHandChoiceEachWithoutARuleAndAnotherScopeNeedsACategoryForBoth() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "M1"), booked(-1100, "Example Gym", "two", "M2"),
+                new DeliveredTransaction(DAY, null, -1200, "EUR", null, null, "no name", TransactionStatus.BOOKED, "M3", "raw"));
+        deliver(company, booked(-1300, "Example Client BV", "business", "M4"));
+        long both = categories.add("Both scopes", null).id();
+        long rules = categories.rules().size();
+
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2"), txId("M3")), groceries)).isEqualTo(3);
+        assertThat(handChoices()).isEqualTo(3);
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M4"), txId("M4")), both)).isEqualTo(1);
+        assertThat(shown("M4")).isEqualTo("Both scopes|HAND");
+        assertThat(shown("M1")).isEqualTo("Groceries|HAND");
+    }
+
+    @Test
+    void severalRowsOfAnyCounterpartyAreRefusedWithNothingStoredAndARowThatLeftTheInboxIsNotCounted() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "M1"), booked(-1100, "Example Gym", "two", "M2"),
+                booked(-1200, "Example Energy", "transfer", "M3"));
+        deliver(company, booked(-1300, "Example Client BV", "business", "M4"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("M3")).update();
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+        java.util.Map<Reason, java.util.function.Supplier<Object>> cases = new java.util.LinkedHashMap<>();
+        cases.put(Reason.SCOPE_CONFLICT, () -> categories.setHandForRows(List.of(txId("M1"), txId("M4")), groceries));
+        cases.put(Reason.TRANSFER, () -> categories.setHandForRows(List.of(txId("M1"), txId("M3")), groceries));
+        cases.put(Reason.NOT_FOUND, () -> categories.setHandForRows(List.of(txId("M1"), 99999L), groceries));
+        cases.put(Reason.NOTHING_CHOSEN, () -> categories.setHandForRows(List.of(), groceries));
+        cases.put(Reason.UNKNOWN_CATEGORY, () -> categories.setHandForRows(List.of(txId("M1")), 99999));
+        cases.put(Reason.ARCHIVED, () -> categories.setHandForRows(List.of(txId("M1")), archived));
+        List<Long> tooMany = new ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        cases.put(Reason.TOO_MANY_CHOSEN, () -> categories.setHandForRows(tooMany, groceries));
+        cases.forEach((reason, call) -> assertThatThrownBy(call::get).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason)));
+        assertThat(handChoices()).isZero();
+
+        categories.setNone(txId("M2"));
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2")), groceries)).isEqualTo(1);
+        assertThat(categories.setHandForRows(List.of(txId("M1"), txId("M2")), groceries)).isZero();
+        assertThat(categories.transfersAmong(List.of(txId("M1"), txId("M3")))).containsExactly(txId("M3"));
+    }
+
+    @Test
+    void theCountOfACounterpartyIsWhatItsGroupHoldsBeforeThePageLimitOneScopeAtATime() {
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            many.add(booked(-100 - i, "Corner Grocery", "row " + i, "C" + i));
+        }
+        deliver(everyday, many.toArray(new DeliveredTransaction[0]));
+        deliver(everyday, booked(-1, "corner  grocery", "spaced", "S1"), booked(-2, "CORNER GROCERY ", "upper", "S2"), booked(-3, "Example Gym", "alone", "ALONE"),
+                booked(-4, "Corner Grocery", "hand", "HAND"), booked(-5, "Corner Grocery", "transfer", "TR"),
+                new DeliveredTransaction(DAY, null, -6, "EUR", null, null, "no name", TransactionStatus.BOOKED, "NONAME", "raw"));
+        deliver(company, booked(-7, "Corner Grocery", "business", "B1"));
+        categories.setHand(txId("HAND"), groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("TR")).update();
+
+        Map<Long, Long> counts = categories.inboxCountsOfCounterparty(List.of(txId("C0"), txId("S1"), txId("S2"), txId("ALONE"), txId("B1"), txId("TR"), txId("HAND"),
+                txId("NONAME"), 99999L));
+
+        assertThat(counts).containsOnly(Map.entry(txId("C0"), 62L), Map.entry(txId("S1"), 62L), Map.entry(txId("S2"), 62L), Map.entry(txId("ALONE"), 1L),
+                Map.entry(txId("B1"), 1L), Map.entry(txId("TR"), 62L));
+        assertThat(categories.inboxOfCounterparty(txId("C0")).orElseThrow().ids()).hasSize(TransactionService.PAGE_SIZE);
+        assertThat(categories.inboxCountsOfCounterparty(List.of())).isEmpty();
+    }
+
+    @Test
+    void usageSetByAndTheDeleteGuardCountOnlyTheRuleResultsThatShow() {
+        deliver(everyday, booked(-100, "Corner Grocery", "shows", "U1"), booked(-200, "Corner Grocery", "under hand", "U2"),
+                booked(-300, "Corner Grocery", "under split", "U3"), booked(-400, "Corner Grocery", "transfer", "U4"));
+        long rule = categories.addRule(byCounterparty("corner grocery", groceries)).id();
+        categories.categoriseNew();
+        categories.setHand(txId("U2"), eatingOut);
+        categories.setSplit(txId("U3"), List.of(part(eatingOut, "1.00"), part(energy, "")));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("U4")).update();
+
+        assertThat(categories.usage(groceries).byRule()).isEqualTo(1);
+        assertThat(categories.setBy(rule)).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transactions where rule_category_id = ?").param(groceries).query(Long.class).single()).isEqualTo(4);
+
+        categories.removeHand(txId("U2"));
+        assertThat(categories.setBy(rule)).isEqualTo(2);
+        categories.removeSplit(txId("U3"));
+        assertThat(categories.usage(groceries).byRule()).isEqualTo(3);
+    }
+
+    @Test
+    void aCategoryWhoseOnlyRuleResultsAreHiddenCanBeDeletedAndTheHiddenColumnsAreEmptiedButAShowingOneStopsIt() {
+        long spare = categories.add("Spare", Scope.PRIVATE).id();
+        deliver(everyday, booked(-100, "Corner Grocery", "under hand", "U1"), booked(-200, "Corner Grocery", "transfer", "U2"));
+        jdbc.sql("update transactions set rule_category_id = ? where id in (?, ?)").params(spare, txId("U1"), txId("U2")).update();
+        categories.setHand(txId("U1"), groceries);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("U2")).update();
+        assertThat(categories.usage(spare).unused()).isTrue();
+
+        categories.delete(spare);
+
+        assertThat(categories.categories()).noneMatch(c -> c.id() == spare);
+        assertThat(jdbc.sql("select count(*) from transactions where rule_category_id is not null or rule_id is not null").query(Long.class).single()).isZero();
+        assertThat(shown("U1")).isEqualTo("Groceries|HAND");
+
+        long other = categories.add("Other spare", Scope.PRIVATE).id();
+        deliver(everyday, booked(-300, "Corner Grocery", "shows", "U3"));
+        jdbc.sql("update transactions set rule_category_id = ? where id = ?").params(other, txId("U3")).update();
+        assertThatThrownBy(() -> categories.delete(other)).isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(Reason.IN_USE));
+        assertThat(categories.categories()).anyMatch(c -> c.id() == other);
+    }
+
+    @Test
+    void applyingTheRulesRefreshesTheHiddenRuleColumnsUnderAHandChoiceAndASplitButCountsOnlyWhatChangesWhatShows() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "split", "A1"), booked(-300, "Corner Grocery", "hand", "A2"), booked(-400, "Corner Grocery", "plain", "A3"),
+                booked(-500, "Corner Grocery", "none", "A4"));
+        categories.categoriseNew();
+        categories.setSplit(txId("A1"), List.of(part(groceries, "60.00"), part(shopping(), "")));
+        categories.setHand(txId("A2"), eatingOut);
+        categories.setNone(txId("A4"));
+        categories.addRule(byCounterparty("corner grocery", energy));
+
+        ApplyPreview preview = categories.preview();
+
+        assertThat(preview.total()).as("only the plain row changes what shows").isEqualTo(1);
+        assertThat(categories.apply(preview.fingerprint()).changed()).isEqualTo(1);
+        assertThat(jdbc.sql("select rule_category_id from transactions where id in (?, ?, ?)").params(txId("A1"), txId("A2"), txId("A3")).query(Long.class).list())
+                .containsOnly(energy);
+        assertThat(ruleColumns("A4")).isEqualTo("1|-|-");
+        assertThat(shown("A2")).isEqualTo("Eating out|HAND");
+        assertThat(categories.assignment(txId("A1")).how()).isEqualTo(Assignment.How.SPLIT);
+        assertThat(categories.preview().total()).isZero();
     }
 
     // ----- transfers have no category (issue #96)
@@ -1609,7 +1820,6 @@ class CategoryServiceTest {
         long id = txId("S1");
         categories.categoriseNew();
         categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
-        String before = jdbc.sql("select rule_category_id, rule_id, rules_checked from transactions where id = ?").param(id).query().singleRow().toString();
         String partsBefore = jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString();
 
         categories.addRule(byCounterparty("corner grocery", energy));
@@ -1621,8 +1831,10 @@ class CategoryServiceTest {
         long caught = categories.rememberRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, shopping()), txId("S2"));
 
         assertThat(caught).isZero();
-        assertThat(jdbc.sql("select rule_category_id, rule_id, rules_checked from transactions where id = ?").param(id).query().singleRow().toString())
-                .isEqualTo(before);
+        // Apply now refreshes the hidden rule columns under a split (issue #352 changes this assertion: they were left as they were); the split,
+        // its parts and what shows stay as they are, and the refreshed row was not counted in the preview.
+        assertThat(jdbc.sql("select rule_category_id from transactions where id = ?").param(id).query(Long.class).single()).isEqualTo(energy);
+        assertThat(jdbc.sql("select rules_checked from transactions where id = ?").param(id).query(Long.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
         assertThat(categories.assignment(id).how()).isEqualTo(Assignment.How.SPLIT);
     }
@@ -2133,8 +2345,9 @@ class CategoryServiceTest {
         deliver(everyday, booked(-1500, "Example Gym", "Membership", "Y1"));
         categories.categoriseNew();
         categories.setHand(txId("Y1"), groceries);
-        assertThat(categories.usage(eatingOut).byRule()).isEqualTo(1);
-        assertThat(categories.setBy(gymRule)).isEqualTo(1);
+        // The rule result sits under the hand choice: it is hidden, so it counts for nothing (issue #351 changes these two lines from 1 to 0).
+        assertThat(categories.usage(eatingOut).byRule()).isZero();
+        assertThat(categories.setBy(gymRule)).isZero();
 
         deliver(everyday, booked(-1500, "Example Landlord", "Rent", "Y1"));
         categories.categoriseNew();
@@ -2645,6 +2858,65 @@ class CategoryServiceTest {
         assertThat(ruleColumns("G1")).isEqualTo("0|-|-");
         assertThat(categories.categoriseNew()).isEqualTo(1);
         assertThat(shown("G1")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void aScopeChangeInTheGapRefusesTheHandChoiceOfTheOldScope() {
+        deliver(everyday, booked(-100, "Corner Grocery", "one", "H1"));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThatThrownBy(() -> categories.setHand(txId("H1"), groceries)).isInstanceOf(CategoryException.class)
+                .extracting(e -> ((CategoryException) e).reason()).isEqualTo(Reason.SCOPE_CONFLICT);
+
+        assertThat(shown("H1")).isEqualTo("-|NONE");
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+    }
+
+    @Test
+    void aScopeChangeInTheGapRefusesTheSplitPartOfTheOldScope() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "H1"));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThatThrownBy(() -> categories.setSplit(txId("H1"), List.of(part(groceries, "5.00"), part(eatingOut, ""))))
+                .isInstanceOf(CategoryException.class).extracting(e -> ((CategoryException) e).reason()).isEqualTo(Reason.SCOPE_CONFLICT);
+
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+        assertThat(jdbc.sql("select count(*) from transaction_split_part").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aScopeChangeInTheGapLeavesTheRowsOfTheOldScopeAloneForTheBulkHandWrites() {
+        deliver(everyday, booked(-100, "Corner Grocery", "one", "H1"), booked(-200, "Corner Grocery", "two", "H2"));
+        long first = txId("H1");
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThat(categories.setHandForCounterparty(first, List.of(first, txId("H2")), groceries)).isZero();
+
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+        jdbc.sql("update account set scope = 'private' where id = ?").param(everyday.id()).update();
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        assertThat(categories.acceptSuggestions(java.util.Map.of(first, groceries, txId("H2"), groceries))).isZero();
+
+        assertThat(ownersEntries()).isEqualTo("|0|0|0");
+    }
+
+    @Test
+    void aCategoryForBothScopesIsStillSetAfterAScopeChangeInTheGap() {
+        long both = categories.add("Both scopes", null).id();
+        deliver(everyday, booked(-100, "Corner Grocery", "one", "H1"), booked(-200, "Corner Grocery", "two", "H2"));
+        manager.fireAt = manager.begun + 1;
+        manager.beforeBegin = scopeChangeOf(everyday, Scope.BUSINESS);
+
+        categories.setHand(txId("H1"), both);
+        assertThat(categories.setHandForCounterparty(txId("H2"), List.of(txId("H2")), both)).isEqualTo(1);
+
+        assertThat(shown("H1")).isEqualTo("Both scopes|HAND");
+        assertThat(shown("H2")).isEqualTo("Both scopes|HAND");
     }
 
     @Test

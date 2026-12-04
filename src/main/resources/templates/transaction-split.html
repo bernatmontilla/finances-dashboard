@@ -50,7 +50,7 @@
       </form>
     </th:block>
     <p th:unless="${form.canSplit}"><a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{split.cancel}"></a></p>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

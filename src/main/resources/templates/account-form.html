@@ -65,7 +65,7 @@
         <a th:href="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
       </p>
     </form>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

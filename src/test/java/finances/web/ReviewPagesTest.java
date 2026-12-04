@@ -87,7 +87,7 @@ class ReviewPagesTest {
     /** Every test starts with an empty inbox: the application, and so its database, is shared by the tests of this class. */
     @BeforeEach
     void empty() {
-        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_review_skip", "transaction_note", "transactions",
+        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_note", "transactions",
                 "category_rule")) {
             jdbc.sql("delete from " + table).update();
         }
@@ -264,7 +264,8 @@ class ReviewPagesTest {
         categories.setHand(idOf("SPL-2"), categoryByName("Groceries"));
 
         assertThat(categories.assignment(split).how()).isEqualTo(finances.categories.Assignment.How.SPLIT);
-        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_category_id is null").param(split).query(Long.class).single())
+        // The hidden rule column under the split is refreshed by Apply (issue #352 changes this assertion: it used to stay empty).
+        assertThat(jdbc.sql("select count(*) from transactions where id = ? and rule_category_id = ?").params(split, categoryByName("Energy")).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(jdbc.sql("select * from transaction_split_part order by id").query().listOfRows().toString()).isEqualTo(partsBefore);
     }
@@ -313,18 +314,34 @@ class ReviewPagesTest {
     void theInboxLinksEachRowWithACounterpartyToItsGroupPageAndAGroupPageOfAnUnknownOrUnnamedOrSetRowIsNotFound() throws Exception {
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1000, "Group Shop", "one", "GP1", DAY),
-                row(TransactionStatus.BOOKED, null, -1100, null, "nameless", "GP2", DAY));
+                row(TransactionStatus.BOOKED, null, -1100, null, "nameless", "GP2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Group Shop", "three", "GP3", DAY.minusDays(1)));
         long named = idOf("GP1");
 
         String inbox = get("/review").body();
 
         assertThat(inbox).contains("href=\"/review/counterparty/" + named + "?page=0\"").contains("Choose several of this counterparty");
-        assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(1);
+        assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(2);
         assertThat(get("/review/counterparty/999999").statusCode()).isEqualTo(404);
         assertThat(get("/review/counterparty/" + idOf("GP2")).statusCode()).isEqualTo(404);
         categories.setHand(named, categoryByName("Groceries"));
         assertThat(get("/review/counterparty/" + named).statusCode()).isEqualTo(404);
         assertThat(post("/review/counterparty/" + named + "/category", Map.of("ids", String.valueOf(named), "category", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theInboxLinkShowsHowManyRowsTheCounterpartyHasAndIsLeftOutWhenItIsAloneIncludingOtherPagesAndOtherScopes() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Example Gym", "one", "CN1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "example  gym", "two", "CN2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Example Telecom", "three", "CN3", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1300, "Example Gym", "four", "CN4", DAY));
+
+        String inbox = get("/review").body();
+
+        assertThat(inbox.split("\\(2 in the inbox\\)", -1).length - 1).isEqualTo(2);
+        assertThat(inbox).doesNotContain("(3 in the inbox)");
+        assertThat(inbox).doesNotContain("href=\"/review/counterparty/" + idOf("CN3") + "?page=0\"").doesNotContain("href=\"/review/counterparty/" + idOf("CN4") + "?page=0\"");
+        assertThat(inbox).contains("href=\"/review/counterparty/" + idOf("CN1") + "?page=0\"").contains("<span>(2 in the inbox)</span>");
     }
 
     @Test
@@ -369,6 +386,127 @@ class ReviewPagesTest {
         assertThat(inbox).contains("id=\"set\"").contains("2 transactions were given their category.").doesNotContain("Remember this as a rule?");
         assertThat(categories.rules()).hasSize((int) rules);
         assertThat(get("/review?set=abc").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void theGroupPageHasALeaveUncategorisedButtonInTheSameFormAndPostingItMarksTheTickedRowsAndTheNoticeSaysHowMany() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Leave Shop", "one", "LV1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Leave Shop", "two", "LV2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Leave Shop", "three", "LV3", DAY.minusDays(2)));
+        long first = idOf("LV1");
+        String group = get("/review/counterparty/" + first).body();
+        assertThat(group).contains("formaction=\"/review/counterparty/" + first + "/skip\"").contains("Leave the ticked uncategorised")
+                .contains("formnovalidate").contains("or leave them uncategorised");
+
+        HttpResponse<String> left = postRaw("/review/counterparty/" + first + "/skip", "ids=" + first + "&ids=" + idOf("LV3") + "&category=&page=0");
+
+        assertThat(left.statusCode()).isEqualTo(302);
+        assertThat(left.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&left=2#left");
+        assertThat(categories.skipped(first)).isTrue();
+        assertThat(categories.skipped(idOf("LV3"))).isTrue();
+        assertThat(categories.skipped(idOf("LV2"))).isFalse();
+        assertThat(categories.assignment(first).has()).isFalse();
+        String inbox = get("/review?page=0&left=2").body();
+        assertThat(listed(inbox)).isEqualTo(1);
+        assertThat(inbox).contains("id=\"left\"").contains("2 transactions were left uncategorised.").doesNotContain("Remember this as a rule?");
+        assertThat(get("/review?left=1").body()).contains("1 transaction was left uncategorised.");
+        assertThat(get("/review?left=0").body()).contains("No transaction was left out");
+        assertThat(get("/review?left=abc").statusCode()).isEqualTo(200);
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+    }
+
+    @Test
+    void aRefusedLeavePostShowsTheErrorKeepsTheTicksAsPostedAndStoresNothingAndAnUnknownGroupIsNotFound() throws Exception {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -1000, "Leave Shop", "one", "LV1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Leave Shop", "two", "LV2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -1200, "Other Shop", "three", "LV3", DAY));
+        long first = idOf("LV1");
+        String path = "/review/counterparty/" + first + "/skip";
+
+        HttpResponse<String> noRows = post(path, Map.of());
+        HttpResponse<String> foreign = postRaw(path, "ids=" + first + "&ids=" + idOf("LV3"));
+
+        assertThat(noRows.statusCode()).isEqualTo(200);
+        assertThat(noRows.body()).contains("No transaction is ticked");
+        assertThat(foreign.body()).contains("does not belong to this counterparty").contains("value=\"" + first + "\" checked=\"checked\"");
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
+        assertThat(post("/review/counterparty/999999/skip", Map.of("ids", "1")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theSeveralPageListsTheRowsOfTheInboxPageOfAnyCounterpartyUntickedWithOneGroupOfCategoriesPerScopeAndLeavesTransfersOut() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Mixed Shop", "one", "MX1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Mixed Gym", "two", "MX2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, null, "no name", "MX3", DAY),
+                row(TransactionStatus.BOOKED, null, -1300, "Mixed Transfer", "move", "MX4", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Mixed Client", "five", "MX5", DAY));
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'MX4'").update();
+        assertThat(get("/review").body()).contains("href=\"/review/several?page=0\"").contains("Choose several on this page");
+
+        String page = get("/review/several?page=0").body();
+
+        assertThat(page).contains("Several transactions of the review inbox").contains("No rule is made");
+        for (String reference : List.of("MX1", "MX2", "MX3", "MX5")) {
+            assertThat(page).contains("<input type=\"checkbox\" name=\"ids\" value=\"" + idOf(reference) + "\">");
+        }
+        assertThat(page).doesNotContain("name=\"ids\" value=\"" + idOf("MX4") + "\"").doesNotContain("checked=\"checked\"").contains("Mixed Shop").contains("Mixed Client")
+                .contains("(no counterparty)").contains("action=\"/review/several\"");
+        assertThat(page).containsSubsequence("<optgroup label=\"Private\">", ">Groceries</option>", "<optgroup label=\"Business\">", ">Business costs</option>");
+        assertThat(page.indexOf("Business costs")).isGreaterThan(page.indexOf("label=\"Business\""));
+        PageAssertions.assertScriptOnlyFromTheApp(page);
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+        assertThat(getHtml("/review/several?page=7").statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void theSeveralPageGoesBackToTheInboxWhenNoRowCanBeTicked() throws Exception {
+        HttpResponse<String> empty = get("/review/several?page=0");
+
+        assertThat(empty.statusCode()).isEqualTo(302);
+        assertThat(empty.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+        assertThat(get("/review").body()).doesNotContain("Choose several on this page");
+    }
+
+    @Test
+    void postingTheSeveralPageSetsTheCategoryOnTheTickedRowsOfDifferentCounterpartiesRedirectsMakesNoRuleAndOffersNone() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Mixed Shop", "one", "MX1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Mixed Gym", "two", "MX2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Mixed Left", "three", "MX3", DAY));
+        long rules = categories.rules().size();
+
+        HttpResponse<String> set = postRaw("/review/several", "ids=" + idOf("MX1") + "&ids=" + idOf("MX2") + "&category=" + categoryByName("Groceries") + "&page=0");
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0&set=2#set");
+        assertThat(categories.assignment(idOf("MX1")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("MX2")).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(categories.assignment(idOf("MX3")).has()).isFalse();
+        assertThat(categories.rules()).hasSize((int) rules);
+        assertThat(get("/review?page=0&set=2").body()).contains("2 transactions were given their category.").doesNotContain("Remember this as a rule?");
+    }
+
+    @Test
+    void aRefusedSeveralPostShowsTheErrorKeepsTheTicksAndTheCategoryAsPostedAndStoresNothing() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Mixed Shop", "one", "MX1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Mixed Gym", "two", "MX2", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Mixed Client", "five", "MX5", DAY));
+        long groceries = categoryByName("Groceries");
+
+        HttpResponse<String> wrongScope = postRaw("/review/several", "ids=" + idOf("MX1") + "&ids=" + idOf("MX5") + "&category=" + groceries);
+        HttpResponse<String> noCategory = post("/review/several", Map.of("ids", String.valueOf(idOf("MX1")), "category", ""));
+        HttpResponse<String> noRows = post("/review/several", Map.of("category", String.valueOf(groceries)));
+        HttpResponse<String> gone = postRaw("/review/several", "ids=" + idOf("MX1") + "&ids=999999&category=" + groceries);
+
+        assertThat(wrongScope.statusCode()).isEqualTo(200);
+        assertThat(wrongScope.body()).contains("value=\"" + idOf("MX1") + "\" checked=\"checked\"").contains("value=\"" + idOf("MX5") + "\" checked=\"checked\"")
+                .doesNotContain("value=\"" + idOf("MX2") + "\" checked=\"checked\"").contains("<option value=\"" + groceries + "\" selected=\"selected\">");
+        assertThat(noCategory.body()).contains("choose a category").contains("value=\"" + idOf("MX1") + "\" checked=\"checked\"");
+        assertThat(noRows.body()).contains("No transaction is ticked");
+        assertThat(gone.statusCode()).isEqualTo(200);
+        assertThat(gone.body()).contains("check the list and confirm again");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
     }
 
     @Test
@@ -491,6 +629,72 @@ class ReviewPagesTest {
         assertThat(categories.assignment(idOf("RU1")).has()).isFalse();
         assertThat(post("/review/rule", Map.of("source", "999999", "counterparty", "x", "iban", "", "direction", "", "category", category)).statusCode())
                 .isEqualTo(404);
+    }
+
+    @Test
+    void everyInboxRowOffersNoCategoryAndChoosingItMarksTheRowTakesItOutAndOffersNoRule() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Nothing Shop", "one", "NC1", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Nothing Shop", "two", "NC2", DAY.minusDays(1)));
+        long first = idOf("NC1");
+
+        String page = get("/review").body();
+        assertThat(page).contains("<option value=\"none\">No category (rules leave it alone)</option>");
+        assertThat(Pattern.compile("value=\"none\"").matcher(page).results().count()).isEqualTo(2);
+
+        HttpResponse<String> set = post("/review/" + first + "/category", Map.of("category", "none", "page", "0"));
+
+        assertThat(set.statusCode()).isEqualTo(302);
+        assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+        assertThat(categories.assignment(first).how()).isEqualTo(finances.categories.Assignment.How.NONE_BY_HAND);
+        assertThat(get("/review").body()).doesNotContain("id=\"review-" + first + "\"").contains("id=\"review-" + idOf("NC2") + "\"");
+        assertThat(get("/").body()).contains("1 transaction to categorise");
+        assertThat(post("/review/999999/category", Map.of("category", "none")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theInboxHelpListsWhichDigitMeansWhichCategoryForEachScopeOnThePageAndEachRowCarriesItsDigits() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1000, "Digit Shop", "one", "DG1", DAY),
+                row(TransactionStatus.BOOKED, null, -1100, "Digit Done", "two", "DG2", DAY),
+                row(TransactionStatus.BOOKED, null, -1200, "Digit Done", "three", "DG3", DAY),
+                row(TransactionStatus.BOOKED, null, -1300, "Digit Done", "four", "DG4", DAY));
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Digit Company", "five", "DG5", DAY));
+        long energy = categoryByName("Energy");
+        long groceries = categoryByName("Groceries");
+        categories.setHand(idOf("DG2"), energy);
+        categories.setHand(idOf("DG3"), energy);
+        categories.setHand(idOf("DG4"), groceries);
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("About the keyboard shortcuts of the review inbox").contains("press Enter to accept its suggestion")
+                .contains("s to leave it uncategorised");
+        String help = page.substring(page.indexOf("class=\"help\""), page.indexOf("</details>", page.indexOf("class=\"help\"")));
+        assertThat(help).contains("<strong>Private</strong>").contains("<strong>Business</strong>");
+        String privateList = help.substring(help.indexOf("<strong>Private</strong>"), help.indexOf("<strong>Business</strong>"));
+        assertThat(privateList).containsSubsequence("<kbd>1</kbd>", "Energy", "<kbd>2</kbd>", "Groceries", "<kbd>3</kbd>");
+        assertThat(privateList).doesNotContain("<kbd>10</kbd>");
+        assertThat(Pattern.compile("<kbd>").matcher(privateList).results().count()).isEqualTo(9);
+        assertThat(page).contains("id=\"review-" + idOf("DG1") + "\"").contains("tabindex=\"0\"")
+                .contains("data-digits=\"" + energy + "," + groceries + ",");
+        // A business row's digits are the categories that fit the business scope: the private-only ones are not among them.
+        Matcher business = Pattern.compile("id=\"review-" + idOf("DG5") + "\"[^>]*data-digits=\"([^\"]*)\"").matcher(page);
+        assertThat(business.find()).isTrue();
+        List<String> ids = List.of(business.group(1).split(","));
+        assertThat(ids).hasSizeLessThanOrEqualTo(9).doesNotHaveDuplicates();
+        for (String id : ids) {
+            assertThat(categories.category(Long.parseLong(id)).appliesTo(Scope.BUSINESS)).isTrue();
+        }
+        PageAssertions.assertScriptOnlyFromTheApp(page);
+    }
+
+    @Test
+    void theInboxHelpOnlyListsTheScopesOfTheRowsOnThePageAndAnEmptyInboxHasNoHelp() throws Exception {
+        assertThat(get("/review").body()).doesNotContain("keyboard shortcuts");
+        deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Digit Company", "five", "DG5", DAY));
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("<strong>Business</strong>").doesNotContain("<strong>Private</strong>");
     }
 
     @Test

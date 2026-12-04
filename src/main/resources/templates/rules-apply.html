@@ -28,7 +28,7 @@
       </p>
     </form>
     <p th:unless="${preview.hasChanges()}"><a th:href="@{/rules}" th:text="#{apply.back}"></a></p>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

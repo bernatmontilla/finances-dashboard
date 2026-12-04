@@ -36,9 +36,12 @@
         </select>
         <button type="submit" th:text="#{review.several.set}"></button>
       </div>
+      <p>
+        <button type="submit" class="secondary" formnovalidate th:formaction="@{/review/counterparty/{id}/skip(id=${view.sourceId})}" th:text="#{review.several.leave}"></button>
+      </p>
     </form>
     <p class="several-back"><a th:href="${backHref}" th:text="#{review.several.back}"></a></p>
-    <footer th:replace="~{fragments :: footer}"></footer>
   </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

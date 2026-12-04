@@ -16,7 +16,12 @@ final class HistoryCleanupViews {
 
     /** One counterparty of old uncategorised rows: what to show, what to post back, and the categories of its scope. */
     record GroupView(String scopeCode, String key, String name, long count, String sum, boolean incoming, String first, String last,
-            CategoryViews.SuggestionView suggestion, List<CategoryViews.Option> options) {
+            CategoryViews.SuggestionView suggestion, List<CategoryViews.Option> options, long newestId) {
+
+        /** What the tick box of the card posts: the scope and the key, split at the first colon on the server (issue #418). */
+        public String checkValue() {
+            return scopeCode + ":" + key;
+        }
 
         public boolean hasSuggestion() {
             return suggestion != null;
@@ -39,7 +44,7 @@ final class HistoryCleanupViews {
         Scope scope = group.scope();
         return new GroupView(scope.code(), group.key(), group.name(), group.count(), Money.eur(group.sumCents()).format(), group.sumCents() > 0,
                 group.first().toString(), group.last().toString(), suggestion == null ? null : CategoryViews.suggestionView(suggestion),
-                CategoryViews.optionsFor(categories, scope, null));
+                CategoryViews.optionsFor(categories, scope, null), group.newestId());
     }
 
     static List<GroupView> groups(CategoryService.OlderGroups found, List<Category> categories, Map<Long, Suggestions.Suggestion> suggestions) {

@@ -333,7 +333,12 @@ final class CategoryViews {
 
     /** One transaction of the review inbox: what to recognise it by, and the categories it can be given (active ones that fit its account). */
     record InboxRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming,
-            List<Option> options, SuggestionView suggestion) {
+            List<Option> options, SuggestionView suggestion, String digits, long groupCount) {
+
+        /** The link to the group page is offered when the counterparty has at least one other row in the inbox (issue #263). */
+        public boolean showSeveral() {
+            return groupCount >= 2;
+        }
 
         public boolean hasSuggestion() {
             return suggestion != null;
@@ -353,9 +358,34 @@ final class CategoryViews {
         }
     }
 
-    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion) {
+    /** {@code digits}: the ids of the categories the keys 1, 2, … stand for on this row, comma separated (issue #403); the script reads them, no text. */
+    static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion, List<Category> digits,
+            long groupCount) {
         return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
-                TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion));
+                TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion),
+                digits.stream().map(c -> String.valueOf(c.id())).collect(Collectors.joining(",")), groupCount);
+    }
+
+    // ----- keyboard shortcuts of the inbox (issue #403)
+
+    /** One digit of the help: the key and the category it picks. */
+    record DigitView(int digit, String name, String colour) {
+    }
+
+    /** The digits of one scope that has a row on the page, in the order of the keys. */
+    record ShortcutScope(String scopeKey, List<DigitView> digits) {
+
+        public boolean hasDigits() {
+            return !digits.isEmpty();
+        }
+    }
+
+    static List<DigitView> digitViews(List<Category> top) {
+        List<DigitView> views = new ArrayList<>();
+        for (int i = 0; i < top.size(); i++) {
+            views.add(new DigitView(i + 1, top.get(i).name(), CategoryColour.cssClass(top.get(i).id())));
+        }
+        return views;
     }
 
     // ----- category suggestions (issue #310)
@@ -414,6 +444,45 @@ final class CategoryViews {
                         TransactionViews.isIncoming(t.amount()), ticked == null || ticked.contains(t.id())))
                 .toList();
         return new GroupView(sourceId, group.counterparty(), group.more(), page, shown, optionsFor(categories, group.scope(), selected));
+    }
+
+    // ----- several rows of any counterparty (issue #260)
+
+    /** One row of the page that sets one category on rows of different counterparties; {@code checked} only when it was posted ticked. */
+    record SeveralRow(long id, String date, String accountName, String counterparty, String description, String amount, boolean incoming, boolean checked) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
+    }
+
+    /** The categories that fit one scope that has a ticked-able row on the page. */
+    record ScopeOptions(String scopeKey, List<Option> options) {
+    }
+
+    record SeveralView(int page, List<SeveralRow> rows, List<ScopeOptions> scopes) {
+    }
+
+    static SeveralView several(List<Transaction> rows, Map<Long, Scope> scopeOfAccount, Set<Long> ticked, List<Category> categories, Long selected, int page) {
+        List<SeveralRow> shown = rows.stream()
+                .map(t -> new SeveralRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                        TransactionViews.isIncoming(t.amount()), ticked != null && ticked.contains(t.id())))
+                .toList();
+        List<ScopeOptions> scopes = new ArrayList<>();
+        for (Scope scope : Scope.values()) {
+            if (rows.stream().anyMatch(t -> scopeOfAccount.get(t.accountId()) == scope)) {
+                scopes.add(new ScopeOptions("scope." + scope.code(), optionsFor(categories, scope, selected)));
+            }
+        }
+        return new SeveralView(page, shown, scopes);
     }
 
     /**

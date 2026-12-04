@@ -7,7 +7,8 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="#{transfers.ownIbans.title}"></h1>
-    <p class="muted" th:text="#{transfers.ownIbans.intro}"></p>
+    <p class="purpose" th:text="#{transfers.ownIbans.purpose}"></p>
+    <details th:replace="~{fragments :: help('transfers.ownIbans.title', 'transfers.ownIbans.intro')}"></details>
     <p th:replace="~{fragments :: error}"></p>
 
     <p th:if="${entries.empty}" th:text="#{transfers.ownIbans.none}"></p>
@@ -30,20 +31,32 @@
     <section id="add-own-iban">
       <h2 th:text="#{transfers.ownIbans.add}"></h2>
       <form method="post" th:action="@{/transfers/own-ibans}">
-        <p>
-          <label for="iban" th:text="#{transfers.ownIbans.iban}"></label>
-          <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" required th:value="${iban}">
-        </p>
-        <p>
-          <label for="name" th:text="#{transfers.ownIbans.name}"></label>
-          <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-        </p>
-        <p>
-          <label for="scope" th:text="#{transfers.ownIbans.scope}"></label>
-          <select id="scope" name="scope">
+        <div class="field field-iban">
+          <div class="field-head">
+            <label for="iban" th:text="#{transfers.ownIbans.iban}"></label>
+          </div>
+          <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" required th:value="${iban}"
+                 th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
+          <p th:replace="~{fragments :: fieldError('iban')}"></p>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="name" th:text="#{transfers.ownIbans.name}"></label>
+          </div>
+          <input id="name" name="name" type="text" maxlength="100" required th:value="${name}"
+                 th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
+          <p th:replace="~{fragments :: fieldError('name')}"></p>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="scope" th:text="#{transfers.ownIbans.scope}"></label>
+          </div>
+          <select id="scope" name="scope"
+                  th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
             <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
           </select>
-        </p>
+          <p th:replace="~{fragments :: fieldError('scope')}"></p>
+        </div>
         <p class="actions">
           <button type="submit" th:text="#{transfers.ownIbans.save}"></button>
         </p>

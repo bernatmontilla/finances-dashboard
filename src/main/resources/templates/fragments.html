@@ -119,7 +119,16 @@
     <p th:if="${version != null}" class="muted" th:text="#{overview.version(${version})}"></p>
   </footer>
 
-  <p th:fragment="error" th:if="${error != null}" class="error" role="alert" th:text="#{${error}}"></p>
+  <!--
+    A refusal (issue #316): the box on top holds the message and, when the refusal belongs to one field (`errorField`, set by the controller for the form that
+    was posted), a link to that field. `fieldError(fieldId)` is the same message beside the field, with a sign; it is not announced a second time.
+    The field itself gets aria-invalid and aria-describedby="<id>-error".
+  -->
+  <p th:fragment="error" th:if="${error != null}" class="error" role="alert"><span th:text="#{${error}}"></span>
+    <a th:if="${errorField != null}" class="error-link" th:href="${'#' + errorField}" th:text="#{form.summary.goTo}"></a></p>
+
+  <p th:fragment="fieldError(fieldId)" th:if="${error != null and errorField == fieldId}" th:id="${fieldId + '-error'}" class="field-error"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+    <span th:text="#{${error}}"></span></p>
 
   <!--
     A line over time (issue #123), drawn on the server: a LineChart. The picture is hidden from a screen reader; its figures are the caption.

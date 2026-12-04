@@ -163,7 +163,7 @@ class SettingsBackupPagesTest {
 
         HttpResponse<String> wrong = post(confirmPath, Map.of("confirm", "yes please"));
         assertThat(wrong.statusCode()).isEqualTo(400);
-        assertThat(wrong.body()).contains("The word was not typed correctly");
+        assertThat(wrong.body()).contains("The word was not typed correctly").contains("href=\"#confirm\"").contains("id=\"confirm-error\"");
         assertThat(get("/accounts").body()).contains("Added after the backup");
 
         HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "restore"));
@@ -177,6 +177,7 @@ class SettingsBackupPagesTest {
 
         HttpResponse<String> notUndone = post("/settings/backup/undo", Map.of("confirm", "restore"));
         assertThat(notUndone.statusCode()).isEqualTo(400);
+        assertThat(notUndone.body()).contains("href=\"#undo-confirm\"").contains("id=\"undo-confirm-error\"");
         assertThat(get("/accounts").body()).doesNotContain("Added after the backup");
         assertThat(post("/settings/backup/undo", Map.of("confirm", "UNDO")).statusCode()).isEqualTo(302);
         assertThat(get("/accounts").body()).contains("Added after the backup");
@@ -191,7 +192,8 @@ class SettingsBackupPagesTest {
         Path text = Files.writeString(DATA.resolveSibling(DATA.getFileName() + "-notes.txt"), "not a backup");
         HttpResponse<String> response = upload(text);
         assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(response.body()).contains("not a backup made by this application").contains("Nothing was changed");
+        assertThat(response.body()).contains("not a backup made by this application").contains("Nothing was changed").contains("href=\"#file\"")
+                .contains("id=\"file-error\"");
         assertThat(get("/settings").statusCode()).isEqualTo(200);
     }
 

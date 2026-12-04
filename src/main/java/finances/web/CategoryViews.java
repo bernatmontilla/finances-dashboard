@@ -157,6 +157,11 @@ final class CategoryViews {
     record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, long bySplit,
             long fixedCosts, boolean canDelete, boolean canArchive) {
 
+        /** The colour class of the category's dot (issue #302). */
+        public String colourClass() {
+            return CategoryColour.cssClass(id);
+        }
+
         public boolean hasRules() {
             return rules > 0;
         }
@@ -209,14 +214,19 @@ final class CategoryViews {
 
     // ----- the rules page
 
-    record RuleRow(long id, int number, List<Part> parts, String categoryName, boolean first, boolean last) {
+    record RuleRow(long id, int number, List<Part> parts, long categoryId, String categoryName, boolean first, boolean last) {
+
+        /** The colour class of the dot of the category the rule sets (issue #302). */
+        public String colourClass() {
+            return CategoryColour.cssClass(categoryId);
+        }
     }
 
     static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName) {
         List<RuleRow> rows = new ArrayList<>();
         for (int i = 0; i < rules.size(); i++) {
             CategoryRule rule = rules.get(i);
-            rows.add(new RuleRow(rule.id(), i + 1, parts(rule, accountName), categoryNames.getOrDefault(rule.categoryId(), ""), i == 0,
+            rows.add(new RuleRow(rule.id(), i + 1, parts(rule, accountName), rule.categoryId(), categoryNames.getOrDefault(rule.categoryId(), ""), i == 0,
                     i == rules.size() - 1));
         }
         return rows;

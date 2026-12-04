@@ -79,7 +79,9 @@ class CategoriesController {
         try {
             categories.add(name, scopeOf(scope));
         } catch (CategoryException | AccountException e) {
-            return categoriesPage(model, errorKey(e), name, scope);
+            String error = errorKey(e);
+            model.addAttribute("errorField", FieldErrors.field(error));
+            return categoriesPage(model, error, name, scope);
         }
         return "redirect:/categories";
     }
@@ -259,6 +261,7 @@ class CategoriesController {
 
     private String ruleForm(Model model, CategoryRule rule, CategoryViews.RuleForm form, String error) {
         List<Category> all = categories.categories();
+        model.addAttribute("errorField", FieldErrors.field(error));
         model.addAttribute("rule", rule);
         model.addAttribute("form", form);
         model.addAttribute("error", error);

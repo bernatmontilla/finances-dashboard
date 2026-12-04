@@ -7,53 +7,82 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content" class="narrow">
     <h1 th:text="${rule == null} ? #{rule.new.title} : #{rule.edit.title}"></h1>
-    <p class="muted" th:text="#{rule.intro}"></p>
+    <p class="purpose" th:text="#{rule.purpose}"></p>
+    <details th:replace="~{fragments :: help('rules.title', 'rule.intro')}"></details>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${rule == null} ? @{/rules} : @{/rules/{id}(id=${rule.id})}">
-      <p>
-        <label for="counterparty" th:text="#{rule.field.counterparty}"></label>
-        <input id="counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${form.counterparty}">
-        <span class="muted" th:text="#{rule.hint.counterparty}"></span>
-      </p>
-      <p>
-        <label for="iban" th:text="#{rule.field.iban}"></label>
-        <input id="iban" name="iban" type="text" autocomplete="off" th:value="${form.iban}">
-      </p>
-      <p>
-        <label for="words" th:text="#{rule.field.words}"></label>
-        <input id="words" name="words" type="text" maxlength="100" autocomplete="off" th:value="${form.words}">
-        <span class="muted" th:text="#{rule.hint.words}"></span>
-      </p>
-      <p>
-        <label for="account" th:text="#{rule.field.account}"></label>
-        <select id="account" name="account">
+      <div class="field">
+        <div class="field-head">
+          <label for="counterparty" th:text="#{rule.field.counterparty}"></label>
+          <details th:replace="~{fragments :: help('rule.field.counterparty', 'rule.hint.counterparty')}"></details>
+        </div>
+        <input id="counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${form.counterparty}"
+               th:attr="aria-invalid=${errorField == 'counterparty'} ? 'true', aria-describedby=${errorField == 'counterparty'} ? 'counterparty-error'">
+        <p th:replace="~{fragments :: fieldError('counterparty')}"></p>
+      </div>
+      <div class="field field-iban">
+        <div class="field-head">
+          <label for="iban" th:text="#{rule.field.iban}"></label>
+        </div>
+        <input id="iban" name="iban" type="text" autocomplete="off" th:value="${form.iban}"
+               th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
+        <p th:replace="~{fragments :: fieldError('iban')}"></p>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="words" th:text="#{rule.field.words}"></label>
+          <details th:replace="~{fragments :: help('rule.field.words', 'rule.hint.words')}"></details>
+        </div>
+        <input id="words" name="words" type="text" maxlength="100" autocomplete="off" th:value="${form.words}"
+               th:attr="aria-invalid=${errorField == 'words'} ? 'true', aria-describedby=${errorField == 'words'} ? 'words-error'">
+        <p th:replace="~{fragments :: fieldError('words')}"></p>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="account" th:text="#{rule.field.account}"></label>
+        </div>
+        <select id="account" name="account"
+                th:attr="aria-invalid=${errorField == 'account'} ? 'true', aria-describedby=${errorField == 'account'} ? 'account-error'">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:each="o : ${accountOptions}" th:value="${o.id}" th:selected="${o.selected}"
                   th:text="${o.archived} ? #{transactions.filter.accountArchived(${o.name})} : ${o.name}"></option>
         </select>
-      </p>
-      <p>
-        <label for="scope" th:text="#{rule.field.scope}"></label>
-        <select id="scope" name="scope">
+        <p th:replace="~{fragments :: fieldError('account')}"></p>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="scope" th:text="#{rule.field.scope}"></label>
+        </div>
+        <select id="scope" name="scope"
+                th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == form.scope}" th:text="#{'scope.' + ${code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="direction" th:text="#{rule.field.direction}"></label>
-        <select id="direction" name="direction">
+        <p th:replace="~{fragments :: fieldError('scope')}"></p>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="direction" th:text="#{rule.field.direction}"></label>
+        </div>
+        <select id="direction" name="direction"
+                th:attr="aria-invalid=${errorField == 'direction'} ? 'true', aria-describedby=${errorField == 'direction'} ? 'direction-error'">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:value="'in'" th:selected="${form.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
           <option th:value="'out'" th:selected="${form.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
         </select>
-      </p>
-      <p>
-        <label for="category" th:text="#{rule.field.category}"></label>
-        <select id="category" name="category" required>
+        <p th:replace="~{fragments :: fieldError('direction')}"></p>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="category" th:text="#{rule.field.category}"></label>
+          <details th:replace="~{fragments :: help('rule.field.category', 'rule.note')}"></details>
+        </div>
+        <select id="category" name="category" required
+                th:attr="aria-invalid=${errorField == 'category'} ? 'true', aria-describedby=${errorField == 'category'} ? 'category-error'">
           <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
         </select>
-      </p>
-      <p class="muted" th:text="#{rule.note}"></p>
+        <p th:replace="~{fragments :: fieldError('category')}"></p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{rule.save}"></button>
         <a th:href="@{/rules}" th:text="#{rule.cancel}"></a>

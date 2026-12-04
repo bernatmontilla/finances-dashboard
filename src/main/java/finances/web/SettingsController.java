@@ -373,6 +373,7 @@ class SettingsController {
         model.addAttribute("madeAt", moment(plan.manifest().createdAt()));
         model.addAttribute("restoreWord", BackupService.RESTORE_WORD);
         model.addAttribute("error", error);
+        model.addAttribute("errorField", error == null ? null : "confirm");
         return "restore-confirm";
     }
 
@@ -386,11 +387,17 @@ class SettingsController {
             fixedCosts.afterChange();
             return "redirect:/settings?done=undone";
         } catch (BackupException e) {
-            return refused(model, response, e);
+            return refused(model, response, e, e.reason() == BackupException.Reason.NOT_CONFIRMED ? "undo-confirm" : null);
         }
     }
 
     private String refused(Model model, HttpServletResponse response, BackupException e) {
+        return refused(model, response, e, FieldErrors.field(e.reason().messageKey()));
+    }
+
+    /** The settings page with the reason a backup action was refused; {@code field} is the field of the posted form it belongs to (or null). */
+    private String refused(Model model, HttpServletResponse response, BackupException e, String field) {
+        model.addAttribute("errorField", field);
         response.setStatus(e.reason() == BackupException.Reason.BUSY || e.reason() == BackupException.Reason.FAILED
                 ? HttpStatus.SERVICE_UNAVAILABLE.value() : HttpStatus.BAD_REQUEST.value());
         return settingsPage(model, null, e.reason().messageKey());

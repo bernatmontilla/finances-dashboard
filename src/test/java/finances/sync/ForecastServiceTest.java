@@ -533,7 +533,7 @@ class ForecastServiceTest {
     @Test
     void aTransferBetweenCountedAccountsTakesNothingOutOfABudgetsSpreadAndAddsNoEvent() {
         long sport = sport();
-        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
         Account b = withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
         h.fixedCosts.create("Monthly move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account", CURRENT_A, b.id(), sport);
         fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-16", null);
@@ -546,7 +546,6 @@ class ForecastServiceTest {
             assertThat(budgetCents(estimate, YearMonth.of(2027, month))).as("only the gym comes out of the spread in month " + month)
                     .isEqualTo(-5_000);
         }
-        assertThat(a.id()).isNotEqualTo(b.id());
     }
 
     @Test

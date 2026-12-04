@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
  * <p>The event is the ISO week of the <em>latest due moment that has passed</em> ({@link #latestDue}); {@link NotificationService#send} sends an
  * event once, so a week is sent at most once whatever the number of checks, a restart or a day moved within the week. A week missed while the
  * application was down is made up once, by the check at start-up, and only the latest one: older weeks' counts no longer exist. A failed send
- * stores nothing, so the next check (at the next start-up or due moment; retrying within the week is #464) tries again. {@code check} never throws and logs at most the class of an exception (hard rule 11).
+ * stores nothing, so the next check tries again: {@link #check} says when one is needed, and {@link WeeklyDigestScheduler} then checks again within the
+ * same week, at growing intervals, until the next due moment takes over (issue #464). {@code check} never throws and logs at most the class of an exception (hard rule 11).
  */
 @Component
 public class WeeklyDigestNotifier {
@@ -51,22 +52,29 @@ public class WeeklyDigestNotifier {
         this.clock = clock;
     }
 
-    /** Sends the digest of the current week when it is due and not yet sent. Never throws. Does nothing without a channel or when nothing waits. */
-    public void check() {
+    /**
+     * Sends the digest of the current week when it is due and not yet sent. Never throws. Does nothing without a channel or when nothing waits.
+     *
+     * @return whether the digest could not be sent or the check itself failed, so that it is worth trying again within the week (issue #464); false when
+     *         it was sent, was already sent, is switched off, has no channel or has nothing to say
+     */
+    public boolean check() {
         try {
             if (!notifications.configured()) {
-                return;
+                return false;
             }
             NotificationService.DigestSchedule schedule = notifications.digestSchedule();
             ZonedDateTime due = latestDue(ZonedDateTime.now(clock), schedule);
             Counts counts = facts.counts();
             if (counts.allZero()) {
-                return;
+                return false;
             }
-            notifications.send(NotificationKind.WEEKLY_DIGEST, subject(due),
-                    NotificationMessages.weeklyDigest(counts.toSort(), counts.transferProposals(), counts.fixedCostProposals()));
+            return notifications.send(NotificationKind.WEEKLY_DIGEST, subject(due),
+                    NotificationMessages.weeklyDigest(counts.toSort(), counts.transferProposals(), counts.fixedCostProposals()))
+                    == NotificationService.Outcome.FAILED;
         } catch (RuntimeException e) {
             LOG.warn("The weekly digest check failed ({}).", e.getClass().getSimpleName());
+            return true;
         }
     }
 

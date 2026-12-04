@@ -15,3 +15,4 @@ Left out of #99, which shows the mark only on list rows and the transaction page
 - **Reachability**: the page is reached from the overview item and from the *check split* mark's transaction page; the menu has no entry for it, because it is a list of
   what needs a look, not a place of its own (like the review inbox's rule offer).
 - Tests: `CategoryServiceTest` (the rule, order, saving again, removing), `TransactionsPagesTest` (page, overview item, empty states).
+- **Known gap:** the age lines come from the accounts in use, like the transactions page's; a split on an archived account is listed without its delivery age.

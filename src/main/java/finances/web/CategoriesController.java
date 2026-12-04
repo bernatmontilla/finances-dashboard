@@ -3,6 +3,8 @@ package finances.web;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.FixedCost;
+import finances.accounts.FixedCostService;
 import finances.accounts.Scope;
 import finances.categories.ApplyPreview;
 import finances.categories.Category;
@@ -35,8 +37,11 @@ class CategoriesController {
     private final AccountService accounts;
     private final InboxStartService inboxStart;
     private final Clock clock;
+    private final FixedCostService fixedCosts;
 
-    CategoriesController(CategoryService categories, AccountService accounts, InboxStartService inboxStart, Clock clock) {
+    CategoriesController(CategoryService categories, AccountService accounts, InboxStartService inboxStart, Clock clock,
+            FixedCostService fixedCosts) {
+        this.fixedCosts = fixedCosts;
         this.categories = categories;
         this.accounts = accounts;
         this.inboxStart = inboxStart;
@@ -184,9 +189,20 @@ class CategoriesController {
         return "rules";
     }
 
+    /**
+     * The empty rule form, or with {@code fixedCost} one filled in from that fixed cost (issue #389): its counterparty, IBAN, scope and
+     * category, for spending. Nothing is stored until the owner saves; an unknown fixed cost gives the empty form.
+     */
     @GetMapping("/rules/new")
-    String newRule(Model model) {
-        return ruleForm(model, null, CategoryViews.RuleForm.EMPTY, null);
+    String newRule(@RequestParam(required = false) Long fixedCost, Model model) {
+        CategoryViews.RuleForm form = fixedCost == null ? CategoryViews.RuleForm.EMPTY
+                : fixedCosts.find(fixedCost).map(CategoriesController::formFrom).orElse(CategoryViews.RuleForm.EMPTY);
+        return ruleForm(model, null, form, null);
+    }
+
+    private static CategoryViews.RuleForm formFrom(FixedCost cost) {
+        return new CategoryViews.RuleForm(cost.counterpartyName(), cost.counterpartyIban(), "", "", cost.scope().code(), "out",
+                cost.categoryId() == null ? "" : String.valueOf(cost.categoryId()));
     }
 
     @PostMapping("/rules")

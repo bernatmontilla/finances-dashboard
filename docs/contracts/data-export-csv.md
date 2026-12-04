@@ -282,7 +282,7 @@ when the proposal was first stored.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
-| `first_due` | the booking date of the newest charge; sets the day |
+| `first_due` | the booking date of the oldest charge of the run; sets the day and the first month |
 | `latest_booked` | the booking date of the newest charge |
 | `detected_at` | when the proposal was first stored (UTC); the other columns follow the newest detection |
 

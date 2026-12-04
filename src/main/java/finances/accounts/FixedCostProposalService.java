@@ -119,18 +119,34 @@ public class FixedCostProposalService {
      * several accounts or on an archived one, or no transaction is left. Changes nothing and logs nothing.
      */
     public Optional<Long> proposedAccount(long proposalId) {
-        if (open(proposalId).isEmpty()) {
-            return Optional.empty();
+        return Optional.ofNullable(proposedAccounts().get(proposalId));
+    }
+
+    /**
+     * {@link #proposedAccount} of every open proposal at once (issue #140, for the proposal rows): proposal id to account id, one query. A
+     * proposal without a usable single account is not in the map. Changes nothing and logs nothing.
+     */
+    public Map<Long, Long> proposedAccounts() {
+        Set<Long> open = new HashSet<>();
+        for (FixedCostProposal proposal : proposals()) {
+            open.add(proposal.id());
         }
-        List<Long> usable = jdbc.sql("""
-                select distinct t.account_id
+        Map<Long, Set<Long>> perProposal = new HashMap<>();
+        jdbc.sql("""
+                select distinct c.proposal_id, t.account_id
                 from fixed_cost_proposal_charge c
-                join transactions t on t.id = c.transaction_id
-                where c.proposal_id = ?""").param(proposalId).query(Long.class).list();
-        if (usable.size() != 1) {
-            return Optional.empty();
-        }
-        return accounts.find(usable.get(0)).filter(account -> !account.archived()).map(Account::id);
+                join transactions t on t.id = c.transaction_id""").query((RowCallbackHandler) rs -> {
+                    if (open.contains(rs.getLong(1))) {
+                        perProposal.computeIfAbsent(rs.getLong(1), k -> new HashSet<>()).add(rs.getLong(2));
+                    }
+                });
+        Map<Long, Long> result = new HashMap<>();
+        perProposal.forEach((proposal, usable) -> {
+            if (usable.size() == 1) {
+                accounts.find(usable.iterator().next()).filter(account -> !account.archived()).ifPresent(account -> result.put(proposal, account.id()));
+            }
+        });
+        return result;
     }
 
     /** Every stored proposal, also one that a fixed cost or a rejection now hides, in {@code id} order (the CSV export, issue #212). */
@@ -287,6 +303,9 @@ public class FixedCostProposalService {
         for (Found item : found) {
             Group group = item.group();
             Charge newest = item.run().newest();
+            // Issue #182: the first due date offered is the oldest charge of the run that the matching still accepts for every newer one,
+            // so confirming back-fills as much of the run as it can and never leaves the newest charge unlinked.
+            String firstDue = item.run().firstDue().toString();
             String name = group.name != null ? group.name : group.iban;
             kept.add(group.key);
             Long id = existing.get(group.key);
@@ -295,7 +314,7 @@ public class FixedCostProposalService {
                         insert into fixed_cost_proposal (group_key, scope, name, counterparty_name, counterparty_iban, name_key, amount_cents,
                             rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                         .params(group.key, group.scope.code(), name, group.name, group.iban, group.nameKey == null ? "" : group.nameKey,
-                                newest.cents(), item.run().rhythm().code(), newest.booked().toString(), newest.booked().toString(), at)
+                                newest.cents(), item.run().rhythm().code(), firstDue, newest.booked().toString(), at)
                         .update();
                 id = jdbc.sql("select id from fixed_cost_proposal where group_key = ?").param(group.key).query(Long.class).single();
             } else {
@@ -303,7 +322,7 @@ public class FixedCostProposalService {
                         update fixed_cost_proposal set name = ?, counterparty_name = ?, counterparty_iban = ?, name_key = ?, amount_cents = ?,
                             rhythm = ?, first_due = ?, latest_booked = ? where id = ?""")
                         .params(name, group.name, group.iban, group.nameKey == null ? "" : group.nameKey, newest.cents(),
-                                item.run().rhythm().code(), newest.booked().toString(), newest.booked().toString(), id).update();
+                                item.run().rhythm().code(), firstDue, newest.booked().toString(), id).update();
                 jdbc.sql("delete from fixed_cost_proposal_charge where proposal_id = ?").param(id).update();
             }
             for (Charge charge : item.run().charges()) {

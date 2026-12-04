@@ -382,6 +382,22 @@ class BudgetPagesTest {
     }
 
     @Test
+    void theCommittedLineSaysHowMuchOfItIsOverdueAndHowMuchIsDueLaterOnlyWhenSomethingIsOverdue() throws Exception {
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
+        // Charged today: due later, never overdue.
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("10.00"), Rhythm.MONTHLY, today(), null, null, null, category("Groceries"));
+
+        String later = get("/budgets").body();
+        assertThat(later).contains("€10.00 committed to fixed costs").doesNotContain("is overdue");
+
+        // Charged on the first of the month: overdue on every day but the first.
+        org.junit.jupiter.api.Assumptions.assumeTrue(today().getDayOfMonth() > 1);
+        committedCost("Example Telecom", "25.00", "Groceries");
+        String both = get("/budgets").body();
+        assertThat(both).contains("€35.00 committed to fixed costs").contains("€25.00 of it is overdue, €10.00 is due later this month");
+    }
+
+    @Test
     void aBudgetWithNothingCommittedLooksAsBefore() throws Exception {
         spend(10000, "Groceries");
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));

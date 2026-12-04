@@ -133,12 +133,44 @@ class FixedCostProposalServiceTest {
         FixedCostProposal telecom = proposals.proposals().stream().filter(p -> p.name().equals("Example Telecom")).findFirst().orElseThrow();
         assertThat(telecom.charges()).isEqualTo(12);
         assertThat(telecom.latestBooked()).isEqualTo(LocalDate.of(2026, 12, 3));
-        assertThat(telecom.firstDue()).isEqualTo(LocalDate.of(2026, 12, 3));
+        // Issue #182: a confirmed proposal starts at its oldest charge, so the whole run is linked.
+        assertThat(telecom.firstDue()).isEqualTo(LocalDate.of(2026, 1, 3));
         assertThat(telecom.counterpartyIban()).isEqualTo(TELECOM_IBAN);
         assertThat(telecom.scope()).isEqualTo(Scope.PRIVATE);
         FixedCostProposal energy = proposals.proposals().stream().filter(p -> p.name().equals("Example Energy")).findFirst().orElseThrow();
         assertThat(energy.counterpartyIban()).isNull();
         assertThat(energy.counterpartyName()).isEqualTo("Example Energy");
+    }
+
+    @Test
+    void aStoredProposalIsRewrittenToTheOldestChargeByTheNextDetection() {
+        theFictionalYear();
+        proposals.detect();
+        FixedCostProposal before = proposals.proposals().stream().filter(p -> p.name().equals("Example Telecom")).findFirst().orElseThrow();
+        jdbc.sql("update fixed_cost_proposal set first_due = latest_booked where id = ?").param(before.id()).update();
+        assertThat(proposals.open(before.id()).orElseThrow().firstDue()).isEqualTo(before.latestBooked());
+
+        proposals.detect();
+
+        FixedCostProposal after = proposals.open(before.id()).orElseThrow();
+        assertThat(after.firstDue()).as("the id is kept and first_due is the oldest charge again").isEqualTo(LocalDate.of(2026, 1, 3));
+    }
+
+    @Test
+    void aRunWhoseBookingDayDriftsIsConfirmedFromAChargeThatLeavesTheNewestOneLinked() {
+        clockAt("2026-05-20");
+        charge("2026-03-03", -2000, "Example Telecom", TELECOM_IBAN);
+        charge("2026-04-09", -2000, "Example Telecom", TELECOM_IBAN);
+        charge("2026-05-15", -2000, "Example Telecom", TELECOM_IBAN);
+        proposals.detect();
+        FixedCostProposal proposal = proposals.proposals().stream().findFirst().orElseThrow();
+
+        assertThat(proposal.charges()).isEqualTo(3);
+        assertThat(proposal.firstDue()).as("not 03-03: May would be expected on 05-03, 12 days from the booking").isEqualTo(LocalDate.of(2026, 4, 9));
+
+        fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, proposal.firstDue(), null, TELECOM_IBAN, null);
+
+        assertThat(jdbc.sql("select month from fixed_cost_match order by month").query(String.class).list()).contains("2026-05");
     }
 
     @Test

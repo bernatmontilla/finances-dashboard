@@ -623,6 +623,64 @@ class FixedCostsPagesTest {
         assertThat(page).doesNotContain("<details open");
     }
 
+    /** The part of the page that is one proposal's row, up to the end of the proposals' list. */
+    private static String proposalRows(String page) {
+        return page.split("id=\"proposals\"")[1].split("id=\"rejections\"|</main>")[0];
+    }
+
+    /** One proposal's row out of the list, by its name. */
+    private static String proposalRow(String rows, String name) {
+        return java.util.Arrays.stream(rows.split("class=\"fixed-cost-proposal\"")).filter(row -> row.contains(">" + name + "<")).findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    void everyChargeOfAProposalLinksToItsTransaction() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+
+        String rows = proposalRows(get("/fixed-costs").body());
+        List<Long> ids = jdbc.sql("select id from transactions where reference like 'TEL-%'").query(Long.class).list();
+        assertThat(ids).hasSize(3);
+        for (long id : ids) {
+            assertThat(rows).contains("href=\"/transactions/" + id + "\"");
+        }
+    }
+
+    @Test
+    void aProposalRowShowsTheCounterpartyIbanAndOnlyWhenThereIsOne() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        for (int back = 2; back >= 0; back--) {
+            transactions.deliver(everyday, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(back), null, -3000, "EUR",
+                    "Example Gym", null, "Fictional membership", TransactionStatus.BOOKED, "GYM-" + back, "raw GYM-" + back)));
+        }
+        proposals.detect();
+
+        String rows = proposalRows(get("/fixed-costs").body());
+        String telecom = proposalRow(rows, "Example Telecom");
+        String gym = proposalRow(rows, "Example Gym");
+        assertThat(telecom).contains("IBAN NL80SHOP0000000102");
+        assertThat(gym).doesNotContain("IBAN ");
+    }
+
+    @Test
+    void aProposalRowShowsTheAccountConfirmingWouldPreselectAndNoneWhenTheChargesAreOnSeveral() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        String before = proposalRows(get("/fixed-costs").body()).split("proposal-charges")[0];
+        assertThat(before).contains("Account: Everyday");
+
+        transactions.deliver(other, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(3), null, -2000, "EUR",
+                "Example Telecom", "NL80SHOP0000000102", "Fictional payment", TransactionStatus.BOOKED, "TEL-X", "raw TEL-X")));
+        proposals.detect();
+        String after = proposalRows(get("/fixed-costs").body()).split("proposal-charges")[0];
+        assertThat(after).doesNotContain("Account: ");
+    }
+
     @Test
     void confirmingAProposalFillsTheAddFormInAndPostingItMakesTheFixedCostAndHidesTheProposal() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
@@ -632,16 +690,17 @@ class FixedCostsPagesTest {
 
         String filled = get("/fixed-costs/new?proposal=" + id).body();
         assertThat(filled).containsPattern("name=\"name\"[^>]*value=\"Example Telecom\"").containsPattern("name=\"amount\"[^>]*value=\"20.00\"")
-                .containsPattern("name=\"firstDue\"[^>]*value=\"" + today() + "\"").containsPattern("value=\"NL80SHOP0000000102\"")
+                .containsPattern("name=\"firstDue\"[^>]*value=\"" + today().minusMonths(2) + "\"").containsPattern("value=\"NL80SHOP0000000102\"")
                 .containsPattern("value=\"monthly\"\\s+selected").containsPattern("name=\"counterparty\"[^>]*value=\"Example Telecom\"");
 
-        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().toString());
+        Map<String, String> create = form("Example Telecom", "private", "20.00", "monthly", today().minusMonths(2).toString());
         create.put("counterparty", "Example Telecom");
         create.put("iban", "NL80SHOP0000000102");
         assertThat(post("/fixed-costs", create).statusCode()).isEqualTo(302);
 
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Integer.class).single()).isEqualTo(1);
-        assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("the newest charge is linked").isEqualTo(1);
+        // Issue #182: the form starts at the oldest charge, so the back-fill links the whole run, not only the newest charge.
+        assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("every charge of the run is linked").isEqualTo(3);
         String page = get("/fixed-costs").body();
         assertThat(page).doesNotContain("Found in your transactions").contains("Paid this month");
         assertThat(get("/").body()).doesNotContain("need a look").doesNotContain("needs a look");
@@ -843,6 +902,32 @@ class FixedCostsPagesTest {
 
         assertThat(page).contains("<option value=\"" + category("Shopping") + "\" selected=\"selected\"").contains("id=\"category-offered\"");
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isZero();
+    }
+
+    // ----- issue #389: a rule from a fixed cost
+
+    @Test
+    void aFixedCostWithACategoryOffersARuleFromItAndTheRuleFormStartsFilledIn() throws Exception {
+        long id = fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse("25.00"), finances.money.Rhythm.MONTHLY, today(),
+                "Example Telecom", "NL53SHOP0000000103", null, category("Telecom")).id();
+        long plain = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("30.00"), finances.money.Rhythm.MONTHLY, today(),
+                "Example Gym", null, null, null).id();
+
+        String page = get("/fixed-costs").body();
+        assertThat(page).contains("href=\"/rules/new?fixedCost=" + id + "\"").doesNotContain("href=\"/rules/new?fixedCost=" + plain + "\"");
+
+        String form = get("/rules/new?fixedCost=" + id).body();
+        assertThat(form).containsPattern("name=\"counterparty\"[^>]*value=\"Example Telecom\"").containsPattern("name=\"iban\"[^>]*value=\"NL53SHOP0000000103\"")
+                .containsPattern("value=\"" + category("Telecom") + "\"[^>]*selected").containsPattern("value=\"private\"[^>]*selected")
+                .containsPattern("value=\"out\"[^>]*selected");
+        assertThat(jdbc.sql("select count(*) from category_rule").query(Long.class).single()).as("nothing is stored until the owner saves").isZero();
+    }
+
+    @Test
+    void anUnknownFixedCostGivesTheEmptyRuleForm() throws Exception {
+        HttpResponse<String> response = get("/rules/new?fixedCost=4711");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).containsPattern("name=\"counterparty\"[^>]*value=\"\"");
     }
 
     // ----- the new style (issue #313)

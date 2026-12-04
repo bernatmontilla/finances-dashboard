@@ -401,6 +401,27 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theStaleMarkOfStaleBudgetsSitsOnTheOnTrackSentenceItselfAndAFreshOneHasNone() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today().minusDays(90));
+        budget(privateCategory());
+
+        String stale = card(overview(), "budgets-card");
+
+        int line = stale.indexOf("id=\"budgets-on-track\"");
+        assertThat(line).isPositive();
+        String sentence = stale.substring(line, stale.indexOf("</div>", stale.indexOf("class=\"stale\"", line)));
+        assertThat(sentence).as("the mark is inside the sentence's own line").contains("All budgets are on track.").contains("class=\"stale\"")
+                .containsPattern("<summary>[^<]*Stale</summary>");
+        assertThat(stale).as("the age line and its own mark are unchanged").contains("Spending is read from transactions");
+
+        deliver(current, -1_000, "B-FRESH-2", today());
+        accounts.addBalance(current, Money.eur(100_000), today());
+        String fresh = card(overview(), "budgets-card");
+        assertThat(fresh.substring(fresh.indexOf("id=\"budgets-on-track\""))).contains("All budgets are on track.");
+        assertThat(fresh).doesNotContain("class=\"stale\"");
+    }
+
+    @Test
     void budgetsOnTrackWithNoPrivateAccountShowTheLineAndTheLinkAndNoBasis() throws Exception {
         budget(privateCategory());
 

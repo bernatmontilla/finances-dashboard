@@ -1051,3 +1051,6 @@ details#balance-history-older { margin: var(--space-2) 0; }
 @media (min-width: 64rem) {
   .menu-list > .menu-group.menu-settings { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
 }
+
+/* The on-track sentence of the budgets card carries its own stale mark when what it rests on is stale (issue #408): one rule for stale everywhere. */
+.on-track-line { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; margin: var(--space-3) 0; }

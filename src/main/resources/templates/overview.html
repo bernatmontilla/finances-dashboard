@@ -153,7 +153,10 @@
           </ul>
         </div>
         <th:block th:if="${hasBudgets and budgetAttention.empty}">
-          <p th:text="#{overview.budgets.onTrack}"></p>
+          <div id="budgets-on-track" class="on-track-line">
+            <span th:text="#{overview.budgets.onTrack}"></span>
+            <th:block th:if="${budgetBasis != null}"><th:block th:replace="~{fragments :: stale(${budgetBasis.stale})}"></th:block></th:block>
+          </div>
         </th:block>
         <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>
         <th:block th:if="${budgetAttention.empty}">

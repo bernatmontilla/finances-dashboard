@@ -206,4 +206,15 @@ class StartUpCatchUpTest {
         Thread.sleep(100);
         org.mockito.Mockito.verify(categories, org.mockito.Mockito.times(1)).startUpPass();
     }
+
+    @Test
+    void switchedOffTheApplicationReadyEventStartsNoThread() throws Exception {
+        CategoryService categories = mock(CategoryService.class);
+        FixedCostCatchUp fixedCosts = mock(FixedCostCatchUp.class);
+
+        new StartUpCatchUp(categories, fixedCosts, false).start();
+
+        Thread.sleep(200);
+        org.mockito.Mockito.verifyNoInteractions(categories, fixedCosts);
+    }
 }

@@ -248,6 +248,10 @@ mention the test here.
 
 - On a CI failure, read the check-run annotations:
   `gh api repos/{owner}/{repo}/check-runs/<job id>/annotations`.
+- A page test that inserts its own rows right after its context is ready races any thread started on `ApplicationReadyEvent` for
+  SQLite's one writer (`SQLITE_BUSY` in the test's setup, #378). The start-up catch-up thread (`StartUpCatchUp`) is off in every test
+  context (`src/test/resources/config/application.properties`); a new start-up thread that writes needs the same switch, never a longer
+  busy timeout.
 - A test that depends on today's date breaks on the first of the month: build the data relative to
   now, not a fixed date.
 - A test that checks the log (hard rule 11) captures with `finances.LogCapture` (#324): the code's own log, which is the

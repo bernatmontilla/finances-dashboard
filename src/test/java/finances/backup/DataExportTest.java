@@ -337,9 +337,24 @@ class DataExportTest {
                 .containsEntry("changed_at", "2026-11-15T10:00:00Z");
     }
 
+    /** The weekly digest's day and time (issue #322) are the last two columns: Sunday 19:00 by default, and what the owner saved after. */
     @Test
-    void theFreeToSpendThresholdIsTheLastColumnOfTheNotificationSettingsZeroByDefaultAndTheWholeCentsAfterSaving() throws IOException {
-        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS).containsExactly("include_amounts_and_names", "changed_at", "free_to_spend_below_cents");
+    void theDigestDayAndTimeAreTheLastTwoColumnsOfTheNotificationSettingsSundayEveningByDefault() throws IOException {
+        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS.subList(3, 5)).containsExactly("digest_day", "digest_time");
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("digest_day", "7").containsEntry("digest_time", "19:00");
+
+        notifications.save(false, null, 3, "08:00", Map.of());
+
+        assertThat(rows("notification_settings.csv")).hasSize(1);
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("digest_day", "3").containsEntry("digest_time", "08:00");
+        assertThat(new String(entries().get("notification_settings.csv"), StandardCharsets.UTF_8))
+                .contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time");
+    }
+
+    @Test
+    void theFreeToSpendThresholdIsTheThirdColumnOfTheNotificationSettingsZeroByDefaultAndTheWholeCentsAfterSaving() throws IOException {
+        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS).containsExactly("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day",
+                "digest_time");
         assertThat(rows("notification_settings.csv").getFirst()).containsEntry("free_to_spend_below_cents", "0");
 
         notifications.save(false, 2500L, Map.of());

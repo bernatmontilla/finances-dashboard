@@ -215,6 +215,43 @@ class BackupServiceTest {
         assertThat(restored.count("notification_goal_episodes")).isZero();
     }
 
+    /** A backup made before the weekly digest existed (database version 36) still restores, with the digest on Sunday at 19:00 (issue #322). */
+    @Test
+    void aBackupFromBeforeTheWeeklyDigestRestoresWithSundayEvening() throws Exception {
+        Path old = folder("old36");
+        BackupFixtures older = BackupFixtures.openOlder(old, "36");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(old, temp.resolve("v36.zip"));
+
+        Path fresh = folder("fresh36");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("36");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.jdbc.sql("select digest_day from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(7);
+        assertThat(restored.jdbc.sql("select digest_time from notification_settings where id = 1").query(String.class).single()).isEqualTo("19:00");
+    }
+
+    /** The weekly digest's day and time are owner-entered data: a backup keeps them and a restore brings them back over a later change. */
+    @Test
+    void theDigestDayAndTimeTravelInABackup() throws Exception {
+        Path folder = folder("digest");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        live.jdbc.sql("update notification_settings set digest_day = 3, digest_time = '08:00' where id = 1").update();
+        Path file = backup(folder, temp.resolve("digest.zip"));
+        live.jdbc.sql("update notification_settings set digest_day = 7, digest_time = '19:00' where id = 1").update();
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select digest_day from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(3);
+        assertThat(restored.jdbc.sql("select digest_time from notification_settings where id = 1").query(String.class).single()).isEqualTo("08:00");
+    }
+
     /** A backup made before the inbox start date existed (database version 32) still restores and gets a start date. */
     @Test
     void aBackupFromBeforeTheInboxStartDateRestoresAndGetsTheDefault() throws Exception {

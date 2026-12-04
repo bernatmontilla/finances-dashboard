@@ -165,7 +165,7 @@ public class DataExport {
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
     public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
-    public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents");
+    public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time");
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
@@ -521,7 +521,9 @@ public class DataExport {
 
         table(zip, NOTIFICATION_SETTINGS_ENTRY, now, csv -> {
             NotificationService.StoredSettings stored = notifications.storedSettings();
-            csv.row(List.of(yesNo(stored.includeAmountsAndNames()), moment(stored.changedAt()), Long.toString(stored.freeToSpendBelowCents())));
+            NotificationService.DigestSchedule digest = notifications.digestSchedule();
+            csv.row(List.of(yesNo(stored.includeAmountsAndNames()), moment(stored.changedAt()), Long.toString(stored.freeToSpendBelowCents()),
+                    Integer.toString(digest.day()), digest.time().toString()));
         });
 
         table(zip, NOTIFICATION_SWITCHES_ENTRY, now, csv -> {

@@ -254,6 +254,23 @@
           </p>
           <p th:if="${thresholdError}" id="free-to-spend-below-error" class="error" role="alert" th:text="#{notifications.threshold.invalid}"></p>
           <p id="free-to-spend-below-help" class="muted" th:text="#{notifications.threshold.help}"></p>
+          <p>
+            <label for="digest-day" th:text="#{notifications.digest.day}"></label>
+            <select id="digest-day" name="digestDay" aria-describedby="digest-help"
+                    th:attr="autofocus=${digestDayError} ? 'autofocus',aria-invalid=${digestDayError} ? 'true',aria-describedby=${digestDayError} ? 'digest-help digest-day-error' : 'digest-help'">
+              <option th:each="d : ${#numbers.sequence(1, 7)}" th:value="${d}" th:text="#{'notifications.digest.day.' + ${d}}"
+                      th:selected="${digestDayError} ? false : ${d == notification.digestDay}"></option>
+            </select>
+          </p>
+          <p th:if="${digestDayError}" id="digest-day-error" class="error" role="alert" th:text="#{notifications.digest.day.invalid}"></p>
+          <p>
+            <label for="digest-time" th:text="#{notifications.digest.time}"></label>
+            <input id="digest-time" name="digestTime" type="time" aria-describedby="digest-help"
+                   th:value="${digestTimeError} ? ${typedDigestTime} : ${notification.digestTime}"
+                   th:attr="autofocus=${digestTimeError} ? 'autofocus',aria-invalid=${digestTimeError} ? 'true',aria-describedby=${digestTimeError} ? 'digest-help digest-time-error' : 'digest-help'">
+          </p>
+          <p th:if="${digestTimeError}" id="digest-time-error" class="error" role="alert" th:text="#{notifications.digest.time.invalid}"></p>
+          <p id="digest-help" class="muted" th:text="#{notifications.digest.help}"></p>
           <fieldset th:if="${notification.hasSwitches()}">
             <legend th:text="#{notifications.kinds}"></legend>
             <p th:each="row : ${notification.switches}">

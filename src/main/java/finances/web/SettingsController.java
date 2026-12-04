@@ -18,6 +18,7 @@ import finances.sync.LinkException;
 import finances.sync.NotificationKind;
 import finances.sync.NotificationService;
 import finances.sync.PrivateExpensesService;
+import finances.sync.WeeklyDigestScheduler;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
@@ -63,15 +64,18 @@ class SettingsController {
     private final CategoryService categories;
     private final FixedCostCatchUp fixedCosts;
     private final ThemeService themes;
+    private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
-            NotificationService notifications, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts, ThemeService themes) {
+            NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
+            ThemeService themes) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
         this.notifications = notifications;
+        this.digestScheduler = digestScheduler;
         this.clock = clock;
         this.categories = categories;
         this.fixedCosts = fixedCosts;
@@ -220,6 +224,8 @@ class SettingsController {
     @PostMapping("/settings/notifications")
     String saveNotifications(@RequestParam(name = "include", required = false) String include,
             @RequestParam(name = "freeToSpendBelow", required = false) String freeToSpendBelow,
+            @RequestParam(name = "digestDay", required = false) String digestDay,
+            @RequestParam(name = "digestTime", required = false) String digestTime,
             @RequestParam(name = "shown", required = false) List<String> shown,
             @RequestParam(name = "kind", required = false) List<String> kinds, Model model, HttpServletResponse response) {
         Long below = null; // a form without the field keeps the stored threshold; an empty field is zero
@@ -230,11 +236,24 @@ class SettingsController {
                 below = -1L;
             }
             if (below < 0 || below > NotificationService.MAX_THRESHOLD_CENTS) {
-                response.setStatus(HttpStatus.BAD_REQUEST.value());
                 model.addAttribute("thresholdError", true); // shown next to the field, which keeps what was typed and takes the focus
                 model.addAttribute("typedThreshold", freeToSpendBelow);
-                return settingsPage(model, null, null);
             }
+        }
+        Integer day = null; // a form without the digest fields keeps the stored day and time
+        if (digestDay != null) {
+            day = digestDay.matches("[1-7]") ? Integer.valueOf(digestDay) : null;
+            if (day == null) {
+                model.addAttribute("digestDayError", true);
+            }
+        }
+        if (digestTime != null && !NotificationService.validDigestTime(digestTime)) {
+            model.addAttribute("digestTimeError", true);
+            model.addAttribute("typedDigestTime", digestTime);
+        }
+        if (model.containsAttribute("thresholdError") || model.containsAttribute("digestDayError") || model.containsAttribute("digestTimeError")) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return settingsPage(model, null, null);
         }
         Set<NotificationKind> shownKinds = new LinkedHashSet<>();
         for (String code : shown == null ? List.<String>of() : shown) {
@@ -256,7 +275,11 @@ class SettingsController {
         }
         Map<NotificationKind, Boolean> switches = new LinkedHashMap<>();
         shownKinds.forEach(kind -> switches.put(kind, on.contains(kind)));
-        notifications.save(include != null, below, switches);
+        NotificationService.DigestSchedule before = notifications.digestSchedule();
+        notifications.save(include != null, below, day, digestTime, switches);
+        if (!before.equals(notifications.digestSchedule())) {
+            digestScheduler.reschedule();
+        }
         return "redirect:/settings?notification=saved#notifications";
     }
 

@@ -149,6 +149,15 @@ public final class NotificationMessages {
         return stale ? body + " " + text("notification.staleFigure") : body;
     }
 
+    /**
+     * The message of {@link NotificationKind#WEEKLY_DIGEST} (issue #322): how many inbox rows, transfer proposals and fixed-cost proposals wait.
+     * Counts only, so it is the same with the switch on or off, and it links to the inbox.
+     */
+    public static NotificationMessage weeklyDigest(long toSort, long transferProposals, long fixedCostProposals) {
+        return message(NotificationKind.WEEKLY_DIGEST, text("notification.weeklyDigest.title"),
+                format("notification.weeklyDigest.text", toSort, transferProposals, fixedCostProposals), 3, "/review");
+    }
+
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */
     static NotificationMessage message(NotificationKind kind, String title, String text, int priority, String pagePath) {
         return new NotificationMessage(kind, cut(title, NotificationMessage.MAX_TITLE), cut(text, NotificationMessage.MAX_TEXT), priority, pagePath);

@@ -116,13 +116,75 @@ class AccountsController {
     }
 
     @GetMapping("/accounts/{id}/edit")
-    String editForm(@PathVariable long id, Model model) {
+    String editForm(@PathVariable long id, @RequestParam(required = false) String scope, @RequestParam(required = false) String cleared,
+            @RequestParam(required = false) String kept, Model model) {
         Account account = found(id);
         if (account.source() == Source.BOOKKEEPING) {
             return "redirect:/accounts/" + id; // the account of the private-expenses source is read-only (issue #117)
         }
-        return accountForm(model, account, account.name(), account.scope().code(), account.kind().code(),
+        // After the choices were cleared (issue #503) the form comes back with the scope the owner wanted, ready to save.
+        String shownScope = scope != null && validScope(scope) ? scope.strip() : account.scope().code();
+        Long clearedCount = count(cleared);
+        if (clearedCount != null) {
+            model.addAttribute("scopeCleared", clearedCount);
+            model.addAttribute("scopeKept", count(kept) == null ? 0 : count(kept));
+        }
+        return accountForm(model, account, account.name(), shownScope, account.kind().code(),
                 account.iban() == null ? "" : account.iban(), account.source().code());
+    }
+
+    private static Long count(String text) {
+        try {
+            long value = text == null ? -1 : Long.parseLong(text.strip());
+            return value < 0 ? null : value;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The way out of a refused scope change (issue #503), step one: says what clearing the choices that block it would remove, and asks. Nothing is
+     * written by a GET.
+     */
+    @GetMapping("/accounts/{id}/clear-choices")
+    String clearChoicesForm(@PathVariable long id, @RequestParam(defaultValue = "") String scope, Model model) {
+        Account account = found(id);
+        Scope newScope = scopeOrBadRequest(scope);
+        CategoryService.ScopeChangeBlock block = categories.scopeChangeBlock(id, newScope, SCOPE_BLOCK_ROWS);
+        if (block.plan().isEmpty() && block.plan().kept() == 0) {
+            return "redirect:/accounts/" + id + "/edit?scope=" + newScope.code();
+        }
+        model.addAttribute("account", account);
+        model.addAttribute("scope", newScope.code());
+        model.addAttribute("plan", block.plan());
+        model.addAttribute("scopeBlock", block.choices());
+        model.addAttribute("scopeBlockMore", Math.max(0, block.choices().total() - block.choices().rows().size()));
+        return "account-clear-choices";
+    }
+
+    /** Step two: removes exactly those choices, nothing else, and goes back to the form with the scope the owner wanted. */
+    @PostMapping("/accounts/{id}/clear-choices")
+    String clearChoices(@PathVariable long id, @RequestParam(defaultValue = "") String scope) {
+        found(id);
+        CategoryService.ClearPlan done = categories.clearScopeBlockers(id, scopeOrBadRequest(scope));
+        return "redirect:/accounts/" + id + "/edit?scope=" + scope.strip() + "&cleared=" + (done.choices() + done.splits()) + "&kept=" + done.kept() + "#cleared";
+    }
+
+    private static boolean validScope(String code) {
+        try {
+            Scope.parse(code.strip());
+            return true;
+        } catch (AccountException e) {
+            return false;
+        }
+    }
+
+    private static Scope scopeOrBadRequest(String code) {
+        try {
+            return Scope.parse(code.strip());
+        } catch (AccountException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
     }
 
     @PostMapping("/accounts/{id}")
@@ -138,7 +200,9 @@ class AccountsController {
                 // Rows with a choice of the old scope refuse first, so the owner does not confirm a change that is then refused (issue #531).
                 List<CategoryService.OutOfScopeRule> rules = categories.outOfScopeRules(id, newScope);
                 if (!rules.isEmpty()) {
-                    CategoryService.OutOfScopeChoices blocking = categories.outOfScopeChoices(id, newScope, SCOPE_BLOCK_ROWS);
+                    // The same dry run as the save (rolled back), so a transfer row the new scope un-flags is seen too: nobody confirms a rules
+                    // warning and is then refused for it (issue #503).
+                    CategoryService.OutOfScopeChoices blocking = categories.scopeChangeBlock(id, newScope, SCOPE_BLOCK_ROWS).choices();
                     if (blocking.total() > 0) {
                         return scopeRefused(model, response, blocking, account, name, scope, kind, iban);
                     }
@@ -164,6 +228,10 @@ class AccountsController {
             String scope, String kind, String iban) {
         model.addAttribute("scopeBlock", choices);
         model.addAttribute("scopeBlockMore", Math.max(0, choices.total() - choices.rows().size()));
+        // The way out: a confirmation page that clears exactly these choices (issue #503). Only for an account that exists; the typed scope goes along.
+        if (account != null && validScope(scope)) {
+            model.addAttribute("scopeBlockClearHref", "/accounts/" + account.id() + "/clear-choices?scope=" + scope.strip());
+        }
         response.setStatus(HttpStatus.BAD_REQUEST.value());
         return accountForm(model, account, name, scope, kind, iban, account.source().code());
     }

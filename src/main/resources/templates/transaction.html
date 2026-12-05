@@ -26,6 +26,16 @@
     <p><a th:href="${backHref}" th:text="${back != null} ? #{transaction.back.list} : #{transaction.back}"></a></p>
 
     <p th:if="${transferError != null and transaction.hasBookkeepingSource()}" class="error" role="alert" th:text="#{${transferError}}"></p>
+    <section id="category" th:if="${transaction.transferred and hiddenChoice != null}">
+      <h2 th:text="#{transaction.category}"></h2>
+      <p>
+        <strong th:text="${hiddenChoice}"></strong>
+        <span class="muted" th:text="#{transaction.hiddenChoice}"></span>
+      </p>
+      <form method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
+        <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
+      </form>
+    </section>
     <section id="category" th:unless="${transaction.transferred}">
       <h2 th:text="#{transaction.category}"></h2>
       <p th:if="${categoryError != null}" class="error" role="alert" th:text="#{${categoryError}}"></p>
@@ -88,6 +98,12 @@
     <section id="transfer" th:unless="${transaction.hasBookkeepingSource()}">
       <h2 th:text="#{transaction.transfer}"></h2>
       <p th:if="${transferError != null}" class="error" role="alert" th:text="#{${transferError}}"></p>
+      <ul th:if="${transferBlocking != null and !transferBlocking.empty}" class="list transfer-blocking">
+        <li th:each="row : ${transferBlocking}">
+          <a th:href="@{/transactions/{id}(id=${row.id})}"
+             th:text="${row.date} + ' ' + (${row.hasCounterparty()} ? ${row.counterparty} : #{transactions.noCounterparty})"></a>
+        </li>
+      </ul>
       <p th:if="${categoryError != null and transaction.transferred}" class="error" role="alert" th:text="#{${categoryError}}"></p>
       <p th:if="${transaction.transferred}">
         <a th:if="${transaction.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${transaction.transfer.otherId})}"

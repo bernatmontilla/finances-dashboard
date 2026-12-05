@@ -21,10 +21,21 @@ public class TransferException extends RuntimeException {
     }
 
     private final Reason reason;
+    private final transient java.util.List<Long> blocking;
 
     public TransferException(Reason reason) {
+        this(reason, java.util.List.of());
+    }
+
+    /** @param blocking the transactions that cause {@code SCOPE_CHOICE}: the rows the refusal lists (issue #503); ids only, never a name or an amount */
+    public TransferException(Reason reason, java.util.List<Long> blocking) {
         super("refused: " + reason);
         this.reason = reason;
+        this.blocking = java.util.List.copyOf(blocking);
+    }
+
+    public java.util.List<Long> blocking() {
+        return blocking;
     }
 
     public Reason reason() {

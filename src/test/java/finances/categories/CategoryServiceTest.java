@@ -3719,4 +3719,157 @@ class CategoryServiceTest {
 
         assertThat(categories.split(id).orElseThrow().noCategory()).extracting(Split.NoCategoryPart::amountCents).containsExactly(2000L, 3000L);
     }
+
+    // ----- a way out of a refused scope change (issue #503)
+
+    private void toBusiness(Account account) {
+        categories.saveUnlessScopeBlocked(account.id(), Scope.BUSINESS, 20,
+                () -> accounts.update(account.id(), account.name(), Scope.BUSINESS, account.kind(), account.iban()));
+    }
+
+    @Test
+    void clearingTheBlockingChoicesRemovesExactlyThoseAndTheScopeChangeThenSavesAndNothingElseChanges() {
+        for (String reference : List.of("C1", "C2", "C3", "KEEP")) {
+            deliver(everyday, booked(-1234, "Corner Grocery", "Shop " + reference, reference));
+        }
+        for (String reference : List.of("C1", "C2", "C3")) {
+            categories.setHand(txId(reference), groceries);
+        }
+        categories.setHand(txId("KEEP"), id("Income")); // a category of a scope that fits the new one is not a blocker
+        long rule = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, groceries)).id();
+        String others = "select group_concat(transaction_id || ':' || category_id) from transaction_category where transaction_id = " + txId("KEEP");
+        String othersBefore = jdbc.sql(others).query(String.class).single();
+        long rulesBefore = jdbc.sql("select count(*) from category_rule where id = ?").param(rule).query(Long.class).single();
+
+        CategoryService.ScopeChangeBlock block = categories.scopeChangeBlock(everyday.id(), Scope.BUSINESS, 20);
+
+        assertThat(block.choices().total()).isEqualTo(3);
+        assertThat(block.plan().choices()).isEqualTo(3);
+        assertThat(block.plan().splits()).isZero();
+        assertThat(accounts.get(everyday.id()).scope()).as("the dry run writes nothing").isEqualTo(Scope.PRIVATE);
+        assertThatThrownBy(() -> toBusiness(everyday)).isInstanceOf(CategoryService.ScopeChangeRefused.class);
+
+        CategoryService.ClearPlan done = categories.clearScopeBlockers(everyday.id(), Scope.BUSINESS);
+
+        assertThat(done.choices()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transaction_category where category_id = ?").param(groceries).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql(others).query(String.class).single()).isEqualTo(othersBefore);
+        assertThat(jdbc.sql("select count(*) from category_rule where id = ?").param(rule).query(Long.class).single()).isEqualTo(rulesBefore);
+        assertThat(accounts.get(everyday.id()).scope()).as("the owner saves the scope change afterwards").isEqualTo(Scope.PRIVATE);
+        toBusiness(everyday);
+        assertThat(accounts.get(everyday.id()).scope()).isEqualTo(Scope.BUSINESS);
+        assertThat(categories.clearScopeBlockers(everyday.id(), Scope.BUSINESS).isEmpty()).as("nothing is left to clear").isTrue();
+    }
+
+    @Test
+    void clearingRemovesAWholeSplitThatHoldsACategoryOfTheOtherScopeAndTheHandChoiceUnderItButNotAnotherSplit() {
+        deliver(everyday, booked(-3000, "Corner Grocery", "Shop", "S1"), booked(-3000, "Corner Grocery", "Shop", "S2"));
+        categories.setHand(txId("S1"), groceries); // under the split; counts once the split is gone
+        categories.setSplit(txId("S1"), List.of(part(groceries, "10.00"), noCategory("10.00", ""), advancedPart("Robin Example", "")));
+        categories.setSplit(txId("S2"), List.of(part(id("Income"), "10.00"), part(id("Income"), "")));
+
+        CategoryService.ScopeChangeBlock block = categories.scopeChangeBlock(everyday.id(), Scope.BUSINESS, 20);
+        assertThat(block.choices().rows()).extracting(CategoryService.OutOfScopeRow::transactionId).containsExactly(txId("S1"));
+        assertThat(block.plan().splits()).isEqualTo(1);
+        assertThat(block.plan().choices()).isEqualTo(1);
+        assertThat(block.plan().parts()).isEqualTo(3);
+
+        categories.clearScopeBlockers(everyday.id(), Scope.BUSINESS);
+
+        assertThat(categories.split(txId("S1"))).isEmpty();
+        assertThat(jdbc.sql("select count(*) from split_no_category_part").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from split_advance").query(Long.class).single()).isZero();
+        assertThat(hand("S1")).isEqualTo("-");
+        assertThat(categories.split(txId("S2"))).isPresent();
+        toBusiness(everyday);
+    }
+
+    private String hand(String reference) {
+        return jdbc.sql("select cast(category_id as text) from transaction_category where transaction_id = ?").param(txId(reference)).query(String.class)
+                .optional().orElse("-");
+    }
+
+    private static SplitParts.Row advancedPart(String person, String amount) {
+        return new SplitParts.Row("", person, amount, "");
+    }
+
+    @Test
+    void aSplitWithARepaymentLinkedToItsAdvanceStaysAndIsCountedAsKept() {
+        deliver(everyday, booked(-3000, "Corner Grocery", "Shop", "K1"), booked(1000, "Robin Example", "Back", "K2"));
+        categories.setSplit(txId("K1"), List.of(part(groceries, "10.00"), advancedPart("Robin Example", "")));
+        long advance = jdbc.sql("select id from split_advance").query(Long.class).single();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, 1000, '2026-11-01T10:00:00Z')")
+                .params(advance, txId("K2")).update();
+
+        CategoryService.ClearPlan done = categories.clearScopeBlockers(everyday.id(), Scope.BUSINESS);
+
+        assertThat(done.splits()).isZero();
+        assertThat(done.keptIds()).containsExactly(txId("K1"));
+        assertThat(categories.split(txId("K1"))).isPresent();
+    }
+
+    @Test
+    void theDryRunSeesATransferRowTheNewScopeUnflagsThatTheOldCheckSkipsAndClearingItsChoiceLetsTheChangeThrough() {
+        TransferService recognition = new TransferService(jdbc, CLOCK, manager);
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "V1", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "V2", "raw"));
+        categories.setHand(txId("V1"), groceries);
+        recognition.recognise();
+        toBusiness(savings);
+        toBusiness(everyday);
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("V1")).query(Integer.class).single()).isEqualTo(1);
+
+        assertThat(categories.outOfScopeChoices(savings.id(), Scope.PRIVATE, 20).total()).as("the check that skips transfer rows").isZero();
+        CategoryService.ScopeChangeBlock block = categories.scopeChangeBlock(savings.id(), Scope.PRIVATE, 20);
+        assertThat(block.choices().rows()).extracting(CategoryService.OutOfScopeRow::transactionId).containsExactly(txId("V1"));
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("V1")).query(Integer.class).single())
+                .as("the dry run is rolled back").isEqualTo(1);
+
+        categories.clearScopeBlockers(savings.id(), Scope.PRIVATE);
+        categories.saveUnlessScopeBlocked(savings.id(), Scope.PRIVATE, 20,
+                () -> accounts.update(savings.id(), "Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002"));
+
+        assertThat(accounts.get(savings.id()).scope()).isEqualTo(Scope.PRIVATE);
+    }
+
+    @Test
+    void aSplitPartOfAnotherScopeOnTheOtherAccountOfAPairBlocksTheChange() {
+        TransferService recognition = new TransferService(jdbc, CLOCK, manager);
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "P1", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "P2", "raw"));
+        categories.setSplit(txId("P1"), List.of(part(groceries, "40.00"), part(id("Shopping"), ""))); // private categories, made while the row is no transfer
+        recognition.recognise();
+        toBusiness(savings);
+        toBusiness(everyday);
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(txId("P1")).query(Integer.class).single()).isEqualTo(1);
+
+        assertThatThrownBy(() -> categories.saveUnlessScopeBlocked(savings.id(), Scope.PRIVATE, 20,
+                () -> accounts.update(savings.id(), "Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002")))
+                .isInstanceOfSatisfying(CategoryService.ScopeChangeRefused.class, e -> {
+                    assertThat(e.choices().total()).isEqualTo(1);
+                    assertThat(e.choices().rows()).singleElement().satisfies(row -> {
+                        assertThat(row.transactionId()).isEqualTo(txId("P1"));
+                        assertThat(row.split()).isTrue();
+                        assertThat(row.categories()).containsExactly("Groceries", "Shopping");
+                    });
+                });
+        assertThat(accounts.get(savings.id()).scope()).isEqualTo(Scope.BUSINESS);
+    }
+
+    @Test
+    void theRefusalToFreeATransferCarriesTheIdsOfTheBlockingRows() {
+        TransferService recognition = new TransferService(jdbc, CLOCK, manager);
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "Y1", "raw"));
+        deliver(savings, new DeliveredTransaction(DAY, null, 10000, "EUR", "Sam Voorbeeld", "NL51XMPL0000000001", "move", TransactionStatus.BOOKED, "Y2", "raw"));
+        categories.setHand(txId("Y1"), groceries);
+        recognition.recognise();
+        toBusiness(savings);
+        toBusiness(everyday);
+
+        assertThatThrownBy(() -> recognition.markNotTransfer(txId("Y2"))).isInstanceOfSatisfying(finances.accounts.TransferException.class,
+                e -> assertThat(e.blocking()).containsExactly(txId("Y1")));
+    }
 }

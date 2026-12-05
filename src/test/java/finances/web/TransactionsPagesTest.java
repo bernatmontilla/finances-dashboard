@@ -1160,6 +1160,39 @@ class TransactionsPagesTest {
                 "category", "", "person", "", "amount", "", "note", "");
     }
 
+    // ----- a way out for a transfer row whose hidden choice blocks (issue #503)
+
+    @Test
+    void aTransferRowShowsAHiddenChoiceOfTheOtherScopeWithAWayToRemoveItAndFreeingItListsTheBlockingRowWithALink() throws Exception {
+        long account = accounts.addManual("Hidden Current", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -5000, "Sam Voorbeeld", "Move out", "HID-1"),
+                bookedWithout(null, -700, "Corner Grocery", "Plain", "HID-2")));
+        long row = idOf(account, "HID-1");
+        long plain = idOf(account, "HID-2");
+        // A choice of the business scope under a row of a private account: it can only arise from before the rows became a transfer (issue #531).
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-11-01T10:00:00Z')")
+                .params(row, categoryByName("Business costs")).update();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-11-01T10:00:00Z')")
+                .params(plain, categoryByName("Groceries")).update();
+        assertThat(post("/transactions/" + row + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(post("/transactions/" + plain + "/transfer", Map.of()).statusCode()).isEqualTo(302);
+
+        String page = get("/transactions/" + row).body();
+        assertThat(page).contains("Business costs").contains("You chose this category before the transaction became a transfer")
+                .contains("action=\"/transactions/" + row + "/category/remove\"");
+        String fine = get("/transactions/" + plain).body();
+        assertThat(fine).as("a choice of the account's own scope stays hidden").doesNotContain("You chose this category before");
+        HttpResponse<String> refused = post("/transactions/" + row + "/transfer/not", Map.of());
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("Open the transactions listed below").contains("class=\"list transfer-blocking\"")
+                .contains("href=\"/transactions/" + row + "\"").contains("Sam Voorbeeld");
+
+        assertThat(post("/transactions/" + row + "/category/remove", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions/" + row).body()).doesNotContain("You chose this category before");
+        assertThat(post("/transactions/" + row + "/transfer/not", Map.of()).statusCode()).isEqualTo(302);
+    }
+
     @Test
     void theSplitFormOffersNoCategoryInEveryRowAndAPartWithoutACategoryIsSavedShownAndFilteredUnderNoCategory() throws Exception {
         long id = groceryPayment("SP-NC");

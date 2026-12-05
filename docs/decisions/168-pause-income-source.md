@@ -2,7 +2,7 @@
 
 Part of the M7 bundle #551. A repeating source could only be ended with an end date.
 
-- **What a pause is**: a stretch of months in which the source expects nothing. Table `income_pause` (V52): `from_month` (the month it was paused in) up
+- **What a pause is**: a stretch of months in which the source expects nothing. Table `income_pause` (V55): `from_month` (the month it was paused in) up
   to `until_month` (the month it was resumed in, empty while paused). Only `IncomeService.pause/resume` write it. Pausing keeps the source, its
   payer, its schedule and every choice; earlier months keep the expectation they had.
 - **Why stretches and not one `paused_at`**: after a resume the months of the pause would otherwise show "expected €X, received €0" again, which

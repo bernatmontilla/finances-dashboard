@@ -2,7 +2,7 @@
 
 Part of the M7 bundle #551.
 
-- **Stored value, property kept**: a new nullable column `notification_settings.forecast_warn_below_cents` (V51, additive). `NULL` means the
+- **Stored value, property kept**: a new nullable column `notification_settings.forecast_warn_below_cents` (V54, additive). `NULL` means the
   owner set nothing and `finances.forecast.warn-below-euros` applies exactly as before, so an installation that uses the property, and an older
   backup, behave as they did. A value the owner saved (also `0`) wins over the property. Emptying the field stores `NULL` again.
 - **Where it lives**: `notification_settings` already holds the two money-warning thresholds (#320, #439) and the forecast warning is one of

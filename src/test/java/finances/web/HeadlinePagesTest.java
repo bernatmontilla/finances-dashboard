@@ -620,6 +620,50 @@ class HeadlinePagesTest {
     }
 
     @Test
+    void aOneDayGapInTheGrossAndReservedChartIsABreakNotTheDayBeforeCarriedOver() throws Exception {
+        theUsualAccounts();
+        receiveGross(4, 1_000_000, 1_500_000, 300_000, 200_000);
+        receiveGross(3, 1_000_000, 1_500_000);
+        receiveGross(2, 1_000_000, 1_500_000, 400_000);
+        receiveGross(0, 1_000_000, 1_500_000, 400_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(section.split("class=\"put-in\"", -1).length - 1).as("the reserved line is broken in two at the day without lines").isEqualTo(2);
+    }
+
+    private static long solidPaths(String section) {
+        return java.util.regex.Pattern.compile("<path (?!class)").matcher(section).results().count();
+    }
+
+    @Test
+    void aOneDayGapInTheGrossLineIsABreakToo() throws Exception {
+        theUsualAccounts();
+        receiveGross(4, 1_000_000, 1_500_000, 300_000);
+        receive(3, 1_000_000);
+        receiveGross(2, 1_000_000, 1_500_000, 300_000);
+        receiveGross(0, 1_000_000, 1_500_000, 300_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(solidPaths(section)).as("the gross line is broken in two at the day without a gross balance").isEqualTo(2);
+    }
+
+    @Test
+    void aDayWithoutAGrossBalanceAfterTheLastOneIsNotCoveredByTheDayBefore() throws Exception {
+        theUsualAccounts();
+        receiveGross(4, 1_000_000, 1_500_000, 300_000);
+        receiveGross(3, 1_000_000, 1_500_000, 300_000);
+        receive(0, 1_000_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        java.time.LocalDate lastWithGross = java.time.LocalDate.now(clock).minusDays(3);
+        assertThat(section).as("the line ends on its own last day, not carried over the day without a gross balance")
+                .contains("From " + lastWithGross.minusDays(1) + " to " + lastWithGross + ":");
+    }
+
+    @Test
     void withoutAGrossBalanceThereIsNoGrossChartAndOneDayIsSaidToBeTooFew() throws Exception {
         theUsualAccounts();
         receive(2, 1_000_000);

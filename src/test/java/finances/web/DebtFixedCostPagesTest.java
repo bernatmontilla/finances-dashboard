@@ -182,4 +182,21 @@ class DebtFixedCostPagesTest {
         assertThat(garbage.statusCode()).isEqualTo(400);
         assertThat(count("fixed_cost")).isEqualTo(before);
     }
+
+    @Test
+    void aLinkThatFailsAfterTheCreateLeavesNoNewFixedCost() throws Exception {
+        long before = count("fixed_cost");
+        long loan = loan("Failing link loan");
+        jdbc.sql("create trigger refuse_debt_fixed_cost before insert on debt_fixed_cost begin select raise(abort, 'refused'); end").update();
+        try {
+            HttpResponse<String> saved = post("/fixed-costs", form("Failing link payment", "200.00", Long.toString(loan)));
+
+            assertThat(saved.statusCode()).isGreaterThanOrEqualTo(400);
+        } finally {
+            jdbc.sql("drop trigger refuse_debt_fixed_cost").update();
+        }
+
+        assertThat(count("fixed_cost")).as("the create and the link are one transaction").isEqualTo(before);
+        assertThat(count("debt_fixed_cost")).isZero();
+    }
 }

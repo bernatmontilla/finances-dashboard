@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -457,6 +458,17 @@ public class DebtService {
                         """)
                 .params(accountId, fixedCostId, Instant.now(clock).toString())
                 .update();
+    }
+
+    /**
+     * Makes the debt's fixed cost and links it in one transaction (issue #597): {@code create} runs first and its result is linked, so a link that
+     * is refused or fails takes the new fixed cost with it and none is left without its link.
+     */
+    @Transactional
+    public FixedCost createFixedCostAndLink(long accountId, Supplier<FixedCost> create) {
+        FixedCost created = create.get();
+        linkFixedCost(accountId, created.id());
+        return created;
     }
 
     /** Confirms a suggestion: the payment counts from now on. The rule is checked again here, so a row that no longer fits is refused. */

@@ -1137,7 +1137,7 @@ public class FixedCostService {
      * clean_version) is the fixed cost's counterparty: by the wanted IBAN when it has one, otherwise by the wanted name (already
      * normalised, worked out once per read by the caller). The one test, shared by the matching and by the clean-up of earlier links.
      */
-    private static boolean isCounterparty(String wantedIban, String wantedName, java.sql.ResultSet rs) throws java.sql.SQLException {
+    static boolean isCounterparty(String wantedIban, String wantedName, java.sql.ResultSet rs) throws java.sql.SQLException {
         boolean derived = rs.getObject("clean_version") != null;
         return wantedIban != null
                 ? wantedIban.equals(compactIban(rs.getString("counterparty_iban")))

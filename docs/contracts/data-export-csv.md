@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -618,3 +618,41 @@ is still there, holding the header line only.
 |---|---|
 | `transaction_id` | the transaction that was left out, in `transactions.csv` |
 | `excluded_at` | when it was left out (UTC) |
+
+## debt_lenders.csv
+
+The lender of a debt (issue #287): the IBAN or name the payments of the debt go to, as the owner entered it; at least one of the two is
+filled. One row per debt that has one. Ordered by `account_id`. A file with no rows is still there, holding the header line only. Added at the end
+of the zip, after `fixed_cost_proposal_exclusions.csv`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the account's name |
+| `counterparty_name` | the lender's name; empty when only an IBAN was entered |
+| `counterparty_iban` | the lender's IBAN, without spaces, upper case; empty when only a name was entered |
+| `changed_at` | when the lender was last entered or changed (UTC) |
+
+## debt_links.csv
+
+The payments of a debt the owner confirmed (issue #287): the transaction that paid it. A transaction is linked to at most one debt. Ordered by
+`transaction_id`. A file with no rows is still there, holding the header line only. Added at the end of the zip, after `debt_lenders.csv`.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the debt account's name |
+| `linked_at` | when the owner confirmed it (UTC) |
+
+## debt_link_rejections.csv
+
+The suggested payments the owner dismissed for a debt (issue #287), so they are not suggested again for it. Ordered by `account_id`, then
+`transaction_id`. A file with no rows is still there, holding the header line only. Added at the end of the zip, after `debt_links.csv`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the debt account's name |
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `rejected_at` | when it was dismissed (UTC) |

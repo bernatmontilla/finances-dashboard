@@ -335,6 +335,27 @@ class BackupServiceTest {
         assertThat(restored.jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).single()).isEqualTo(7500L);
     }
 
+    /** A backup made before debts could be linked to transactions (database version 38) still restores and ends at the newest version, with no lender and no link (issue #287). */
+    @Test
+    void aBackupFromBeforeLinkedDebtPaymentsRestoresWithNoLenderAndNoLink() throws Exception {
+        Path old = folder("old38debts");
+        BackupFixtures older = BackupFixtures.openOlder(old, "38");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(old, temp.resolve("v38debts.zip"));
+
+        Path fresh = folder("fresh38debts");
+        BackupService service = service(fresh);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.count("debt_lender")).isZero();
+        assertThat(restored.count("debt_link")).isZero();
+        assertThat(restored.count("debt_link_rejection")).isZero();
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+    }
+
     /** The weekly digest's day and time are owner-entered data: a backup keeps them and a restore brings them back over a later change. */
     @Test
     void theDigestDayAndTimeTravelInABackup() throws Exception {

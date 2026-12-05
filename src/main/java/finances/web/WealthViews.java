@@ -119,10 +119,15 @@ final class WealthViews {
     /**
      * The debt figures (issue #289). {@code freeMonth} is the month all debts are paid off, {@code nothingOwed} says no debt owes anything;
      * with neither, {@code withoutEnd} names the debts that have no payoff month, with the key of why. {@code oldest} is the age of the
-     * oldest debt balance and {@code staleRows} the debt accounts with a balance that are stale.
+     * oldest debt balance and {@code staleRows} the debt accounts with a balance that are stale. {@code linked}: the interest follows
+     * payments the owner linked to transactions (issue #287), and the note says so.
      */
     record Debts(DebtYear thisYear, DebtYear lastYear, String freeMonth, boolean nothingOwed, List<LeftOut> withoutEnd, List<DebtRow> rows,
-            AccountViews.BalanceView oldest, List<Row> staleRows) {
+            AccountViews.BalanceView oldest, List<Row> staleRows, boolean linked) {
+
+        public String noteKey() {
+            return linked ? "wealth.debts.noteLinked" : "wealth.debts.note";
+        }
 
         public boolean hasFreeMonth() {
             return freeMonth != null;
@@ -275,7 +280,8 @@ final class WealthViews {
                 free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
                 outcome.debts().stream().map(debt -> debtRow(debt, today.getYear())).toList(),
-                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows);
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
+                wealth.debtsLinked());
     }
 
     private static DebtYear debtYear(DebtTotal.Year year, int number) {

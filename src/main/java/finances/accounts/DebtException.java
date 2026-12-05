@@ -22,7 +22,14 @@ public class DebtException extends RuntimeException {
         PAUSE_NOT_GENERAL,
         DATE_REQUIRED,
         DATE_INVALID,
-        DATE_TAKEN
+        DATE_TAKEN,
+        /** A lender IBAN that is not an IBAN (issue #287). */
+        LENDER_IBAN_INVALID,
+        LENDER_TOO_LONG,
+        /** The row is not (any longer) a suggestion for this debt: another confirmed it, it no longer fits, or it was dismissed. */
+        PROPOSAL_GONE,
+        /** Two confirmations of one transaction at once: the primary key decides. */
+        LINK_TAKEN
     }
 
     private final Reason reason;

@@ -369,6 +369,57 @@ class AccountsController {
         }
     }
 
+    // ----- the lender and the payments linked to transactions (issue #287)
+
+    @PostMapping("/accounts/{id}/lender")
+    String setLender(@PathVariable long id, @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String iban, Model model,
+            HttpServletResponse response) {
+        Account account = found(id);
+        try {
+            debts.setLender(id, name, iban);
+            return "redirect:/accounts/" + id + "#lender";
+        } catch (DebtException e) {
+            String view = detailPage(model, account, "", "");
+            model.addAttribute("lenderName", name);
+            model.addAttribute("lenderIban", iban);
+            model.addAttribute("lenderError", errorKey(e));
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return view;
+        }
+    }
+
+    @PostMapping("/accounts/{id}/debt-links")
+    String linkPayment(@PathVariable long id, @RequestParam(name = "transaction", defaultValue = "0") long transaction, Model model, HttpServletResponse response) {
+        return linkAction(id, model, response, () -> debts.link(id, transaction));
+    }
+
+    @PostMapping("/accounts/{id}/debt-links/{transactionId}/reject")
+    String rejectPayment(@PathVariable long id, @PathVariable long transactionId, Model model, HttpServletResponse response) {
+        return linkAction(id, model, response, () -> debts.reject(id, transactionId));
+    }
+
+    @PostMapping("/accounts/{id}/debt-links/{transactionId}/remove")
+    String removePayment(@PathVariable long id, @PathVariable long transactionId, Model model, HttpServletResponse response) {
+        return linkAction(id, model, response, () -> debts.unlink(id, transactionId));
+    }
+
+    /** One write on the links: done, then back to the debt; a row that does not exist is a 404, any other refusal a 400 next to the suggestions. */
+    private String linkAction(long id, Model model, HttpServletResponse response, Runnable action) {
+        Account account = found(id);
+        try {
+            action.run();
+            return "redirect:/accounts/" + id + "#account-debt";
+        } catch (DebtException e) {
+            if (e.reason() == DebtException.Reason.NOT_FOUND) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            String view = detailPage(model, account, "", "");
+            model.addAttribute("linkError", errorKey(e));
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return view;
+        }
+    }
+
     // ----- pages
 
     /** The rows the refusal of a scope change lists; the rest is a count. */
@@ -435,7 +486,8 @@ class AccountsController {
         }
         if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
             var days = accounts.dailyHistory(account.id());
-            model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today));
+            model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today,
+                    debts.lender(account.id()).orElse(null), debts.proposals(account.id()), debts.links(account.id())));
             model.addAttribute("termsAllowed", !account.archived());
             model.addAttribute("hasDebtKind", debts.kind(account.id()).isPresent());
         }

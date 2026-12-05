@@ -131,6 +131,66 @@
         <span th:text="#{${line.key}(${line.a}, ${line.b}, ${line.c}, ${line.d})}"></span>
       </p>
 
+      <p th:if="${linkError != null}" class="error" role="alert" th:text="#{${linkError}}"></p>
+      <div th:if="${!debtTerms.proposals.empty}" id="debt-proposals">
+        <h3 th:text="#{debt.proposals.title}"></h3>
+        <p class="muted" th:text="#{debt.proposals.hint}"></p>
+        <ul class="list rows">
+          <li th:each="p : ${debtTerms.proposals}">
+            <span class="row-name nowrap" th:text="${p.date}"></span>
+            <span class="row-amount"><span class="amount" th:text="${p.amount}"></span></span>
+            <span class="row-detail" th:text="${p.account}"></span>
+            <div class="actions">
+              <form method="post" th:action="@{/accounts/{id}/debt-links(id=${account.id})}" class="inline">
+                <input type="hidden" name="transaction" th:value="${p.id}">
+                <button type="submit" th:text="#{debt.proposals.confirm}" th:attr="aria-label=#{debt.proposals.confirm.label(${p.date}, ${p.amount})}"></button>
+              </form>
+              <form method="post" th:action="@{/accounts/{id}/debt-links/{transaction}/reject(id=${account.id}, transaction=${p.id})}" class="inline">
+                <button type="submit" class="secondary" th:text="#{debt.proposals.reject}" th:attr="aria-label=#{debt.proposals.reject.label(${p.date}, ${p.amount})}"></button>
+              </form>
+            </div>
+          </li>
+        </ul>
+        <p th:if="${debtTerms.olderProposals gt 0}" class="muted" th:text="#{debt.proposals.older(${debtTerms.olderProposals})}"></p>
+      </div>
+      <details class="details" th:if="${!debtTerms.links.empty}" id="debt-links">
+        <summary th:text="#{debt.links.title(${debtTerms.links.size()})}"></summary>
+        <p class="muted" th:text="#{debt.links.hint}"></p>
+        <ul class="list rows">
+          <li th:each="l : ${debtTerms.links}">
+            <span class="row-name nowrap" th:text="${l.date}"></span>
+            <span class="row-amount"><span class="amount" th:text="${l.amount}"></span></span>
+            <span class="row-detail" th:text="${l.account}"></span>
+            <div class="actions" th:if="${termsAllowed}">
+              <form method="post" th:action="@{/accounts/{id}/debt-links/{transaction}/remove(id=${account.id}, transaction=${l.id})}" class="inline">
+                <button type="submit" class="secondary" th:text="#{debt.links.remove}" th:attr="aria-label=#{debt.links.remove.label(${l.date}, ${l.amount})}"></button>
+              </form>
+            </div>
+          </li>
+        </ul>
+      </details>
+
+      <details class="details" th:open="${lenderError != null}">
+        <summary id="lender" th:text="#{debt.lender}"></summary>
+        <p class="muted" th:text="#{debt.lender.hint}"></p>
+        <p th:if="${lenderError != null}" class="error" role="alert" th:text="#{${lenderError}}"></p>
+        <th:block th:if="${termsAllowed and hasDebtKind}">
+          <form method="post" th:action="@{/accounts/{id}/lender(id=${account.id})}">
+            <p>
+              <label for="lenderName" th:text="#{debt.lender.field.name}"></label>
+              <input id="lenderName" name="name" type="text" maxlength="100" autocomplete="off" th:value="${lenderName != null ? lenderName : debtTerms.lender.name}">
+            </p>
+            <p>
+              <label for="lenderIban" th:text="#{debt.lender.field.iban}"></label>
+              <input id="lenderIban" name="iban" type="text" autocomplete="off" th:value="${lenderIban != null ? lenderIban : debtTerms.lender.iban}">
+            </p>
+            <p><button type="submit" class="secondary" th:text="#{debt.lender.save}"></button></p>
+          </form>
+        </th:block>
+        <p th:unless="${hasDebtKind}" class="muted" th:text="#{debt.lender.needKind}"></p>
+        <p th:if="${hasDebtKind and !termsAllowed}" class="muted" th:text="#{debt.terms.archived}"></p>
+      </details>
+
       <details class="details" th:open="${termsError != null}">
         <summary id="terms" th:text="#{debt.terms}"></summary>
         <p class="muted" th:text="#{debt.terms.hint}"></p>

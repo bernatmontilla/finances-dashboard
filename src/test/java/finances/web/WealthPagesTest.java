@@ -134,6 +134,8 @@ class WealthPagesTest {
         assertThat(page).contains("Net worth today").contains("€1,246.90").contains("Owes €100.00").contains("id=\"wealth-kinds\"")
                 .contains("id=\"wealth-scopes\"").contains("Company current").contains("href=\"/build-up/business\"").contains("Business available")
                 .contains("class=\"line-chart\"").contains("Oldest balance:").contains("href=\"/accounts/").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(page).as("a cursor line, hidden until the script moves it (issue #370)")
+                .containsPattern("<line class=\"chart-cursor\" x1=\"0\" x2=\"0\" y1=\"0\" y2=\"100\"[^>]*></line>").doesNotContain("style=");
         assertThat(page).contains("href=\"/wealth\" aria-current=\"page\"");
         assertThat(get("/").body()).contains("href=\"/wealth\"").doesNotContain("href=\"/wealth\" aria-current=\"page\"");
         assertThat(page).as("fresh figures carry no stale mark").doesNotContain("may be out of date");

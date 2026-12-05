@@ -15,6 +15,7 @@ import finances.accounts.InvestmentService;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
+import finances.accounts.Removal;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionFilter;
@@ -90,6 +91,7 @@ public final class DemoData {
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
     private final List<DeliveredTransaction> savings = new ArrayList<>();
     private final List<DeliveredTransaction> business = new ArrayList<>();
+    private final List<DeliveredTransaction> bookkeeping = new ArrayList<>();
     private int counter;
 
     DemoData(ApplicationContext context) {
@@ -125,6 +127,7 @@ public final class DemoData {
         List<DeliveredTransaction> all = new ArrayList<>(data.everyday);
         all.addAll(data.savings);
         all.addAll(data.business);
+        all.addAll(data.bookkeeping);
         return all;
     }
 
@@ -141,6 +144,9 @@ public final class DemoData {
         transactions.deliver(current.id(), Source.CSV, everyday);
         transactions.deliver(saving.id(), Source.CSV, savings);
         transactions.deliver(company.id(), Source.CSV, business);
+        // Issue #299: what the bookkeeping tool booked as private expenses of the business account, on the read-only account of that source.
+        transactions.deliverFromBookkeeping(accounts.ensureBookkeepingAccount().id(), bookkeeping, today.minusDays(90), Removal.GUARDED);
+        income.ensureBusinessPaidSource();
         transfers.recognise();
         advance();
 
@@ -387,6 +393,29 @@ public final class DemoData {
                 "Policy premium " + "for a fictional insurance with a very long description that must be cut by the page and not by the data "
                         .repeat(3).strip()));
         business.add(row(today.minusDays(40), 12_345_678, "Example Client BV", null, "Large fictional invoice"));
+        for (Expense expense : bookkeepingExpenses(today)) {
+            bookkeeping.add(new DeliveredTransaction(expense.date(), null, -expense.cents(), Money.EUR, expense.counterparty(), expense.iban(),
+                    expense.description(), TransactionStatus.BOOKED, expense.id(), "fictional demo expense " + expense.id()));
+        }
+    }
+
+    /**
+     * One private expense as the bookkeeping tool lists it (issue #299, {@code docs/contracts/private-expenses-source.md}): the amount is positive for
+     * money spent and negative for a refund, as the contract says. The dashboard stores it with the sign of a bank row.
+     */
+    record Expense(String id, LocalDate date, long cents, String counterparty, String iban, String description) {
+    }
+
+    /**
+     * The expenses of the demo's bookkeeping tool, all this month or last: a purchase paid with the company card (counted as spending and as income
+     * from the business), a refund of part of a purchase, and money the business paid to the owner's own private account (an own IBAN: a transfer,
+     * counted as neither). Names and IBANs are the fictional table of AGENTS.md. The same list is what the demo's fake source answers (issue #188).
+     */
+    static List<Expense> bookkeepingExpenses(LocalDate today) {
+        return List.of(
+                new Expense("demo-exp-1", today.minusDays(8), 3_850, "Corner Grocery", null, "Groceries paid with the company card"),
+                new Expense("demo-exp-2", today.minusDays(3), -1_000, "Corner Grocery", null, "Refund of the groceries paid with the company card"),
+                new Expense("demo-exp-3", today.minusDays(12), 25_000, OWNER, PRIVATE_CURRENT_IBAN, "Paid by the business to my private account"));
     }
 
     private DeliveredTransaction row(LocalDate booked, long cents, String name, String iban, String description) {

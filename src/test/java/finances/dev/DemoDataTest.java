@@ -175,7 +175,7 @@ class DemoDataTest {
         long account = jdbc.sql("select min(id) from account").query(Long.class).single();
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
         long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
-        long incomeSource = jdbc.sql("select min(id) from income_source").query(Long.class).single();
+        long incomeSource = jdbc.sql("select min(id) from income_source where builtin is null").query(Long.class).single();
         long reservation = jdbc.sql("select min(id) from reservation").query(Long.class).single();
         long goal = jdbc.sql("select min(id) from savings_goal").query(Long.class).single();
         long category = jdbc.sql("select min(id) from category").query(Long.class).single();
@@ -236,6 +236,24 @@ class DemoDataTest {
         assertThat(page("/fixed-costs")).contains("The latest charge, booked").contains("€99.00, not €85.00").contains("No payment arrived for the charge expected")
                 .contains("Contents insurance");
         assertThat(page("/goals")).contains("Car repairs").contains("Under water by €600.00");
+    }
+
+    /**
+     * Issue #299: the bookkeeping account holds a purchase paid with the company card, a refund of part of it and an expense to an own IBAN. The last is a
+     * transfer; the other two are counted as spending, and as income "Paid by the business" (38.50 less 10.00).
+     */
+    @Test
+    void theBookkeepingAccountHasACardPurchaseARefundAndAnOwnIbanExpense() throws Exception {
+        fillOnce();
+        long bookkeeping = jdbc.sql("select id from account where source = 'bookkeeping'").query(Long.class).single();
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ?").param(bookkeeping).query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select amount_cents from transactions where account_id = ? and is_transfer = 0 order by booking_date").param(bookkeeping)
+                .query(Long.class).list()).containsExactly(-3_850L, 1_000L);
+        assertThat(jdbc.sql("select counterparty_iban from transactions where account_id = ? and is_transfer = 1").param(bookkeeping)
+                .query(String.class).list()).containsExactly(DemoData.PRIVATE_CURRENT_IBAN);
+        assertThat(jdbc.sql("select count(*) from income_source where builtin = 'business_paid'").query(Long.class).single()).isEqualTo(1);
+        assertThat(page("/income")).contains("Paid by the business");
+        assertThat(page("/transactions")).contains("Groceries paid with the company card").contains("Refund of the groceries paid with the company card");
     }
 
     @Test

@@ -192,4 +192,55 @@ class DebtTotalTest {
         assertThat(outcome.thisYear().missingMonths()).isTrue();
         assertThat(outcome.thisYear().cents()).isEqualTo(2_500);
     }
+
+    @Test
+    void theInterestStillToPayIsAddedUpOverTheDebtsWithAnEnd() {
+        DebtTotal.Outcome outcome = DebtTotal.of(List.of(loan(), student()));
+
+        long loanToPay = DebtSchedule.project(LOAN, LOAN_TERMS, LOAN_TODAY).interestToPay();
+        long studentToPay = DebtSchedule.project(STUDENT, STUDENT_TERMS, STUDENT_TODAY).interestToPay();
+        assertThat(loanToPay).isPositive();
+        assertThat(studentToPay).isPositive();
+        assertThat(outcome.debts().get(0).payoff().interestToPay()).isEqualTo(loanToPay);
+        assertThat(outcome.toPay().status()).isEqualTo(Status.KNOWN);
+        assertThat(outcome.toPay().cents()).isEqualTo(loanToPay + studentToPay);
+        assertThat(outcome.toPay().counted()).isEqualTo(2);
+        assertThat(outcome.toPay().partial()).isFalse();
+    }
+
+    @Test
+    void aDebtWithoutAPayoffMonthIsLeftOutOfTheInterestStillToPayAndTheFigureIsPartial() {
+        Item noTerms = new Item(3, "No terms", true, false, Optional.empty(), Optional.empty(), new Projection(Outcome.NO_TERMS, null, 0));
+
+        DebtTotal.Outcome outcome = DebtTotal.of(List.of(student(), noTerms));
+
+        assertThat(outcome.toPay().status()).isEqualTo(Status.KNOWN);
+        assertThat(outcome.toPay().cents()).isEqualTo(DebtSchedule.project(STUDENT, STUDENT_TERMS, STUDENT_TODAY).interestToPay());
+        assertThat(outcome.toPay().counted()).isEqualTo(1);
+        assertThat(outcome.toPay().debts()).isEqualTo(2);
+        assertThat(outcome.toPay().partial()).isTrue();
+        assertThat(outcome.debts().get(1).payoff().hasEnd()).isFalse();
+    }
+
+    @Test
+    void aDebtThatIsPaidCountsZeroAndWhenNoDebtHasAnEndThereIsNoFigureNotZero() {
+        Item paid = new Item(1, "Paid", true, true, Optional.empty(), Optional.empty(), new Projection(Outcome.ALREADY_PAID, null, 0));
+        Item doesNotCover = new Item(2, "Stuck", true, true, Optional.empty(), Optional.empty(), new Projection(Outcome.DOES_NOT_COVER, null, 0));
+
+        DebtTotal.Outcome withPaid = DebtTotal.of(List.of(paid));
+        DebtTotal.Outcome none = DebtTotal.of(List.of(doesNotCover));
+
+        assertThat(withPaid.toPay().status()).isEqualTo(Status.KNOWN);
+        assertThat(withPaid.toPay().cents()).isZero();
+        assertThat(none.toPay().status()).isEqualTo(Status.NONE);
+        assertThat(none.toPay().counted()).isZero();
+    }
+
+    @Test
+    void interestStillToPayThatDoesNotFitALongTogetherIsTooLargeNotWrapped() {
+        Item one = new Item(1, "One", true, true, Optional.empty(), Optional.empty(), new Projection(Outcome.PAID_OFF, day("2030-11-30"), Long.MAX_VALUE));
+        Item two = new Item(2, "Two", true, true, Optional.empty(), Optional.empty(), new Projection(Outcome.PAID_OFF, day("2030-11-30"), 1));
+
+        assertThat(DebtTotal.of(List.of(one, two)).toPay().status()).isEqualTo(Status.TOO_LARGE);
+    }
 }

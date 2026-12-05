@@ -182,7 +182,7 @@ class DataExportTest {
                 "income_expected.csv", "income_choices.csv", "budgets.csv", "transfer_choices.csv", "transfer_rejections.csv", "splits.csv",
                 "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv", "appearance.csv", "inbox_start.csv",
                 "notification_settings.csv", "notification_switches.csv", "advances.csv", "advance_settlements.csv",
-                "fixed_cost_proposal_exclusions.csv", "debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv", "split_no_category_parts.csv");
+                "fixed_cost_proposal_exclusions.csv", "debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv", "split_no_category_parts.csv", "debt_fixed_costs.csv");
         for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
             String file = new String(entry.getValue(), StandardCharsets.UTF_8);
             assertThat(entry.getValue()).as(entry.getKey()).startsWith(0xEF, 0xBB, 0xBF);
@@ -201,7 +201,7 @@ class DataExportTest {
                 "fixed_cost_rejections.csv", "income_sources.csv", "income_expected.csv", "income_choices.csv", "budgets.csv",
                 "transfer_choices.csv", "transfer_rejections.csv", "splits.csv", "split_parts.csv",
                 "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv",
-                "advances.csv", "advance_settlements.csv", "fixed_cost_proposal_exclusions.csv", "debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv", "split_no_category_parts.csv")) {
+                "advances.csv", "advance_settlements.csv", "fixed_cost_proposal_exclusions.csv", "debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv", "split_no_category_parts.csv", "debt_fixed_costs.csv")) {
             String file = new String(entries.get(name), StandardCharsets.UTF_8);
             assertThat(file).as(name).isEqualTo("﻿" + String.join(",", DataExport.COLUMNS.get(name)) + "\r\n");
         }
@@ -299,8 +299,8 @@ class DataExportTest {
         debts.addTerms(loan.id(), finances.accounts.DebtKind.STUDENT, DAY, 2_565, Money.parse("100,00"));
         debts.addTerms(loan.id(), null, DAY.plusMonths(3), 3_000, Money.eur(0));
 
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 12)).isEqualTo("debt_terms.csv");
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 13)).isEqualTo("debts.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 13)).isEqualTo("debt_terms.csv");
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 14)).isEqualTo("debts.csv");
         assertThat(rows("debts.csv")).hasSize(1);
         assertThat(rows("debts.csv").getFirst()).containsEntry("account", "Student loan").containsEntry("debt_kind", "student")
                 .containsEntry("entered_at", "2026-11-15T10:00:00Z");
@@ -314,8 +314,8 @@ class DataExportTest {
     }
 
     @Test
-    void theThemeIsTheEleventhToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 11)).isEqualTo("appearance.csv");
+    void theThemeIsTheTwelfthToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 12)).isEqualTo("appearance.csv");
         assertThat(rows("appearance.csv")).hasSize(1);
         assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "");
 
@@ -326,8 +326,8 @@ class DataExportTest {
     }
 
     @Test
-    void theInboxStartIsTheTenthToLastFileWithOneRowAndNoMomentUntilTheOwnerSaves() throws IOException {
-        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 10)).isEqualTo("inbox_start.csv");
+    void theInboxStartIsTheEleventhToLastFileWithOneRowAndNoMomentUntilTheOwnerSaves() throws IOException {
+        assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 11)).isEqualTo("inbox_start.csv");
         assertThat(rows("inbox_start.csv")).hasSize(1);
         assertThat(rows("inbox_start.csv").getFirst()).containsEntry("start_date", jdbc.sql("select start_date from review_inbox_start").query(String.class).single())
                 .containsEntry("changed_at", "");
@@ -340,7 +340,7 @@ class DataExportTest {
 
     @Test
     void theNotificationFilesAreEntries34And35AndTheFirst33AreUnchangedAndTheAdvanceFilesFollow() throws IOException {
-        assertThat(DataExport.ENTRIES).hasSize(42);
+        assertThat(DataExport.ENTRIES).hasSize(43);
         assertThat(DataExport.ENTRIES.get(37)).isEqualTo("fixed_cost_proposal_exclusions.csv");
         assertThat(DataExport.ENTRIES.subList(38, 41)).containsExactly("debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv");
         assertThat(DataExport.ENTRIES.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
@@ -945,12 +945,13 @@ class DataExportTest {
     }
 
     @Test
-    void theAdvanceFilesAreFollowedByTheThreeDebtFilesAndEveryEarlierEntryIsStillThere() throws IOException {
+    void theAdvanceFilesAreFollowedByTheFourDebtFilesAndEveryEarlierEntryIsStillThere() throws IOException {
         List<String> names = new ArrayList<>(entries().keySet());
 
-        assertThat(names.subList(names.size() - 8, names.size() - 4)).containsExactly("notification_switches.csv", "advances.csv", "advance_settlements.csv",
+        assertThat(names.subList(names.size() - 9, names.size() - 5)).containsExactly("notification_switches.csv", "advances.csv", "advance_settlements.csv",
                 "fixed_cost_proposal_exclusions.csv");
-        assertThat(names.getLast()).isEqualTo("split_no_category_parts.csv");
+        assertThat(names.get(names.size() - 2)).isEqualTo("split_no_category_parts.csv");
+        assertThat(names.getLast()).isEqualTo("debt_fixed_costs.csv");
         assertThat(names).hasSize(DataExport.ENTRIES.size()).startsWith("transactions.csv", "accounts.csv");
         assertThat(DataExport.COLUMNS.get("advances.csv")).containsExactly("id", "transaction_id", "position", "person", "amount", "amount_cents",
                 "currency", "note");
@@ -1335,5 +1336,34 @@ class DataExportTest {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void accountsHaveTheDayTheyWereArchivedAtTheEnd() throws IOException {
+        Account old = accounts.addManual("Old Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        accounts.archive(old.id());
+
+        List<Map<String, String>> rows = rows("accounts.csv");
+
+        assertThat(DataExport.ACCOUNT_COLUMNS).endsWith("archived", "archived_on");
+        assertThat(rows.get(0)).containsEntry("archived_on", "");
+        assertThat(rows.get(1)).containsEntry("archived", "yes").containsEntry("archived_on", accounts.today().toString());
+    }
+
+    @Test
+    void theDebtFixedCostFileIsTheLastAndHoldsTheLinkWithTheNamesOfBoth() throws IOException {
+        assertThat(DataExport.ENTRIES.getLast()).isEqualTo("debt_fixed_costs.csv");
+        assertThat(DataExport.COLUMNS.get("debt_fixed_costs.csv")).containsExactly("account_id", "account", "fixed_cost_id", "fixed_cost", "linked_at");
+        assertThat(rows("debt_fixed_costs.csv")).isEmpty();
+        Account loan = accounts.addManual("Car loan", Scope.PRIVATE, Kind.DEBT, null);
+        DebtService debts = new DebtService(jdbc, CLOCK, accounts);
+        debts.addTerms(loan.id(), finances.accounts.DebtKind.GENERAL, java.time.LocalDate.of(2026, 1, 1), 0, Money.parse("200.00"));
+        var cost = fixedCosts.create("Car loan payment", Scope.PRIVATE, Money.parse("200.00"), finances.money.Rhythm.MONTHLY, java.time.LocalDate.of(2026, 6, 1),
+                null, null, null);
+        debts.linkFixedCost(loan.id(), cost.id());
+
+        assertThat(rows("debt_fixed_costs.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("account_id", Long.toString(loan.id()))
+                .containsEntry("account", "Car loan").containsEntry("fixed_cost_id", Long.toString(cost.id())).containsEntry("fixed_cost", "Car loan payment"));
+        assertThat(entries().keySet()).containsExactlyElementsOf(DataExport.ENTRIES);
     }
 }

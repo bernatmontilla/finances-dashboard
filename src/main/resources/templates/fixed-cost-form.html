@@ -9,6 +9,7 @@
     <h1 th:text="${cost == null} ? #{fixedcost.new.title} : #{fixedcost.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}">
+      <input type="hidden" name="debt" th:if="${debt != null}" th:value="${debt}">
       <p>
         <label for="name" th:text="#{fixedcost.field.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">

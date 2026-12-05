@@ -133,6 +133,17 @@ mention the test here.
   Detection groups on the clean IBAN, else the clean name (delivered while `clean_version` is null, #112); a fixed cost or a rejection hides a
   group when it matches any delivered or clean name of its charges or its IBAN, so old rejections keep working (`docs/decisions/112-fixed-costs-clean-counterparty.md`).
 
+- Fixed costs by hand (#68, #67, #183, #387, #133): a link the owner chose (`fixed_cost_match.chosen_by_hand = 1`, `FixedCostService.choosePayment`) is
+  never dropped by `update` (only matching-made links are) and choosing is the owner's last word on the month: it deletes that month's tick, untick
+  and skip. Next month's early tick is the ordinary `fixed_cost_paid` row of next month (`tickNext`); `nextMonths` only reads. The history
+  (`FixedCostService.history`) uses the order of rules of `standing` and one `chargesBetween` read per fixed cost: keep it in step with `standing`,
+  and never list a month whose window closed before the fixed cost was entered unless something is stored for it. A fixed cost's category is
+  written by the owner's save only, also in bulk (`acceptCategoryProposals` refuses the whole confirmation when a proposal changed). A charge
+  the owner excluded from proposals (`fixed_cost_proposal_exclusion`) is skipped by `FixedCostProposalService.read` and deleted only by
+  `includeAgain` (`docs/decisions/68-choose-fixed-cost-payment.md`, `67-tick-next-month-early.md`, `183-fixed-cost-history.md`,
+  `387-bulk-fixed-cost-categories.md`, `133-exclude-proposal-charges.md`). A new file at the end of the data export zip changes four tests that
+  pin its length and the "Nth to last" positions in `DataExportTest`.
+
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).

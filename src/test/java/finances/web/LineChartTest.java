@@ -287,4 +287,18 @@ class LineChartTest {
 
         assertThat(LineChart.of(List.of(segment(0, 30, -100)), false, START.plusDays(3), -100).orElseThrow().mark().negative()).isTrue();
     }
+
+    @Test
+    void aLineOfPlainNumbersIsFormattedByTheCallerAndNotAsMoney() {
+        var segments = List.of(new BalanceSeries.Segment(List.of(new BalanceSeries.Step(START, START.plusDays(30), 81),
+                new BalanceSeries.Step(START.plusDays(30), START.plusDays(60), 123))));
+
+        LineChart chart = LineChart.ofNumbers(segments, tenths -> tenths / 10 + "." + tenths % 10).orElseThrow();
+
+        assertThat(chart.lowest()).isEqualTo("8.1");
+        assertThat(chart.highest()).isEqualTo("12.3");
+        assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("8.1", "12.3");
+        assertThat(chart.points()).extracting(LineChart.Point::value).noneMatch(value -> value.contains("€"));
+        assertThat(chart.paths()).hasSize(1);
+    }
 }

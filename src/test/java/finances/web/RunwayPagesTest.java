@@ -397,4 +397,23 @@ class RunwayPagesTest {
         String stale = get("/wealth").body();
         assertThat(lineOf(stale)).contains("Runway with investments: 12.1 months (estimate)").contains("Stale");
     }
+
+    @Test
+    void theHistoryIsAlsoAChartOfTheRunwayAtTheMonthEndsWithAGapForAMonthEndNotKnown() throws Exception {
+        long everyday = everyday(100_000, today());
+        long saving = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        spendEveryMonth(everyday, 100_000);
+        YearMonth now = YearMonth.from(today());
+        assertThat(get("/runway").body()).as("no known month-end yet: no chart").doesNotContain("id=\"runway-history-chart\"")
+                .contains("A chart needs a runway figure for two month-ends.");
+
+        accounts.addBalance(saving, Money.eur(500_000), now.minusMonths(3).atEndOfMonth());
+        accounts.addBalance(saving, Money.eur(600_000), now.minusMonths(2).atEndOfMonth());
+        accounts.addBalance(saving, Money.eur(600_000), now.minusMonths(1).atEndOfMonth());
+        String page = get("/runway").body();
+
+        String chart = page.substring(page.indexOf("id=\"runway-history-chart\""), page.indexOf("id=\"runway-history-details\""));
+        assertThat(chart).contains("class=\"line-chart\"").contains("The values are months of runway at each month-end").contains("5.0").contains("6.0")
+                .doesNotContain("€");
+    }
 }

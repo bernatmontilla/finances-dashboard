@@ -70,6 +70,11 @@
       <section id="runway-history" class="card">
         <h2 th:text="#{runway.history}"></h2>
         <div class="page-help"><th:block th:replace="~{fragments :: help('runway.history', 'runway.history.intro')}"></th:block></div>
+        <div id="runway-history-chart" th:if="${page.hasHistoryChart()}">
+          <th:block th:replace="~{fragments :: lineChart(${page.historyChart})}"></th:block>
+          <p class="muted" th:text="#{runway.history.chartNote}"></p>
+        </div>
+        <p id="runway-history-chart-none" class="muted" th:unless="${page.hasHistoryChart()}" th:text="#{runway.history.chartNone}"></p>
         <details id="runway-history-details" class="details">
         <summary th:text="#{details.label}"></summary>
         <ul class="list rows">

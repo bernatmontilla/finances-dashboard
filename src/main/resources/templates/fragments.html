@@ -149,6 +149,7 @@
     <p class="chart-readout" aria-live="polite" hidden></p>
     <details class="details">
       <summary th:text="#{details.label}"></summary>
+      <p class="muted" th:if="${chart.thinned}" th:text="#{chart.details.thinned(${chart.thinnedBefore})}"></p>
       <table class="chart-details">
         <thead>
           <tr>

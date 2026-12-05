@@ -4,6 +4,7 @@ import finances.money.BalanceSeries.Segment;
 import finances.money.BalanceSeries.Step;
 import finances.money.Money;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,9 +26,10 @@ import java.util.TreeSet;
  * @param points the values of the line as rows (issue #306): the Details table under the chart, and the texts the local script shows
  *        on hover and focus; oldest first
  * @param mark one marked day (issue #312: the lowest day of the forecast), or null
+ * @param thinnedBefore the day before which the table has one row per month instead of one per change (issue #374), or null when every row is there
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
-        String highest, boolean owed, List<Point> points, Mark mark) {
+        String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore) {
 
     /**
      * A marked day on the same scale as the line: {@code x} is the day counted from the first day and {@code y} the height of its value
@@ -64,6 +66,10 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
 
     public String viewBox() {
         return "0 0 " + width + " 100";
+    }
+
+    public boolean isThinned() {
+        return thinnedBefore != null;
     }
 
     public boolean hasMark() {
@@ -119,15 +125,28 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         }
         int width = (int) Math.max(1, ChronoUnit.DAYS.between(first, last));
         int zero = lowest < 0 && highest > 0 ? y(0, highest, range) : -1;
+        Rows rows = points(segments, putIn, first, last);
         Mark mark = markDay == null ? null : new Mark((int) ChronoUnit.DAYS.between(first, markDay), y(markCents, highest, range),
                 markDay.toString(), Money.eur(markCents).format(), markCents < 0);
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
                 first.toString(), last.toString(), Money.eur(lowest).format(), Money.eur(highest).format(), owed,
-                points(segments, putIn, first, last), mark));
+                rows.points(), mark, rows.thinnedBefore()));
     }
 
-    /** The rows of the Details table: no arithmetic on amounts, only which step stands on a day. */
-    private static List<Point> points(List<Segment> segments, List<Segment> putIn, LocalDate first, LocalDate last) {
+    /** The last year keeps a row for every change; before it the table is cut to one row per month (issue #374). One day more than a year, so a leap year is whole. */
+    static final int FULL_DAYS = 366;
+
+    /** The rows of the table, and the day before which they were thinned (null when they were not). */
+    private record Rows(List<Point> points, String thinnedBefore) {
+    }
+
+    /**
+     * The rows of the Details table: no arithmetic on amounts, only which step stands on a day. A history longer than a year (up to about 730 rows
+     * for two years of daily changes, issue #374) keeps every change of the last {@value #FULL_DAYS} days; before them it keeps one row per month, the
+     * value that stood on the first day of the month (or of the history), and every break row, so a break never turns into a value. Only when that
+     * makes the table shorter: a long flat line keeps its one row.
+     */
+    private static Rows points(List<Segment> segments, List<Segment> putIn, LocalDate first, LocalDate last) {
         TreeSet<LocalDate> days = new TreeSet<>();
         for (Segment segment : segments) {
             segment.steps().forEach(step -> days.add(step.from()));
@@ -139,13 +158,35 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         for (Segment segment : putIn) {
             segment.steps().forEach(step -> days.add(step.from()));
         }
+        TreeSet<LocalDate> shown = days;
+        LocalDate cut = last.minusDays(FULL_DAYS);
+        String thinnedBefore = null;
+        if (first.isBefore(cut)) {
+            TreeSet<LocalDate> thinned = new TreeSet<>(days.tailSet(cut));
+            for (LocalDate day : days.headSet(cut)) {
+                // a break row, and the day a value resumes after a break: otherwise the readout would still say "no current balance" on a day that has one
+                if (standing(segments, day).isEmpty() || standing(segments, day.minusDays(1)).isEmpty()) {
+                    thinned.add(day);
+                }
+            }
+            for (YearMonth month = YearMonth.from(first); month.atDay(1).isBefore(cut); month = month.plusMonths(1)) {
+                LocalDate day = month.atDay(1).isBefore(first) ? first : month.atDay(1);
+                if (day.isBefore(cut)) {
+                    thinned.add(day);
+                }
+            }
+            if (thinned.size() < days.size()) {
+                shown = thinned;
+                thinnedBefore = cut.toString();
+            }
+        }
         List<Point> points = new ArrayList<>();
-        for (LocalDate day : days) {
+        for (LocalDate day : shown) {
             points.add(new Point((int) ChronoUnit.DAYS.between(first, day), day.toString(),
                     standing(segments, day).map(cents -> Money.eur(cents).format()).orElse(null),
                     standing(putIn, day).map(cents -> Money.eur(cents).format()).orElse(null)));
         }
-        return points;
+        return new Rows(points, thinnedBefore);
     }
 
     /** The value of the step that stands on a day: the last step that has started, in the segment that covers the day. */

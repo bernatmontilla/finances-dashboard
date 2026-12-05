@@ -142,6 +142,29 @@ class WealthPagesTest {
     }
 
     @Test
+    void aHistoryOfMoreThanAYearHasAShorterTableWithItsNoteAndAShortOneHasNoNote() throws Exception {
+        long[] balances = new long[120];
+        for (int i = 0; i < 60; i++) {
+            balances[2 * i] = 10_000 + i * 100L;
+            balances[2 * i + 1] = 600 - i * 10L; // a balance every ten days, from 600 days ago to 10 days ago
+        }
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", balances);
+
+        String page = get("/wealth").body();
+
+        assertThat(page).contains("<table class=\"chart-details\">").contains("the table has one row per month").contains("every change has its row");
+        long rows = page.split("<tr data-x=", -1).length - 1;
+        assertThat(rows).as("fewer rows than the 60 changes and the breaks between them").isLessThan(60 + 59);
+    }
+
+    @Test
+    void aShortHistoryHasNoNoteAboutThinning() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 40, 20_000, 20, 30_000, 0);
+
+        assertThat(get("/wealth").body()).contains("<table class=\"chart-details\">").doesNotContain("one row per month");
+    }
+
+    @Test
     void anArchivedAccountIsNotCounted() throws Exception {
         account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 10_000, 0);
         long old = account("Old savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002", 90_000, 0);

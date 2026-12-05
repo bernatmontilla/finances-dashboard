@@ -3,6 +3,9 @@ package finances.web;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCostService;
+import finances.accounts.IncomeService;
+import finances.accounts.IncomeSource;
+import finances.accounts.TransactionFilter;
 import finances.accounts.ReservationService;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
@@ -36,6 +39,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * The page of all transactions across accounts, newest first, paged, with search and filters in the address (issue #84), and the page of
@@ -57,11 +61,13 @@ class TransactionsController {
     private final TransferService transfers;
     private final TransactionExport export;
     private final PrivateExpensesService privateExpenses;
+    private final IncomeService income;
     private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
             FixedCostService fixedCosts, CategoryService categories, AdvanceService advances, TransferService transfers,
-            TransactionExport export, PrivateExpensesService privateExpenses, Clock clock) {
+            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, Clock clock) {
+        this.income = income;
         this.advances = advances;
         this.export = export;
         this.privateExpenses = privateExpenses;
@@ -79,11 +85,14 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
-            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String sort,
-            @RequestParam(defaultValue = "") String order, @RequestParam(defaultValue = "0") String page, Model model) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
+            @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String select,
+            @RequestParam(defaultValue = "") String set, Model model) {
         LocalDate today = accounts.today();
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
-        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
+        List<IncomeSource> incomeSources = this.income.sources();
         TransactionSort sorted = TransactionSort.parse(sort, order);
         List<Account> everyAccount = accounts.everyAccount();
         model.addAttribute("form", form);
@@ -92,26 +101,84 @@ class TransactionsController {
         model.addAttribute("quick", TransactionViews.quickChoices(form, sorted, today));
         List<Category> everyCategory = categories.categories();
         model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
+        model.addAttribute("incomeOptions", TransactionViews.incomeOptions(incomeSources, form.income()));
         model.addAttribute("clearPath", PATH);
         model.addAttribute("filtersOpen", form.hasMore());
         model.addAttribute("sortInForm", !sorted.isDefault());
         model.addAttribute("sortCode", sorted.code());
         model.addAttribute("orderCode", sorted.orderCode());
+        // Choosing several rows (issue #262): a mode of the page, not a filter; every link that changes the list leaves it.
+        boolean selecting = "1".equals(select);
+        model.addAttribute("selecting", selecting);
+        model.addAttribute("pageNumber", TransactionViews.pageNumber(page));
+        String listHref = TransactionViews.href(PATH, form, sorted, TransactionViews.pageNumber(page));
+        model.addAttribute("selectHref", selecting ? listHref : listHref + (listHref.contains("?") ? "&" : "?") + "select=1");
+        if (set.matches("[0-9]{1,4}") && Integer.parseInt(set) > 0) {
+            model.addAttribute("setCount", Integer.parseInt(set));
+        }
         if (parsed.valid()) {
-            String accountName = everyAccount.stream().filter(a -> parsed.filter().accountId() != null && a.id() == parsed.filter().accountId())
-                    .map(Account::name).findFirst().orElse(null);
+            String accountName = TransactionViews.accountNames(parsed.filter(), everyAccount);
             String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
                     .map(Category::name).findFirst().orElse(null);
             var found = transactions.search(parsed.filter(), sorted, TransactionViews.pageNumber(page));
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
             Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
             model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, true));
+            if (selecting) {
+                // The categories a row can be given by hand: active ones (a row of another scope is refused with its reason).
+                model.addAttribute("pickOptions", CategoryViews.ruleOptions(everyCategory, ""));
+            }
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
-            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName));
+            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName,
+                    incomeSources.stream().filter(source -> parsed.filter().incomeRows() != null && source.id() == parsed.filter().incomeRows().sourceId())
+                            .map(IncomeSource::name).findFirst().orElse(null)));
         }
         model.addAttribute("privateExpenses", PrivateExpensesViews.line(privateExpenses, clock));
         model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
+    }
+
+    /**
+     * Sets one category by hand on the ticked rows of the page (issue #262), then goes back to the same list. A refusal stores nothing and
+     * shows the list again, still choosing, with the ticked rows still ticked.
+     */
+    @PostMapping(PATH + "/categorise")
+    String categorise(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String account,
+            @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
+            @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
+            @RequestParam(defaultValue = "0") String page, @RequestParam(name = "ids", required = false) List<String> ids,
+            @RequestParam(name = "pick", defaultValue = "") String pick, Model model) {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        int number = TransactionViews.pageNumber(page);
+        List<Long> ticked = new ArrayList<>();
+        if (ids != null) {
+            for (String text : ids) {
+                try {
+                    ticked.add(Long.parseLong(text.strip()));
+                } catch (NumberFormatException e) {
+                    // Not an id: it is simply not a row.
+                }
+            }
+        }
+        String error = null;
+        int set = 0;
+        try {
+            set = categories.setHandForTransactions(ticked, Long.parseLong(pick.strip()));
+        } catch (NumberFormatException e) {
+            error = "error.rule.unknown_category";
+        } catch (CategoryException e) {
+            error = CategoryViews.errorKey(e);
+        }
+        if (error == null) {
+            String back = TransactionViews.href(PATH, form, TransactionSort.parse(sort, order), number);
+            return "redirect:" + back + (back.contains("?") ? "&" : "?") + "set=" + set + "#set";
+        }
+        model.addAttribute("selectError", error);
+        model.addAttribute("tickedIds", ticked);
+        return list(q, account, scope, from, to, direction, min, max, category, income, sort, order, page, "1", "", model);
     }
 
     /**
@@ -123,9 +190,10 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String from,
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
-            @RequestParam(defaultValue = "") String category, HttpServletResponse response) throws IOException {
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category);
-        TransactionViews.Parsed parsed = TransactionViews.parse(form);
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            HttpServletResponse response) throws IOException {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
         if (!parsed.valid()) {
             response.sendRedirect(TransactionViews.href(PATH, form, 0));
             return;
@@ -135,6 +203,23 @@ class TransactionsController {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         export.write(parsed.filter(), response.getOutputStream());
         response.flushBuffer();
+    }
+
+    /**
+     * Adds the rows of the income source of the filter (issue #248): they come from the income attribution, so the page, its totals and the
+     * export all list what the income page counts. A source that does not exist is an error, never "no filter".
+     */
+    private TransactionViews.Parsed withIncomeRows(TransactionViews.Parsed parsed) {
+        if (!parsed.valid() || parsed.incomeSourceId() == null) {
+            return parsed;
+        }
+        TransactionFilter filter = parsed.filter();
+        if (income.find(parsed.incomeSourceId()).filter(source -> !source.builtIn()).isEmpty()) {
+            return new TransactionViews.Parsed(filter, List.of("transactions.filter.error.income"), null);
+        }
+        List<Long> rows = income.rowsOfSource(parsed.incomeSourceId(), filter.from(), filter.to());
+        return new TransactionViews.Parsed(filter.withIncomeRows(new TransactionFilter.IncomeRows(parsed.incomeSourceId(), rows)), List.of(),
+                parsed.incomeSourceId());
     }
 
     @GetMapping(PATH + "/{id}")
@@ -159,7 +244,7 @@ class TransactionsController {
             }
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return "redirect:" + PATH + "/" + id;
+        return redirectOne(id, "", "");
     }
 
     @PostMapping(PATH + "/{id}/category")
@@ -168,7 +253,7 @@ class TransactionsController {
             if (NO_CATEGORY.equals(category.strip())) {
                 // "No category" chosen by hand (issue #144): there is no category to offer a rule for.
                 categories.setNone(id);
-                return "redirect:" + PATH + "/" + id + "#category";
+                return redirectOne(id, "", "#category");
             }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
@@ -181,13 +266,13 @@ class TransactionsController {
             showOne(id, model, null, null, CategoryViews.errorKey(e));
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id + "?offer=1#category";
+        return redirectOne(id, "offer=1", "#category");
     }
 
     @PostMapping(PATH + "/{id}/category/remove")
     String removeCategory(@PathVariable long id) {
         categories.removeHand(id);
-        return "redirect:" + PATH + "/" + id;
+        return redirectOne(id, "", "");
     }
 
     @PostMapping(PATH + "/{id}/transfer")
@@ -234,7 +319,7 @@ class TransactionsController {
             });
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id + anchor;
+        return redirectOne(id, "", anchor);
     }
 
     /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
@@ -245,7 +330,7 @@ class TransactionsController {
         } catch (CategoryException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return "redirect:" + PATH + "/" + id + "#category";
+        return redirectOne(id, "", "#category");
     }
 
     // ----- a split over several categories (issue #99)
@@ -289,7 +374,7 @@ class TransactionsController {
             model.addAttribute("splitError", CategoryViews.errorKey(e));
             return "transaction";
         }
-        return "redirect:" + PATH + "/" + id + "#category";
+        return redirectOne(id, "", "#category");
     }
 
     // ----- money paid back for an advance (issue #156)
@@ -363,7 +448,38 @@ class TransactionsController {
         showOne(id, model, error, typedNote, null);
     }
 
+    /**
+     * Goes back to the page of the transaction after something was saved on it, keeping the list it was opened from (issue #137): the forms of
+     * that page post {@code back} along, and it is put in the address again.
+     */
+    private static String redirectOne(long id, String query, String anchor) {
+        String back = currentBack();
+        String joined = query.isEmpty() ? "" : query;
+        if (back != null) {
+            joined = (joined.isEmpty() ? "" : joined + "&") + UriComponentsBuilder.newInstance().queryParam("back", back).build().encode().getQuery();
+        }
+        return "redirect:" + PATH + "/" + id + (joined.isEmpty() ? "" : "?" + joined) + anchor;
+    }
+
+    /** The list the current request says it came from, as the normal query of that list; null when it has none or it is the plain list. */
+    private static String currentBack() {
+        if (!(org.springframework.web.context.request.RequestContextHolder.getRequestAttributes()
+                instanceof org.springframework.web.context.request.ServletRequestAttributes attributes)) {
+            return null;
+        }
+        String raw = attributes.getRequest().getParameter("back");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        TransactionViews.ListContext context = TransactionViews.listContext(raw);
+        return TransactionViews.backQuery(context.form(), context.sort(), context.page());
+    }
+
     private void showOne(long id, Model model, String error, String typedNote, String categoryError) {
+        String back = currentBack();
+        TransactionViews.ListContext listContext = TransactionViews.listContext(back);
+        model.addAttribute("back", back);
+        model.addAttribute("backHref", listContext.href(PATH));
         Transaction transaction;
         String raw;
         try {

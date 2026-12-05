@@ -633,6 +633,11 @@ final class CategoryViews {
         public boolean hasDescription() {
             return !description.isEmpty();
         }
+
+        /** The description is too long for the header (issue #222): it is cut off and opens to the whole text. */
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
     }
 
     /** What a form typed, as lists that go with each other by position; a list that is shorter counts as empty text. */

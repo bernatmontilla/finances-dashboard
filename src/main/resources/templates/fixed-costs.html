@@ -25,13 +25,20 @@
       </p>
       <p th:if="${!group.hasRunning() and !group.isEmpty()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
       <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
+      <p th:if="${group.hasRunning() and group.running.size() gt 1}" class="sorting">
+        <span class="muted" th:text="#{fixedcosts.sort.label}"></span>
+        <th:block th:each="h : ${fixedSort.headers()}">
+          <a th:href="${h.href + '#scope-' + group.slug}" th:attr="aria-current=${h.current} ? 'true'" th:text="#{${h.labelKey}}"></a>
+          <span th:if="${h.current}" class="muted" th:text="#{${h.orderKey}}"></span>
+        </th:block>
+      </p>
       <table th:if="${group.hasRunning()}" class="fixed-costs-table" role="table" th:attr="aria-label=#{${group.labelKey}}">
         <thead role="rowgroup">
           <tr role="row">
-            <th role="columnheader" scope="col" class="col-name" th:text="#{fixedcosts.column.name}"></th>
-            <th role="columnheader" scope="col" class="col-amount" th:text="#{fixedcosts.column.amount}"></th>
+            <th role="columnheader" scope="col" class="col-name" th:attr="aria-sort=${fixedSort.name.ariaSort}" th:text="#{fixedcosts.column.name}"></th>
+            <th role="columnheader" scope="col" class="col-amount" th:attr="aria-sort=${fixedSort.amount.ariaSort}" th:text="#{fixedcosts.column.amount}"></th>
             <th role="columnheader" scope="col" class="col-state" th:text="#{fixedcosts.column.state}"></th>
-            <th role="columnheader" scope="col" class="col-date" th:text="#{fixedcosts.column.date}"></th>
+            <th role="columnheader" scope="col" class="col-date" th:attr="aria-sort=${fixedSort.date.ariaSort}" th:text="#{fixedcosts.column.date}"></th>
             <th role="columnheader" scope="col" class="col-actions" th:text="#{fixedcosts.column.actions}"></th>
           </tr>
         </thead>

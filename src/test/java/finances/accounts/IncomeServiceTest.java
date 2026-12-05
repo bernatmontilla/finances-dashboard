@@ -928,4 +928,45 @@ class IncomeServiceTest {
 
         assertThat(jdbc.sql("select count(*) from income_choice").query(Long.class).single()).isZero();
     }
+
+    // ----- the rows of one source on the transactions page (issue #248)
+
+    @Test
+    void theRowsOfASourceAreTheOnesTheIncomePageCountsForItByPayerByHandLinkAndNotTheOnesUnlinkedOrOutsideTheDates() {
+        IncomeSource subsidy = subsidy();
+        IncomeSource allowance = allowance();
+        long first = pay(everyday, "2026-06-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long second = pay(everyday, "2026-07-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long unlinked = pay(everyday, "2026-08-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long byHand = pay(everyday, "2026-08-02", "55.00", "Robin Example", null);
+        long elsewhere = pay(everyday, "2026-06-10", "100.00", "Example Landlord", ALLOWANCE_IBAN);
+        pay(everyday, "2026-06-11", "9.00", "Corner Grocery", null);
+        pay(everyday, "2026-06-12", -500, TransactionStatus.BOOKED, "Example Energy", SUBSIDY_IBAN);
+        income.unlink(unlinked);
+        income.link(byHand, subsidy.id(), month("2026-08"));
+
+        assertThat(income.rowsOfSource(subsidy.id(), null, null)).containsExactly(first, second, byHand);
+        assertThat(income.rowsOfSource(allowance.id(), null, null)).containsExactly(elsewhere);
+        assertThat(income.rowsOfSource(subsidy.id(), date("2026-07-01"), date("2026-07-31"))).containsExactly(second);
+        assertThat(income.rowsOfSource(9999, null, null)).isEmpty();
+    }
+
+    @Test
+    void aFilterWithTheRowsOfASourceListsOnlyThemAndTheTotalsAddOnlyThem() {
+        IncomeSource subsidy = subsidy();
+        pay(everyday, "2026-06-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        pay(everyday, "2026-07-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        pay(everyday, "2026-07-29", "5.00", "Corner Grocery", null);
+        TransactionFilter filter = TransactionFilter.none()
+                .withIncomeRows(new TransactionFilter.IncomeRows(subsidy.id(), income.rowsOfSource(subsidy.id(), null, null)));
+
+        assertThat(transactions.search(filter, 0).items()).hasSize(2);
+        assertThat(transactions.totals(filter).count()).isEqualTo(2);
+        assertThat(transactions.totals(filter).incoming()).isEqualTo(eur("2000.00"));
+        assertThat(filter.isEmpty()).isFalse();
+        // A source without rows lists nothing: never "no filter".
+        TransactionFilter none = TransactionFilter.none().withIncomeRows(new TransactionFilter.IncomeRows(9999, List.of()));
+        assertThat(transactions.search(none, 0).items()).isEmpty();
+        assertThat(transactions.totals(none).count()).isZero();
+    }
 }

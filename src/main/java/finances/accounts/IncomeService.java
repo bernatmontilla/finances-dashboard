@@ -275,6 +275,27 @@ public class IncomeService {
         return incomeRows(from, to, true);
     }
 
+    /**
+     * The ids of the incoming rows that {@link IncomeAttribution} gives to the income source {@code sourceId}, booked from {@code from} to
+     * {@code to} (a null end is open): the same {@code where} and the same attribution call as {@link #month}, so a row is the source's here
+     * exactly when it is on the income page (issue #248). Whatever month it counts for, the row is listed by its booking date.
+     */
+    public List<Long> rowsOfSource(long sourceId, LocalDate from, LocalDate to) {
+        List<IncomeAttribution.Payer> payers = payers(sources());
+        List<Long> ids = new ArrayList<>();
+        jdbc.sql("select t.id, t.booking_date, t.counterparty_name, t.counterparty_iban, c.transaction_id as chosen, c.source_id, c.month "
+                        + INCOMING_ROWS + " and t.booking_date >= ? and t.booking_date <= ? order by t.booking_date, t.id")
+                .params(from == null ? "0000-01-01" : from.toString(), to == null ? "9999-12-31" : to.toString())
+                .query(rs -> {
+                    IncomeAttribution.Result result = IncomeAttribution.attribute(attributionRow(rs, LocalDate.parse(rs.getString("booking_date"))),
+                            choice(rs), payers);
+                    if (result.sourceId() != null && result.sourceId() == sourceId) {
+                        ids.add(rs.getLong("id"));
+                    }
+                });
+        return ids;
+    }
+
     private Set<Long> incomeRows(LocalDate from, LocalDate to, boolean withOther) {
         List<IncomeAttribution.Payer> payers = payers(sources());
         Set<Long> ids = new HashSet<>();

@@ -464,6 +464,7 @@ form.several-form.pick .hint { flex-basis: 100%; }
 .several-rows .tick .meta { grid-column: 2 / -1; font-size: 0.875rem; }
 .several-rows .tick .what { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
 .several-rows .tick .amount { grid-column: 3; }
+.select-toggle a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .several-form .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-3); }
 .several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: 2.75rem; }
 .several-form .pick button { flex: 1 1 auto; min-height: 2.75rem; }
@@ -658,10 +659,15 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table td.col-date { grid-column: 1; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-account { grid-column: 2 / 4; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-description { grid-column: 1 / -1; grid-row: 3; }
+.transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 5; }
+.transactions-table td.col-pick label.check { min-height: 2.75rem; }
+.transactions-table td.col-pick input { width: 1.5rem; height: 1.5rem; }
 .transactions-table td.col-category { grid-column: 1 / -1; grid-row: 4; }
 .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: none; }
 .transactions-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .transactions-table .note { display: block; font-style: italic; }
+.name-completed { font-size: 0.875rem; }
+.transactions-table .name-completed { display: block; }
 .transactions-table .cat-name { display: inline-flex; gap: 0.375rem; align-items: center; min-width: 0; }
 .transactions-table .category { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: center; }
 .transactions-table details.as-delivered { font-size: 0.875rem; color: var(--muted); }
@@ -675,6 +681,12 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
    Without that support (or below 64rem) it stays the folded <details>: the summary is never hidden outside the @supports block. */
 .filter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-4); }
 .filter-fields .quick { grid-column: 1 / -1; }
+.account-choice { border: 0; padding: 0; min-width: 0; grid-column: 1 / -1; }
+.account-choice legend { padding: 0; font-weight: 600; }
+.account-choice p { margin: var(--space-1) 0 0; }
+.account-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 var(--space-4); }
+.account-options label.check { min-height: 2.75rem; margin: 0; }
+.account-options input { width: 1.5rem; height: 1.5rem; flex: none; }
 @media (min-width: 40rem) { .filter-fields { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); } }
 @supports selector(::details-content) {
   @media (min-width: 64rem) {

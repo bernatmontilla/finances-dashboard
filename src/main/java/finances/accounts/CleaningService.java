@@ -19,7 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * already derives them for each delivery; this is for the rows that were stored before, restored from an older backup, or
  * derived by patterns that have since improved. It writes only the {@code clean_*} columns: never a delivered field, the
  * identity or anything the owner entered. After the derivation, {@link #repairTruncated()} replaces a counterparty name that was
- * delivered cut off by the one longer name seen for the same IBAN (issue #113); it too writes only {@code clean_counterparty}.
+ * delivered cut off by the one longer name seen for the same IBAN (issue #113), and fills in a missing one with the only name seen for its IBAN
+ * (issue #201); it too writes only {@code clean_counterparty}.
  * Both also set {@code rules_checked = 0} on a row whose rule result is out of date because a field the category rules read changed, unless
  * the owner marked it "no category" (issues #143, #271, {@link TransactionService#RULES_MAY_RESET_WHERE}). Only a count is logged, never a counterparty, IBAN, description or amount (hard rule 11).
  */
@@ -213,7 +214,8 @@ public class CleaningService {
         Map<Long, String> targets = TruncatedNames.targets(rows);
         for (Seen row : group) {
             String target = targets.get(row.id());
-            if (row.current() && target != null && !target.equals(row.cleanCounterparty())) {
+            // A row without a name is filled from its IBAN (issue #201); when that evidence goes, the target is null again and the fill is taken back.
+            if (row.current() && !java.util.Objects.equals(target, row.cleanCounterparty())) {
                 plan.add(new Repair(row, target));
             }
         }

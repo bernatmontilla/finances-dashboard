@@ -989,6 +989,56 @@ class CategoryServiceTest {
                 e -> assertThat(e.reason()).isEqualTo(reason));
     }
 
+    // ----- rows chosen on the transactions page (issue #262)
+
+    @Test
+    void rowsChosenOnThePageGetOneHandChoiceEachWhateverTheyHadBeforeAndOtherRowsAreLeftAlone() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "P1"), booked(-1100, "Example Gym", "two", "P2"),
+                booked(-1200, "Example Energy", "three", "P3"), booked(-1300, "Example Energy", "four", "P4"));
+        categories.addRule(byCounterparty("corner grocery", groceries));
+        categories.categoriseNew();
+        categories.setHand(txId("P2"), energy);
+        categories.setNone(txId("P3"));
+        long before = categories.rules().size();
+
+        int set = categories.setHandForTransactions(List.of(txId("P1"), txId("P2"), txId("P3"), txId("P1")), eatingOut);
+
+        assertThat(set).isEqualTo(3);
+        assertThat(shown("P1")).isEqualTo("Eating out|HAND");
+        assertThat(shown("P2")).isEqualTo("Eating out|HAND");
+        assertThat(shown("P3")).isEqualTo("Eating out|HAND");
+        assertThat(shown("P4")).isEqualTo("-|NONE");
+        assertThat(categories.rules()).hasSize((int) before);
+        assertThat(jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void rowsChosenOnThePageAreRefusedWithNothingStoredForATransferAScopeThatDoesNotFitAnArchivedCategoryAndTheWrongNumberOfRows() {
+        deliver(everyday, booked(-1000, "Corner Grocery", "one", "Q1"), booked(-1300, "Corner Grocery", "transfer", "Q2"));
+        deliver(company, booked(-1400, "Corner Grocery", "business", "Q3"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("Q2")).update();
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+
+        assertRowsRefused(List.of(txId("Q1"), txId("Q2")), eatingOut, Reason.TRANSFER);
+        assertRowsRefused(List.of(txId("Q1"), txId("Q3")), groceries, Reason.SCOPE_CONFLICT);
+        assertRowsRefused(List.of(txId("Q1"), 99999L), eatingOut, Reason.NOT_FOUND);
+        assertRowsRefused(List.of(txId("Q1")), archived, Reason.ARCHIVED);
+        assertRowsRefused(List.of(txId("Q1")), 99999, Reason.UNKNOWN_CATEGORY);
+        assertRowsRefused(List.of(), eatingOut, Reason.NOTHING_CHOSEN);
+        List<Long> tooMany = new ArrayList<>();
+        for (long i = 1; i <= 51; i++) {
+            tooMany.add(i);
+        }
+        assertRowsRefused(tooMany, eatingOut, Reason.TOO_MANY_CHOSEN);
+        assertThat(handChoices()).isZero();
+    }
+
+    private void assertRowsRefused(List<Long> ids, long category, Reason reason) {
+        assertThatThrownBy(() -> categories.setHandForTransactions(ids, category)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
     @Test
     void settingSeveralRowsLogsOnlyACount() {
         Logger logger = (Logger) LoggerFactory.getLogger(CategoryService.class);

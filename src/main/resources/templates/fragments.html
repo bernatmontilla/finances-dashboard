@@ -582,6 +582,7 @@
             <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
+          <span th:if="${row.nameCompleted}" class="muted name-completed" th:text="#{transactions.nameCompleted}"></span>
           <span class="meta muted">
             <span th:text="${row.date}"></span>
             <a th:if="${showAccount}" th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
@@ -611,7 +612,8 @@
               <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
             </th:block>
           </span>
-          <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+          <span th:if="${row.hasNote() and !row.hasLongNote()}" class="note" th:text="${row.note}"></span>
+          <details th:if="${row.hasLongNote()}" class="clip note"><summary><span class="clip-text" th:text="${row.note}"></span></summary></details>
           <details th:if="${row.hasDelivered()}" class="as-delivered">
             <summary th:text="#{transactions.asDelivered}"></summary>
             <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
@@ -637,6 +639,7 @@
     <table th:unless="${view.empty}" class="transactions-table" role="table" th:attr="aria-labelledby=${labelledBy}">
       <thead role="rowgroup">
         <tr role="row">
+          <th role="columnheader" scope="col" class="col-pick" th:if="${selecting}" th:text="#{transactions.select.column}"></th>
           <th role="columnheader" scope="col" class="col-date sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.date.ariaSort}">
             <a th:href="${view.sort.date.href}" th:text="#{transactions.column.date}"></a>
             <span th:if="${view.sort.date.current}" class="sort-order" th:text="#{${view.sort.date.orderKey}}"></span>
@@ -659,16 +662,25 @@
       </thead>
       <tbody role="rowgroup">
         <tr role="row" th:each="row : ${view.rows}" th:classappend="${row.hasRemovedExpense()} ? (${row.incoming and !row.hasTransfer()} ? 'incoming removed' : 'removed') : (${row.incoming and !row.hasTransfer()} ? 'incoming')">
+          <td role="cell" class="col-pick" th:if="${selecting}">
+            <label class="check">
+              <input type="checkbox" name="ids" th:value="${row.id}" th:disabled="${row.hasTransfer() and !row.transfer.notTransfer}"
+                     th:checked="${tickedIds != null and tickedIds.contains(row.id)}"
+                     th:attr="aria-label=#{transactions.select.row(${row.date}, ${row.hasCounterparty() ? row.counterparty : ''}, ${row.amount})}">
+              <span th:text="#{transactions.select.column}"></span>
+            </label>
+          </td>
           <td role="cell" class="col-date">
             <span th:text="${row.date}"></span>
             <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
             <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
           </td>
           <td role="cell" class="col-who">
-            <a th:href="@{/transactions/{id}(id=${row.id})}">
+            <a th:href="${row.href()}">
               <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
               <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
             </a>
+            <span th:if="${row.nameCompleted}" class="muted name-completed" th:text="#{transactions.nameCompleted}"></span>
             <details th:if="${row.hasDelivered()}" class="as-delivered">
               <summary th:text="#{transactions.asDelivered}"></summary>
               <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
@@ -678,7 +690,8 @@
           <td role="cell" class="col-description">
             <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
             <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
-            <span th:if="${row.hasNote()}" class="note" th:text="${row.note}"></span>
+            <span th:if="${row.hasNote() and !row.hasLongNote()}" class="note" th:text="${row.note}"></span>
+            <details th:if="${row.hasLongNote()}" class="clip note"><summary><span class="clip-text" th:text="${row.note}"></span></summary></details>
           </td>
           <td role="cell" class="col-category">
             <span th:if="${row.hasTransfer()}" class="category transfer">

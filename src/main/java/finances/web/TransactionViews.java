@@ -41,7 +41,17 @@ final class TransactionViews {
      */
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
-            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer) {
+            String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back,
+            boolean nameCompleted) {
+
+        /**
+         * Where the row leads: the page of the transaction, which remembers the list it was opened from (issue #137) in {@code back}, the query
+         * of that list. Null for a list that has nothing to remember (no filter, the default order, the first page).
+         */
+        public String href() {
+            return back == null ? "/transactions/" + id
+                    : UriComponentsBuilder.fromPath("/transactions/" + id).queryParam("back", back).build().encode().toUriString();
+        }
 
         /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
         public boolean hasTransfer() {
@@ -87,6 +97,11 @@ final class TransactionViews {
 
         public boolean hasNote() {
             return note != null;
+        }
+
+        /** The note is too long for the row (issue #221): it is cut off and opens to the whole text, like a description. */
+        public boolean hasLongNote() {
+            return LongText.isLong(note, LongText.NOTE);
         }
     }
 
@@ -173,10 +188,14 @@ final class TransactionViews {
     }
 
     static Row row(Transaction t, Assignment assignment, Transfer transfer) {
+        return row(t, assignment, transfer, null);
+    }
+
+    static Row row(Transaction t, Assignment assignment, Transfer transfer, String back) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
-                transferView(transfer, isIncoming(t.amount()), true));
+                transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted());
     }
 
     /** A page of transactions with the category of each and how it was set (issue #88). */
@@ -192,9 +211,54 @@ final class TransactionViews {
     /** The same in the order of {@code sort}, with the pager links keeping it; {@code sortable} gives the table headers that choose the order (issue #397). */
     static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
             Map<Long, Transfer> transfers, boolean sortable) {
-        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()))).toList(), page.page(), page.hasPrevious(),
+        // The rows of the transactions page remember the list they are in (issue #137); the page of an account has no list to go back to.
+        String back = sortable ? backQuery(form, sort, page.page()) : null;
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back)).toList(), page.page(), page.hasPrevious(),
                 page.hasNext(), href(path, form, sort, page.page() - 1), href(path, form, sort, page.page() + 1), !form.equals(FilterForm.EMPTY),
                 sortable ? sortView(path, form, sort) : null);
+    }
+
+    // ----- the list a transaction was opened from (issue #137)
+
+    /** The list a page of one transaction goes back to: its filters, order and page. */
+    record ListContext(FilterForm form, TransactionSort sort, int page) {
+
+        /** The address of the list. */
+        String href(String path) {
+            return TransactionViews.href(path, form, sort, page);
+        }
+    }
+
+    /** The query that tells the page of a transaction which list it was opened from; null for the plain first page of everything. */
+    static String backQuery(FilterForm form, TransactionSort sort, int page) {
+        String href = href("/transactions", form, sort, page);
+        int mark = href.indexOf('?');
+        return mark < 0 ? null : href.substring(mark + 1);
+    }
+
+    /**
+     * The list that a {@code back} value stands for. It is read like the query of the list itself, so only the known filters, the order and the page
+     * survive and the address is rebuilt from them: whatever else a link carried is dropped, and the result always leads to the list page.
+     */
+    static ListContext listContext(String back) {
+        try {
+            return readListContext(back);
+        } catch (IllegalArgumentException e) {
+            // A hand-edited address with a broken escape: the plain list, never an error page.
+            return readListContext(null);
+        }
+    }
+
+    private static ListContext readListContext(String back) {
+        var params = back == null || back.isBlank() ? new org.springframework.util.LinkedMultiValueMap<String, String>()
+                : UriComponentsBuilder.fromUriString("?" + back).build().getQueryParams();
+        java.util.function.Function<String, String> get = name -> {
+            List<String> values = params.get(name);
+            return values == null || values.isEmpty() ? "" : org.springframework.web.util.UriUtils.decode(values.get(0), java.nio.charset.StandardCharsets.UTF_8);
+        };
+        FilterForm form = new FilterForm(get.apply("q"), get.apply("account"), get.apply("scope"), get.apply("from"), get.apply("to"),
+                get.apply("direction"), get.apply("min"), get.apply("max"), get.apply("category"), get.apply("income"));
+        return new ListContext(form, TransactionSort.parse(get.apply("sort"), get.apply("order")), pageNumber(get.apply("page").isEmpty() ? "0" : get.apply("page")));
     }
 
     // ----- the order (issue #397)
@@ -234,9 +298,14 @@ final class TransactionViews {
 
     /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
     record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max,
-            String category) {
+            String category, String income) {
 
-        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "");
+        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "", "");
+
+        /** A form without an income source part (issue #248). */
+        FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max, String category) {
+            this(q, account, scope, from, to, direction, min, max, category, "");
+        }
 
         /** A form without a category part. */
         FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max) {
@@ -253,16 +322,17 @@ final class TransactionViews {
             min = tidy(min);
             max = tidy(max);
             category = tidy(category);
+            income = tidy(income);
         }
 
         FilterForm between(LocalDate first, LocalDate last) {
-            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category);
+            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income);
         }
 
         /** Something other than the search phrase is set: the other filters are shown open at phone width. */
         public boolean hasMore() {
             return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
-                    && max.isEmpty() && category.isEmpty());
+                    && max.isEmpty() && category.isEmpty() && income.isEmpty());
         }
 
         private static String tidy(String text) {
@@ -271,7 +341,11 @@ final class TransactionViews {
     }
 
     /** The filter read from the form, or the message keys of what could not be read: then no list and no totals are shown. */
-    record Parsed(TransactionFilter filter, List<String> errors) {
+    record Parsed(TransactionFilter filter, List<String> errors, Long incomeSourceId) {
+
+        Parsed(TransactionFilter filter, List<String> errors) {
+            this(filter, errors, null);
+        }
 
         public boolean valid() {
             return errors.isEmpty();
@@ -280,14 +354,7 @@ final class TransactionViews {
 
     static Parsed parse(FilterForm form) {
         List<String> errors = new ArrayList<>();
-        Long accountId = null;
-        if (!form.account().isEmpty()) {
-            try {
-                accountId = Long.parseLong(form.account());
-            } catch (NumberFormatException e) {
-                errors.add("transactions.filter.error.account");
-            }
-        }
+        List<Long> accountIds = accountIds(form.account(), errors);
         Scope scope = null;
         if (!form.scope().isEmpty()) {
             try {
@@ -330,7 +397,47 @@ final class TransactionViews {
                 errors.add("transactions.filter.error.category");
             }
         }
-        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category), List.copyOf(errors));
+        // One account is the single account of the filter, two or more are the several accounts (issue #136).
+        Long accountId = accountIds.size() == 1 ? accountIds.get(0) : null;
+        List<Long> moreAccountIds = accountIds.size() > 1 ? accountIds : List.of();
+        // The income source is only the choice here: the rows it counts are worked out by the caller (issue #248).
+        Long incomeSourceId = null;
+        if (!form.income().isEmpty()) {
+            try {
+                incomeSourceId = Long.parseLong(form.income());
+                if (incomeSourceId <= 0) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException e) {
+                incomeSourceId = null;
+                errors.add("transactions.filter.error.income");
+            }
+        }
+        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds),
+                List.copyOf(errors), incomeSourceId);
+    }
+
+    /** The accounts of the {@code account} parameter: one id, or several separated by commas (a repeated parameter arrives like that). */
+    static List<Long> accountIds(String text, List<String> errors) {
+        List<Long> ids = new ArrayList<>();
+        if (text.isEmpty()) {
+            return ids;
+        }
+        for (String part : text.split(",", -1)) {
+            if (part.isBlank()) {
+                continue;
+            }
+            try {
+                long id = Long.parseLong(part.strip());
+                if (!ids.contains(id)) {
+                    ids.add(id);
+                }
+            } catch (NumberFormatException e) {
+                errors.add("transactions.filter.error.account");
+                return List.of();
+            }
+        }
+        return ids;
     }
 
     private static LocalDate date(String text, String errorKey, List<String> errors) {
@@ -380,6 +487,7 @@ final class TransactionViews {
         param(builder, "min", form.min());
         param(builder, "max", form.max());
         param(builder, "category", form.category());
+        param(builder, "income", form.income());
         if (!sort.isDefault()) {
             builder.queryParam("sort", sort.code());
             builder.queryParam("order", sort.orderCode());
@@ -427,11 +535,16 @@ final class TransactionViews {
 
     /** The same, with the name of the category of the filter, when there is one. */
     static List<Chip> summary(TransactionFilter filter, String accountName, String categoryName) {
+        return summary(filter, accountName, categoryName, null);
+    }
+
+    /** The same, with the name of the income source of the filter, when there is one (issue #248). */
+    static List<Chip> summary(TransactionFilter filter, String accountName, String categoryName, String incomeName) {
         List<Chip> chips = new ArrayList<>();
         if (filter.text() != null) {
             chips.add(new Chip("transactions.filter.summary.q", filter.text()));
         }
-        if (filter.accountId() != null) {
+        if (filter.accountId() != null || !filter.accountIds().isEmpty()) {
             chips.add(new Chip("transactions.filter.summary.account", accountName == null ? "#" + filter.accountId() : accountName));
         }
         if (filter.scope() != null) {
@@ -450,6 +563,9 @@ final class TransactionViews {
             chips.add(filter.categoryId() == TransactionFilter.TRANSFERS ? new Chip("transactions.filter.summary.transfers", "")
                     : filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
                     : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
+        }
+        if (filter.incomeRows() != null) {
+            chips.add(new Chip("transactions.filter.summary.income", incomeName == null ? "#" + filter.incomeRows().sourceId() : incomeName));
         }
         if (filter.minCents() != null) {
             chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));
@@ -500,7 +616,8 @@ final class TransactionViews {
     record Detail(long id, long accountId, String accountName, String date, String valueDate, String amount, boolean incoming,
             boolean pending, String sourceKey, String reference, boolean noLongerReported, String noLongerReportedKey, String firstSeen, String lastSeen,
             String counterparty, String description, String deliveredCounterparty, String deliveredIban, String cleanIban,
-            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer) {
+            String deliveredDescription, String raw, String note, List<Link> reservations, Link fixedCost, TransferView transfer,
+            boolean nameCompleted) {
 
         public boolean hasTransfer() {
             return transfer != null;
@@ -583,18 +700,49 @@ final class TransactionViews {
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
                 t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
                 match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),
-                transferView(transfer, isIncoming(t.amount()), false));
+                transferView(transfer, isIncoming(t.amount()), false), t.nameCompleted());
     }
 
     private static String moment(Instant instant, ZoneId zone) {
         return MOMENT.format(instant.atZone(zone));
     }
 
+    /** One entry of the income source choice (issue #248). */
+    record IncomeOption(long id, String name, boolean selected) {
+    }
+
+    /** The income sources to choose from; the one the dashboard keeps itself has no payer rows of its own and is not offered. */
+    static List<IncomeOption> incomeOptions(List<finances.accounts.IncomeSource> sources, String selected) {
+        return sources.stream().filter(source -> !source.builtIn())
+                .map(source -> new IncomeOption(source.id(), source.name(), String.valueOf(source.id()).equals(selected))).toList();
+    }
+
     /** One entry of the account choice: archived accounts are in it, because the list includes their history. */
     record AccountOption(long id, String name, boolean archived, boolean selected) {
     }
 
+    /** The accounts to choose from; {@code selected} is the {@code account} parameter: one id or several separated by commas (issue #136). */
     static List<AccountOption> accountOptions(List<Account> accounts, String selected) {
-        return accounts.stream().map(a -> new AccountOption(a.id(), a.name(), a.archived(), String.valueOf(a.id()).equals(selected))).toList();
+        List<String> chosen = List.of(selected.split(","));
+        return accounts.stream().map(a -> new AccountOption(a.id(), a.name(), a.archived(), chosen.contains(String.valueOf(a.id())))).toList();
+    }
+
+    /** The names of the accounts a filter is for, in the order of the list, joined for the summary; null when it has no account part. */
+    static String accountNames(TransactionFilter filter, List<Account> accounts) {
+        List<Long> ids = new ArrayList<>(filter.accountIds());
+        if (filter.accountId() != null) {
+            ids.add(filter.accountId());
+        }
+        if (ids.isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        for (Account account : accounts) {
+            if (ids.contains(account.id())) {
+                names.add(account.name());
+            }
+        }
+        // An id that is no account is shown as it is: the filter then lists nothing for it.
+        return names.size() == ids.size() ? String.join(", ", names) : null;
     }
 }

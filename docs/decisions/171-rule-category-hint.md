@@ -32,8 +32,8 @@ is "groceries" → Groceries*. The hint never sets a category by itself.
 
 ## Backwards compatibility (hard rule 4)
 
-- Migration `V47__rule_category_hint.sql` only adds a nullable column; V45 and older backups restore and
-  are brought up to V47. The newest migration is still an SQL one (`BackupService.newestKnownMigration`).
+- Migration `V50__rule_category_hint.sql` only adds a nullable column; V49 and older backups restore and
+  are brought up to V50. The newest migration is still an SQL one (`BackupService.newestKnownMigration`).
 - `rules.csv` of the data export gets `category_hint` as its **last** column; all earlier columns are
   unchanged (`docs/contracts/data-export-csv.md`).
 - The transactions CSV, the source contracts, the health endpoint and the data folder are untouched.

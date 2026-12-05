@@ -685,7 +685,8 @@ public class TransferService {
         });
         if (replaced[0]) {
             LOG.info("Paired two transactions by hand, in place of a recognised pair");
-            recognise();
+            // The pair is committed: a failure here must not undo it or report the pairing as failed (the next run recognises the freed row).
+            recogniseAfterChange();
         } else {
             LOG.info("Paired two transactions by hand");
         }

@@ -629,6 +629,35 @@ class TransferServiceTest {
     }
 
     @Test
+    void aFailingRecognitionAfterARePairLeavesThePairSavedAndThePartnerIsRecognisedAtOnceByTheSafeCall() {
+        boolean[] fail = {true};
+        TransferService failing = new TransferService(jdbc, CLOCK, new DataSourceTransactionManager(dataSource)) {
+            @Override
+            public synchronized int recognise() {
+                if (fail[0]) {
+                    throw new IllegalStateException("simulated failure");
+                }
+                return super.recognise();
+            }
+        };
+        recognisedPairAndAFreeRow();
+
+        failing.pairByHand(1, 3);
+
+        assertThat(with(1)).isEqualTo(3L);
+        assertThat(with(3)).isEqualTo(1L);
+        assertThat(choice(1)).isEqualTo("transfer");
+        assertThat(with(2)).as("the freed partner is not looked at yet").isNull();
+        assertThat(isTransfer(2)).isFalse();
+
+        fail[0] = false;
+        transfers.recogniseAfterChange();
+
+        assertThat(isTransfer(2)).as("recognised on the next run").isTrue();
+        assertThat(with(1)).isEqualTo(3L);
+    }
+
+    @Test
     void aProposalIsNeverConfirmedOverARowThatSitsInAPairNow() {
         recognisedPairAndAFreeRow();
 

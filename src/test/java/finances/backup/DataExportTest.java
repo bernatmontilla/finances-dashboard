@@ -346,7 +346,6 @@ class DataExportTest {
         assertThat(DataExport.ENTRIES.subList(41, 43)).containsExactly("own_ibans.csv", "no_category_marks.csv");
         assertThat(DataExport.ENTRIES.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(DataExport.ENTRIES.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
-        assertThat(DataExport.ENTRIES.subList(37, 39)).containsExactly("own_ibans.csv", "no_category_marks.csv");
         assertThat(DataExport.ENTRIES.get(32)).isEqualTo("inbox_start.csv");
         assertThat(entries().keySet()).containsExactlyElementsOf(DataExport.ENTRIES);
     }

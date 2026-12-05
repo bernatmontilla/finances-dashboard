@@ -383,6 +383,28 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
+    void theIncomeTotalsComeFirstAndTheListsOfSourcesAndOtherIncomeAreBehindDetails() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Pay', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')")
+                .update();
+        book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", null);
+        book(last.atDay(12), 2500, "Example Landlord", "NL80SHOP0000000102", null);
+
+        String page = get("/monthly-review").body();
+        String income = page.substring(page.indexOf("<section id=\"income\""), page.indexOf("<section id=\"budgets\""));
+
+        int totals = income.indexOf("<dl class=\"fields\">");
+        int fold = income.indexOf("<details class=\"details\">");
+        assertThat(totals).isPositive();
+        assertThat(fold).as("the fold comes after the totals").isGreaterThan(totals);
+        assertThat(income.indexOf("<summary>Details</summary>")).isGreaterThan(totals);
+        assertThat(income.indexOf("class=\"row-name\">Pay")).as("the source rows are inside the fold").isGreaterThan(fold);
+        assertThat(income.indexOf("Example Client BV")).isGreaterThan(fold);
+        assertThat(income).as("nothing in the income section is open by itself").doesNotContainPattern("<details[^>]*\\sopen");
+    }
+
+    @Test
     void theExplanationFoldsAreDetailsFoldsAndOnlyTheAgeBadgesUseTheAgeClass() throws Exception {
         history();
         YearMonth last = lastFullMonth();

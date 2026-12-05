@@ -60,6 +60,7 @@
             <span class="balance">
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
               <span class="pending" th:if="${row.pausedNow and row.pausedThisMonth}" th:text="#{income.paused}"></span>
+              <span class="muted" th:if="${row.pausedNow and row.pausedThisMonth}" th:text="#{income.paused.note}"></span>
               <span class="muted" th:if="${row.pausedThisMonth and !row.pausedNow}" th:text="#{income.pausedThisMonth}"></span>
               <span class="muted" th:unless="${row.hasExpected() or row.pausedThisMonth}" th:text="#{income.expectedNone}"></span>
               <strong class="amount" th:text="#{income.received(${row.received})}"></strong>

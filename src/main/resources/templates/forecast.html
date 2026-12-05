@@ -26,7 +26,7 @@
         <a th:href="${'#' + page.lowest.periodId}" th:text="#{forecast.lowest.link}"></a>
         <span th:if="${page.warns}" class="pending" th:text="${page.lowest.negative} ? #{forecast.lowest.negative} : #{forecast.lowest.threshold(${page.threshold})}"></span>
       </p>
-      <p id="forecast-lowest-free" class="muted forecast-lowest" th:if="${page.hasLowestFree()}">
+      <p id="forecast-lowest-free" class="notice forecast-lowest" th:if="${page.hasLowestFree()}">
         <strong class="forecast-lowest-amount" th:classappend="${page.lowestFree.negative} ? 'negative'" th:text="#{forecast.lowestFree(${page.lowestFree.amount}, ${page.lowestFree.date})}"></strong>
         <a th:href="${'#' + page.lowestFree.periodId}" th:text="#{forecast.lowest.link}"></a>
       </p>

@@ -277,13 +277,13 @@ class IncomePagesTest {
         assertThat(paused.statusCode()).isEqualTo(302);
         assertThat(paused.headers().firstValue("Location").orElseThrow()).endsWith("/income?month=" + thisMonth());
         String page = get("/income").body();
-        assertThat(page).contains("paused: nothing is expected until you resume it").contains("action=\"/income/" + allowance + "/resume\"")
+        assertThat(page).contains("Paused").contains("nothing is expected until you resume it").contains("action=\"/income/" + allowance + "/resume\"")
                 .doesNotContain("action=\"/income/" + allowance + "/pause\"").doesNotContain("expected €100.00");
         assertThat(post("/income/" + allowance + "/pause", Map.of("view", thisMonth().toString())).body()).contains("already paused");
         assertThat(post("/income/" + gifts + "/pause", Map.of()).statusCode()).isEqualTo(400);
 
         assertThat(post("/income/" + allowance + "/resume", Map.of("view", thisMonth().toString())).statusCode()).isEqualTo(302);
-        assertThat(get("/income").body()).contains("expected €100.00").doesNotContain("paused: nothing is expected");
+        assertThat(get("/income").body()).contains("expected €100.00").doesNotContain("nothing is expected until you resume it");
         assertThat(post("/income/" + allowance + "/resume", Map.of()).body()).contains("is not paused");
         assertThat(post("/income/999999/pause", Map.of()).statusCode()).isEqualTo(404);
     }

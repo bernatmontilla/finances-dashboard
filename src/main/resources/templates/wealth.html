@@ -48,6 +48,11 @@
 
       <div th:if="${runway != null}" class="card" id="wealth-runway">
         <th:block th:replace="~{fragments :: runwayLine(${runway})}"></th:block>
+        <p th:if="${runway.hasInvestments}" id="wealth-runway-investments">
+          <a th:href="@{/runway}" th:if="${runway.withInvestments.shown()}" th:text="#{wealth.runway.withInvestments(${runway.withInvestments.months})}"></a>
+          <a th:href="@{/runway}" th:unless="${runway.withInvestments.shown()}" th:text="#{wealth.runway.withInvestments.hidden(#{${runway.withInvestments.shortKey}})}"></a>
+          <details th:if="${runway.withInvestments.shown() and runway.withInvestments.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
+        </p>
       </div>
 
       <section id="wealth-history" class="card">

@@ -376,4 +376,25 @@ class RunwayPagesTest {
         assertThat(page.indexOf("id=\"runway-history-details\"")).isGreaterThan(months);
         assertThat(page.indexOf("id=\"runway-assumed\"")).isGreaterThan(page.indexOf("id=\"runway-history-details\""));
     }
+
+    @Test
+    void theWealthPageAlsoShowsTheRunwayWithInvestmentsAndMarksItStale() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+        assertThat(get("/wealth").body()).as("no investment account, no second line").doesNotContain("wealth-runway-investments");
+
+        long fund = accounts.addManual("Example fund", Scope.PRIVATE, Kind.INVESTMENT, null).id();
+        accounts.addBalance(fund, Money.eur(500_000), today());
+        String wealth = get("/wealth").body();
+
+        assertThat(wealth).contains("id=\"wealth-runway-investments\"").contains("Runway with investments: 12.1 months (estimate)");
+        assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        assertThat(lineOf(wealth)).doesNotContain("Stale");
+
+        accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));
+        jdbc.sql("delete from balance where account_id = ? and balance_date = ?").param(fund).param(today().toString()).update();
+        String stale = get("/wealth").body();
+        assertThat(lineOf(stale)).contains("Runway with investments: 12.1 months (estimate)").contains("Stale");
+    }
 }

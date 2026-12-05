@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.PaymentCandidatePage;
 import finances.accounts.Reservation;
 import finances.accounts.ReservationException;
 import finances.accounts.ReservationService;
@@ -121,10 +122,63 @@ class ReservationsController {
 
     // ----- close, reopen, remove
 
-    /** The payments an open reservation can be closed against, the likely ones first. */
+    /**
+     * The payments an open reservation can be closed against, the likely ones first. With a phrase, a day or a page in the address
+     * (issue #54) the page searches all booked spending of the scope up to today instead, newest first, a page at a time. A bad day is
+     * shown again, filled in, with status 400 and no list.
+     */
     @GetMapping("/reservations/{id}/close")
-    String closeForm(@PathVariable long id, Model model) {
-        return closePage(model, openOne(id));
+    String closeForm(@PathVariable long id, @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String page, Model model,
+            HttpServletResponse response) {
+        Reservation reservation = openOne(id);
+        if (q.isBlank() && from.isBlank() && to.isBlank() && page.isBlank()) {
+            return closePage(model, reservation);
+        }
+        String errorKey = null;
+        String errorField = null;
+        LocalDate first = null;
+        LocalDate last = null;
+        try {
+            first = day(from);
+        } catch (DateTimeParseException e) {
+            errorKey = "transactions.filter.error.from";
+            errorField = "close-from";
+        }
+        try {
+            last = day(to);
+        } catch (DateTimeParseException e) {
+            if (errorKey == null) {
+                errorKey = "transactions.filter.error.to";
+                errorField = "close-to";
+            }
+        }
+        if (errorKey == null && first != null && last != null && first.isAfter(last)) {
+            errorKey = "transactions.filter.error.dates";
+            errorField = "close-from";
+        }
+        if (errorKey != null) {
+            model.addAttribute("errorField", errorField);
+            closeModel(model, reservation, true, false, ReservationViews.typed(q, from, to), List.of());
+            return refused(response, model, errorKey, "reservation-close");
+        }
+        PaymentCandidatePage found = reservations.searchPayments(id, q, first, last, pageNumber(page));
+        closeModel(model, reservation, true, false, ReservationViews.searched(id, q, from, to, found),
+                found.items().stream().map(ReservationViews::candidateRow).toList());
+        return "reservation-close";
+    }
+
+    private static LocalDate day(String typed) {
+        return typed.isBlank() ? null : LocalDate.parse(typed.strip());
+    }
+
+    /** A page number from the address; anything that is not a number, and a negative one, is the first page. */
+    private static int pageNumber(String typed) {
+        try {
+            return Math.max(0, Integer.parseInt(typed.strip()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /**
@@ -183,13 +237,20 @@ class ReservationsController {
 
     /** The close page; the two "use the paid amount" boxes start ticked as given (the first by default, the second never). */
     private String closePage(Model model, Reservation reservation, boolean usePaidTicked, boolean usePaidSharedTicked) {
+        closeModel(model, reservation, usePaidTicked, usePaidSharedTicked, ReservationViews.SearchView.NONE,
+                reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
+        return "reservation-close";
+    }
+
+    private void closeModel(Model model, Reservation reservation, boolean usePaidTicked, boolean usePaidSharedTicked,
+            ReservationViews.SearchView search, List<ReservationViews.CandidateRow> candidates) {
         model.addAttribute("reservation", reservation);
         model.addAttribute("yesValue", "yes");
         model.addAttribute("usePaidTicked", usePaidTicked);
         model.addAttribute("usePaidSharedTicked", usePaidSharedTicked);
         model.addAttribute("standing", ReservationViews.row(reservations.standing(reservation)));
-        model.addAttribute("candidates", reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
-        return "reservation-close";
+        model.addAttribute("search", search);
+        model.addAttribute("candidates", candidates);
     }
 
     private static long parseTransaction(String transaction) {
@@ -217,7 +278,11 @@ class ReservationsController {
     }
 
     private String refused(HttpServletResponse response, Model model, RuntimeException e, String view) {
-        model.addAttribute("error", errorKey(e));
+        return refused(response, model, errorKey(e), view);
+    }
+
+    private String refused(HttpServletResponse response, Model model, String errorKey, String view) {
+        model.addAttribute("error", errorKey);
         response.setStatus(HttpStatus.BAD_REQUEST.value());
         return view;
     }

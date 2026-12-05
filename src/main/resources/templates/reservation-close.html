@@ -22,7 +22,27 @@
         <p th:if="${reservation.yearly}" th:text="#{reservation.close.introYearly}"></p>
       </details>
     </div>
-    <p th:if="${candidates.empty}" th:text="#{reservation.close.none}"></p>
+    <form method="get" th:action="@{/reservations/{id}/close(id=${reservation.id})}" class="filter-form close-search" id="close-search" role="search">
+      <h2 th:text="#{reservation.close.search.title}"></h2>
+      <p class="search">
+        <label for="close-q" th:text="#{reservation.close.search.q}"></label>
+        <input id="close-q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${search.q}">
+        <button type="submit" th:text="#{reservation.close.search.submit}"></button>
+      </p>
+      <div class="filter-fields">
+        <div class="field">
+          <label for="close-from" th:text="#{reservation.close.search.from}"></label>
+          <input id="close-from" name="from" type="date" th:value="${search.from}">
+        </div>
+        <div class="field">
+          <label for="close-to" th:text="#{reservation.close.search.to}"></label>
+          <input id="close-to" name="to" type="date" th:value="${search.to}">
+        </div>
+      </div>
+      <p class="muted" th:text="#{reservation.close.search.hint}"></p>
+      <p th:if="${search.active}"><a th:href="@{/reservations/{id}/close(id=${reservation.id})}" th:text="#{reservation.close.search.back}"></a></p>
+    </form>
+    <p th:if="${candidates.empty and !(search.active and error != null)}" th:text="${search.active} ? #{reservation.close.search.none} : #{reservation.close.none}"></p>
     <form th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/close(id=${reservation.id})}">
       <ul class="list payments choices">
         <li th:each="candidate : ${candidates}">
@@ -51,6 +71,10 @@
         <a th:href="@{/reservations}" th:text="#{reservation.cancel}"></a>
       </p>
     </form>
+    <p th:if="${search.hasPrevious or search.hasNext}" class="pager">
+      <a th:if="${search.hasPrevious}" th:href="${search.newerHref}" th:text="#{transactions.newer}"></a>
+      <a th:if="${search.hasNext}" th:href="${search.olderHref}" th:text="#{transactions.older}"></a>
+    </p>
     <form method="post" th:action="@{/reservations/{id}/close(id=${reservation.id})}">
       <p class="actions">
         <button type="submit" class="secondary" th:text="#{reservation.close.without}"></button>

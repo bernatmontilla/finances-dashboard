@@ -2,12 +2,14 @@ package finances.web;
 
 import finances.accounts.ClosedReservation;
 import finances.accounts.PaymentCandidate;
+import finances.accounts.PaymentCandidatePage;
 import finances.accounts.Reservation;
 import finances.accounts.ReservationStanding;
 import finances.accounts.ReservationSummary;
 import finances.accounts.Scope;
 import java.time.ZoneId;
 import java.util.List;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * What the reservations page and the overview show of reservations (issue #20): the figures come from
@@ -101,6 +103,46 @@ final class ReservationViews {
         var t = candidate.transaction();
         return new CandidateRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
                 t.amount().negate().format(), candidate.likely(), candidate.alreadyCloses());
+    }
+
+    /**
+     * The search form of the close page (issue #54) as the owner typed it, and, once a search ran, the links to the page before and after.
+     * {@code active} is false for the picker of recent payments, which has no pager.
+     */
+    record SearchView(boolean active, String q, String from, String to, boolean hasPrevious, boolean hasNext, String newerHref,
+            String olderHref) {
+
+        /** The picker of recent payments: an empty form, no search. */
+        static final SearchView NONE = new SearchView(false, "", "", "", false, false, null, null);
+    }
+
+    /** The form as typed, for a search that was refused or has no pages to show. */
+    static SearchView typed(String q, String from, String to) {
+        return new SearchView(true, q, from, to, false, false, null, null);
+    }
+
+    /** The form as typed, with the links to the page before and after the one shown. */
+    static SearchView searched(long reservationId, String q, String from, String to, PaymentCandidatePage page) {
+        return new SearchView(true, q, from, to, page.hasPrevious(), page.hasNext(), searchHref(reservationId, q, from, to, page.page() - 1),
+                searchHref(reservationId, q, from, to, page.page() + 1));
+    }
+
+    /** The address of a page of the search: only the parts that are set, and no page number for the first page. */
+    static String searchHref(long reservationId, String q, String from, String to, int page) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/reservations/" + reservationId + "/close");
+        param(builder, "q", q);
+        param(builder, "from", from);
+        param(builder, "to", to);
+        if (page > 0) {
+            builder.queryParam("page", page);
+        }
+        return builder.build().encode().toUriString();
+    }
+
+    private static void param(UriComponentsBuilder builder, String name, String value) {
+        if (!value.isBlank()) {
+            builder.queryParam(name, value.strip());
+        }
     }
 
     /** One scope of the reservations page: every open reservation and the closed ones. */

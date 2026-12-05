@@ -875,6 +875,126 @@ class ReservationServiceTest {
         assertThat(reservations.summary(Scope.PRIVATE, 3).reserved().cents()).isPositive();
     }
 
+    // ----- searching the payments beyond the window (issue #54)
+
+    private List<Long> searched(Reservation reservation, String text, LocalDate from, LocalDate to, int page) {
+        return reservations.searchPayments(reservation.id(), text, from, to, page).items().stream().map(c -> c.transaction().id()).toList();
+    }
+
+    @Test
+    void aSearchFindsABookedPaymentOfTheScopeFarOlderThanTheWindow() {
+        Reservation rent = rentSeen(5);
+        long old = spend(everyday(), DUE.minusDays(200), 5000, "REF-1");
+
+        assertThat(candidateIds(rent)).as("outside the window").doesNotContain(old);
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(old);
+    }
+
+    @Test
+    void aSearchLeavesOutPendingIncomeTransfersBookkeepingNoLongerReportedAndOtherScopeRows() {
+        Reservation rent = rentSeen(5);
+        Account everyday = everyday();
+        long wanted = spend(everyday, DUE.minusDays(100), 5000, "REF-1");
+        deliver(everyday, DUE, -5001, TransactionStatus.PENDING, "REF-2");
+        deliver(everyday, DUE, 5002, TransactionStatus.BOOKED, "REF-3");
+        long transfer = spend(everyday, DUE, 5003, "REF-4");
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        deliver(accounts.ensureBookkeepingAccount(), DUE, -5004, TransactionStatus.BOOKED, "REF-5");
+        long gone = spend(everyday, DUE, 5005, "REF-6");
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-03-01T00:00:00Z' where id = ?").param(gone).update();
+        spend(business(), DUE, 5006, "REF-7");
+
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(wanted);
+    }
+
+    @Test
+    void aSearchIncludesTheRowsOfAnArchivedAccountOfTheScope() {
+        Reservation rent = rentSeen(5);
+        Account everyday = everyday();
+        long payment = spend(everyday, DUE.minusDays(100), 5000, "REF-1");
+        accounts.archive(everyday.id());
+
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(payment);
+    }
+
+    @Test
+    void aSearchNeverListsARowBookedAfterTodayEvenWhenToIsLater() {
+        Reservation rent = rentSeen(5);
+        long today = spend(everyday(), DUE.plusDays(5), 5000, "REF-1");
+        spend(everyday(), DUE.plusDays(6), 5000, "REF-2");
+
+        assertThat(searched(rent, "insurance", null, DUE.plusDays(30), 0)).containsExactly(today);
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(today);
+    }
+
+    @Test
+    void aSearchByDatesAloneListsEveryBookedSpendingRowInRangeNewestFirstWithBothEdgeDaysIncluded() {
+        Reservation rent = rentSeen(5);
+        Account everyday = everyday();
+        spend(everyday, DUE.minusDays(11), 5000, "REF-1"); // the day before the range
+        long first = spend(everyday, DUE.minusDays(10), 5000, "REF-2");
+        long middle = spend(everyday, DUE.minusDays(5), 5000, "REF-3");
+        long last = spend(everyday, DUE.minusDays(2), 5000, "REF-4");
+        long sameDay = spend(everyday, DUE.minusDays(2), 5000, "REF-5");
+        spend(everyday, DUE.minusDays(1), 5000, "REF-6"); // the day after the range
+
+        assertThat(searched(rent, null, DUE.minusDays(10), DUE.minusDays(2), 0)).containsExactly(sameDay, last, middle, first);
+        assertThat(searched(rent, "  ", DUE.minusDays(10), DUE.minusDays(2), 0)).as("a blank phrase is no phrase").hasSize(4);
+    }
+
+    @Test
+    void aSearchPagesFiftyAtATimeAndAPageBeyondTheEndIsEmpty() {
+        Reservation rent = rentSeen(5);
+        for (int i = 0; i < 51; i++) {
+            spend(everyday(), DUE.minusDays(100).plusDays(i % 20), 5000 + i, "REF-" + i);
+        }
+
+        PaymentCandidatePage first = reservations.searchPayments(rent.id(), "insurance", null, null, 0);
+        PaymentCandidatePage second = reservations.searchPayments(rent.id(), "insurance", null, null, 1);
+        PaymentCandidatePage beyond = reservations.searchPayments(rent.id(), "insurance", null, null, 5);
+
+        assertThat(first.items()).hasSize(50);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(first.hasPrevious()).isFalse();
+        assertThat(second.items()).hasSize(1);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(second.hasPrevious()).isTrue();
+        assertThat(beyond.items()).isEmpty();
+        assertThat(reservations.searchPayments(rent.id(), "insurance", null, null, -1).page()).as("a negative page is page 0").isZero();
+    }
+
+    @Test
+    void aSearchMatchesAsTheTransactionsPageDoesAccentsAndCaseIgnoredAPercentSignLiteralAndALongPhraseCut() {
+        Reservation rent = rentSeen(5);
+        long plain = spend(everyday(), DUE.minusDays(100), 5000, "REF-1");
+        jdbc.sql("update transactions set counterparty_name = 'Caf\u00e9 Voorbeeld', clean_counterparty = null, description = '50% off' where id = ?")
+                .param(plain).update();
+        long other = spend(everyday(), DUE.minusDays(101), 5000, "REF-2");
+
+        assertThat(searched(rent, "CAFE", null, null, 0)).containsExactly(plain);
+        assertThat(searched(rent, "%", null, null, 0)).containsExactly(plain);
+        assertThat(searched(rent, "insurance", null, null, 0)).contains(other);
+        assertThat(searched(rent, "x".repeat(300), null, null, 0)).isEmpty();
+    }
+
+    @Test
+    void aSearchedRowIsMarkedLikelyAndAlreadyClosingAnotherLikeThePickerDoes() {
+        Reservation rent = rentSeen(20);
+        long likely = spend(everyday(), DUE.plusDays(2), 10500, "REF-1");
+        long other = spend(everyday(), DUE.minusDays(100), 10500, "REF-2");
+        Reservation closedOne = reservations.create("Other", Scope.PRIVATE, eur("10.00"), DUE.plusDays(30), false, null);
+        reservations.close(closedOne.id(), other);
+
+        assertThat(reservations.searchPayments(rent.id(), "insurance", null, null, 0).items())
+                .extracting(c -> c.transaction().id(), PaymentCandidate::likely, PaymentCandidate::alreadyCloses)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(likely, true, false), org.assertj.core.groups.Tuple.tuple(other, false, true));
+    }
+
+    @Test
+    void searchingAnUnknownReservationIsRefused() {
+        assertRefused(Reason.NOT_FOUND, () -> reservations.searchPayments(4242, "x", null, null, 0));
+    }
+
     private int count(String sql) {
         return jdbc.sql(sql).query(Integer.class).single();
     }

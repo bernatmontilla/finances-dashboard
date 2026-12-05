@@ -845,6 +845,18 @@ public class TransactionService {
                 .list();
     }
 
+    /**
+     * One page of the booked spending of the accounts of a scope that match the phrase and the days of {@code filter}, newest first
+     * (issue #54): the rows {@link #bookedSpending(Scope, LocalDate, LocalDate, int)} lists, found the way the transactions page finds them.
+     * Only the text, {@code from} and {@code to} of the filter count; the scope is the one given, and the rest of what a reservation can be
+     * closed against (booked, spending, no transfer, no bookkeeping row, still reported) is fixed here.
+     */
+    public TransactionPage bookedSpending(Scope scope, TransactionFilter filter, int page) {
+        Where where = where(new TransactionFilter(filter.text(), null, scope, filter.from(), filter.to(), TransactionFilter.Direction.OUT, null, null));
+        return page(where.sql() + " and a.source <> 'bookkeeping' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null",
+                where.params(), page);
+    }
+
     public Transaction get(long id) {
         return jdbc.sql(SELECT + " where t.id = ?")
                 .param(id)

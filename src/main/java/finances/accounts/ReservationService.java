@@ -157,8 +157,7 @@ public class ReservationService {
         LocalDate earliest = reservation.dueDate().isBefore(today) ? reservation.dueDate() : today;
         List<Transaction> recent = transactions.bookedSpending(reservation.scope(), earliest.minusDays(CANDIDATE_DAYS_BEFORE), today,
                 MAX_CANDIDATES);
-        Set<Long> taken = new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "
-                + "and closed_at is not null and id <> ?").param(id).query(Long.class).list());
+        Set<Long> taken = takenPayments(id);
         List<PaymentCandidate> likely = new ArrayList<>();
         List<PaymentCandidate> others = new ArrayList<>();
         for (Transaction transaction : recent) {
@@ -172,6 +171,31 @@ public class ReservationService {
         List<PaymentCandidate> all = new ArrayList<>(likely);
         all.addAll(others);
         return all;
+    }
+
+    /**
+     * Searches all the booked spending of the reservation's scope up to today for a payment to close it against (issue #54), newest first,
+     * {@link TransactionService#PAGE_SIZE} to a page. {@code text} is searched as on the transactions page, {@code from} and {@code to}
+     * bound the booking day; a blank {@code to}, or one after today, means today. Each row is marked as in {@link #paymentCandidates}, but
+     * the order stays newest first. Throws {@link ReservationException.Reason#NOT_FOUND} for an unknown reservation.
+     */
+    public PaymentCandidatePage searchPayments(long id, String text, LocalDate from, LocalDate to, int page) {
+        Reservation reservation = get(id);
+        LocalDate today = accounts.today();
+        LocalDate end = to == null || to.isAfter(today) ? today : to;
+        TransactionPage found = transactions.bookedSpending(reservation.scope(),
+                new TransactionFilter(text, null, null, from, end, null, null, null), page);
+        Set<Long> taken = takenPayments(id);
+        List<PaymentCandidate> items = found.items().stream()
+                .map(transaction -> new PaymentCandidate(transaction, isLikely(reservation, transaction), taken.contains(transaction.id())))
+                .toList();
+        return new PaymentCandidatePage(items, found.page(), found.hasNext());
+    }
+
+    /** The payments that another closed reservation is closed against (issue #60). */
+    private Set<Long> takenPayments(long id) {
+        return new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "
+                + "and closed_at is not null and id <> ?").param(id).query(Long.class).list());
     }
 
     /** How far a payment is from the reserved amount in cents; the largest value when that does not fit (it is then never close). */

@@ -2,6 +2,8 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import finances.LogCapture;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
@@ -38,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -91,6 +94,9 @@ class ReservationsPagesTest {
 
     @Autowired
     Clock clock;
+
+    @Autowired
+    ApplicationContext context;
 
     @BeforeEach
     void emptyDatabase() {
@@ -386,6 +392,201 @@ class ReservationsPagesTest {
         assertThat(get("/reservations/" + id + "/close").body()).as("a fresh page starts at the default")
                 .containsPattern("name=\"usePaid\"[^>]*checked").doesNotContainPattern("name=\"usePaidShared\"[^>]*checked");
         assertThat(reservations.get(id).isOpen()).isTrue();
+    }
+
+    // ----- searching the payments beyond the window of the picker (issue #54)
+
+    private long premiumId() {
+        return reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+    }
+
+    private static int count(String page, String text) {
+        return page.split(java.util.regex.Pattern.quote(text), -1).length - 1;
+    }
+
+    @Test
+    void theClosePageHasALabelledSearchFormWithoutAScriptAlsoWhenThereIsNothingToPickAndTheFormsAreAsBefore() throws Exception {
+        long id = premiumId();
+
+        String page = get("/reservations/" + id + "/close").body();
+
+        assertThat(page).contains("<form method=\"get\" action=\"/reservations/" + id + "/close\"")
+                .containsPattern("<label for=\"close-q\">[^<]+</label>\\s*<input id=\"close-q\" name=\"q\"")
+                .containsPattern("<label for=\"close-from\">[^<]+</label>\\s*<input id=\"close-from\" name=\"from\" type=\"date\"")
+                .containsPattern("<label for=\"close-to\">[^<]+</label>\\s*<input id=\"close-to\" name=\"to\" type=\"date\"");
+        assertThat(page).as("the empty picker says so and the other forms stay")
+                .contains("There is no recent booked payment of this scope to pick from.").contains("Close without a payment")
+                .doesNotContain("Show the recent payments").doesNotContain("Newer transactions");
+        String form = page.substring(page.indexOf("id=\"close-search\""), page.indexOf("</form>", page.indexOf("id=\"close-search\"")));
+        assertThat(form).as("the search works without the local script").doesNotContain("<script").doesNotContain("onsubmit")
+                .doesNotContain("onchange");
+    }
+
+    @Test
+    void aSearchFindsAPaymentFarOlderThanThePickerWindowAndTheDefaultPageStaysAsItWas() throws Exception {
+        long id = premiumId();
+        Account everyday = everyday();
+        long old = payment(everyday, today().minusDays(200), -5_001, TransactionStatus.BOOKED, "REF-OLD");
+        long recent = payment(everyday, today().minusDays(3), -5_002, TransactionStatus.BOOKED, "REF-NEW");
+        payment(everyday, today().minusDays(210), -5_003, TransactionStatus.PENDING, "REF-PENDING");
+        payment(everyday, today().minusDays(220), 5_004, TransactionStatus.BOOKED, "REF-INCOME");
+
+        String page = get("/reservations/" + id + "/close").body();
+        assertThat(page).contains("value=\"" + recent + "\"").doesNotContain("value=\"" + old + "\"");
+
+        HttpResponse<String> search = get("/reservations/" + id + "/close?q=insurance");
+        assertThat(search.statusCode()).isEqualTo(200);
+        String found = search.body();
+        assertThat(found).containsSubsequence("value=\"" + recent + "\"", "value=\"" + old + "\"").contains("€50.01")
+                .doesNotContain("€50.03").doesNotContain("€50.04").contains("Show the recent payments");
+        assertThat(found).as("the phrase stays in its field").containsPattern("name=\"q\"[^>]*value=\"insurance\"");
+        assertThat(found).as("the other forms stay").contains("Close without a payment").contains("name=\"transaction\"");
+        assertThat(found).doesNotContain("Newer transactions").doesNotContain("Older transactions");
+    }
+
+    @Test
+    void aSearchByDatesAloneListsTheSpendingInRangeWithBothEdgeDaysAndNeverAfterToday() throws Exception {
+        long id = premiumId();
+        Account everyday = everyday();
+        long first = payment(everyday, today().minusDays(100), -1_101, TransactionStatus.BOOKED, "REF-1");
+        long last = payment(everyday, today().minusDays(90), -1_102, TransactionStatus.BOOKED, "REF-2");
+        long before = payment(everyday, today().minusDays(101), -1_103, TransactionStatus.BOOKED, "REF-3");
+        long after = payment(everyday, today().minusDays(89), -1_104, TransactionStatus.BOOKED, "REF-4");
+        long future = payment(everyday, today().plusDays(1), -1_105, TransactionStatus.BOOKED, "REF-5");
+
+        String page = get("/reservations/" + id + "/close?from=" + today().minusDays(100) + "&to=" + today().minusDays(90)).body();
+        assertThat(page).containsSubsequence("value=\"" + last + "\"", "value=\"" + first + "\"")
+                .doesNotContain("value=\"" + before + "\"").doesNotContain("value=\"" + after + "\"");
+
+        String open = get("/reservations/" + id + "/close?to=" + today().plusDays(30)).body();
+        assertThat(open).contains("value=\"" + after + "\"").doesNotContain("value=\"" + future + "\"");
+    }
+
+    @Test
+    void aSearchPagesFiftyAtATimeWithLinksThatKeepTheSearchAndDropTheBlankParts() throws Exception {
+        long id = premiumId();
+        Account everyday = everyday();
+        for (int i = 0; i < 51; i++) {
+            payment(everyday, today().minusDays(100 + i % 20), -(2_000 + i), TransactionStatus.BOOKED, "REF-" + i);
+        }
+
+        String first = get("/reservations/" + id + "/close?q=insurance&from=&to=").body();
+        String second = get("/reservations/" + id + "/close?q=insurance&page=1").body();
+        String filtered = get("/reservations/" + id + "/close?q=insurance&from=" + today().minusDays(200) + "&to=" + today()).body();
+
+        assertThat(count(first, "name=\"transaction\"")).isEqualTo(50);
+        assertThat(first).contains("href=\"/reservations/" + id + "/close?q=insurance&amp;page=1\"").contains("Older transactions")
+                .doesNotContain("Newer transactions");
+        assertThat(count(second, "name=\"transaction\"")).isEqualTo(1);
+        assertThat(second).contains("href=\"/reservations/" + id + "/close?q=insurance\"").contains("Newer transactions")
+                .doesNotContain("Older transactions");
+        assertThat(filtered).contains("href=\"/reservations/" + id + "/close?q=insurance&amp;from=" + today().minusDays(200) + "&amp;to=" + today()
+                + "&amp;page=1\"");
+        assertThat(get("/reservations/" + id + "/close?q=insurance&page=-1").body()).as("page -1 is page 0").contains("Older transactions")
+                .doesNotContain("Newer transactions");
+        assertThat(get("/reservations/" + id + "/close?q=insurance&page=abc").body()).as("page abc is page 0").contains("Older transactions")
+                .doesNotContain("Newer transactions");
+        String beyond = get("/reservations/" + id + "/close?q=insurance&page=9").body();
+        assertThat(beyond).contains("No booked payment of this scope matches.").contains("Newer transactions").doesNotContain("name=\"transaction\"");
+    }
+
+    @Test
+    void aSearchWithoutAnyMatchSaysSoAndKeepsTheOtherForms() throws Exception {
+        long id = premiumId();
+        payment(everyday(), today().minusDays(100), -3_001, TransactionStatus.BOOKED, "REF-1");
+
+        String page = get("/reservations/" + id + "/close?q=nothing-like-this").body();
+
+        assertThat(page).contains("No booked payment of this scope matches.").contains("Close without a payment")
+                .doesNotContain("There is no recent booked payment").doesNotContain("name=\"transaction\"");
+    }
+
+    @Test
+    void aSearchedRowIsMarkedLikelyOrAsAlreadyClosingAnotherReservation() throws Exception {
+        long id = premiumId();
+        Account everyday = everyday();
+        long likely = payment(everyday, today().minusDays(1), -123_456, TransactionStatus.BOOKED, "REF-A");
+        long taken = payment(everyday, today().minusDays(150), -4_001, TransactionStatus.BOOKED, "REF-B");
+        reservations.close(reservations.create("Other", Scope.PRIVATE, Money.eur(100), today().plusDays(2), false, null).id(), taken);
+
+        String page = get("/reservations/" + id + "/close?q=premium").body();
+
+        assertThat(page).contains("Likely match").contains("Already closes another reservation")
+                .containsSubsequence("value=\"" + likely + "\"", "value=\"" + taken + "\"");
+    }
+
+    @Test
+    void aBadDateOrDatesTheWrongWayRoundGive400WithTheMessageNoListAndTheTypedInputKept() throws Exception {
+        long id = premiumId();
+        payment(everyday(), today().minusDays(1), -3_002, TransactionStatus.BOOKED, "REF-1");
+
+        HttpResponse<String> badFrom = get("/reservations/" + id + "/close?q=my+phrase&from=soon");
+        HttpResponse<String> badTo = get("/reservations/" + id + "/close?q=my+phrase&to=2026-13-45");
+        HttpResponse<String> wrongWay = get("/reservations/" + id + "/close?q=my+phrase&from=2026-05-02&to=2026-05-01");
+
+        assertThat(badFrom.statusCode()).isEqualTo(400);
+        assertThat(badFrom.body()).contains("From: this is not a date.").contains("value=\"my phrase\"").contains("value=\"soon\"");
+        assertThat(badTo.statusCode()).isEqualTo(400);
+        assertThat(badTo.body()).contains("To: this is not a date.");
+        assertThat(wrongWay.statusCode()).isEqualTo(400);
+        assertThat(wrongWay.body()).contains("From is after To").contains("value=\"2026-05-02\"");
+        for (HttpResponse<String> response : List.of(badFrom, badTo, wrongWay)) {
+            assertThat(response.body()).contains("Close without a payment").contains("Show the recent payments")
+                    .doesNotContain("name=\"transaction\"").doesNotContain("No booked payment of this scope matches.")
+                    .doesNotContain("There is no recent booked payment");
+        }
+    }
+
+    @Test
+    void aLongPhraseIsCutAndAPercentSignMatchesOnlyRowsWithAPercentSign() throws Exception {
+        long id = premiumId();
+        Account everyday = everyday();
+        long percent = payment(everyday, today().minusDays(100), -3_003, TransactionStatus.BOOKED, "REF-1");
+        jdbc.sql("update transactions set description = '10% discount' where id = ?").param(percent).update();
+        long plain = payment(everyday, today().minusDays(101), -3_004, TransactionStatus.BOOKED, "REF-2");
+
+        HttpResponse<String> cut = get("/reservations/" + id + "/close?q=" + "y".repeat(400));
+        String literal = get("/reservations/" + id + "/close?q=%25").body();
+
+        assertThat(cut.statusCode()).isEqualTo(200);
+        assertThat(literal).contains("value=\"" + percent + "\"").doesNotContain("value=\"" + plain + "\"");
+    }
+
+    @Test
+    void aSearchedPaymentOlderThanTheWindowClosesTheReservationAndTheListShowsItsPaymentAndDifference() throws Exception {
+        long id = premiumId();
+        long old = payment(everyday(), today().minusDays(200), -130_000, TransactionStatus.BOOKED, "REF-OLD");
+
+        assertThat(get("/reservations/" + id + "/close").body()).doesNotContain("value=\"" + old + "\"");
+        assertThat(get("/reservations/" + id + "/close?q=insurance").body()).contains("value=\"" + old + "\"");
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(old))).statusCode()).isEqualTo(302);
+
+        assertThat(get("/reservations").body()).contains("Paid €1,300.00 on " + today().minusDays(200) + " from Everyday")
+                .contains("€100.00 more than reserved");
+    }
+
+    @Test
+    void aSearchOfAClosedOrUnknownReservationIs404() throws Exception {
+        long id = premiumId();
+        reservations.close(id);
+
+        assertThat(get("/reservations/" + id + "/close?q=x").statusCode()).isEqualTo(404);
+        assertThat(get("/reservations/999999/close?q=x").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aSearchPhraseNeverReachesTheLog() throws Exception {
+        long id = premiumId();
+        payment(everyday(), today().minusDays(100), -3_005, TransactionStatus.BOOKED, "REF-1");
+
+        LogCapture log = LogCapture.open(context);
+        try (log) {
+            assertThat(get("/reservations/" + id + "/close?q=zqxjvk-secret-phrase").statusCode()).isEqualTo(200);
+            assertThat(get("/reservations/" + id + "/close?q=zqxjvk-secret-phrase&from=bad").statusCode()).isEqualTo(400);
+        }
+
+        String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).doesNotContain("zqxjvk");
     }
 
     private long yearly(String name) {

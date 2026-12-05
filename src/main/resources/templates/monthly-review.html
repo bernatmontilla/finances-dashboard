@@ -264,6 +264,26 @@
           </li>
         </ul>
       </section>
+
+      <section id="goals" th:if="${!goalBlocks.empty}">
+        <h2 th:text="#{monthlyReview.goals}"></h2>
+        <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.goals', 'monthlyReview.goals.intro')}"></th:block></div>
+        <th:block th:each="block : ${goalBlocks}">
+          <h3><a th:href="@{/accounts/{id}(id=${block.accountId})}" th:text="${block.name}"></a></h3>
+          <div th:if="${block.hasBalance()}" class="muted">
+            <span th:text="#{goals.progressAsOf(${block.balanceDate})}"></span>
+            <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
+          </div>
+          <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
+          <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+          <ul class="list">
+            <li th:each="row : ${block.open}">
+              <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+            </li>
+          </ul>
+        </th:block>
+        <p><a th:href="@{/goals}" th:text="#{wealth.goals.manage}"></a></p>
+      </section>
     </th:block>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

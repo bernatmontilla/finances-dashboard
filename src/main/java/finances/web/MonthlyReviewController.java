@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestParam;
  * The monthly review page (issue #120), at {@code /monthly-review}: the review inbox keeps {@code /review}. The last full month by default,
  * {@code ?month=YYYY-MM} for any earlier one. The rules live in {@code MonthlyReviewService} and {@code MonthlyReview}; this class reads the
  * month, calls them and shows what they say. The current month and later ones are not over: one line and a link to the last full month,
- * no figures. An unreadable month shows its error and no figures, never another month. A GET writes nothing.
+ * no figures. An unreadable month shows its error and no figures, never another month. The savings goals (issue #286) are shown as they stand now,
+ * with the age of their balance, for every month. A GET writes nothing.
  */
 @Controller
 class MonthlyReviewController {
@@ -26,11 +27,13 @@ class MonthlyReviewController {
     private final MonthlyReviewService reviews;
     private final AccountService accounts;
     private final FreshnessService freshness;
+    private final GoalBlocks goalBlocks;
 
-    MonthlyReviewController(MonthlyReviewService reviews, AccountService accounts, FreshnessService freshness) {
+    MonthlyReviewController(MonthlyReviewService reviews, AccountService accounts, FreshnessService freshness, GoalBlocks goalBlocks) {
         this.reviews = reviews;
         this.accounts = accounts;
         this.freshness = freshness;
+        this.goalBlocks = goalBlocks;
     }
 
     @GetMapping("/monthly-review")
@@ -50,6 +53,8 @@ class MonthlyReviewController {
         }
         Map<Long, Freshness.Stale> stale = BudgetViews.staleOf(accounts, freshness);
         model.addAttribute("view", MonthlyReviewViews.review(reviews.review(wanted, stale), current, accounts.zone(), accounts.today(), stale));
+        // Where the goals stand today, never as of the end of the month: a goal's standing is worked out on read from the newest balance (issue #286).
+        model.addAttribute("goalBlocks", goalBlocks.forWealth());
         return "monthly-review";
     }
 

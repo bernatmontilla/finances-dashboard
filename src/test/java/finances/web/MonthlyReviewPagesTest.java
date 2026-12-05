@@ -7,6 +7,7 @@ import finances.LogCapture;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
+import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
@@ -89,6 +90,9 @@ class MonthlyReviewPagesTest {
     @Autowired
     CategoryService categories;
 
+    @Autowired
+    SavingsGoalService goals;
+
     private long account;
     private int references;
 
@@ -96,7 +100,7 @@ class MonthlyReviewPagesTest {
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
-                "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
+                "balance", "savings_goal", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
         jdbc.sql("update category set archived = 0").update();
@@ -403,6 +407,41 @@ class MonthlyReviewPagesTest {
         assertThat(income.indexOf("class=\"row-name\">Pay")).as("the source rows are inside the fold").isGreaterThan(fold);
         assertThat(income.indexOf("Example Client BV")).isGreaterThan(fold);
         assertThat(income).as("nothing in the income section is open by itself").doesNotContainPattern("<details[^>]*\\sopen");
+    }
+
+    @Test
+    void theSavingsGoalsAreShownAsTheyStandNowWithTheAgeOfTheirBalanceAndOnlyWhenThereAreOpenOnes() throws Exception {
+        history();
+        assertThat(get("/monthly-review").body()).as("no goal, no section").doesNotContain("id=\"goals\"");
+
+        long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        accounts.addBalance(savings, Money.eur(130_000), LocalDate.now(clock));
+        goals.add(savings, "New bike", Money.eur(100_000), LocalDate.now(clock).plusMonths(7), Money.eur(50_000));
+        goals.add(savings, "Holiday fund", Money.eur(120_000), null, Money.eur(70_000));
+
+        String page = get("/monthly-review").body();
+        String section = page.substring(page.indexOf("<section id=\"goals\""));
+
+        assertThat(page.indexOf("<section id=\"goals\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
+        assertThat(section).contains("Savings goals").contains("href=\"/accounts/" + savings + "\"").contains("New bike").contains("Holiday fund")
+                .contains("Progress: €500.00 of €1,000.00").contains("as of " + LocalDate.now(clock)).contains("href=\"/goals\"")
+                .contains("Goals are shown only").doesNotContain("Not assigned");
+        assertThat(section).as("no goal is under water, so there is no shortfall note").doesNotContain("role=\"status\"").doesNotContain("Under water");
+    }
+
+    @Test
+    void aGoalUnderWaterIsMarkedWithWordsOnTheReview() throws Exception {
+        history();
+        long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        accounts.addBalance(savings, Money.eur(100_000), LocalDate.now(clock).minusDays(10));
+        goals.add(savings, "New bike", Money.eur(100_000), null, Money.eur(30_000));
+        goals.add(savings, "Holiday fund", Money.eur(120_000), null, Money.eur(40_000));
+        accounts.addBalance(savings, Money.eur(50_000), LocalDate.now(clock));
+
+        String section = get("/monthly-review").body();
+        section = section.substring(section.indexOf("<section id=\"goals\""));
+
+        assertThat(section).contains("Under water").contains("role=\"status\"");
     }
 
     @Test

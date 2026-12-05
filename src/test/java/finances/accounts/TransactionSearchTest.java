@@ -88,6 +88,67 @@ class TransactionSearchTest {
         assertThat(found(text("invoice"))).hasSize(1);
     }
 
+    // ----- accents and any case of a letter (issue #135)
+
+    @Test
+    void searchIgnoresAccentsAndTheCaseOfAnyLetterBothWays() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "Caf\u00e9 Voorbeeld", "one", "A1"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Example Gym", "M\u00dcLLER Example two", "A2"),
+                booked(LocalDate.of(2026, 10, 3), -100, "Example Gym", "Stra\u00dfe three", "A3"),
+                booked(LocalDate.of(2026, 10, 4), -100, "Example Gym", "plain four", "A4"));
+
+        assertThat(found(text("cafe"))).containsExactly("one");
+        assertThat(found(text("CAF\u00c9"))).containsExactly("one");
+        assertThat(found(text("caf\u00e9"))).containsExactly("one");
+        assertThat(found(text("muller"))).containsExactly("M\u00dcLLER Example two");
+        assertThat(found(text("m\u00fcller"))).containsExactly("M\u00dcLLER Example two");
+        assertThat(found(text("strasse"))).containsExactly("Stra\u00dfe three");
+        assertThat(found(text("plain"))).containsExactly("plain four");
+        assertThat(transactions.totals(text("cafe")).count()).isEqualTo(1);
+    }
+
+    @Test
+    void searchFindsAnAccentedCleanTextAndTheTextAHandWriteChangedAfterwards() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Example Telecom", "Invoice 2026-10", "B1"));
+        assertThat(found(text("invoice"))).hasSize(1);
+        assertThat(jdbc.sql("select search_text from transactions where reference = 'B1'").query(String.class).single()).contains("invoice");
+
+        // The texts are written by a path that knows nothing about the search column: the trigger makes it follow, so no stale text is searched.
+        jdbc.sql("update transactions set clean_description = 'Factuur voor caf\u00e9' where reference = 'B1'").update();
+        assertThat(jdbc.sql("select search_text from transactions where reference = 'B1'").query(String.class).optional()).as("set back, not derived yet").isEmpty();
+        assertThat(found(text("cafe"))).hasSize(1);
+        assertThat(found(text("factuur"))).hasSize(1);
+        jdbc.sql("update transactions set description = 'Other', clean_description = null where reference = 'B1'").update();
+        assertThat(found(text("cafe"))).as("the old text is gone").isEmpty();
+        assertThat(found(text("other"))).hasSize(1);
+    }
+
+    @Test
+    void aRowNotDerivedYetIsStillFoundByItsDeliveredTextAndRowsOfAnOlderDatabaseAreDerivedBySearch() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Caf\u00e9 Voorbeeld", "one", "C1"));
+        jdbc.sql("update transactions set search_text = null").update(); // what an older backup holds after the migration
+
+        assertThat(found(text("Caf\u00e9"))).as("found in the delivered text before any derivation").hasSize(1);
+        assertThat(jdbc.sql("select search_text from transactions").query(String.class).optional()).as("the finder derives, not only reads").hasValue("cafe voorbeeld\none");
+        assertThat(found(text("cafe"))).hasSize(1);
+    }
+
+    @Test
+    void derivingTouchesNothingTheOwnerEnteredAndStoresNothingTwice() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Caf\u00e9 Voorbeeld", "one", "D1"));
+        long id = jdbc.sql("select id from transactions where reference = 'D1'").query(Long.class).single();
+        transactions.setNote(id, "my note");
+        jdbc.sql("update transactions set search_text = null").update();
+
+        transactions.deriveSearchText();
+        transactions.deriveSearchText();
+
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("select note from transaction_note where transaction_id = ?").param(id).query(String.class).single()).isEqualTo("my note");
+        assertThat(jdbc.sql("select count(*) from transactions where search_text is null").query(Long.class).single()).isZero();
+    }
+
     @Test
     void aPercentSignAndAnUnderscoreInTheSearchMatchOnlyThemselves() {
         deliver(everyday,

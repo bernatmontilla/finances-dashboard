@@ -260,6 +260,8 @@ class DemoDataTest {
         assertThat(jdbc.sql("select count(*) from transactions where account_id = ?").param(bookkeeping).query(Long.class).single()).isEqualTo(3);
         assertThat(jdbc.sql("select amount_cents from transactions where account_id = ? and is_transfer = 0 order by booking_date").param(bookkeeping)
                 .query(Long.class).list()).containsExactly(-3_850L, 1_000L);
+        assertThat(jdbc.sql("select c.name from transaction_category h join category c on c.id = h.category_id join transactions t on t.id = h.transaction_id "
+                + "where t.reference = 'demo-exp-2'").query(String.class).list()).containsExactly("Groceries");
         assertThat(jdbc.sql("select counterparty_iban from transactions where account_id = ? and is_transfer = 1").param(bookkeeping)
                 .query(String.class).list()).containsExactly(DemoData.PRIVATE_CURRENT_IBAN);
         assertThat(jdbc.sql("select count(*) from income_source where builtin = 'business_paid'").query(Long.class).single()).isEqualTo(1);

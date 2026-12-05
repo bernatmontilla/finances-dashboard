@@ -208,6 +208,7 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         suggestionHistory();
+        refundCategory();
         budget();
         // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
         // message has no facts in it. Without a channel configured nothing is sent and nothing is stored.
@@ -251,6 +252,15 @@ public final class DemoData {
         long back = jdbc.sql("select id from transactions where description = 'Dinner, my part'").query(Long.class).single();
         long robin = categories.split(dinner).orElseThrow().advances().getFirst().id();
         advances.link(back, List.of(new AdvanceService.Entry(String.valueOf(robin), "20.00")));
+    }
+
+    /**
+     * The refund of the company-card purchase (issue #299) has its category by hand, Groceries like the purchase: the rules of the demo are for money out, so
+     * a refund would otherwise show "No category" and lower the spending of no category.
+     */
+    private void refundCategory() {
+        long refund = jdbc.sql("select id from transactions where reference = 'demo-exp-2'").query(Long.class).single();
+        categories.setHand(refund, categoryId("Groceries"));
     }
 
     /**

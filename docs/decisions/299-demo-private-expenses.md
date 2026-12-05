@@ -11,3 +11,4 @@ Part of the demo bundle #556 (follows decision 296, which says the demo had none
 - The list is a method of its own so that #188 can serve the same expenses from a fake source; the fetch then finds them stored and changes nothing.
 - A test helper changed, no assertion: `DemoDataTest` picked the lowest income source id for the edit page, which is now the built-in *Paid by the business* (it has no edit
   page and redirects); it picks the lowest one that is not built in.
+- The refund has its category by hand (*Groceries*, like the purchase): the demo's rules are for money out, so a refund showed *No category* and lowered the spending of none.

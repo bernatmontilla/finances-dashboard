@@ -147,7 +147,9 @@ class ReservationsController {
             reservations.close(id, payment, usePaidAmount);
             return "redirect:/reservations";
         } catch (ReservationException e) {
-            return refused(response, model, e, reservation.isOpen() ? closePage(model, reservation) : listPage(model));
+            // The boxes stay as the owner left them (issue #250): an unticked box is not sent, so blank means unticked.
+            return refused(response, model, e,
+                    reservation.isOpen() ? closePage(model, reservation, !usePaid.isBlank(), !usePaidShared.isBlank()) : listPage(model));
         }
     }
 
@@ -176,8 +178,15 @@ class ReservationsController {
     // ----- pages and helpers
 
     private String closePage(Model model, Reservation reservation) {
+        return closePage(model, reservation, true, false);
+    }
+
+    /** The close page; the two "use the paid amount" boxes start ticked as given (the first by default, the second never). */
+    private String closePage(Model model, Reservation reservation, boolean usePaidTicked, boolean usePaidSharedTicked) {
         model.addAttribute("reservation", reservation);
         model.addAttribute("yesValue", "yes");
+        model.addAttribute("usePaidTicked", usePaidTicked);
+        model.addAttribute("usePaidSharedTicked", usePaidSharedTicked);
         model.addAttribute("standing", ReservationViews.row(reservations.standing(reservation)));
         model.addAttribute("candidates", reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
         return "reservation-close";

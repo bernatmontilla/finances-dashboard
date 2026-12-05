@@ -43,8 +43,8 @@
         </li>
       </ul>
       <p class="use-paid" th:if="${reservation.yearly}">
-        <label class="check use-paid-alone"><input type="checkbox" name="usePaid" th:value="${yesValue}" checked><span th:text="#{reservation.close.usePaid}"></span></label>
-        <label class="check use-paid-shared"><input type="checkbox" name="usePaidShared" th:value="${yesValue}"><span th:text="#{reservation.close.usePaid}"></span></label>
+        <label class="check use-paid-alone"><input type="checkbox" name="usePaid" th:value="${yesValue}" th:checked="${usePaidTicked}"><span th:text="#{reservation.close.usePaid}"></span></label>
+        <label class="check use-paid-shared"><input type="checkbox" name="usePaidShared" th:value="${yesValue}" th:checked="${usePaidSharedTicked}"><span th:text="#{reservation.close.usePaid}"></span></label>
       </p>
       <p class="actions">
         <button type="submit" th:text="#{reservation.close.submit}"></button>

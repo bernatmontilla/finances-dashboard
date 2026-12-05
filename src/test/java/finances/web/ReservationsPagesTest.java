@@ -12,6 +12,7 @@ import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.money.Money;
+import finances.money.Reserving;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -362,6 +363,29 @@ class ReservationsPagesTest {
         long other = payment(everyday, today().minusDays(3), -345_678, TransactionStatus.BOOKED, "REF-C");
         post("/reservations/" + four + "/close", Map.of("transaction", Long.toString(other), "usePaid", "yes", "usePaidShared", ""));
         assertThat(nextAmount(four)).isEqualTo(345_678);
+    }
+
+    @Test
+    void aRefusedCloseKeepsTheBoxesAsTheOwnerLeftThem() throws Exception {
+        long huge = payment(everyday(), today().minusDays(1), -(Reserving.MAX_AMOUNT_CENTS + 1), TransactionStatus.BOOKED, "REF-HUGE");
+        long id = yearly("Yearly kept");
+
+        HttpResponse<String> overTheMaximum = post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(huge), "usePaid", "yes"));
+        assertThat(overTheMaximum.statusCode()).as("the paid amount is over the maximum").isEqualTo(400);
+        assertThat(overTheMaximum.body()).containsPattern("name=\"usePaid\"[^>]*checked").doesNotContainPattern("name=\"usePaidShared\"[^>]*checked");
+
+        HttpResponse<String> bothUnticked = post("/reservations/" + id + "/close", Map.of("transaction", "abc"));
+        assertThat(bothUnticked.statusCode()).isEqualTo(400);
+        assertThat(bothUnticked.body()).as("the owner unticked the first box: it stays unticked")
+                .doesNotContainPattern("name=\"usePaid\"[^>]*checked").doesNotContainPattern("name=\"usePaidShared\"[^>]*checked");
+
+        HttpResponse<String> sharedTicked = post("/reservations/" + id + "/close", Map.of("transaction", "abc", "usePaidShared", "yes"));
+        assertThat(sharedTicked.statusCode()).isEqualTo(400);
+        assertThat(sharedTicked.body()).containsPattern("name=\"usePaidShared\"[^>]*checked").doesNotContainPattern("name=\"usePaid\"[^>]*checked");
+
+        assertThat(get("/reservations/" + id + "/close").body()).as("a fresh page starts at the default")
+                .containsPattern("name=\"usePaid\"[^>]*checked").doesNotContainPattern("name=\"usePaidShared\"[^>]*checked");
+        assertThat(reservations.get(id).isOpen()).isTrue();
     }
 
     private long yearly(String name) {

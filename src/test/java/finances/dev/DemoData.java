@@ -28,6 +28,7 @@ import finances.categories.SplitParts;
 import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.NotificationService;
+import finances.sync.WeeklyDigestNotifier;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -81,6 +82,7 @@ public final class DemoData {
     private final BudgetService budgets;
     private final TransferService transfers;
     private final NotificationService notifications;
+    private final WeeklyDigestNotifier digest;
     private final LocalDate today;
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
     private final List<DeliveredTransaction> savings = new ArrayList<>();
@@ -103,6 +105,7 @@ public final class DemoData {
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
         this.notifications = context.getBean(NotificationService.class);
+        this.digest = context.getBean(WeeklyDigestNotifier.class);
         this.today = LocalDate.now(context.getBean(Clock.class));
     }
 
@@ -172,6 +175,9 @@ public final class DemoData {
         // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
         // message has no facts in it. Without a channel configured nothing is sent and nothing is stored.
         notifications.sendTest();
+        // Issue #467: the weekly to-do digest, at the end, when the inbox and the proposals hold what they hold: the scheduler is off in the demo, so
+        // the check is made here, through the notifier itself (it sends once per week, and nothing without a channel).
+        digest.check();
     }
 
     /**

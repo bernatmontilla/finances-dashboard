@@ -216,10 +216,12 @@ class DemoDataTest {
     }
 
     @Test
-    void theDemoHasOneSentNotificationAndTheFakeReceivedExactlyOne() throws Exception {
+    void theDemoHasTheTestMessageAndTheWeeklyDigestAndTheFakeReceivedExactlyThose() throws Exception {
         fillOnce();
-        assertThat(ntfy.requests()).hasSize(1);
-        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(1);
+        // Issue #467: the weekly digest is sent once, through the service, so the list of what was sent shows it (the test message is the other).
+        assertThat(jdbc.sql("select kind from notification_attempts order by id").query(String.class).list()).containsExactly("test", "weekly_digest");
+        assertThat(jdbc.sql("select count(*) from notification_sent where kind = 'weekly_digest'").query(Long.class).single()).isEqualTo(1);
+        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(ntfy.requests().size()).hasSize(2);
         String settings = page("/settings");
         assertThat(settings).contains("A notification channel is configured (plain http).").contains("Last message sent").contains("Last ten sent")
                 .contains(">Test<").doesNotContain("No message has been sent yet.").doesNotContain("Last try failed");

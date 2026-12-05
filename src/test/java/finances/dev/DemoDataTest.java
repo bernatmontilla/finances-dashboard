@@ -256,6 +256,18 @@ class DemoDataTest {
         assertThat(page("/transactions")).contains("Groceries paid with the company card").contains("Refund of the groceries paid with the company card");
     }
 
+    /** Issue #235: an own IBAN without an account, and the one-sided transfer that names it. */
+    @Test
+    void theDemoHasAnOwnIbanWithoutAnAccountAndATransferNamingIt() throws Exception {
+        fillOnce();
+        assertThat(jdbc.sql("select iban from own_iban").query(String.class).list()).containsExactly(DemoData.OTHER_OWN_IBAN);
+        assertThat(jdbc.sql("select iban from account where iban = ?").param(DemoData.OTHER_OWN_IBAN).query(String.class).list()).isEmpty();
+        assertThat(jdbc.sql("select count(*) from transactions where counterparty_iban = ? and is_transfer = 1 and transfer_with is null")
+                .param(DemoData.OTHER_OWN_IBAN).query(Long.class).single()).isEqualTo(1);
+        assertThat(page("/transfers/own-ibans")).contains("Pocket savings (Example Bank)").contains(DemoData.OTHER_OWN_IBAN);
+        assertThat(page("/transactions")).contains("Transfer to Pocket savings (Example Bank)");
+    }
+
     @Test
     void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
         fillOnce();

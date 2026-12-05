@@ -15,6 +15,7 @@ import finances.accounts.InvestmentService;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
+import finances.accounts.OwnIbanService;
 import finances.accounts.Removal;
 import finances.accounts.Scope;
 import finances.accounts.Source;
@@ -53,6 +54,8 @@ public final class DemoData {
     public static final String PRIVATE_SAVINGS_IBAN = "NL24XMPL0000000002";
     public static final String BUSINESS_CURRENT_IBAN = "NL94XMPL0000000003";
     public static final String LOAN_IBAN = "NL67XMPL0000000004";
+    /** An own IBAN of the owner that is not an account here (issue #235): a savings account never linked. The same pattern as the own IBANs of the table. */
+    public static final String OTHER_OWN_IBAN = "NL12XMPL0000000005";
     public static final String LANDLORD_IBAN = "NL10SHOP0000000101";
     public static final String ENERGY_IBAN = "NL80SHOP0000000102";
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
@@ -63,7 +66,7 @@ public final class DemoData {
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
-            LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
+            OTHER_OWN_IBAN, LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
 
     /** A counterparty with more than eighty characters in its name, for the pages that must cope with it. */
     static final String LONG_NAME = "Example Insurance " + "Example Insurance Policy Premium ".repeat(4).strip();
@@ -84,6 +87,7 @@ public final class DemoData {
     private final IncomeService income;
     private final BudgetService budgets;
     private final TransferService transfers;
+    private final OwnIbanService ownIbans;
     private final NotificationService notifications;
     private final FixedCostGoalNotifier fixedCostGoalNotifier;
     private final WeeklyDigestNotifier digest;
@@ -109,6 +113,7 @@ public final class DemoData {
         this.income = context.getBean(IncomeService.class);
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
+        this.ownIbans = context.getBean(OwnIbanService.class);
         this.notifications = context.getBean(NotificationService.class);
         this.fixedCostGoalNotifier = context.getBean(FixedCostGoalNotifier.class);
         this.digest = context.getBean(WeeklyDigestNotifier.class);
@@ -147,6 +152,8 @@ public final class DemoData {
         // Issue #299: what the bookkeeping tool booked as private expenses of the business account, on the read-only account of that source.
         transactions.deliverFromBookkeeping(accounts.ensureBookkeepingAccount().id(), bookkeeping, today.minusDays(90), Removal.GUARDED);
         income.ensureBusinessPaidSource();
+        // Issue #235: an own IBAN that is not an account, named by one transfer of the everyday account (see build()). Adding it recognises at once.
+        ownIbans.add(OTHER_OWN_IBAN, "Pocket savings (Example Bank)", Scope.PRIVATE);
         transfers.recognise();
         advance();
 
@@ -371,6 +378,8 @@ public final class DemoData {
             business.add(row(back(25, month), 500_000, "Example Client BV", null, "Invoice"));
             business.add(row(back(9, month), -4_500, "Example Insurance", null, "Business insurance"));
         }
+        // Issue #235: 40.00 to an own IBAN that has no account here (the own IBANs page); one side only, so it is a transfer with no partner row.
+        everyday.add(row(today.minusDays(7), -4_000, OWNER, OTHER_OWN_IBAN, "To my pocket savings"));
         // A move between two own accounts that neither bank labelled with an IBAN: no pair is recognised, so the demo shows a proposed transfer (#148).
         everyday.add(row(today.minusDays(6), -7_500, OWNER, null, "Move to the holiday pot"));
         savings.add(row(today.minusDays(5), 7_500, OWNER, null, "Move from the current account"));

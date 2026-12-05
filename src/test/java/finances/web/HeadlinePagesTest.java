@@ -620,6 +620,19 @@ class HeadlinePagesTest {
     }
 
     @Test
+    void aOneDayGapInTheGrossAndReservedChartIsABreakNotTheDayBeforeCarriedOver() throws Exception {
+        theUsualAccounts();
+        receiveGross(4, 1_000_000, 1_500_000, 300_000, 200_000);
+        receiveGross(3, 1_000_000, 1_500_000);
+        receiveGross(2, 1_000_000, 1_500_000, 400_000);
+        receiveGross(0, 1_000_000, 1_500_000, 400_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(section.split("class=\"put-in\"", -1).length - 1).as("the reserved line is broken in two at the day without lines").isEqualTo(2);
+    }
+
+    @Test
     void withoutAGrossBalanceThereIsNoGrossChartAndOneDayIsSaidToBeTooFew() throws Exception {
         theUsualAccounts();
         receive(2, 1_000_000);

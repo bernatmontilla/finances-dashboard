@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../.."
 
 bash scripts/dev/test-update.sh
 bash scripts/dev/test-risky-files.sh
+bash scripts/dev/test-risk-checker-ran.sh
 
 ./mvnw -B -ntp verify
 

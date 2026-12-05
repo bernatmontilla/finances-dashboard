@@ -52,3 +52,7 @@
   indented `- x` line is one YAML scalar but two globs here; a changed path with a newline in it is
   split by the files list; the post step still shares the job's environment with the model (a
   separate job would close that). Each needs its own issue if the owner wants it.
+- Lone carriage return (#477, M7 bundle #555): after the trailing-CR strip, a line that still holds a CR
+  is refused (exit 2, line number on stderr). YAML reads a lone CR as a line break and bash `read` does
+  not, so it could hide a `risk:` key (fail-open) or turn the rest of a risk item into a comment.
+  Fixtures for both forms; CRLF files still parse.

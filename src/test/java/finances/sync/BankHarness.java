@@ -88,6 +88,7 @@ final class BankHarness implements AutoCloseable {
         // Without a configured address: the source is optional, and a test that needs one builds its own.
         this.privateExpenses = new PrivateExpensesService(new PrivateExpensesClient(new PrivateExpensesToken(dataFolder), "", Duration.ofSeconds(5)),
                 new PrivateExpensesStore(jdbc), accounts, transactions, categories, income, transfers, Freshness.Limits.defaults(), clock, manager);
+        owned.add(privateExpenses::stopAndAwait);
     }
 
     /** Link flow up to the callback: returns what coming back from the bank gave. */
@@ -112,12 +113,58 @@ final class BankHarness implements AutoCloseable {
         return jdbc.sql("select id from account where iban = ?").param(iban).query(Long.class).single();
     }
 
+    /** A thread of a service that a test made: {@link #close()} stops it and waits for it to end before the data folder goes (#327). */
+    private interface Stoppable {
+        boolean stopAndAwait(Duration timeout) throws InterruptedException;
+    }
+
+    private final java.util.List<Stoppable> owned = new java.util.ArrayList<>();
+    private boolean closed;
+
+    /** Registers a service the test built itself, so that its fetch thread is ended before the data folder is removed. */
+    AfterTaxService own(AfterTaxService service) {
+        owned.add(service::stopAndAwait);
+        return service;
+    }
+
+    BusinessFixedCostsService own(BusinessFixedCostsService service) {
+        owned.add(service::stopAndAwait);
+        return service;
+    }
+
+    SyncNowCheck own(SyncNowCheck check) {
+        owned.add(check::stopAndAwait);
+        return check;
+    }
+
+    SyncScheduler own(SyncScheduler scheduler) {
+        owned.add(scheduler::stopAndAwait);
+        return scheduler;
+    }
+
     @Override
     public void close() throws Exception {
-        bank.close();
-        dataFolder.close();
-        try (var files = Files.walk(folder)) {
-            files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        if (closed) {
+            return;
+        }
+        closed = true;
+        // Whatever a run left behind may still be writing: end every thread, newest first, then remove the folder (#327).
+        int stillRunning = 0;
+        try {
+            for (Stoppable service : owned.reversed()) {
+                if (!service.stopAndAwait(Duration.ofSeconds(10))) {
+                    stillRunning++;
+                }
+            }
+        } finally {
+            bank.close();
+            dataFolder.close();
+            try (var files = Files.walk(folder)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+        if (stillRunning > 0) {
+            throw new IllegalStateException(stillRunning + " thread(s) of the services did not end within 10 seconds");
         }
     }
 

@@ -340,7 +340,7 @@ class DataExportTest {
 
     @Test
     void theNotificationFilesAreEntries34And35AndTheFirst33AreUnchangedAndTheAdvanceFilesFollow() throws IOException {
-        assertThat(DataExport.ENTRIES).hasSize(45);
+        assertThat(DataExport.ENTRIES).hasSize(46);
         assertThat(DataExport.ENTRIES.get(37)).isEqualTo("fixed_cost_proposal_exclusions.csv");
         assertThat(DataExport.ENTRIES.subList(38, 41)).containsExactly("debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv");
         assertThat(DataExport.ENTRIES.subList(43, 45)).containsExactly("own_ibans.csv", "no_category_marks.csv");

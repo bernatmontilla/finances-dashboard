@@ -13,7 +13,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -152,7 +154,11 @@ public class ReservationService {
      * stored. The rest follow, newest first.
      */
     public List<PaymentCandidate> paymentCandidates(long id) {
-        Reservation reservation = get(id);
+        return paymentCandidates(get(id));
+    }
+
+    private List<PaymentCandidate> paymentCandidates(Reservation reservation) {
+        long id = reservation.id();
         LocalDate today = accounts.today();
         LocalDate earliest = reservation.dueDate().isBefore(today) ? reservation.dueDate() : today;
         List<Transaction> recent = transactions.bookedSpending(reservation.scope(), earliest.minusDays(CANDIDATE_DAYS_BEFORE), today,
@@ -171,6 +177,33 @@ public class ReservationService {
         List<PaymentCandidate> all = new ArrayList<>(likely);
         all.addAll(others);
         return all;
+    }
+
+    /**
+     * The payment proposed for closing an open reservation (issue #55): the first of its {@link #paymentCandidates} that is likely (the
+     * one rule of issue #51, never a second matcher) and does not already close another reservation, so the closest amount, then the
+     * closest date, then the earliest stored. Empty for a closed or unknown reservation and when nothing fits. Worked out when asked and
+     * never stored; reads only, one query of at most {@value #MAX_CANDIDATES} rows.
+     */
+    public Optional<Transaction> proposedTransaction(long id) {
+        return find(id).flatMap(this::proposedFor);
+    }
+
+    /** The proposal of each open reservation of a scope that has one, by reservation id. Reads only. */
+    public Map<Long, Transaction> proposals(Scope scope) {
+        Map<Long, Transaction> proposed = new LinkedHashMap<>();
+        for (Reservation reservation : open(scope)) {
+            proposedFor(reservation).ifPresent(transaction -> proposed.put(reservation.id(), transaction));
+        }
+        return proposed;
+    }
+
+    private Optional<Transaction> proposedFor(Reservation reservation) {
+        if (!reservation.isOpen()) {
+            return Optional.empty();
+        }
+        return paymentCandidates(reservation).stream().filter(c -> c.likely() && !c.alreadyCloses()).findFirst()
+                .map(PaymentCandidate::transaction);
     }
 
     /**

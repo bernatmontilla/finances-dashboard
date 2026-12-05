@@ -589,6 +589,101 @@ class ReservationsPagesTest {
         assertThat(everything).doesNotContain("zqxjvk");
     }
 
+    // ----- proposing the payment that closes a reservation (issue #55)
+
+    private List<String> tableCounts() {
+        return jdbc.sql("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").query(String.class).list()
+                .stream().map(name -> name + "=" + jdbc.sql("select count(*) from \"" + name + "\"").query(Long.class).single()).toList();
+    }
+
+    private static String rowOf(String page, long id) {
+        int start = page.indexOf("id=\"reservation-" + id + "\"");
+        assertThat(start).as("the row of reservation " + id).isGreaterThanOrEqualTo(0);
+        int end = page.indexOf("</li>", start);
+        return page.substring(start, end);
+    }
+
+    @Test
+    void anOpenReservationShowsTheLikelyPaymentAsAProposalWithItsButtonAndLinkAndTheGetWritesNothing() throws Exception {
+        long id = reservations.create("Example Insurance yearly", Scope.PRIVATE, Money.eur(24_000), today().plusDays(5), false, null).id();
+        long without = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(99_900), today().plusDays(5), false, null).id();
+        long paid = payment(everyday(), today().minusDays(2), -24_000, TransactionStatus.BOOKED, "REF-A");
+        List<String> before = tableCounts();
+
+        HttpResponse<String> response = get("/reservations");
+        String row = rowOf(response.body(), id);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(tableCounts()).as("reading the page writes nothing").isEqualTo(before);
+        assertThat(row).contains("class=\"reservation-proposal\"").contains("Looks paid:")
+                .contains("€240.00 on " + today().minusDays(2) + ", Everyday, Example Insurance");
+        assertThat(row).containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span><span>Looks paid:</span>");
+        assertThat(row).contains("action=\"/reservations/" + id + "/close\"").contains("name=\"transaction\" value=\"" + paid + "\"")
+                .contains("Close against it").contains("href=\"/reservations/" + id + "/close\"").contains("Other payments");
+        assertThat(row).as("a one-off reservation has no paid-amount box").doesNotContain("usePaid");
+        assertThat(row.indexOf("reservation-proposal")).as("visible, not inside the folded menu").isLessThan(row.indexOf("reservation-menu"));
+        assertThat(rowOf(get("/reservations").body(), without)).as("no likely row, no proposal").doesNotContain("reservation-proposal");
+    }
+
+    @Test
+    void postingTheProposalClosesAgainstThatPaymentAndTheClosedRowShowsPaidAndDifference() throws Exception {
+        long id = reservations.create("Example Insurance yearly", Scope.PRIVATE, Money.eur(24_000), today().plusDays(5), false, null).id();
+        long paid = payment(everyday(), today().minusDays(2), -24_500, TransactionStatus.BOOKED, "REF-A");
+
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
+
+        String page = get("/reservations").body();
+        assertThat(page).contains("Paid €245.00 on " + today().minusDays(2) + " from Everyday").contains("€5.00 more than reserved");
+        assertThat(page).doesNotContain("reservation-proposal");
+    }
+
+    @Test
+    void aYearlyProposalCarriesTheCheckedPaidAmountBoxAndPostingItStartsNextRoundAtThePaidAmount() throws Exception {
+        long id = yearlyAt("Example Insurance yearly", 24_000);
+        long paid = payment(everyday(), today().minusDays(2), -24_500, TransactionStatus.BOOKED, "REF-A");
+
+        String row = rowOf(get("/reservations").body(), id);
+        assertThat(row).containsPattern("name=\"usePaid\"[^>]*checked").contains("Use the paid amount for next year");
+
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid), "usePaid", "yes")).statusCode()).isEqualTo(302);
+        assertThat(nextAmount(id)).isEqualTo(24_500);
+    }
+
+    @Test
+    void aYearlyProposalPostedWithTheBoxUntickedKeepsTheOldAmount() throws Exception {
+        long id = yearlyAt("Example Insurance yearly", 24_000);
+        long paid = payment(everyday(), today().minusDays(2), -24_500, TransactionStatus.BOOKED, "REF-A");
+
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
+        assertThat(nextAmount(id)).isEqualTo(24_000);
+    }
+
+    private long yearlyAt(String name, long cents) {
+        return reservations.create(name, Scope.PRIVATE, Money.eur(cents), today().plusDays(5), true, null).id();
+    }
+
+    @Test
+    void postingTheProposalForAReservationClosedMeanwhileIsRefusedWithTheExistingMessage() throws Exception {
+        long id = reservations.create("Example Insurance yearly", Scope.PRIVATE, Money.eur(24_000), today().plusDays(5), false, null).id();
+        long paid = payment(everyday(), today().minusDays(2), -24_000, TransactionStatus.BOOKED, "REF-A");
+        reservations.close(id);
+
+        HttpResponse<String> late = post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid)));
+
+        assertThat(late.statusCode()).isEqualTo(400);
+        assertThat(late.body()).contains("This reservation is already closed.").doesNotContain("reservation-proposal");
+    }
+
+    @Test
+    void theOverviewTheEditPageAndThePickerShowNoProposalLine() throws Exception {
+        long id = reservations.create("Example Insurance yearly", Scope.PRIVATE, Money.eur(24_000), today().plusDays(5), false, null).id();
+        payment(everyday(), today().minusDays(2), -24_000, TransactionStatus.BOOKED, "REF-A");
+
+        assertThat(get("/").body()).doesNotContain("reservation-proposal").doesNotContain("Looks paid");
+        assertThat(get("/reservations/" + id + "/edit").body()).doesNotContain("reservation-proposal").doesNotContain("Looks paid");
+        assertThat(get("/reservations/" + id + "/close").body()).doesNotContain("reservation-proposal").doesNotContain("Looks paid");
+    }
+
     private long yearly(String name) {
         return reservations.create(name, Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), true, null).id();
     }

@@ -205,6 +205,8 @@ public final class DemoData {
 
         reservations.create("Holiday", Scope.PRIVATE, Money.eur(120_000), today.plusDays(120), false, Money.eur(30_000));
         reservations.create("Accountant", Scope.BUSINESS, Money.eur(60_000), today.plusDays(200), true, Money.eur(15_000));
+        // Issue #55: the 240.00 premium booked two days ago (in build()) is the likely payment of this one, so the reservations page shows a proposal.
+        reservations.create("Example Insurance yearly", Scope.PRIVATE, Money.eur(24_000), today.plusDays(5), false, null);
 
         categories.apply(categories.preview().fingerprint());
         suggestionHistory();
@@ -416,6 +418,8 @@ public final class DemoData {
             business.add(row(back(25, month), 500_000, "Example Client BV", null, "Invoice"));
             business.add(row(back(9, month), -4_500, "Example Insurance", null, "Business insurance"));
         }
+        // Issue #55: the yearly premium of 240.00 that the reservation "Example Insurance yearly" waits for.
+        everyday.add(row(today.minusDays(2), -24_000, "Example Insurance", null, "Yearly insurance premium"));
         // Issue #235: 40.00 to an own IBAN that has no account here (the own IBANs page); one side only, so it is a transfer with no partner row.
         everyday.add(row(today.minusDays(7), -4_000, OWNER, OTHER_OWN_IBAN, "To my pocket savings"));
         // Issue #249: groceries of the months before the three of the loop below, a tenth cheaper in the year before, so that the yearly review has a change to show.

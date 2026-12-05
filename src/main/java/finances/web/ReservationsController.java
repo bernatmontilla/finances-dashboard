@@ -59,12 +59,13 @@ class ReservationsController {
         List<ReservationViews.Group> groups = new ArrayList<>();
         for (Scope scope : Scope.values()) {
             ReservationViews.Group group = ReservationViews.group(scope, reservations.summary(scope, 0), reservations.openStandings(scope),
-                    reservations.closedWithPayments(scope), accounts.zone(), source);
+                    reservations.closedWithPayments(scope), accounts.zone(), source, reservations.proposals(scope));
             if (!group.isEmpty()) {
                 groups.add(group);
             }
         }
         model.addAttribute("groups", groups);
+        model.addAttribute("yesValue", "yes");
         return "reservations";
     }
 

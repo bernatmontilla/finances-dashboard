@@ -738,4 +738,31 @@ class HeadlinePagesTest {
                 .param(LocalDate.now(clock).toString()).query().singleRow())
                 .containsEntry("available_cents", 1_224_500).containsEntry("reserved_cents", 10_000).containsEntry("stale", 0);
     }
+
+    @Test
+    void everyOtherSuccessfulReservationChangeRecordsTodayToo() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        String[][] changes = {
+            {"/reservations/" + id, "name=Example+Telecom+bundle&scope=business&amount=400.00&due=" + due},
+            {"/reservations/" + id + "/reserved", "reserved=150.00"},
+            {"/reservations/" + id + "/close", ""},
+            {"/reservations/" + id + "/reopen", ""},
+            {"/reservations/" + id + "/remove", ""}};
+        for (String[] change : changes) {
+            jdbc.sql("delete from business_available_day").update();
+            assertThat(formPost(change[0], change[1])).as(change[0]).isEqualTo(302);
+            assertThat(storedDays()).as("a row of today after " + change[0]).isEqualTo(1);
+        }
+        assertThat(jdbc.sql("select reserved_cents from business_available_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
+    }
+
+    private int formPost(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
 }

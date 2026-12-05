@@ -598,7 +598,8 @@ public class TransferService {
      */
     public List<TransferCandidate> candidates(long id) {
         Side mine = side(id).orElse(null);
-        if (mine == null || !mine.booked() || mine.bookkeeping() || mine.handPaired() || !mine.usableCents()) {
+        if (mine == null || !mine.booked() || mine.bookkeeping() || mine.handPaired() || !mine.usableCents()
+                || (mine.paired() && partnerHasChoice(id))) {
             return List.of();
         }
         List<Side> found = new ArrayList<>(jdbc.sql(SIDE + " " + """
@@ -652,7 +653,8 @@ public class TransferService {
             if (first.account() == second.account()) {
                 throw new TransferException(TransferException.Reason.SAME_ACCOUNT);
             }
-            if (second.paired() || first.handPaired() || (first.paired() && !replaceRecognised)) {
+            if (second.paired() || first.handPaired() || (first.paired() && !replaceRecognised)
+                    || (first.paired() && partnerHasChoice(id))) {
                 throw new TransferException(TransferException.Reason.IN_PAIR);
             }
             if (!first.usableCents() || second.cents() != -first.cents() || !near(first, second)) {
@@ -687,6 +689,14 @@ public class TransferService {
         } else {
             LOG.info("Paired two transactions by hand");
         }
+    }
+
+    /**
+     * The other row of the pair this row sits in has a decision of the owner. Restored data can hold a half-made pair (a choice on one row
+     * only); such a pair is the owner's and is never taken apart in passing (issue #608).
+     */
+    private boolean partnerHasChoice(long id) {
+        return jdbc.sql("select exists (select 1 from transfer_choice where transaction_id = ?)").param(partnerOf(id)).query(Integer.class).single() == 1;
     }
 
     /** The other row of the pair this row sits in (it points at the row, or the row points at it). */

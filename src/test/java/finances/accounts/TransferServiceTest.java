@@ -31,13 +31,14 @@ class TransferServiceTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-06-20T10:00:00Z"), ZoneOffset.UTC);
 
     private JdbcClient jdbc;
+    private SQLiteDataSource dataSource;
     private TransferService transfers;
 
     @BeforeEach
     void open(@TempDir Path folder) {
         SQLiteConfig config = new SQLiteConfig();
         config.enforceForeignKeys(true);
-        SQLiteDataSource dataSource = new SQLiteDataSource(config);
+        dataSource = new SQLiteDataSource(config);
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
@@ -599,6 +600,32 @@ class TransferServiceTest {
         assertThat(transfers.candidates(4)).isEmpty();
         assertThat(with(4)).isEqualTo(5L);
         assertThat(with(1)).isEqualTo(2L);
+    }
+
+    @Test
+    void aPairWhereOnlyThePartnerCarriesTheOwnersChoiceIsNotBrokenByARePair() {
+        recognisedPairAndAFreeRow();
+        // Inconsistent restored data: only row 2 of the pair 1-2 has the owner's choice.
+        jdbc.sql("insert into transfer_choice (transaction_id, choice, with_transaction_id, set_at) values (2, 'transfer', 1, '2026-06-02T10:00:00Z')")
+                .update();
+
+        assertThat(transfers.candidates(1)).isEmpty();
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 3), TransferException.Reason.IN_PAIR);
+        assertThat(with(1)).isEqualTo(2L);
+        assertThat(with(2)).isEqualTo(1L);
+        assertThat(choice(2)).isEqualTo("transfer");
+        assertThat(choice(1)).isNull();
+        assertThat(with(3)).isNull();
+    }
+
+    @Test
+    void aRePairStillWorksWhenTheOldPartnerHasNoChoice() {
+        recognisedPairAndAFreeRow();
+
+        assertThat(transfers.candidates(1)).hasSize(1);
+        transfers.pairByHand(1, 3);
+
+        assertThat(with(1)).isEqualTo(3L);
     }
 
     @Test

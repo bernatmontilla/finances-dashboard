@@ -43,8 +43,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * The fictional set the demo data folder is filled with (issue #111): four own accounts, about a hundred transactions over the
- * last three months, categories with rules, reservations, fixed costs and an income source. Test scope only: nothing of this is in
+ * The fictional set the demo data folder is filled with (issue #111): six own accounts, the transactions of the last {@value #HISTORY_MONTHS} months (issue #249), categories with rules, reservations, fixed costs and an income source. Test scope only: nothing of this is in
  * the jar. Every name, IBAN and amount is from the fictional table of AGENTS.md or obviously invented, every date is counted from
  * the clock, and everything goes in through the services that own each table (docs/gotchas.md), never through SQL or the web layer.
  */
@@ -77,6 +76,12 @@ public final class DemoData {
 
     /** A counterparty with more than eighty characters in its name, for the pages that must cope with it. */
     static final String LONG_NAME = "Example Insurance " + "Example Insurance Policy Premium ".repeat(4).strip();
+
+    /**
+     * Months of transactions, this one included (issue #249): the yearly review compares a year with the year before only when the history starts in January of
+     * that year, which is 24 months back at the latest (in January the latest reviewable year is the one that just ended), so 25 months hold it on any day.
+     */
+    static final int HISTORY_MONTHS = 25;
 
     private static final long[] GROCERY_CENTS = {1234, 2345, 4560, 6789, 1000, 3250, 890, 5500, 2000, 7815, 1550, 4210};
 
@@ -376,10 +381,10 @@ public final class DemoData {
     }
 
     private void build() {
-        for (int month = 0; month < 3; month++) {
+        for (int month = 0; month < HISTORY_MONTHS; month++) {
             everyday.add(row(back(20, month), -95_000, "Example Landlord", LANDLORD_IBAN, "Rent"));
             // Issue #461: the newest advance payment is 99.00 where the fixed cost says 85.00, so the fixed costs page flags a price change.
-            everyday.add(row(back(12, month), month == 0 ? -9_900 : -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
+            everyday.add(row(back(12, month), month == 0 ? -9_900 : month >= 12 ? -7_500 : -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
             everyday.add(row(back(8, month), -2_500, "Example Telecom", TELECOM_IBAN, "Phone and internet"));
             everyday.add(row(back(4, month), -3_000, "Example Gym", null, "Gym membership"));
             everyday.add(row(back(18, month), 250_000, "Example Client BV", null, "Salary"));
@@ -391,6 +396,13 @@ public final class DemoData {
         }
         // Issue #235: 40.00 to an own IBAN that has no account here (the own IBANs page); one side only, so it is a transfer with no partner row.
         everyday.add(row(today.minusDays(7), -4_000, OWNER, OTHER_OWN_IBAN, "To my pocket savings"));
+        // Issue #249: groceries of the months before the three of the loop below, a tenth cheaper in the year before, so that the yearly review has a change to show.
+        for (int month = 3; month < HISTORY_MONTHS; month++) {
+            for (int i = 0; i < 4; i++) {
+                long cents = GROCERY_CENTS[(month + i) % GROCERY_CENTS.length];
+                everyday.add(row(today.minusMonths(month).minusDays(1 + 7L * i), -(month >= 12 ? cents * 9 / 10 : cents), "Corner Grocery", null, "Groceries"));
+            }
+        }
         // A move between two own accounts that neither bank labelled with an IBAN: no pair is recognised, so the demo shows a proposed transfer (#148).
         everyday.add(row(today.minusDays(6), -7_500, OWNER, null, "Move to the holiday pot"));
         savings.add(row(today.minusDays(5), 7_500, OWNER, null, "Move from the current account"));

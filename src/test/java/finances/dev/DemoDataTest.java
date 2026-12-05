@@ -202,7 +202,7 @@ class DemoDataTest {
     @Test
     void theSetHasTheWorstCasesAProposalAndATransfer() throws Exception {
         fillOnce();
-        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isBetween(90L, 120L);
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isBetween(350L, 500L);
         assertThat(jdbc.sql("select count(*) from transactions where length(counterparty_name) > 80").query(Long.class).single())
                 .isGreaterThanOrEqualTo(1);
         assertThat(jdbc.sql("select count(*) from transactions where amount_cents >= 10000000").query(Long.class).single())
@@ -276,6 +276,17 @@ class DemoDataTest {
         assertThat(jdbc.sql("select clean_counterparty from transactions where id = ?").param(cutOff).query(String.class).single())
                 .isEqualTo("Example Telecom");
         assertThat(page("/transactions/" + cutOff)).contains("Example Telecom").contains("As delivered").contains(DemoData.CUT_OFF_NAME);
+    }
+
+    /** Issue #249: the history reaches back to the January of the year before the latest reviewable year, so the yearly review has its comparison to show. */
+    @Test
+    void theYearlyReviewComparesWithTheYearBefore() throws Exception {
+        fillOnce();
+        String oldest = jdbc.sql("select min(booking_date) from transactions").query(String.class).single();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate januaryOfTheYearBefore = java.time.LocalDate.of((today.getMonthValue() == 1 ? today.getYear() - 2 : today.getYear() - 1), 1, 1);
+        assertThat(java.time.LocalDate.parse(oldest)).isBefore(januaryOfTheYearBefore.plusMonths(1));
+        assertThat(page("/yearly-review")).contains("Year before:").doesNotContain("There is no full year before").doesNotContain("the year before has data from");
     }
 
     @Test

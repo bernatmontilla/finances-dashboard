@@ -199,12 +199,48 @@
   // left), so its buttons are not needed and are hidden. The page reloads; without this script the form and its buttons work as they always did.
   function filterForm(form) {
     var sent = false;
+    var timer = null;
+    var KEY = "filter-focus";
+
+    function keyOf(field) {
+      return field.id || (field.name + "=" + field.value);
+    }
+
+    function remember(field) {
+      try {
+        window.sessionStorage.setItem(KEY, keyOf(field));
+      } catch (e) {
+        // No storage (a private window): the focus is simply not given back.
+      }
+    }
+
+    function restore() {
+      var wanted = null;
+      try {
+        wanted = window.sessionStorage.getItem(KEY);
+        window.sessionStorage.removeItem(KEY);
+      } catch (e) {
+        return;
+      }
+      if (!wanted) {
+        return;
+      }
+      Array.prototype.some.call(form.elements, function (field) {
+        if (field.name && keyOf(field) === wanted) {
+          field.focus();
+          return true;
+        }
+        return false;
+      });
+    }
 
     function send() {
       if (sent) {
         return;
       }
       sent = true;
+      // Only to tell the change of a box from the Enter that follows it: free again a moment later, so an aborted load never blocks the form.
+      window.setTimeout(function () { sent = false; }, 1500);
       if (typeof form.requestSubmit === "function") {
         form.requestSubmit();
       } else {
@@ -212,17 +248,28 @@
       }
     }
 
-    // The change event of a text box also comes before the Enter that submits it: one submit is enough.
-    form.addEventListener("submit", function () { sent = true; });
-    // A page restored from the back/forward cache is a page again that may be sent.
-    window.addEventListener("pageshow", function () { sent = false; });
+    form.addEventListener("submit", function () {
+      sent = true;
+      window.clearTimeout(timer);
+    });
     form.addEventListener("change", function (event) {
       var field = event.target;
-      if (field && field.form === form && field.name) {
-        send();
+      if (!field || field.form !== form || !field.name) {
+        return;
       }
+      window.clearTimeout(timer);
+      if (field.tagName === "INPUT" && field.type !== "date" && field.type !== "checkbox") {
+        // A text box: change comes when it is left or Enter is pressed.
+        send();
+        return;
+      }
+      // A select changes at every arrow key, some browsers change a date at every digit of the year (0002, 0020, ...) and several accounts are ticked
+      // one after the other: wait until the changing stops, and give the focus back to the control after the reload.
+      remember(field);
+      timer = window.setTimeout(send, field.type === "date" ? 800 : 500);
     });
     Array.prototype.forEach.call(form.querySelectorAll("button[type=submit]"), function (button) { button.hidden = true; });
+    restore();
   }
 
   if (document.querySelector("ul.review")) {

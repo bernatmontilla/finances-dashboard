@@ -47,6 +47,12 @@ class SearchTextTest {
     }
 
     @Test
+    void aFinalSigmaIsASigmaAndAPhraseOfMarksOnlyIsNotEmpty() {
+        assertThat(SearchText.fold("\u039f\u03a3")).isEqualTo(SearchText.fold("\u03bf\u03c3")).isEqualTo("\u03bf\u03c3");
+        assertThat(SearchText.phrase("\u0301")).isEqualTo("\u0301");
+    }
+
+    @Test
     void aPhraseHasNoLineBreak() {
         assertThat(SearchText.phrase("Café\nVoorbeeld")).isEqualTo("cafe voorbeeld");
     }

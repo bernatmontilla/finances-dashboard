@@ -679,15 +679,22 @@ public class TransactionService {
             if (batch.isEmpty()) {
                 return;
             }
-            inTransaction.executeWithoutResult(status -> {
+            int written = inTransaction.execute(status -> {
+                int count = 0;
                 for (ToDerive row : batch) {
-                    jdbc.sql("update transactions set search_text = ? where id = ? and search_text is null and counterparty_name is ?"
+                    count += jdbc.sql("update transactions set search_text = ? where id = ? and search_text is null and counterparty_name is ?"
                                     + " and description is ? and clean_counterparty is ? and clean_description is ?")
                             .params(SearchText.forRow(row.counterpartyName(), row.description(), row.cleanCounterparty(), row.cleanDescription()),
                                     row.id(), row.counterpartyName(), row.description(), row.cleanCounterparty(), row.cleanDescription())
                             .update();
                 }
+                return count;
             });
+            if (written == 0) {
+                // Nothing in the batch could be written back as read (a text the driver does not give back as stored): never loop on it. Those
+                // rows stay null and are searched by their delivered texts, as before.
+                return;
+            }
         }
     }
 

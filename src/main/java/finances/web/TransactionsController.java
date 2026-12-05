@@ -122,8 +122,9 @@ class TransactionsController {
                     .map(Category::name).findFirst().orElse(null);
             var found = transactions.search(parsed.filter(), sorted, TransactionViews.pageNumber(page));
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
-            Map<Long, Transfer> transferViews = transfers.transfers(found.items().stream().map(Transaction::id).toList());
-            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, true));
+            List<Long> shownIds = found.items().stream().map(Transaction::id).toList();
+            Map<Long, Transfer> transferViews = transfers.transfers(shownIds);
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), true));
             if (selecting) {
                 // The categories a row can be given by hand: active ones (a row of another scope is refused with its reason).
                 model.addAttribute("pickOptions", CategoryViews.ruleOptions(everyCategory, ""));

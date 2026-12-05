@@ -245,6 +245,49 @@ class AccountServiceTest {
         assertThat(accounts.list(false)).hasSize(3);
     }
 
+    private void ownIbanEntry(String iban) {
+        jdbc.sql("insert into own_iban (iban, name, scope, created_at) values (?, 'Old savings', 'private', '2026-06-01T10:00:00Z')").param(iban).update();
+    }
+
+    @Test
+    void aNewAccountCannotTakeAnIbanThatIsOnTheOwnIbansListAndNothingIsStored() {
+        ownIbanEntry(SAVINGS_IBAN);
+
+        assertRefused(Reason.IBAN_OWN_ENTRY, () -> accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "nl24 xmpl 0000 0000 02"));
+        assertRefused(Reason.IBAN_OWN_ENTRY, () -> accounts.add("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN, Source.CSV));
+
+        assertThat(accounts.list(true)).isEmpty();
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void anAccountCannotBeEditedToAnIbanOnTheOwnIbansListButKeepsOneItHasAlready() {
+        Account account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        ownIbanEntry(SAVINGS_IBAN);
+
+        assertRefused(Reason.IBAN_OWN_ENTRY, () -> accounts.update(account.id(), "Everyday", Scope.PRIVATE, Kind.CURRENT, SAVINGS_IBAN));
+        assertThat(accounts.get(account.id()).iban()).isEqualTo(PRIVATE_IBAN);
+
+        // The entry of the account's own IBAN (a bank link gave it after the entry was made, #149): the account can still be edited.
+        ownIbanEntry(PRIVATE_IBAN);
+        Account renamed = accounts.update(account.id(), "Daily", Scope.PRIVATE, Kind.CURRENT, "nl51 xmpl 0000 0000 01");
+        assertThat(renamed.name()).isEqualTo("Daily");
+        assertThat(renamed.iban()).isEqualTo(PRIVATE_IBAN);
+    }
+
+    @Test
+    void anAccountFromABankIsNeverRefusedForAnEntryAndRemovingTheEntryFreesTheIban() {
+        ownIbanEntry(SAVINGS_IBAN);
+
+        assertThat(accounts.addFromBank("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN).iban()).isEqualTo(SAVINGS_IBAN);
+
+        jdbc.sql("delete from own_iban").update();
+        assertThat(accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN).iban()).isEqualTo(PRIVATE_IBAN);
+        ownIbanEntry("NL67XMPL0000000004");
+        jdbc.sql("delete from own_iban").update();
+        assertThat(accounts.addManual("Loan", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004").iban()).isEqualTo("NL67XMPL0000000004");
+    }
+
     @Test
     void anArchivedAccountStillHoldsItsIban() {
         Account account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);

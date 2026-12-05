@@ -471,7 +471,8 @@ class TransferServiceTest {
         assertThat(transfers.candidates(1).get(1).amount().cents()).isEqualTo(10000);
         assertThat(transfers.candidates(6)).as("a pending row has none").isEmpty();
         assertThat(transfers.candidates(7)).as("the bookkeeping account has none").isEmpty();
-        assertThat(transfers.candidates(9)).as("a row in a pair has none").isEmpty();
+        assertThat(transfers.candidates(9).stream().map(TransferCandidate::id).toList()).as("a row in a recognised pair has candidates (#227), not its partner")
+                .contains(1L).doesNotContain(11L);
         assertThat(transfers.candidates(99)).isEmpty();
     }
 
@@ -526,9 +527,122 @@ class TransferServiceTest {
         assertNothingStoredBy(() -> transfers.pairByHand(1, 6), TransferException.Reason.NOT_A_CANDIDATE);
         assertNothingStoredBy(() -> transfers.pairByHand(1, 1), TransferException.Reason.NOT_A_CANDIDATE);
         assertNothingStoredBy(() -> transfers.pairByHand(1, 99), TransferException.Reason.NOT_FOUND);
-        assertNothingStoredBy(() -> transfers.pairByHand(8, 2), TransferException.Reason.IN_PAIR);
         assertNothingStoredBy(() -> transfers.pairByHand(1, 9), TransferException.Reason.IN_PAIR);
+        assertNothingStoredBy(() -> transfers.pairByHand(8, 2), TransferException.Reason.NOT_A_CANDIDATE);
         assertThat(isTransfer(1)).isFalse();
+    }
+
+    // ----- a row in a recognised pair, paired with another row in one step (issue #227)
+
+    /** Rows 1 and 2 are a recognised pair (each names the other's account); row 3 is a free row on the company account. */
+    private void recognisedPairAndAFreeRow() {
+        tx(1, 1, "2026-03-10", -10000, S);
+        tx(2, 2, "2026-03-11", 10000, P);
+        tx(3, 3, "2026-03-12", 10000, null);
+        transfers.recognise();
+        assertThat(with(1)).isEqualTo(2L);
+        assertThat(with(2)).isEqualTo(1L);
+    }
+
+    @Test
+    void aRowInARecognisedPairIsPairedWithAnotherRowInOneStepAndTheOldPartnerIsLookedAtAgain() {
+        recognisedPairAndAFreeRow();
+        assertThat(transfers.candidates(1).stream().map(TransferCandidate::id)).containsExactly(3L);
+
+        transfers.pairByHand(1, 3);
+
+        assertThat(with(1)).isEqualTo(3L);
+        assertThat(with(3)).isEqualTo(1L);
+        assertThat(choice(1)).isEqualTo("transfer");
+        assertThat(choice(3)).isEqualTo("transfer");
+        assertThat(choiceWith(1)).isEqualTo(3L);
+        assertThat(choiceWith(3)).isEqualTo(1L);
+        assertThat(with(2)).as("the old partner points at nobody").isNull();
+        assertThat(choice(2)).as("and carries no decision of the owner").isNull();
+        // It names an own account, so recognition makes it a transfer without a pair again; the pair of the owner stays.
+        assertThat(isTransfer(2)).isTrue();
+        assertThat(transfers.transfer(2).kind()).isEqualTo(Transfer.Kind.OWN_ACCOUNT);
+        assertThat(transfers.recognise()).isZero();
+        assertThat(with(1)).isEqualTo(3L);
+        assertThat(transfers.transfer(1).kind()).isEqualTo(Transfer.Kind.HAND_PAIRED);
+    }
+
+    @Test
+    void theOldPartnerOfARecognisedPairWithNoIbanEvidenceCountsAgainAfterwards() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-11", 10000, P);
+        tx(3, 3, "2026-03-12", -10000, null);
+        transfers.recognise();
+        assertThat(with(1)).isEqualTo(2L);
+
+        transfers.pairByHand(2, 3);
+
+        assertThat(with(2)).isEqualTo(3L);
+        assertThat(isTransfer(1)).as("it names no account and has no other row to pair with: it counts again").isFalse();
+        assertThat(with(1)).isNull();
+        assertThat(choice(1)).isNull();
+    }
+
+    @Test
+    void aPairTheOwnerMadeIsNeverReplacedInPassingAndAFreeRowIsRequiredAsTheOtherSide() {
+        recognisedPairAndAFreeRow();
+        tx(4, 1, "2026-03-20", -5000, null);
+        tx(5, 2, "2026-03-21", 5000, null);
+        transfers.pairByHand(4, 5);
+        tx(6, 3, "2026-03-20", 5000, null);
+
+        assertNothingStoredBy(() -> transfers.pairByHand(4, 6), TransferException.Reason.IN_PAIR);
+        assertNothingStoredBy(() -> transfers.pairByHand(6, 4), TransferException.Reason.IN_PAIR);
+        assertNothingStoredBy(() -> transfers.pairByHand(5, 6), TransferException.Reason.IN_PAIR);
+        assertNothingStoredBy(() -> transfers.pairByHand(3, 1), TransferException.Reason.IN_PAIR);
+        assertNothingStoredBy(() -> transfers.pairByHand(1, 2), TransferException.Reason.IN_PAIR);
+        assertThat(transfers.candidates(4)).isEmpty();
+        assertThat(with(4)).isEqualTo(5L);
+        assertThat(with(1)).isEqualTo(2L);
+    }
+
+    @Test
+    void aProposalIsNeverConfirmedOverARowThatSitsInAPairNow() {
+        recognisedPairAndAFreeRow();
+
+        assertNothingStoredBy(() -> transfers.pairProposal(1, 3), TransferException.Reason.IN_PAIR);
+        assertThat(with(1)).isEqualTo(2L);
+
+        tx(4, 1, "2026-03-20", -7000, null);
+        tx(5, 2, "2026-03-21", 7000, null);
+        transfers.pairProposal(4, 5);
+        assertThat(with(4)).isEqualTo(5L);
+    }
+
+    @Test
+    void rePairingIsRefusedWhenTheFreedRowWouldShowAChoiceOfAnotherScope() {
+        recognisedPairAndAFreeRow();
+        jdbc.sql("insert into category (name, scope, created_at) values ('Only for the company', 'business', '2026-06-01T10:00:00Z')").update();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select 2, id, '2026-06-02T10:00:00Z' from category where name = 'Only for the company'")
+                .update();
+
+        assertThatThrownBy(() -> transfers.pairByHand(1, 3)).isInstanceOfSatisfying(TransferException.class, e -> {
+            assertThat(e.reason()).isEqualTo(TransferException.Reason.SCOPE_CHOICE);
+            assertThat(e.blocking()).containsExactly(2L);
+        });
+        assertThat(with(1)).isEqualTo(2L);
+        assertThat(with(3)).isNull();
+        assertThat(choice(1)).isNull();
+        assertThat(rows("transfer_choice")).isZero();
+    }
+
+    @Test
+    void rePairingWritesNoAmountOrNameToTheLog() {
+        LogCapture log = LogCapture.open();
+        try (log) {
+            recognisedPairAndAFreeRow();
+            transfers.pairByHand(1, 3);
+        }
+
+        assertThat(log.list).isNotEmpty();
+        for (ILoggingEvent event : log.list) {
+            assertThat(event.getFormattedMessage()).doesNotContain(S).doesNotContain(P).doesNotContain("10000").doesNotContain("Everyday");
+        }
     }
 
     @Test
@@ -606,6 +720,73 @@ class TransferServiceTest {
         assertThat(found.getFirst().amount().cents()).isEqualTo(10000);
         assertThat(transfers.proposalCount()).isEqualTo(1);
         assertThat(isTransfer(1)).as("a proposal marks nothing").isFalse();
+    }
+
+    // ----- which rows of a list are proposed (issue #228)
+
+    private java.util.Set<Long> proposedIds() {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (TransferProposal p : transfers.proposals()) {
+            ids.add(p.outId());
+            ids.add(p.inId());
+        }
+        return ids;
+    }
+
+    private List<Long> allIds() {
+        return jdbc.sql("select id from transactions order by id").query(Long.class).list();
+    }
+
+    @Test
+    void theRowsOfAListThatAreProposedAreExactlyTheRowsOfTheProposals() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        tx(3, 2, "2026-03-13", 10000, null);         // a second match of row 1
+        tx(11, 1, "2026-03-10", -20000, null);
+        tx(12, 2, "2026-03-12", 20000, SHOP);        // an IBAN on one side
+        tx(21, 1, "2026-03-10", -30000, S);
+        tx(22, 2, "2026-03-12", 30000, null);        // recognised already
+        tx(31, 3, "2026-03-10", -40000, null);
+        tx(32, 1, "2026-03-12", 40000, null);        // business to private is income
+        tx(41, 1, "2026-03-10", -50000, null);
+        tx(42, 2, "2026-03-15", 50000, null);        // five days
+        tx(51, 1, "2026-03-10", -60000, null);
+        tx(52, 2, "2026-03-12", 60000, null);
+        transfers.markNotTransfer(52);               // a choice
+        tx(61, 1, "2026-03-10", -70000, null);
+        tx(62, 1, "2026-03-12", 70000, null);        // one account
+        tx(71, 1, "2026-03-10", -80000, null);
+        tx(72, 2, "2026-03-12", 80000, null, "pending");
+        tx(81, 3, "2026-03-10", -90000, null);
+        tx(82, 2, "2026-03-12", 90000, null);        // business to private: income, and a rejected pair next
+        tx(91, 2, "2026-03-10", -95000, null);
+        tx(92, 3, "2026-03-12", 95000, null);        // private to business: proposed
+        tx(93, 1, "2026-03-10", -96000, null);
+        tx(94, 2, "2026-03-12", 96000, null);        // proposed, then rejected
+        transfers.recognise();
+        transfers.rejectProposal(93, 94);
+
+        assertThat(proposedIds()).containsExactlyInAnyOrder(1L, 2L, 3L, 91L, 92L);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds());
+        assertThat(transfers.inProposals(List.of(2L, 11L, 93L, 94L, 99999L))).containsExactly(2L);
+        assertThat(transfers.inProposals(List.of())).isEmpty();
+        assertThat(transfers.inProposals(List.of(1L, 1L))).containsExactly(1L);
+
+        transfers.undoRejection(93, 94);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds()).contains(93L, 94L);
+        transfers.pairByHand(1, 3);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds()).doesNotContain(1L, 2L, 3L);
+    }
+
+    @Test
+    void aLargeListIsAnsweredInChunksAndStaysTheSameAsTheProposals() {
+        for (int i = 0; i < 600; i++) {
+            tx(1000 + i, 1, "2026-03-10", -(100 + i), null);
+            tx(2000 + i, 2, "2026-03-11", 100 + i, null);
+        }
+        tx(3000, 1, "2026-03-10", -9, null);
+
+        assertThat(transfers.inProposals(allIds())).hasSize(1200).isEqualTo(proposedIds()).doesNotContain(3000L);
     }
 
     @Test

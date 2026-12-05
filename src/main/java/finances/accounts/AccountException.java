@@ -10,6 +10,8 @@ public class AccountException extends RuntimeException {
         INVALID_KIND,
         IBAN_INVALID,
         IBAN_DUPLICATE,
+        /** The IBAN is on the list of own IBANs without an account (issue #236): remove the entry first, then give the account the IBAN. */
+        IBAN_OWN_ENTRY,
         NOT_FOUND,
         DATE_REQUIRED,
         DATE_INVALID,

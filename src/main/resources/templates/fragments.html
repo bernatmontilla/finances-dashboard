@@ -713,6 +713,7 @@
                 <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
               </th:block>
             </span>
+            <a th:if="${row.possibleTransfer}" class="pending possible-transfer" th:href="@{/transfers/proposals}" th:text="#{transactions.possibleTransfer}"></a>
           </td>
           <td role="cell" class="col-account" th:if="${showAccount}">
             <a th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>

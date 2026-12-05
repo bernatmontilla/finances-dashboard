@@ -166,7 +166,7 @@ class TransactionsController {
         String error = null;
         int set = 0;
         try {
-            set = categories.setHandForRows(ticked, Long.parseLong(pick.strip()));
+            set = categories.setHandForTransactions(ticked, Long.parseLong(pick.strip()));
         } catch (NumberFormatException e) {
             error = "error.rule.unknown_category";
         } catch (CategoryException e) {

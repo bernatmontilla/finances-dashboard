@@ -1001,7 +1001,7 @@ class CategoryServiceTest {
         categories.setNone(txId("P3"));
         long before = categories.rules().size();
 
-        int set = categories.setHandForRows(List.of(txId("P1"), txId("P2"), txId("P3"), txId("P1")), eatingOut);
+        int set = categories.setHandForTransactions(List.of(txId("P1"), txId("P2"), txId("P3"), txId("P1")), eatingOut);
 
         assertThat(set).isEqualTo(3);
         assertThat(shown("P1")).isEqualTo("Eating out|HAND");
@@ -1035,7 +1035,7 @@ class CategoryServiceTest {
     }
 
     private void assertRowsRefused(List<Long> ids, long category, Reason reason) {
-        assertThatThrownBy(() -> categories.setHandForRows(ids, category)).isInstanceOfSatisfying(CategoryException.class,
+        assertThatThrownBy(() -> categories.setHandForTransactions(ids, category)).isInstanceOfSatisfying(CategoryException.class,
                 e -> assertThat(e.reason()).isEqualTo(reason));
     }
 

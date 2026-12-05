@@ -1255,9 +1255,10 @@ public class CategoryService {
      * hand choice gets this one, as {@link #setHand} does for one row. All is checked before anything is written and one refusal stores nothing:
      * no id or more than {@link TransactionService#PAGE_SIZE} ({@code NOTHING_CHOSEN}, {@code TOO_MANY_CHOSEN}), an unknown category or id, an
      * archived category, a transfer between own accounts ({@code TRANSFER}) or a row whose account scope the category does not fit
-     * ({@code SCOPE_CONFLICT}). Returns how many rows were set. No rule is added or run.
+     * ({@code SCOPE_CONFLICT}). Returns how many rows were set. No rule is added or run. Not {@link #setHandForRows}, which only fills rows still
+     * in the review inbox and never replaces a choice.
      */
-    public synchronized int setHandForRows(Collection<Long> ids, long categoryId) {
+    public synchronized int setHandForTransactions(Collection<Long> ids, long categoryId) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1287,15 +1288,25 @@ public class CategoryService {
             }
         }
         String now = Instant.now(clock).toString();
+        String code = scopeCode(category);
         inTransaction.executeWithoutResult(status -> {
             for (long id : chosen) {
-                // The three writes of setHand, for each row: the choice, no skip mark and no "no category" mark.
-                jdbc.sql("""
-                                insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)
+                // The three writes of setHand, for each row: the choice, no skip mark and no "no category" mark. The scope of the row's account is
+                // bound in the statement (issue #501): a scope change that committed after the check above refuses the whole step, nothing is stored.
+                int written = jdbc.sql("""
+                                insert into transaction_category (transaction_id, category_id, set_at)
+                                select t.id, ?, ? from transactions t where t.id = ? and t.is_transfer = 0""" + FITS_SCOPE_NOW + """
+
                                 on conflict (transaction_id) do update set category_id = excluded.category_id, set_at = excluded.set_at
                                 """)
-                        .params(id, categoryId, now)
+                        .params(categoryId, now, id, code, code)
                         .update();
+                if (written == 0) {
+                    boolean exists = jdbc.sql("select count(*) from transactions where id = ?").param(id).query(Long.class).single() > 0;
+                    boolean transfer = exists && jdbc.sql("select is_transfer from transactions where id = ?").param(id).query(Integer.class).single() == 1;
+                    throw new CategoryException(!exists ? CategoryException.Reason.NOT_FOUND : transfer ? CategoryException.Reason.TRANSFER : CategoryException.Reason.SCOPE_CONFLICT,
+                            !exists ? "transaction" : transfer ? "transaction" : "category");
+                }
                 jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(id).update();
                 jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(id).update();
             }

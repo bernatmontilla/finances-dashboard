@@ -3,6 +3,7 @@ package finances.web;
 import finances.sync.AfterTaxFetchRow;
 import finances.sync.AfterTaxReason;
 import finances.sync.AfterTaxService;
+import finances.sync.AfterTaxSourceChange;
 import finances.sync.AfterTaxValue;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -50,8 +51,19 @@ final class AfterTaxViews {
         }
     }
 
+    /**
+     * The values of an earlier source that are set apart (issue #45): the message key (one date or a range), the count and the local dates of
+     * the earliest and latest {@code as_of}. The address, the host and the fingerprint are never in it.
+     */
+    record SourceChange(String messageKey, int count, String from, String to) {
+    }
+
     record Section(boolean configured, boolean https, boolean tokenPresent, boolean tokenOverPlainHttp, ValueView value,
-            AccountViews.StaleView stale, List<FetchRow> fetches, String noticeKey) {
+            AccountViews.StaleView stale, List<FetchRow> fetches, String noticeKey, SourceChange sourceChange) {
+        public boolean hasSourceChange() {
+            return sourceChange != null;
+        }
+
         public boolean hasValue() {
             return value != null;
         }
@@ -65,27 +77,43 @@ final class AfterTaxViews {
         }
     }
 
-    /** Only the three outcomes of the Test button become a message: whatever else is in the address is ignored. */
+    /** Only the outcomes of the Test button and of the two answers about the old history become a message: whatever else is in the address is ignored. */
     static String testNotice(String code) {
         if (code == null) {
             return null;
         }
         return switch (code) {
             case "ok", "failed", "busy" -> "aftertax.test." + code;
+            case "kept" -> "aftertax.sourceChanged.done.kept";
+            case "removed" -> "aftertax.sourceChanged.done.removed";
+            case "none" -> "aftertax.sourceChanged.done.none";
             default -> null;
         };
     }
 
+    /** The notice about set-apart values, or null when there are none (always null with no source configured). Local dates in {@code zone}. */
+    static SourceChange sourceChange(AfterTaxService service, ZoneId zone) {
+        return service.sourceChange().map(change -> sourceChange(change, zone)).orElse(null);
+    }
+
+    static SourceChange sourceChange(AfterTaxSourceChange change, ZoneId zone) {
+        LocalDate from = change.first().atZone(zone).toLocalDate();
+        LocalDate to = change.last().atZone(zone).toLocalDate();
+        boolean oneDay = from.equals(to);
+        return new SourceChange(oneDay ? "aftertax.sourceChanged.day" : "aftertax.sourceChanged.range", change.count(), from.toString(),
+                to.toString());
+    }
+
     static Section section(AfterTaxService service, Clock clock, String noticeKey) {
         if (!service.configured()) {
-            return new Section(false, false, false, false, null, null, List.of(), noticeKey);
+            return new Section(false, false, false, false, null, null, List.of(), noticeKey, null);
         }
         ZoneId zone = clock.getZone();
         AfterTaxValue newest = service.current().orElse(null);
         List<FetchRow> fetches = service.recentFetches(FETCHES_SHOWN).stream().map(row -> fetch(row, zone)).toList();
         return new Section(true, service.https(), service.tokenPresent(), service.tokenOverPlainHttp(),
                 newest == null ? null : value(newest, LocalDate.now(clock), zone),
-                AccountViews.stale(service.standing(newest).orElse(null)), fetches, noticeKey);
+                AccountViews.stale(service.standing(newest).orElse(null)), fetches, noticeKey, sourceChange(service, zone));
     }
 
     static ValueView value(AfterTaxValue value, LocalDate today, ZoneId zone) {

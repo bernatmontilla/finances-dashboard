@@ -480,6 +480,25 @@ class OverviewPagesTest {
         assertThat(card(overview(), "needs-you")).as("a fresh answer takes the item away").doesNotContain("id=\"stale-after-tax\"").contains("Nothing needs you");
     }
 
+    /** Issue #45: values of an earlier after-tax source are an item of the Needs you card while they are set apart, and "Nothing needs you" is back once none are. */
+    @Test
+    void valuesOfAnEarlierAfterTaxSourceAreAnItemOfTheNeedsYouCardUntilTheyAreKept() throws Exception {
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
+        assertThat(card(overview(), "needs-you")).as("nothing set apart, no item").doesNotContain("after-tax-source-changed").contains("Nothing needs you");
+        String recent = Instant.now(clock).minusSeconds(600).toString();
+        jdbc.sql("insert into after_tax_value (received_at, as_of, available_cents, mismatch, source_fingerprint) values (?, ?, 123456, 0, ?)")
+                .params(recent, recent, "f".repeat(64)).update();
+
+        String needs = card(overview(), "needs-you");
+
+        assertThat(needs).contains("id=\"after-tax-source-changed\"").contains("The after-tax source changed: older values are set apart.")
+                .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you");
+        HttpResponse<String> kept = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/old-history/keep"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(kept.statusCode()).isEqualTo(302);
+        assertThat(card(overview(), "needs-you")).doesNotContain("after-tax-source-changed").contains("Nothing needs you");
+    }
+
     @Test
     void thePrivateAndBusinessNumbersAreNeverSummedAnywhereOnThePage() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());

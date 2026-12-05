@@ -26,6 +26,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -195,7 +197,7 @@ public class AfterTaxService {
                 // upgrading a read lock halfway, which fails at once when the bank sync committed in between.
                 long fetchId = store.insertFetch(row(trigger, started, failure, status));
                 if (value != null) {
-                    Optional<AfterTaxValue> current = store.current();
+                    Optional<AfterTaxValue> current = store.current(fingerprint());
                     // A valid answer calculated before the value shown is kept in the history but does not replace it. It is not a
                     // failure: the source answered, and the value shown keeps ageing from its own moment.
                     if (current.isPresent() && value.asOf().isBefore(current.get().asOf())) {
@@ -205,9 +207,9 @@ public class AfterTaxService {
                     // answer that is already in the history. An answer for the current moment that the source went back to
                     // is stored again, because the one received last is the one shown.
                     boolean sameAsCurrent = current.isPresent() && current.get().sameAnswerAs(value);
-                    boolean olderAndHeld = current.isPresent() && value.asOf().isBefore(current.get().asOf()) && store.holds(value);
+                    boolean olderAndHeld = current.isPresent() && value.asOf().isBefore(current.get().asOf()) && store.holds(value, fingerprint());
                     if (!sameAsCurrent && !olderAndHeld) {
-                        store.insertValue(value);
+                        store.insertValue(value, fingerprint());
                     }
                 }
             });
@@ -250,22 +252,81 @@ public class AfterTaxService {
         return client.configured() && !client.https() && client.tokenPresent() && !client.loopbackHost();
     }
 
+    /** The fingerprint of the configured source, or null when none is configured (nothing is set apart then). Never logged. */
+    private String fingerprint() {
+        return client.sourceFingerprint().orElse(null);
+    }
+
+    /** A stored value and whether it is set apart (issue #45): what the data export lists. */
+    public record StoredValue(AfterTaxValue value, boolean setApart) {
+    }
+
+    /**
+     * The values of an earlier source, set apart since the address changed (issue #45): how many and from when to when; empty when none, and
+     * always empty with no source configured. They are not the current value, not in the history or the charts, and nothing deletes them but
+     * {@link #removeOldHistory()}.
+     */
+    public Optional<AfterTaxSourceChange> sourceChange() {
+        return store.setApart(fingerprint());
+    }
+
+    /** "Same source, keep the history": the set-apart values count again. Idempotent; returns how many changed. */
+    public int keepOldHistory() {
+        int kept = inTransaction.execute(tx -> store.keepOldHistory(fingerprint()));
+        LOG.info("The after-tax source was kept as the same one.");
+        return kept;
+    }
+
+    /**
+     * "Remove the old history": deletes what is set apart at this moment (the reserved lines, then the values) in one transaction, and
+     * nothing else; returns how many values went. Only the owner's confirmed request calls this, never a fetch, sync, restore or migration.
+     */
+    public int removeOldHistory() {
+        int removed = inTransaction.execute(tx -> store.removeOldHistory(fingerprint()));
+        LOG.info("The old after-tax history was removed.");
+        return removed;
+    }
+
+    /**
+     * Stamps the values that have no fingerprint yet with the current one, so they count as this source's (issue #45). Does nothing without a
+     * configured source. At start, and after a restore or an undo in Settings; the result is the same whether it runs before or after the first
+     * fetch, because an unstamped value counts as the current source's anyway.
+     */
+    public int claimUnmarked() {
+        try {
+            return inTransaction.execute(tx -> store.claimUnmarked(fingerprint()));
+        } catch (RuntimeException e) {
+            LOG.warn("Stamping the stored after-tax values failed ({}).", e.getClass().getSimpleName());
+            return 0;
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    void claimAtStart() {
+        claimUnmarked();
+    }
+
+    /** Every value stored, oldest first, with whether it is set apart: for the data export, which lists them all (issue #45). */
+    public List<StoredValue> everyValue() {
+        return store.everyValue(fingerprint());
+    }
+
     /**
      * The value shown: the one with the latest moment ({@code as_of}), and when two share it the one received last, or empty
      * when there is none yet. An answer calculated before it is in the history but is never this value.
      */
     public Optional<AfterTaxValue> current() {
-        return store.current();
+        return store.current(fingerprint());
     }
 
     /** Every distinct value received, oldest first (later milestones chart it). */
     public List<AfterTaxValue> history() {
-        return store.history();
+        return store.history(fingerprint());
     }
 
     /** One value per local day in {@code zone}, oldest first: what the history chart of the business build-up draws (issue #42). */
     public List<BalanceSeries.DayValue> dailyHistory(ZoneId zone) {
-        return days(store.history(), zone);
+        return days(store.history(fingerprint()), zone);
     }
 
     /** How many days an after-tax value counts as current in the chart: its freshness limit rounded up to whole days, at least 1. */
@@ -350,7 +411,7 @@ public class AfterTaxService {
         List<List<BalanceSeries.DayValue>> runs = new java.util.ArrayList<>();
         List<BalanceSeries.DayValue> open = new java.util.ArrayList<>();
         boolean trailingGap = false;
-        for (var entry : perDay(store.history(), zone).entrySet()) {
+        for (var entry : perDay(store.history(fingerprint()), zone).entrySet()) {
             OptionalLong cents = amount.apply(entry.getValue());
             if (cents.isPresent()) {
                 open.add(new BalanceSeries.DayValue(entry.getKey(), cents.getAsLong()));

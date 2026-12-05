@@ -301,6 +301,23 @@
     </th:block>
   </span>
 
+  <!--
+    The values of an earlier after-tax source that are set apart (issue #45): the count and the dates, and the answers. Settings offers both,
+    the business build-up page the first and a link to Settings for the other (one destructive form only). Never the address or the host.
+  -->
+  <div th:fragment="afterTaxSourceChange(change, onSettings)" class="notice warning" id="after-tax-source-change" role="status" th:if="${change != null}">
+    <p th:text="#{${change.messageKey}(${change.count}, ${change.from}, ${change.to})}"></p>
+    <p class="muted" th:text="#{aftertax.sourceChanged.help}"></p>
+    <form method="post" th:action="@{/settings/after-tax/old-history/keep}">
+      <input type="hidden" name="from" th:value="${onSettings} ? 'settings' : 'build-up'">
+      <p class="actions">
+        <button type="submit" class="secondary" th:text="#{aftertax.sourceChanged.keep}"></button>
+        <a th:if="${onSettings}" th:href="@{/settings/after-tax/old-history/remove}" th:text="#{aftertax.sourceChanged.remove}"></a>
+        <a th:unless="${onSettings}" th:href="@{/settings#after-tax}" th:text="#{aftertax.sourceChanged.removeInSettings}"></a>
+      </p>
+    </form>
+  </div>
+
   <!-- How old the list of the private-expenses source is (issue #117, hard rule 9): one short phrase, the day on tap or hover. -->
   <span th:fragment="sourceAge(age)" class="muted source-age">
     <span th:text="#{privateexpenses.asOf.label}"></span>

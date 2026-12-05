@@ -192,6 +192,7 @@ Every distinct value the after-tax source answered, oldest first.
 | `gross_balance_cents` | the same in whole cents; empty when none |
 | `currency` | `EUR` |
 | `mismatch` | `yes` when gross minus the reserved lines is not `available` |
+| `set_apart` | `yes` when the value comes from an earlier after-tax source than the configured one and is set apart: it is not the current value and not in the history (issue #45); `no` otherwise, and `no` for every row when no source is configured. A database from before this column exports `no`. Set-apart values and their lines stay in both files until the owner removes them |
 
 ## after_tax_reserved.csv
 

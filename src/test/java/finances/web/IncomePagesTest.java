@@ -418,6 +418,58 @@ class IncomePagesTest {
     }
 
     @Test
+    void theBuiltInSourceIsRenamedOnItsOwnPageAndOnlyItOffersARenameLink() throws Exception {
+        account();
+        assertThat(post("/income", source("Monthly subsidy", "irregular", "", "", "")).statusCode()).isEqualTo(302);
+        businessExpense(1234, "exp-1");
+        long paid = idOf("Paid by the business");
+        long subsidy = idOf("Monthly subsidy");
+        income.setExpected(paid, thisMonth(), Money.parse("200.00"));
+
+        String before = get("/income").body();
+        assertThat(before).contains("/income/" + paid + "/rename").doesNotContain("/income/" + subsidy + "/rename")
+                .doesNotContain("/income/" + paid + "/edit");
+        HttpResponse<String> form = get("/income/" + paid + "/rename");
+        assertThat(form.statusCode()).isEqualTo(200);
+        assertThat(form.body()).contains("Rename the income source").contains("value=\"Paid by the business\"");
+
+        HttpResponse<String> renamed = post("/income/" + paid + "/rename", Map.of("name", "Company card"));
+
+        assertThat(renamed.statusCode()).isEqualTo(302);
+        assertThat(renamed.headers().firstValue("Location").orElseThrow()).endsWith("/income");
+        String page = get("/income").body();
+        assertThat(page).contains("Company card").doesNotContain("Paid by the business").contains("received €12.34");
+        assertThat(income.expectedOf(paid, thisMonth())).contains(Money.parse("200.00"));
+        assertThat(get("/income/" + paid + "/edit").statusCode()).as("still nothing to edit").isEqualTo(302);
+    }
+
+    @Test
+    void aRefusedRenameShowsTheFormAgainFilledInWithStatus400AndAnOrdinarySourceIsSentToItsEditPage() throws Exception {
+        account();
+        assertThat(post("/income", source("Monthly subsidy", "irregular", "", "", "")).statusCode()).isEqualTo(302);
+        businessExpense(1234, "exp-1");
+        long paid = idOf("Paid by the business");
+        long subsidy = idOf("Monthly subsidy");
+
+        HttpResponse<String> blank = post("/income/" + paid + "/rename", Map.of("name", "   "));
+
+        assertThat(blank.statusCode()).isEqualTo(400);
+        assertThat(blank.body()).contains("Enter a name.").contains("Rename the income source");
+        HttpResponse<String> tooLong = post("/income/" + paid + "/rename", Map.of("name", "x".repeat(101)));
+        assertThat(tooLong.statusCode()).isEqualTo(400);
+        assertThat(tooLong.body()).contains("The name is too long");
+        assertThat(income.get(paid).name()).isEqualTo("Paid by the business");
+        assertThat(get("/income/" + subsidy + "/rename").statusCode()).isEqualTo(302);
+        assertThat(get("/income/" + subsidy + "/rename").headers().firstValue("Location").orElseThrow()).endsWith("/income/" + subsidy + "/edit");
+        HttpResponse<String> ordinary = post("/income/" + subsidy + "/rename", Map.of("name", "Another name"));
+        assertThat(ordinary.statusCode()).isEqualTo(302);
+        assertThat(ordinary.headers().firstValue("Location").orElseThrow()).endsWith("/income/" + subsidy + "/edit");
+        assertThat(income.get(subsidy).name()).isEqualTo("Monthly subsidy");
+        assertThat(get("/income/999999/rename").statusCode()).isEqualTo(404);
+        assertThat(post("/income/999999/rename", Map.of("name", "Another name")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
     void removingTheBuiltInSourceWhileExpensesAreStoredShowsThePageAgainWithStatus400AndKeepsIt() throws Exception {
         account();
         businessExpense(1234, "exp-1");

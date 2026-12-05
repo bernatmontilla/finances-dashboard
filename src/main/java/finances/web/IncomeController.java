@@ -135,6 +135,36 @@ class IncomeController {
                 source.counterpartyIban() == null ? "" : source.counterpartyIban());
     }
 
+    /** The one thing that can be changed of the built-in source is its name (issue #300). */
+    @GetMapping("/income/{id}/rename")
+    String renameForm(@PathVariable long id, Model model) {
+        IncomeSource source = found(id);
+        if (!source.builtIn()) {
+            return "redirect:/income/" + id + "/edit";
+        }
+        return renamePage(model, source, source.name());
+    }
+
+    @PostMapping("/income/{id}/rename")
+    String rename(@PathVariable long id, @RequestParam(defaultValue = "") String name, Model model, HttpServletResponse response) {
+        IncomeSource source = found(id);
+        if (!source.builtIn()) {
+            return "redirect:/income/" + id + "/edit";
+        }
+        try {
+            income.renameBuiltIn(id, name);
+            return "redirect:/income";
+        } catch (IncomeException e) {
+            return refused(response, model, e, renamePage(model, source, name));
+        }
+    }
+
+    private static String renamePage(Model model, IncomeSource source, String name) {
+        model.addAttribute("source", source);
+        model.addAttribute("name", name);
+        return "income-rename";
+    }
+
     @PostMapping("/income/{id}")
     String update(@PathVariable long id, @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String kind,
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,

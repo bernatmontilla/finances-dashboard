@@ -16,3 +16,4 @@ Part of the M7 bundle #551. A repeating source could only be ended with an end d
   owner enters per month).
 - **Export**: `income_pauses.csv`, the 43rd and last entry (`docs/contracts/data-export-csv.md`); the tests that pinned the length of the zip and
   the "Nth to last" positions moved by one, which is exactly what adding a file at the end does.
+- **Page of another month**: the *paused until you resume it* word shows only in a month the source was paused in; *Resume* is in the menu whenever a pause is open.

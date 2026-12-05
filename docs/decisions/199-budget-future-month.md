@@ -20,3 +20,6 @@ the writing, the page and the forecast had assumed "current month only".
   forecast tests pass unchanged).
 - **Not changed**: notifications and the budgets overview read this month only; merge combines future rows like any row
   (`BudgetHistory.combine`); the data export already lists every row.
+- **One difference for archived categories**: a later month used to repeat this month's rows, archived categories included. Now an archived category's
+  limit counts for nothing in later months of the forecast (it is no longer offered). Archiving is refused while a limit applies this month, so
+  this only concerns a planned limit of a category archived since.

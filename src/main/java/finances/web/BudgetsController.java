@@ -47,16 +47,31 @@ class BudgetsController {
         return page(wanted, model, null, "", "");
     }
 
-    /** Sets or changes a limit from this month on: the form of the category list and the form below it both come here. */
+    /** Sets or changes a limit from this month on, or from the later month the form names (issue #199): the form of the category list and the form below it both come here. */
     @PostMapping("/budgets")
-    String add(@RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String amount, Model model,
-            HttpServletResponse response) {
-        return save(category, amount, model, response);
+    String add(@RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String amount,
+            @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return save(category, amount, from, model, response);
     }
 
+    /** Changes a limit from the month the form names (issue #199): empty or this month is the ordinary change, a later month is planned. */
     @PostMapping("/budgets/{category}/limit")
-    String change(@PathVariable long category, @RequestParam(defaultValue = "") String amount, Model model, HttpServletResponse response) {
-        return save(String.valueOf(category), amount, model, response);
+    String change(@PathVariable long category, @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String from,
+            Model model, HttpServletResponse response) {
+        return save(String.valueOf(category), amount, from, model, response);
+    }
+
+    /** Takes back a limit planned for a month that has not begun (issue #199). */
+    @PostMapping("/budgets/{category}/planned/remove")
+    String cancelPlanned(@PathVariable long category, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        try {
+            budgets.cancelPlanned(category, readMonth(from));
+            return "redirect:/budgets#planned";
+        } catch (DateTimeException e) {
+            return refusedPage(response, model, "error.budget.month_invalid", "", "");
+        } catch (BudgetException e) {
+            return refusedPage(response, model, errorKey(e), "", "");
+        }
     }
 
     @PostMapping("/budgets/{category}/remove")
@@ -69,10 +84,18 @@ class BudgetsController {
         }
     }
 
-    private String save(String category, String amount, Model model, HttpServletResponse response) {
+    private String save(String category, String amount, String from, Model model, HttpServletResponse response) {
         try {
-            budgets.set(parseId(category), Money.parse(amount).cents(), Money.EUR);
-            return "redirect:/budgets";
+            long id = parseId(category);
+            long cents = Money.parse(amount).cents();
+            if (from.isBlank()) {
+                budgets.set(id, cents, Money.EUR);
+                return "redirect:/budgets";
+            }
+            budgets.set(id, cents, Money.EUR, readMonth(from));
+            return "redirect:/budgets#planned";
+        } catch (DateTimeException e) {
+            return refusedPage(response, model, "error.budget.month_invalid", category, amount);
         } catch (BudgetException | AmountFormatException e) {
             return refusedPage(response, model, errorKey(e), category, amount);
         }
@@ -80,7 +103,7 @@ class BudgetsController {
 
     private String page(YearMonth month, Model model, String error, String typedCategory, String typedAmount) {
         model.addAttribute("view", BudgetViews.month(budgets.month(month), accounts.zone(), accounts.today(),
-                BudgetViews.staleOf(accounts, freshness)));
+                BudgetViews.staleOf(accounts, freshness), budgets.planned()));
         model.addAttribute("typedCategory", typedCategory);
         model.addAttribute("typedAmount", typedAmount);
         if (error != null) {

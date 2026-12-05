@@ -225,6 +225,59 @@ class BudgetPagesTest {
     }
 
     @Test
+    void theOwnerPlansALimitForALaterMonthSeesItListedAndTakesItBack() throws Exception {
+        long groceries = category("Groceries");
+        String later = thisMonth().plusMonths(2).toString();
+        post("/budgets", Map.of("category", Long.toString(groceries), "amount", "400.00"));
+        String page = get("/budgets").body();
+        assertThat(page).contains("name=\"from\"").contains("value=\"" + later + "\"").doesNotContain("id=\"planned\"");
+
+        HttpResponse<String> planned = post("/budgets/" + groceries + "/limit", Map.of("amount", "300.00", "from", later));
+
+        assertThat(planned.statusCode()).isEqualTo(302);
+        assertThat(planned.headers().firstValue("Location").orElseThrow()).endsWith("/budgets#planned");
+        String after = get("/budgets").body();
+        assertThat(after).contains("id=\"planned\"").contains("Planned limits").contains("€300.00").contains("from " + later)
+                .contains("€400.00").as("this month keeps its limit").contains("value=\"400.00\"");
+        assertThat(budgetRows()).isEqualTo(2);
+
+        assertThat(post("/budgets/" + groceries + "/planned/remove", Map.of("from", later)).statusCode()).isEqualTo(302);
+        assertThat(get("/budgets").body()).doesNotContain("id=\"planned\"");
+        assertThat(budgetRows()).isEqualTo(1);
+    }
+
+    @Test
+    void aCategoryWithoutABudgetCanGetAPlannedLimitFromTheAddForm() throws Exception {
+        long groceries = category("Groceries");
+        String later = thisMonth().plusMonths(1).toString();
+
+        assertThat(post("/budgets", Map.of("category", Long.toString(groceries), "amount", "250.00", "from", later)).statusCode()).isEqualTo(302);
+
+        String page = get("/budgets").body();
+        assertThat(page).contains("No budgets in this month.").contains("id=\"planned\"").contains("Groceries").contains("€250.00");
+        assertThat(page).contains("id=\"budget-add\"");
+    }
+
+    @Test
+    void aMonthBeforeThisOneOrTooFarAheadOrNotAMonthIsRefusedWithItsReasonAndStoresNothing() throws Exception {
+        long groceries = category("Groceries");
+        Map<String, String> past = Map.of("category", Long.toString(groceries), "amount", "10.00", "from", thisMonth().minusMonths(1).toString());
+        Map<String, String> far = Map.of("category", Long.toString(groceries), "amount", "10.00", "from", thisMonth().plusMonths(25).toString());
+        Map<String, String> invalid = Map.of("category", Long.toString(groceries), "amount", "10.00", "from", "next spring");
+
+        HttpResponse<String> refusedPast = post("/budgets", past);
+        assertThat(refusedPast.statusCode()).isEqualTo(400);
+        assertThat(refusedPast.body()).contains("A limit cannot be set for a month before the current one");
+        assertThat(post("/budgets", far).body()).contains("at most two years ahead");
+        HttpResponse<String> refusedInvalid = post("/budgets", invalid);
+        assertThat(refusedInvalid.statusCode()).isEqualTo(400);
+        assertThat(refusedInvalid.body()).contains("This is not a month");
+        assertThat(post("/budgets/" + groceries + "/planned/remove", Map.of("from", thisMonth().toString())).body())
+                .as("this month's row is never deleted that way").contains("A limit cannot be set for a month before the current one");
+        assertThat(budgetRows()).isZero();
+    }
+
+    @Test
     void onlyPrivateAndBothScopeCategoriesAreOfferedAndABudgetedOneNoLonger() throws Exception {
         String before = get("/budgets").body();
         assertThat(before).contains(">Groceries</option>").contains(">Eating out</option>").doesNotContain(">Business costs</option>");

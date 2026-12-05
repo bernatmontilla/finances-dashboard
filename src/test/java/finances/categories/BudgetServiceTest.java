@@ -275,6 +275,95 @@ class BudgetServiceTest {
         assertThat(december.available()).isEmpty();
     }
 
+    // ----- a limit for a month that has not begun (issue #199)
+
+    @Test
+    void aLimitSetForAFutureMonthChangesNothingUntilThatMonthBegins() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 40000, "EUR");
+        clock.set("2026-11-10");
+
+        budgets.set(groceries, 30000, "EUR", month("2027-02"));
+
+        assertThat(row(groceries, "2026-11").limitCents()).as("this month keeps its limit").isEqualTo(40000);
+        assertThat(budgets.limitIn(groceries, month("2027-01")).getAsLong()).isEqualTo(40000);
+        assertThat(budgets.limitIn(groceries, month("2027-02")).getAsLong()).isEqualTo(30000);
+        assertThat(budgets.limitIn(groceries, month("2027-06")).getAsLong()).as("and in every later month").isEqualTo(30000);
+        assertThat(budgets.planned()).singleElement().satisfies(p -> {
+            assertThat(p.category().id()).isEqualTo(groceries);
+            assertThat(p.from()).isEqualTo(month("2027-02"));
+            assertThat(p.limitCents()).isEqualTo(30000L);
+        });
+        clock.set("2027-02-01");
+        assertThat(row(groceries, "2027-02").limitCents()).as("when it begins it is the limit of the month").isEqualTo(30000);
+        assertThat(budgets.planned()).as("and is no longer planned").isEmpty();
+    }
+
+    @Test
+    void aCategoryWithOnlyAFutureLimitHasNoRowYetAndIsStillOffered() {
+        budgets.set(groceries, 30000, "EUR", month("2027-01"));
+
+        BudgetMonth now = budgets.month(month("2026-11"));
+
+        assertThat(now.rows()).isEmpty();
+        assertThat(now.available()).extracting(Category::id).contains(groceries);
+        assertThat(budgets.limitsIn(month("2026-12"))).isEmpty();
+        assertThat(budgets.limitsIn(month("2027-01"))).singleElement().satisfies(l -> {
+            assertThat(l.category().id()).isEqualTo(groceries);
+            assertThat(l.limitCents()).isEqualTo(30000);
+        });
+    }
+
+    @Test
+    void aMonthBeforeThisOneIsRefusedAndOneMoreThanTwoYearsAheadIsRefused() {
+        refuse(Reason.MONTH_PAST, () -> budgets.set(groceries, 40000, "EUR", month("2026-10")));
+        refuse(Reason.MONTH_TOO_FAR, () -> budgets.set(groceries, 40000, "EUR", month("2028-12")));
+        budgets.set(groceries, 40000, "EUR", month("2028-11"));
+        assertThat(rows()).isOne();
+        budgets.set(groceries, 50000, "EUR", month("2026-11"));
+        assertThat(budgets.steps(groceries)).as("this month is allowed: it is the ordinary set").hasSize(2);
+    }
+
+    @Test
+    void plannedLimitsAreCheckedLikeAnyLimitAndSettingTheSameMonthTwiceKeepsTheLastValue() {
+        refuse(Reason.LIMIT_ZERO, () -> budgets.set(groceries, 0, "EUR", month("2027-01")));
+        refuse(Reason.NOT_EURO, () -> budgets.set(groceries, 100, "USD", month("2027-01")));
+        refuse(Reason.BUSINESS_ONLY, () -> budgets.set(businessCosts, 100, "EUR", month("2027-01")));
+        refuse(Reason.NOT_FOUND, () -> budgets.set(99999, 100, "EUR", month("2027-01")));
+
+        budgets.set(groceries, 30000, "EUR", month("2027-01"));
+        budgets.set(groceries, 35000, "EUR", month("2027-01"));
+
+        assertThat(budgets.steps(groceries)).containsExactly(new Step(month("2027-01"), 35000L));
+    }
+
+    @Test
+    void aPlannedLimitCanBeTakenBackAndNothingElseCanBeDeletedThatWay() {
+        budgets.set(groceries, 40000, "EUR");
+        budgets.set(groceries, 30000, "EUR", month("2027-01"));
+
+        budgets.cancelPlanned(groceries, month("2027-01"));
+
+        assertThat(budgets.steps(groceries)).containsExactly(new Step(month("2026-11"), 40000L));
+        assertThat(budgets.planned()).isEmpty();
+        refuse(Reason.NO_BUDGET, () -> budgets.cancelPlanned(groceries, month("2027-01")));
+        refuse(Reason.MONTH_PAST, () -> budgets.cancelPlanned(groceries, month("2026-11")));
+        refuse(Reason.MONTH_PAST, () -> budgets.cancelPlanned(groceries, month("2026-09")));
+        refuse(Reason.NOT_FOUND, () -> budgets.cancelPlanned(99999, month("2027-01")));
+        assertThat(budgets.steps(groceries)).as("this month's row is still there").hasSize(1);
+    }
+
+    @Test
+    void aPlannedRemovalIsListedAndEndsTheBudgetFromThatMonth() {
+        budgets.set(groceries, 40000, "EUR");
+        jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2027-03', null, 'EUR', '2026-11-10T12:00:00Z')")
+                .param(groceries).update();
+
+        assertThat(budgets.planned()).singleElement().satisfies(p -> assertThat(p.isRemoval()).isTrue());
+        assertThat(budgets.limitsIn(month("2027-02"))).hasSize(1);
+        assertThat(budgets.limitsIn(month("2027-03"))).isEmpty();
+    }
+
     // ----- what is refused
 
     @Test

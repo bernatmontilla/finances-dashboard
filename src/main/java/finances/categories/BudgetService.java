@@ -53,6 +53,24 @@ public class BudgetService {
     /** The largest limit (a thousand million euro): far above any budget, and small enough that no product of cents below can overflow. */
     public static final long MAX_LIMIT_CENTS = 100_000_000_000L;
 
+    /** How many months after the current one a limit can be set for (issue #199): two years. */
+    public static final int MAX_MONTHS_AHEAD = 24;
+
+    /**
+     * A limit the owner set for a month that has not begun (issue #199): from {@code from} on the limit is {@code limitCents}, or the budget ends
+     * when it is null. It changes nothing until that month begins.
+     */
+    public record PlannedLimit(Category category, YearMonth from, Long limitCents) {
+
+        public boolean isRemoval() {
+            return limitCents == null;
+        }
+    }
+
+    /** One category with a limit in a month, and the limit; what the forecast reads for months that have not begun (issue #199). */
+    public record Limit(Category category, long limitCents) {
+    }
+
     /**
      * One budgeted category in one month.
      *
@@ -295,6 +313,16 @@ public class BudgetService {
      * the last value; earlier months keep the limit they had. Refused with nothing stored when anything is wrong.
      */
     public synchronized void set(long categoryId, long limitCents, String currency) {
+        set(categoryId, limitCents, currency, thisMonth());
+    }
+
+    /**
+     * The same from {@code from} on (issue #199): this month or a later one, at most {@link #MAX_MONTHS_AHEAD} months after this one. A month
+     * before this one is refused, because an earlier month never changes. A limit for a month that has not begun changes nothing until then and
+     * can be taken back with {@link #cancelPlanned}; setting the same month twice keeps the last value.
+     */
+    public synchronized void set(long categoryId, long limitCents, String currency, YearMonth from) {
+        checkFrom(from);
         if (!Money.EUR.equals(currency)) {
             throw new BudgetException(Reason.NOT_EURO);
         }
@@ -315,13 +343,78 @@ public class BudgetService {
             throw new BudgetException(Reason.ARCHIVED);
         }
         String now = Instant.now(clock).toString();
-        YearMonth month = thisMonth();
         // The check above is repeated inside the statement, so a concurrent archive cannot be slipped past.
-        Integer written = inTransaction.execute(status -> BudgetRows.putIfActive(jdbc, categoryId, month, limitCents, now));
+        Integer written = inTransaction.execute(status -> BudgetRows.putIfActive(jdbc, categoryId, from, limitCents, now));
         if (written == null || written == 0) {
             throw new BudgetException(Reason.ARCHIVED);
         }
         LOG.info("Saved a budget");
+    }
+
+    private void checkFrom(YearMonth from) {
+        YearMonth current = thisMonth();
+        if (from.isBefore(current)) {
+            throw new BudgetException(Reason.MONTH_PAST);
+        }
+        if (from.isAfter(current.plusMonths(MAX_MONTHS_AHEAD))) {
+            throw new BudgetException(Reason.MONTH_TOO_FAR);
+        }
+    }
+
+    /** The limits set for months that have not begun, by month then category name (issue #199). */
+    public List<PlannedLimit> planned() {
+        YearMonth current = thisMonth();
+        List<PlannedLimit> planned = new ArrayList<>();
+        jdbc.sql("select c.id, c.name, c.scope, c.archived, b.from_month, b.limit_cents from budget b join category c on c.id = b.category_id"
+                        + " where b.from_month > ? order by b.from_month, lower(c.name), c.id")
+                .param(current.toString())
+                .query(rs -> {
+                    planned.add(new PlannedLimit(category(rs), YearMonth.parse(rs.getString("from_month")),
+                            rs.getObject("limit_cents") == null ? null : rs.getLong("limit_cents")));
+                });
+        return List.copyOf(planned);
+    }
+
+    /**
+     * Takes back what was planned for a month that has not begun (issue #199): deletes that one row, so the limit goes back to what applied
+     * before it. A row of this month or an earlier one is never deleted (refused with {@link Reason#MONTH_PAST}); a month with no row is
+     * refused with {@link Reason#NO_BUDGET}.
+     */
+    public synchronized void cancelPlanned(long categoryId, YearMonth from) {
+        if (!from.isAfter(thisMonth())) {
+            throw new BudgetException(Reason.MONTH_PAST);
+        }
+        category(categoryId);
+        Integer deleted = inTransaction.execute(status -> BudgetRows.delete(jdbc, categoryId, from));
+        if (deleted == null || deleted == 0) {
+            throw new BudgetException(Reason.NO_BUDGET);
+        }
+        LOG.info("Took back a planned budget");
+    }
+
+    /**
+     * Every category with a limit in {@code month}, by name, archived ones included as in {@link #month}; empty for a month before the first
+     * budget. Without what was spent: for a month that has not begun (the forecast, issue #199).
+     */
+    public List<Limit> limitsIn(YearMonth month) {
+        Map<Long, Category> categories = new LinkedHashMap<>();
+        Map<Long, List<Step>> steps = new HashMap<>();
+        jdbc.sql("select c.id, c.name, c.scope, c.archived, b.from_month, b.limit_cents"
+                        + " from budget b join category c on c.id = b.category_id order by c.id, b.from_month")
+                .query(rs -> {
+                    long id = rs.getLong("id");
+                    if (!categories.containsKey(id)) {
+                        categories.put(id, category(rs));
+                    }
+                    Long limit = rs.getObject("limit_cents") == null ? null : rs.getLong("limit_cents");
+                    steps.computeIfAbsent(id, key -> new ArrayList<>()).add(new Step(YearMonth.parse(rs.getString("from_month")), limit));
+                });
+        List<Limit> limits = new ArrayList<>();
+        for (Map.Entry<Long, List<Step>> entry : steps.entrySet()) {
+            BudgetHistory.limitIn(entry.getValue(), month).ifPresent(limit -> limits.add(new Limit(categories.get(entry.getKey()), limit)));
+        }
+        limits.sort(Comparator.comparing((Limit limit) -> limit.category().name().toLowerCase(Locale.ROOT)).thenComparingLong(limit -> limit.category().id()));
+        return List.copyOf(limits);
     }
 
     /** Takes the budget away from this month on; earlier months keep theirs. Refused when no limit applies this month. */

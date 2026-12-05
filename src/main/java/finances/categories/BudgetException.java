@@ -17,7 +17,11 @@ public class BudgetException extends RuntimeException {
         NOT_EURO,
         /** Removing a budget that no limit applies to this month. */
         NO_BUDGET,
-        MONTH_INVALID
+        MONTH_INVALID,
+        /** A limit set for a month before this one: earlier months never change (issue #199). */
+        MONTH_PAST,
+        /** A limit set further ahead than {@link BudgetService#MAX_MONTHS_AHEAD} months (issue #199). */
+        MONTH_TOO_FAR
     }
 
     private final Reason reason;

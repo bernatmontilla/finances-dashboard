@@ -77,9 +77,22 @@ final class BudgetViews {
     record Option(long id, String name) {
     }
 
+    /** A limit planned for a month that has not begun (issue #199): {@code limit} is null when the budget ends then. */
+    record PlannedView(long id, String name, String from, String limit) {
+
+        public boolean isRemoval() {
+            return limit == null;
+        }
+    }
+
     /** What the spent figures rest on (hard rule 9); the same shape as the income page's. */
     record MonthView(String month, String previous, String next, String current, boolean isCurrent, boolean future, List<RowView> rows,
-            List<Option> available, IncomeViews.Basis basis) {
+            List<Option> available, IncomeViews.Basis basis, List<PlannedView> planned, List<String> fromMonths) {
+
+        /** Some limit is planned for a later month (issue #199). */
+        public boolean hasPlanned() {
+            return !planned.isEmpty();
+        }
 
         public boolean hasRows() {
             return !rows.isEmpty();
@@ -104,10 +117,23 @@ final class BudgetViews {
     }
 
     static MonthView month(BudgetService.BudgetMonth month, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
+        return month(month, zone, today, stale, List.of());
+    }
+
+    /** With the limits planned for later months, which the page of the current month lists (issue #199). */
+    static MonthView month(BudgetService.BudgetMonth month, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale,
+            List<BudgetService.PlannedLimit> planned) {
         boolean current = month.isCurrent();
+        List<String> fromMonths = new java.util.ArrayList<>();
+        for (int i = 1; current && i <= BudgetService.MAX_MONTHS_AHEAD; i++) {
+            fromMonths.add(month.month().plusMonths(i).toString());
+        }
         return new MonthView(month.month().toString(), month.month().minusMonths(1).toString(), month.month().plusMonths(1).toString(),
                 month.current().toString(), current, month.isFuture(), month.rows().stream().map(row -> row(row, current, BudgetProgress.monthElapsedPercent(month.month(), today))).toList(),
-                month.available().stream().map(BudgetViews::option).toList(), IncomeViews.basis(month.basis(), zone, today, stale));
+                month.available().stream().map(BudgetViews::option).toList(), IncomeViews.basis(month.basis(), zone, today, stale),
+                current ? planned.stream().map(p -> new PlannedView(p.category().id(), p.category().name(), p.from().toString(),
+                        p.limitCents() == null ? null : Money.eur(p.limitCents()).format())).toList() : List.of(),
+                fromMonths);
     }
 
     /** The budgets of the current month that are near or over, as the overview lists them. */

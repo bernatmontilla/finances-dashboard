@@ -66,6 +66,11 @@ final class BudgetRows {
                 .update();
     }
 
+    /** Deletes the row of {@code from}, whatever it holds; returns how many rows went (0 or 1). Only for a month that has not begun (issue #199). */
+    static int delete(JdbcClient jdbc, long categoryId, YearMonth from) {
+        return jdbc.sql("delete from budget where category_id = ? and from_month = ?").params(categoryId, from.toString()).update();
+    }
+
     /**
      * After a merge the spending of {@code from} is the target's, so the target's rows become the combined steps
      * ({@link BudgetHistory#combine}) and the merged category's rows are gone. Nothing happens when the merged category has no row.

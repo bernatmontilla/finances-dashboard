@@ -13,9 +13,9 @@
     <form method="post" th:action="@{/transfers/own-ibans/{id}(id=${entry.id})}">
       <div class="field">
         <div class="field-head">
-          <span id="iban-label" th:text="#{transfers.ownIbans.iban}"></span>
+          <span th:text="#{transfers.ownIbans.iban}"></span>
         </div>
-        <p id="iban" aria-labelledby="iban-label" th:text="${entry.iban}"></p>
+        <p id="iban" th:text="${entry.iban}"></p>
       </div>
       <div class="field">
         <div class="field-head">

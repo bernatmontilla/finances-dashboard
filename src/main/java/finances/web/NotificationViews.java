@@ -44,7 +44,7 @@ final class NotificationViews {
      */
     record Section(boolean configured, boolean https, boolean tokenPresent, boolean tokenOverPlainHttp, boolean include, boolean hostWarning,
             PrivateExpensesViews.AgeView lastSentAge, AccountViews.StaleView stale, FailureView failure, List<SentRow> sent,
-            List<SwitchRow> switches, String thresholdPlain, int digestDay, String digestTime, String noticeKey) {
+            List<SwitchRow> switches, String thresholdPlain, String businessThresholdPlain, int digestDay, String digestTime, String noticeKey) {
         public boolean hasLastSent() {
             return lastSentAge != null;
         }
@@ -84,7 +84,7 @@ final class NotificationViews {
 
     static Section section(NotificationService service, Clock clock, String noticeKey) {
         if (!service.configured()) {
-            return new Section(false, false, false, false, false, false, null, null, null, List.of(), List.of(), "0.00", 7, "19:00", noticeKey);
+            return new Section(false, false, false, false, false, false, null, null, null, List.of(), List.of(), "0.00", "0.00", 7, "19:00", noticeKey);
         }
         ZoneId zone = clock.getZone();
         NotificationService.Status status = service.status();
@@ -98,7 +98,7 @@ final class NotificationViews {
         return new Section(true, service.https(), service.tokenPresent(), service.tokenOverPlainHttp(), service.includeAmountsAndNames(),
                 service.hostWarning(), lastOk == null ? null : PrivateExpensesViews.age(lastOk, LocalDate.now(clock), zone),
                 failure == null ? null : new AccountViews.StaleView("notifications.stale.failed", null, failure.reasonKey()), failure, sent, switches,
-                service.freeToSpendBelow().plain(), digest.day(), digest.time().toString(), noticeKey);
+                service.freeToSpendBelow().plain(), service.businessAvailableBelow().plain(), digest.day(), digest.time().toString(), noticeKey);
     }
 
     /** The failure of the newest attempt for the overview (issue #414), or null when there is none (or no channel is configured). */

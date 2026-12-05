@@ -52,7 +52,9 @@ class MoneyWarningNotifierTest {
     static final class FakeFacts implements MoneyWarningNotifier.Facts {
         YearMonth month = YearMonth.of(2026, 11);
         List<MoneyWarningNotifier.PassedBudget> budgets = List.of();
+        List<MoneyWarningNotifier.NearBudget> near = List.of();
         MoneyWarningNotifier.Figure figure = new MoneyWarningNotifier.Figure(true, Money.eur(100000), false);
+        MoneyWarningNotifier.Figure business = new MoneyWarningNotifier.Figure(false, null, false);
         MoneyWarningNotifier.Forecast forecast = new MoneyWarningNotifier.Forecast(true, false, Money.eur(100000), LocalDate.parse("2026-12-18"), false);
         boolean budgetsFail;
         int reads;
@@ -72,9 +74,21 @@ class MoneyWarningNotifierTest {
         }
 
         @Override
+        public List<MoneyWarningNotifier.NearBudget> nearBudgets() {
+            reads++;
+            return near;
+        }
+
+        @Override
         public MoneyWarningNotifier.Figure freeToSpend() {
             reads++;
             return figure;
+        }
+
+        @Override
+        public MoneyWarningNotifier.Figure businessAvailable() {
+            reads++;
+            return business;
         }
 
         @Override
@@ -140,6 +154,78 @@ class MoneyWarningNotifierTest {
 
     private void nextDay() {
         clock.set(clock.instant().plus(Duration.ofDays(1)));
+    }
+
+    // ----- a budget near its limit (issue #438)
+
+    private static MoneyWarningNotifier.NearBudget near(long id, String label, long leftCents) {
+        return new MoneyWarningNotifier.NearBudget(id, label, Money.eur(leftCents), Money.eur(100000), false);
+    }
+
+    @Test
+    void aBudgetNearItsLimitSendsOneMessageNamingTheCategoryAndNoAmountOncePerMonth() {
+        facts.near = List.of(near(12, "Going out", 123456));
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Budget Going out is close to its limit");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56");
+        assertThat(jdbc.sql("select kind || ' ' || subject from notification_sent").query(String.class).single()).isEqualTo("budget_near budget_near:12:2026-11");
+        facts.month = YearMonth.of(2026, 12);
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("a new month is a new event").hasSize(2);
+    }
+
+    @Test
+    void aBudgetThatIsNearAndLaterPassedSendsBothMessagesAndEachOnlyOnce() {
+        facts.near = List.of(near(12, "Going out", 5000));
+        notifier.check();
+        nextDay();
+        facts.near = List.of();
+        facts.budgets = List.of(passed(12, "Going out", 1));
+
+        notifier.check();
+        notifier.check();
+
+        assertThat(ntfy.requests()).extracting(MoneyWarningNotifierTest::title).containsExactly("Budget Going out is close to its limit",
+                "Budget Going out passed its limit");
+    }
+
+    @Test
+    void theNearMessageAddsWhatIsLeftAndTheLimitOnlyWithTheSwitchOnAndNoStalePart() {
+        notifications.save(true, Map.of());
+        facts.near = List.of(near(12, "Going out", 5000), new MoneyWarningNotifier.NearBudget(13, "Groceries", Money.eur(5000), Money.eur(100000), true));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().get(0).body()).contains("There is €50.00 left of the limit of €1,000.00.").doesNotContain("out of date");
+        assertThat(ntfy.requests().get(1).body()).doesNotContain("€").contains(STALE_SENTENCE);
+    }
+
+    @Test
+    void theNearKindCanBeSwitchedOffOnItsOwnAndAFailedSendIsTriedAgainTheNextDay() {
+        facts.near = List.of(near(12, "Going out", 5000));
+        facts.budgets = List.of(passed(13, "Groceries", 1));
+        notifications.save(false, Map.of(NotificationKind.BUDGET_NEAR, false));
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).extracting(MoneyWarningNotifierTest::title).containsExactly("Budget Groceries passed its limit");
+        notifications.save(false, Map.of(NotificationKind.BUDGET_NEAR, true));
+        ntfy.answer(500);
+        notifier.check();
+        assertThat(sentRows()).isEqualTo(1);
+        ntfy.answer(200);
+        nextDay();
+
+        notifier.check();
+
+        assertThat(sentRows()).isEqualTo(2);
     }
 
     // ----- a budget passed its limit
@@ -286,6 +372,113 @@ class MoneyWarningNotifierTest {
 
         assertThat(ntfy.requests()).as("the hidden day sent nothing, and the same episode is not announced again").hasSize(1);
         assertThat(episodes()).isEqualTo(1);
+    }
+
+    // ----- business available (issue #439)
+
+    private static MoneyWarningNotifier.Figure business(long cents) {
+        return new MoneyWarningNotifier.Figure(true, Money.eur(cents), false);
+    }
+
+    @Test
+    void businessAvailableBelowZeroSendsOneMessageAndTheNextDayWhileStillBelowSendsNothing() {
+        facts.business = business(-1);
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Business available is below zero");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("Private");
+        assertThat(ntfy.requests().getFirst().header("Click")).isNull();
+        assertThat(jdbc.sql("select kind || ' ' || subject from notification_sent").query(String.class).single()).isEqualTo("business_available_low business_available:" + NOW);
+        assertThat(episodes()).isEqualTo(1);
+    }
+
+    @Test
+    void afterBusinessAvailableIsBackAboveANewDropSendsAgainAndItsEpisodeIsNotThePrivateOne() {
+        facts.figure = figure(-1);
+        facts.business = business(-1);
+        notifier.check();
+        assertThat(ntfy.requests()).hasSize(2);
+        assertThat(episodes()).isEqualTo(2);
+        nextDay();
+        facts.business = business(5000);
+        notifier.check();
+        assertThat(episodes()).as("only the business episode ended").isEqualTo(1);
+        nextDay();
+        facts.business = business(-200);
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(3);
+        assertThat(jdbc.sql("select subject from notification_sent where kind = 'business_available_low' order by id").query(String.class).list())
+                .containsExactly("business_available:" + NOW, "business_available:" + NOW.plus(Duration.ofDays(2)));
+    }
+
+    @Test
+    void businessAvailableUsesItsOwnThresholdNotThePrivateOne() {
+        notifications.save(false, 100000L, 10000L, null, null, Map.of());
+        facts.figure = figure(5000);
+        facts.business = business(10000);
+        notifier.check();
+        assertThat(ntfy.requests()).extracting(MoneyWarningNotifierTest::title).containsExactly("Private free to spend is below your threshold");
+
+        facts.business = business(9999);
+        notifier.check();
+
+        assertThat(ntfy.requests()).extracting(MoneyWarningNotifierTest::title).containsExactly("Private free to spend is below your threshold",
+                "Business available is below your threshold");
+        assertThat(ntfy.requests().getLast().body()).doesNotContain("100.00").doesNotContain("99.99");
+    }
+
+    @Test
+    void businessAvailableAtZeroOrAboveWithNoThresholdAndAHiddenOneSendNothingAndAHiddenOneKeepsItsEpisode() {
+        facts.business = business(0);
+        notifier.check();
+        facts.business = business(1);
+        notifier.check();
+        assertThat(ntfy.requests()).isEmpty();
+        facts.business = business(-1);
+        notifier.check();
+        nextDay();
+        facts.business = new MoneyWarningNotifier.Figure(false, null, false);
+        notifier.check();
+        nextDay();
+        facts.business = business(-300);
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("the hidden day changed nothing and the same episode is not announced again").hasSize(1);
+        assertThat(episodes()).isEqualTo(1);
+    }
+
+    @Test
+    void theBusinessFigureIsAddedOnlyWithAmountsOnAndNeverWhenStaleAndTheKindHasItsOwnSwitch() {
+        notifications.save(true, Map.of());
+        facts.business = business(-5000);
+        notifier.check();
+        assertThat(ntfy.requests().getFirst().body()).contains("It is -€50.00.");
+
+        facts.business = new MoneyWarningNotifier.Figure(true, Money.eur(-5000), true);
+        notifications.save(true, Map.of(NotificationKind.BUSINESS_AVAILABLE_LOW, false));
+        notifier.check();
+        assertThat(ntfy.requests()).as("switched off").hasSize(1);
+        notifications.save(true, Map.of(NotificationKind.BUSINESS_AVAILABLE_LOW, true));
+        facts.business = new MoneyWarningNotifier.Figure(true, Money.eur(-5000), true);
+        nextDay();
+        notifier.check();
+        assertThat(ntfy.requests()).as("the episode is the same, so the same subject is already sent").hasSize(1);
+    }
+
+    @Test
+    void aStaleBusinessFigureSendsNoAmountEvenWithAmountsOnAndSaysItMayBeOutOfDate() {
+        notifications.save(true, Map.of());
+        facts.business = new MoneyWarningNotifier.Figure(true, Money.eur(-123456), true);
+
+        notifier.check();
+
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56").contains(STALE_SENTENCE);
     }
 
     // ----- the forecast

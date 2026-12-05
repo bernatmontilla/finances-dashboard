@@ -557,6 +557,7 @@ unchanged and the contract stays at version 1.
 | `free_to_spend_below_cents` | the threshold (issue #320), in whole cents, below which a notification says Private free to spend is low; `0` (the default) means only below zero. Added at the end of the file; a database from before it exports `0` |
 | `digest_day` | the day of the week the weekly to-do digest is sent (issue #322), `1` (Monday) to `7` (Sunday); `7` (the default) for a database from before it |
 | `digest_time` | the time of day it is sent, `HH:mm` in the application's time zone; `19:00` (the default) for a database from before it |
+| `business_available_below_cents` | the threshold (issue #439), in whole cents, below which a notification says Business available is low; `0` (the default) means only below zero. Added at the end of the file; a database from before it exports `0` |
 
 ## notification_switches.csv
 

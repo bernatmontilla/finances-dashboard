@@ -329,6 +329,17 @@
           </div>
           <div class="field">
             <div class="field-head">
+              <label for="business-available-below" th:text="#{notifications.businessThreshold.label}"></label>
+              <details th:replace="~{fragments :: help('notifications.businessThreshold.label', 'notifications.businessThreshold.help')}"></details>
+            </div>
+            <input id="business-available-below" name="businessAvailableBelow" type="text" inputmode="decimal" autocomplete="off"
+                   th:value="${businessThresholdError} ? ${typedBusinessThreshold} : ${notification.businessThresholdPlain}"
+                   th:attr="autofocus=${businessThresholdError} ? 'autofocus',aria-invalid=${businessThresholdError} ? 'true',aria-describedby=${businessThresholdError} ? 'business-available-below-error'">
+            <p th:if="${businessThresholdError}" id="business-available-below-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+              <span th:text="#{notifications.threshold.invalid}"></span></p>
+          </div>
+          <div class="field">
+            <div class="field-head">
               <label for="digest-day" th:text="#{notifications.digest.day}"></label>
               <details th:replace="~{fragments :: help('notifications.digest.day', 'notifications.digest.help')}"></details>
             </div>

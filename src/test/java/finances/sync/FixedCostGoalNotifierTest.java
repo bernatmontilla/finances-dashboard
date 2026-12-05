@@ -53,6 +53,7 @@ class FixedCostGoalNotifierTest {
         List<FixedCostGoalNotifier.PriceChange> prices = List.of();
         List<FixedCostGoalNotifier.MissingCharge> missing = List.of();
         List<FixedCostGoalNotifier.Goal> goals = List.of();
+        List<FixedCostGoalNotifier.PastDateGoal> pastDates = List.of();
         boolean goalsFail;
         int reads;
 
@@ -75,6 +76,12 @@ class FixedCostGoalNotifierTest {
                 throw new IllegalStateException("Holiday Everyday current account 1,234.56 NL51XMPL0000000001");
             }
             return goals;
+        }
+
+        @Override
+        public List<FixedCostGoalNotifier.PastDateGoal> pastDateGoals() {
+            reads++;
+            return pastDates;
         }
     }
 
@@ -106,15 +113,15 @@ class FixedCostGoalNotifierTest {
     }
 
     private static FixedCostGoalNotifier.PriceChange price(long fixedCostId, long transactionId) {
-        return new FixedCostGoalNotifier.PriceChange(fixedCostId, transactionId, "Example Gym", Money.eur(123456), Money.eur(1000));
+        return new FixedCostGoalNotifier.PriceChange(fixedCostId, transactionId, "Example Gym", "Example Client BV", Money.eur(123456), Money.eur(1000));
     }
 
     private static FixedCostGoalNotifier.MissingCharge missing(long fixedCostId, YearMonth month) {
-        return new FixedCostGoalNotifier.MissingCharge(fixedCostId, month, "Example Gym", month.atDay(5), Money.eur(1000));
+        return new FixedCostGoalNotifier.MissingCharge(fixedCostId, month, "Example Gym", "Example Client BV", month.atDay(5), Money.eur(1000));
     }
 
     private static FixedCostGoalNotifier.Goal goal(long id, FixedCostGoalNotifier.GoalState state) {
-        return new FixedCostGoalNotifier.Goal(id, "Holiday", state, state == FixedCostGoalNotifier.GoalState.UNDER_WATER ? Money.eur(5000) : null);
+        return new FixedCostGoalNotifier.Goal(id, "Holiday", "Example Bank savings", state, state == FixedCostGoalNotifier.GoalState.UNDER_WATER ? Money.eur(5000) : null);
     }
 
     private static FixedCostGoalNotifier.Goal under(long id) {
@@ -197,7 +204,26 @@ class FixedCostGoalNotifierTest {
 
         notifier.check();
 
-        assertThat(ntfy.requests().getFirst().body()).contains("Example Gym was charged €1,234.56; you stored €10.00.");
+        assertThat(ntfy.requests().getFirst().body()).contains("Example Gym was charged €1,234.56; you stored €10.00. The charge is from Example Client BV.");
+    }
+
+    @Test
+    void theCounterpartyIsNeverInThePriceMessageWithTheSwitchOffOrWhenItIsAnIbanOrMissing() {
+        facts.prices = List.of(price(3, 77), new FixedCostGoalNotifier.PriceChange(4, 78, "Example Gym", "NL10SHOP0000000101", Money.eur(123456), Money.eur(1000)),
+                new FixedCostGoalNotifier.PriceChange(5, 79, "Example Gym", null, Money.eur(123456), Money.eur(1000)));
+        notifier.check();
+        assertThat(ntfy.requests()).hasSize(3);
+        assertThat(ntfy.requests()).allSatisfy(request -> assertThat(request.body()).doesNotContain("Example Client BV").doesNotContain("NL10SHOP"));
+        int before = ntfy.requests().size();
+        notifications.save(true, Map.of());
+        facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(4, 80, "Example Gym", "NL10SHOP0000000101", Money.eur(123456), Money.eur(1000)),
+                new FixedCostGoalNotifier.PriceChange(5, 81, "Example Gym", " ", Money.eur(123456), Money.eur(1000)));
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("an IBAN-shaped counterparty is left out, not the whole message").hasSize(before + 2);
+        assertThat(ntfy.requests().subList(before, before + 2)).allSatisfy(request -> assertThat(request.body()).doesNotContain("NL10SHOP").doesNotContain("charge is from")
+                .contains("Example Gym was charged €1,234.56; you stored €10.00."));
     }
 
     // ----- a fixed cost did not arrive
@@ -226,7 +252,7 @@ class FixedCostGoalNotifierTest {
 
         notifier.check();
 
-        assertThat(ntfy.requests().getFirst().body()).contains("Example Gym was expected on 2026-11-05; you stored €10.00.");
+        assertThat(ntfy.requests().getFirst().body()).contains("Example Gym was expected on 2026-11-05; you stored €10.00. It is expected from Example Client BV.");
     }
 
     // ----- a goal under water
@@ -308,7 +334,27 @@ class FixedCostGoalNotifierTest {
 
         notifier.check();
 
-        assertThat(ntfy.requests().getFirst().body()).contains("It is short by €50.00.");
+        assertThat(ntfy.requests().getFirst().body()).contains("It is short by €50.00. The account is Example Bank savings.");
+    }
+
+    @Test
+    void theAccountNameIsInTheGoalMessagesOnlyWithTheSwitchOnAndNeverWhenItIsAnIban() {
+        facts.goals = List.of(under(5));
+        facts.pastDates = List.of(pastDate(6, "2026-11-20"));
+        notifier.check();
+        assertThat(ntfy.requests()).hasSize(2);
+        assertThat(ntfy.requests()).allSatisfy(request -> assertThat(request.body()).doesNotContain("Example Bank savings"));
+        int before = ntfy.requests().size();
+        notifications.save(true, Map.of());
+        facts.goals = List.of(new FixedCostGoalNotifier.Goal(7, "Holiday", "NL24XMPL0000000002", FixedCostGoalNotifier.GoalState.UNDER_WATER, Money.eur(5000)));
+        facts.pastDates = List.of(pastDate(8, "2026-11-20"), new FixedCostGoalNotifier.PastDateGoal(9, "Holiday", "NL24XMPL0000000002", Money.eur(123456),
+                LocalDate.parse("2026-11-20")));
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(before + 3);
+        assertThat(ntfy.requests().subList(before, before + 3).stream().map(FakeNtfy.Request::body)).anySatisfy(body -> assertThat(body).contains("The target was €1,234.56, due on 2026-11-20. The account is Example Bank savings."))
+                .noneSatisfy(body -> assertThat(body).contains("NL24XMPL"));
     }
 
     @Test
@@ -319,6 +365,65 @@ class FixedCostGoalNotifierTest {
 
         assertThat(ntfy.requests()).hasSize(2);
         assertThat(sentRows()).isEqualTo(2);
+    }
+
+    // ----- a goal past its target date (issue #458)
+
+    private static FixedCostGoalNotifier.PastDateGoal pastDate(long id, String date) {
+        return new FixedCostGoalNotifier.PastDateGoal(id, "Holiday", "Example Bank savings", Money.eur(123456), LocalDate.parse(date));
+    }
+
+    @Test
+    void aGoalPastItsDateSendsOneMessageNamingTheGoalAndNoAmountOrDateAndTheNextDaySendsNothing() {
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"));
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Savings goal Holiday is past its target date");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("€").doesNotContain("1,234.56").doesNotContain("2026");
+        assertThat(subjects()).containsExactly("goal_past_date:5:2026-11-20");
+    }
+
+    @Test
+    void aGoalMovedToALaterDateThatThenPassesIsANewEventAndTwoGoalsSendTwoMessages() {
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"), pastDate(6, "2026-11-20"));
+        notifier.check();
+        facts.pastDates = List.of(pastDate(5, "2026-12-31"), pastDate(6, "2026-11-20"));
+
+        notifier.check();
+
+        assertThat(subjects()).containsExactly("goal_past_date:5:2026-11-20", "goal_past_date:6:2026-11-20", "goal_past_date:5:2026-12-31");
+    }
+
+    @Test
+    void thePastDateMessageAddsTheTargetAndTheDateOnlyWhenTheOwnerAllowsIt() {
+        notifications.save(true, Map.of());
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().getFirst().body()).contains("The target was €1,234.56, due on 2026-11-20.");
+    }
+
+    @Test
+    void thePastDateKindCanBeSwitchedOffAndAFailedSendIsTriedAgainTheNextDay() {
+        facts.pastDates = List.of(pastDate(5, "2026-11-20"));
+        notifications.save(false, Map.of(NotificationKind.GOAL_PAST_DATE, false));
+        notifier.check();
+        assertThat(ntfy.requests()).isEmpty();
+        notifications.save(false, Map.of(NotificationKind.GOAL_PAST_DATE, true));
+        ntfy.answer(500);
+        notifier.check();
+        assertThat(sentRows()).isZero();
+        ntfy.answer(200);
+        nextDay();
+
+        notifier.check();
+
+        assertThat(subjects()).containsExactly("goal_past_date:5:2026-11-20");
     }
 
     // ----- a failed send, the switches, no channel
@@ -395,7 +500,7 @@ class FixedCostGoalNotifierTest {
 
     @Test
     void theDateTypeIsNotUsedForTheSubjectOfAMissingChargeButItsMonth() {
-        facts.missing = List.of(new FixedCostGoalNotifier.MissingCharge(3, YearMonth.of(2026, 11), "Example Gym", LocalDate.parse("2026-11-05"), Money.eur(1000)));
+        facts.missing = List.of(new FixedCostGoalNotifier.MissingCharge(3, YearMonth.of(2026, 11), "Example Gym", null, LocalDate.parse("2026-11-05"), Money.eur(1000)));
 
         notifier.check();
 

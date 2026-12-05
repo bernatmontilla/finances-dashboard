@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
  * Runs {@link WeeklyDigestNotifier#check()} at the owner's chosen day and time (issue #322), on a thread of its own: its time is the owner's choice, so
  * it does not ride on the daily sync. At start-up it checks once, which makes up a week missed while the application was down (once, for the latest
  * week only); then it schedules itself at the next due moment, reading the day and time from the database each time. Every run schedules the next one,
- * whatever went wrong. {@link #reschedule()} is called after Settings saved another day or time. Gated by {@code finances.sync.enabled}, like the
+ * whatever went wrong. A check that failed (the digest could not be sent, issue #464) is tried again within the same week, after 1, 2, 4, 8 and then
+ * every 12 hours, until the next due moment, which then takes over and starts again. {@link #reschedule()} is called after Settings saved another day or time. Gated by {@code finances.sync.enabled}, like the
  * daily sync, so tests and the demo start no thread.
  */
 @Component
@@ -38,6 +39,8 @@ public class WeeklyDigestScheduler {
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> pending;
     private int queued;
+    private int failures;
+    private Duration queuedDelay;
 
     @Autowired
     WeeklyDigestScheduler(WeeklyDigestNotifier notifier, NotificationService notifications, Clock clock,
@@ -71,18 +74,21 @@ public class WeeklyDigestScheduler {
     /** Settings saved another day or time: the next run is worked out again. Does nothing when no thread is running. */
     public synchronized void reschedule() {
         if (executor != null && !executor.isShutdown()) {
+            failures = 0;
             scheduleNext();
         }
     }
 
-    /** One check, then the next run is queued whatever happened. */
+    /** One check, then the next run is queued whatever happened: the next due moment, or sooner when the check failed. */
     void runOnce() {
+        boolean again = true;
         try {
-            notifier.check();
+            again = notifier.check();
         } catch (RuntimeException e) {
             LOG.warn("The weekly digest check failed ({}).", e.getClass().getSimpleName());
         } finally {
             synchronized (this) {
+                failures = again ? failures + 1 : 0;
                 if (executor != null && !executor.isShutdown()) {
                     scheduleNext();
                 }
@@ -97,17 +103,34 @@ public class WeeklyDigestScheduler {
         Duration delay;
         try {
             delay = untilNext(clock, notifications.digestSchedule());
+            Duration retry = retryAfter(failures);
+            if (failures > 0 && retry.compareTo(delay) < 0) {
+                delay = retry;
+            } else {
+                failures = 0; // the next due moment comes first: it starts again
+            }
         } catch (RuntimeException e) {
             LOG.warn("The weekly digest schedule could not be read ({}).", e.getClass().getSimpleName());
             delay = RETRY;
         }
         queued++;
+        queuedDelay = delay;
         pending = executor.schedule(this::runOnce, delay.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** How many times a next run was queued (a test checks that every run queues the next one, whatever went wrong in it). */
     synchronized int queuedRuns() {
         return queued;
+    }
+
+    /** How long the run that was queued last waits (a test checks that a failed check is retried sooner than the next due moment). */
+    synchronized Duration queuedDelay() {
+        return queuedDelay;
+    }
+
+    /** The wait after the {@code failures}-th failed check in a row: 1, 2, 4, 8 hours and then 12 hours. */
+    static Duration retryAfter(int failures) {
+        return Duration.ofHours(Math.min(12L, 1L << Math.clamp(failures - 1L, 0, 4)));
     }
 
     /** How long until the next due moment of the schedule: this week's when it is still ahead, else next week's. */

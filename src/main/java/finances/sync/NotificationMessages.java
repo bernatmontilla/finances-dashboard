@@ -79,6 +79,19 @@ public final class NotificationMessages {
     }
 
     /**
+     * The message of {@link NotificationKind#BUDGET_NEAR} (issue #438): the title names the budget's category as the owner typed it. What is left
+     * and the limit are added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9).
+     */
+    public static NotificationMessage budgetNear(String categoryLabel, Money left, Money limit, boolean include, boolean stale) {
+        String body = text("notification.budgetNear.text");
+        if (include && !stale) {
+            body = body + " " + format("notification.budgetNear.left", left.format(), limit.format());
+        }
+        body = withStaleNote(body, stale);
+        return message(NotificationKind.BUDGET_NEAR, format("notification.budgetNear.title", categoryLabel), body, 3, "/budgets");
+    }
+
+    /**
      * The message of {@link NotificationKind#FREE_TO_SPEND_LOW} (issue #320): the title says whether the figure is below zero or below the
      * owner's threshold. The figure is added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9),
      * and the threshold's amount never.
@@ -91,6 +104,21 @@ public final class NotificationMessages {
         body = withStaleNote(body, stale);
         return message(NotificationKind.FREE_TO_SPEND_LOW, text(figure.isNegative() ? "notification.freeToSpend.title.zero" : "notification.freeToSpend.title.threshold"),
                 body, 4, "/");
+    }
+
+    /**
+     * The message of {@link NotificationKind#BUSINESS_AVAILABLE_LOW} (issue #439): the title says whether Business available is below zero or below the
+     * owner's threshold. The figure is added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9), and the
+     * threshold's amount never.
+     */
+    public static NotificationMessage businessAvailableLow(Money figure, boolean include, boolean stale) {
+        String body = text("notification.businessAvailable.text");
+        if (include && !stale) {
+            body = body + " " + format("notification.businessAvailable.figure", figure.format());
+        }
+        body = withStaleNote(body, stale);
+        return message(NotificationKind.BUSINESS_AVAILABLE_LOW,
+                text(figure.isNegative() ? "notification.businessAvailable.title.zero" : "notification.businessAvailable.title.threshold"), body, 4, "/");
     }
 
     /**
@@ -109,39 +137,67 @@ public final class NotificationMessages {
     }
 
     /**
-     * The message of {@link NotificationKind#FIXED_COST_PRICE_CHANGED} (issue #321): the title names only the kind of event. With the switch on it
-     * adds the fixed cost's name, the amount charged and the stored amount. Never the counterparty.
+     * The message of {@link NotificationKind#FIXED_COST_PRICE_CHANGED} (issue #321, #459): the title names only the kind of event. With the switch on
+     * it adds the fixed cost's name, the amount charged, the stored amount and the counterparty ({@code counterparty}, null when it has none).
      */
-    public static NotificationMessage fixedCostPriceChanged(String fixedCostName, Money charged, Money stored, boolean include) {
+    public static NotificationMessage fixedCostPriceChanged(String fixedCostName, String counterparty, Money charged, Money stored, boolean include) {
         String body = text("notification.fixedCostPrice.text");
         if (include) {
-            body = body + " " + format("notification.fixedCostPrice.detail", fixedCostName, charged.format(), stored.format());
+            body = body + " " + format("notification.fixedCostPrice.detail", fixedCostName, charged.format(), stored.format())
+                    + named("notification.fixedCostPrice.counterparty", counterparty);
         }
         return message(NotificationKind.FIXED_COST_PRICE_CHANGED, text("notification.fixedCostPrice.title"), body, 4, "/fixed-costs");
     }
 
     /**
-     * The message of {@link NotificationKind#FIXED_COST_MISSING} (issue #321): the title names only the kind of event. With the switch on it adds
-     * the fixed cost's name, the expected date and the stored amount. Never the counterparty.
+     * The message of {@link NotificationKind#FIXED_COST_MISSING} (issue #321, #459): the title names only the kind of event. With the switch on it
+     * adds the fixed cost's name, the expected date, the stored amount and the counterparty ({@code counterparty}, null when it has none).
      */
-    public static NotificationMessage fixedCostMissing(String fixedCostName, LocalDate expected, Money stored, boolean include) {
+    public static NotificationMessage fixedCostMissing(String fixedCostName, String counterparty, LocalDate expected, Money stored, boolean include) {
         String body = text("notification.fixedCostMissing.text");
         if (include) {
-            body = body + " " + format("notification.fixedCostMissing.detail", fixedCostName, expected.toString(), stored.format());
+            body = body + " " + format("notification.fixedCostMissing.detail", fixedCostName, expected.toString(), stored.format())
+                    + named("notification.fixedCostMissing.counterparty", counterparty);
         }
         return message(NotificationKind.FIXED_COST_MISSING, text("notification.fixedCostMissing.title"), body, 4, "/fixed-costs");
     }
 
     /**
-     * The message of {@link NotificationKind#GOAL_UNDER_WATER} (issue #321): the title names the savings goal as the owner typed it. The
-     * shortfall of the account is added only with the switch on. Never the account's name.
+     * The message of {@link NotificationKind#GOAL_UNDER_WATER} (issue #321, #459): the title names the savings goal as the owner typed it. The
+     * shortfall of the account and the account's name are added only with the switch on.
      */
-    public static NotificationMessage goalUnderWater(String goalName, Money shortfall, boolean include) {
+    public static NotificationMessage goalUnderWater(String goalName, String accountName, Money shortfall, boolean include) {
         String body = text("notification.goalUnderWater.text");
         if (include) {
-            body = body + " " + format("notification.goalUnderWater.shortfall", shortfall.format());
+            body = body + " " + format("notification.goalUnderWater.shortfall", shortfall.format())
+                    + named("notification.goalUnderWater.account", accountName);
         }
         return message(NotificationKind.GOAL_UNDER_WATER, format("notification.goalUnderWater.title", goalName), body, 4, "/goals");
+    }
+
+    /**
+     * The message of {@link NotificationKind#GOAL_PAST_DATE} (issue #458, #459): the title names the savings goal as the owner typed it. The target
+     * amount, the date and the account's name are added only with the switch on.
+     */
+    public static NotificationMessage goalPastDate(String goalName, String accountName, Money target, LocalDate targetDate, boolean include) {
+        String body = text("notification.goalPastDate.text");
+        if (include) {
+            body = body + " " + format("notification.goalPastDate.detail", target.format(), targetDate.toString())
+                    + named("notification.goalPastDate.account", accountName);
+        }
+        return message(NotificationKind.GOAL_PAST_DATE, format("notification.goalPastDate.title", goalName), body, 3, "/goals");
+    }
+
+    /**
+     * A sentence that names a counterparty or an account (issue #459), with a leading space, or nothing: when the name is missing or blank, or
+     * holds something shaped like an IBAN (some banks give an IBAN as the counterparty's name). Leaving it out keeps the rest of the message, which
+     * the IBAN guard of {@link NotificationService#send} would otherwise refuse as a whole, every day (hard rule 7).
+     */
+    private static String named(String key, String name) {
+        if (name == null || name.isBlank() || NotificationService.looksLikeIban(name)) {
+            return "";
+        }
+        return " " + format(key, name.strip());
     }
 
     /** A figure with a stale part carries no amount (hard rule 9); this sentence says why, whatever the switch says (issue #463). */
@@ -151,11 +207,23 @@ public final class NotificationMessages {
 
     /**
      * The message of {@link NotificationKind#WEEKLY_DIGEST} (issue #322): how many inbox rows, transfer proposals and fixed-cost proposals wait.
-     * Counts only, so it is the same with the switch on or off, and it links to the inbox.
+     * A count of zero is left out of the sentence (issue #465); when only inbox rows wait, the sentence ends without "waiting", which "to sort"
+     * already says. Counts only, so it is the same with the switch on or off, and it links to the inbox.
      */
     public static NotificationMessage weeklyDigest(long toSort, long transferProposals, long fixedCostProposals) {
-        return message(NotificationKind.WEEKLY_DIGEST, text("notification.weeklyDigest.title"),
-                format("notification.weeklyDigest.text", toSort, transferProposals, fixedCostProposals), 3, "/review");
+        List<String> parts = new java.util.ArrayList<>();
+        if (toSort > 0) {
+            parts.add(format("notification.weeklyDigest.toSort", toSort));
+        }
+        if (transferProposals > 0) {
+            parts.add(format("notification.weeklyDigest.transferProposals", transferProposals));
+        }
+        if (fixedCostProposals > 0) {
+            parts.add(format("notification.weeklyDigest.fixedCostProposals", fixedCostProposals));
+        }
+        String body = parts.isEmpty() ? text("notification.weeklyDigest.nothing")
+                : format(parts.size() == 1 && toSort > 0 ? "notification.weeklyDigest.textToSortOnly" : "notification.weeklyDigest.text", String.join(", ", parts));
+        return message(NotificationKind.WEEKLY_DIGEST, text("notification.weeklyDigest.title"), body, 3, "/review");
     }
 
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */

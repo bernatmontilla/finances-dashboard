@@ -32,6 +32,7 @@ class WeeklyDigestSchedulerTest {
     BankHarness.MovableClock clock = new BankHarness.MovableClock(Instant.parse("2026-11-29T18:00:00Z"));
     AtomicInteger checks = new AtomicInteger();
     boolean checkThrows;
+    boolean checkFails;
     WeeklyDigestScheduler scheduler;
 
     @BeforeEach
@@ -46,11 +47,12 @@ class WeeklyDigestSchedulerTest {
                 new DataSourceTransactionManager(dataSource));
         WeeklyDigestNotifier notifier = new WeeklyDigestNotifier(notifications, () -> new WeeklyDigestNotifier.Counts(1, 0, 0), clock) {
             @Override
-            public void check() {
+            public boolean check() {
                 checks.incrementAndGet();
                 if (checkThrows) {
                     throw new IllegalStateException("Going out Corner Grocery 1,234.56");
                 }
+                return checkFails;
             }
         };
         scheduler = new WeeklyDigestScheduler(notifier, notifications, clock, true);
@@ -74,8 +76,9 @@ class WeeklyDigestSchedulerTest {
     void withTheSyncSwitchedOffNothingIsStartedAndRescheduleDoesNothing() throws Exception {
         WeeklyDigestScheduler off = new WeeklyDigestScheduler(new WeeklyDigestNotifier(notifications, () -> new WeeklyDigestNotifier.Counts(1, 0, 0), clock) {
             @Override
-            public void check() {
+            public boolean check() {
                 checks.incrementAndGet();
+                return false;
             }
         }, notifications, clock, false);
 
@@ -105,6 +108,51 @@ class WeeklyDigestSchedulerTest {
 
         scheduler.start();
         waitFor(() -> checks.get() == 1 && scheduler.queuedRuns() == 1);
+    }
+
+    @Test
+    void aCheckThatFailedIsQueuedAgainSoonerThanTheNextDueMomentAndAGoodOneIsNot() throws Exception {
+        clock.set(Instant.parse("2026-11-29T12:00:00Z")); // Sunday, the next due moment is 7 hours away
+        checkFails = true;
+        scheduler.start();
+        waitFor(() -> checks.get() == 1 && scheduler.queuedRuns() == 1);
+        assertThat(scheduler.queuedDelay()).as("one hour after the first failure").isEqualTo(Duration.ofHours(1));
+
+        checkFails = false;
+        scheduler.runOnce();
+
+        assertThat(scheduler.queuedDelay()).as("a good check goes back to the next due moment").isEqualTo(Duration.ofHours(7));
+    }
+
+    @Test
+    void aFailedCheckAfterTheNextDueMomentIsNotRetriedBeyondItAndTheCountStartsAgain() throws Exception {
+        clock.set(Instant.parse("2026-11-29T18:30:00Z")); // 30 minutes to the due moment: a one hour retry is later than it
+        checkFails = true;
+        scheduler.start();
+        waitFor(() -> checks.get() == 1 && scheduler.queuedRuns() == 1);
+
+        assertThat(scheduler.queuedDelay()).isEqualTo(Duration.ofMinutes(30));
+        clock.set(Instant.parse("2026-11-29T12:00:00Z"));
+        scheduler.runOnce();
+        assertThat(scheduler.queuedDelay()).as("the count started again at the due moment").isEqualTo(Duration.ofHours(1));
+    }
+
+    @Test
+    void aCheckThatThrowsIsRetriedLikeAFailedOne() throws Exception {
+        clock.set(Instant.parse("2026-11-29T12:00:00Z"));
+        checkThrows = true;
+
+        scheduler.start();
+        waitFor(() -> checks.get() == 1 && scheduler.queuedRuns() == 1);
+
+        assertThat(scheduler.queuedDelay()).isEqualTo(Duration.ofHours(1));
+    }
+
+    @Test
+    void theWaitGrowsTo12HoursAndNoFurther() {
+        assertThat(java.util.stream.IntStream.rangeClosed(1, 8).mapToObj(WeeklyDigestScheduler::retryAfter).toList())
+                .containsExactly(Duration.ofHours(1), Duration.ofHours(2), Duration.ofHours(4), Duration.ofHours(8), Duration.ofHours(12), Duration.ofHours(12),
+                        Duration.ofHours(12), Duration.ofHours(12));
     }
 
     @Test

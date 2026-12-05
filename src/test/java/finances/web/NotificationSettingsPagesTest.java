@@ -226,7 +226,7 @@ class NotificationSettingsPagesTest {
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
         // every kind shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
-        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_passed&shown=free_to_spend_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=weekly_digest")
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_near&shown=budget_passed&shown=free_to_spend_low&shown=business_available_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=goal_past_date&shown=weekly_digest")
                 .statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
@@ -254,7 +254,7 @@ class NotificationSettingsPagesTest {
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(names.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")
-                .containsPattern("no,[^,\\r\\n]*,0,7,19:00\r\n");
+                .contains(",business_available_below_cents").containsPattern("no,[^,\\r\\n]*,0,7,19:00,0\r\n");
     }
 
     @Test
@@ -300,6 +300,33 @@ class NotificationSettingsPagesTest {
         assertThat(post("/settings/notifications", "freeToSpendBelow=1000000.00").statusCode()).as("the limit itself is allowed").isEqualTo(302);
         assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(100_000_000L);
         post("/settings/notifications", "freeToSpendBelow=0");
+    }
+
+    @Test
+    @Order(8)
+    void theBusinessThresholdIsShownSavedInCentsKeptByAFormWithoutItAndRefusedWhenNotAnAmount() throws Exception {
+        assertThat(section(get("/settings").body())).contains("name=\"businessAvailableBelow\"").contains("Warn when Business available is below (in euro)");
+
+        assertThat(post("/settings/notifications", "freeToSpendBelow=10.00&businessAvailableBelow=75.50").statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select business_available_below_cents, free_to_spend_below_cents from notification_settings").query((rs, i) -> rs.getLong(1) + "/" + rs.getLong(2))
+                .single()).isEqualTo("7550/1000");
+        assertThat(section(get("/settings").body())).contains("value=\"75.50\"");
+        post("/settings/notifications", "freeToSpendBelow=11.00");
+        assertThat(jdbc.sql("select business_available_below_cents from notification_settings").query(Long.class).single()).as("a form without the field keeps it").isEqualTo(7550L);
+        assertThat(post("/settings/notifications", "businessAvailableBelow=").statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select business_available_below_cents from notification_settings").query(Long.class).single()).isZero();
+        post("/settings/notifications", "businessAvailableBelow=40.00");
+
+        for (String bad : new String[] {"-1", "abc", "1000000.01"}) {
+            HttpResponse<String> response = post("/settings/notifications", "freeToSpendBelow=5.00&businessAvailableBelow=" + bad);
+
+            assertThat(response.statusCode()).as(bad).isEqualTo(400);
+            assertThat(section(response.body())).as(bad).contains("The threshold must be an amount in euro from 0 to 1,000,000.00.").contains("aria-invalid=\"true\"")
+                    .contains("business-available-below-error");
+        }
+        assertThat(jdbc.sql("select business_available_below_cents, free_to_spend_below_cents from notification_settings").query((rs, i) -> rs.getLong(1) + "/" + rs.getLong(2))
+                .single()).as("nothing was stored, not even the other threshold").isEqualTo("4000/1100");
+        post("/settings/notifications", "freeToSpendBelow=0&businessAvailableBelow=0");
     }
 
     private Boolean stored(String kind) {

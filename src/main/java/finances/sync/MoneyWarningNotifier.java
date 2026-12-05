@@ -10,12 +10,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Tells the owner when money needs attention (issue #320, covers #195), after each daily sync run: a budget that passed its limit, Private free to
- * spend below zero or below the owner's threshold, and the forecast's lowest point below the overview's warning line. Every message goes through
+ * Tells the owner when money needs attention (issue #320, covers #195), after each daily sync run: a budget near its limit or past it, Private free to
+ * spend and Business available below zero or below the owner's thresholds (issue #439), and the forecast's lowest point below the overview's warning line. Every message goes through
  * {@link NotificationService#send}, which never throws, checks the owner's switch and sends an event once. The facts, and so the rules (what
  * "over" and "warns" mean), come from the same services the budgets page and the overview use, so a page and a message cannot disagree.
  *
- * <p>Once per event: a budget's subject holds its month, so it is sent once a month. A figure that stays below its line is one <em>episode</em>
+ * <p>Once per event: a budget's subject holds its month, so it is sent once a month, for being near its limit (issue #438, the overview's {@code near}
+ * rule, which is not over) and again for passing it. A figure that stays below its line is one <em>episode</em>
  * ({@link NotificationService#openEpisode}), whose start is the subject; the episode ends when the figure is shown and back above the line, so a
  * new drop sends again. A hidden figure sends nothing and ends nothing: unknown is not "back above". A send that failed keeps its episode, so the
  * same event is tried again the next day. A figure with a stale part is sent without its amount (issue #463, hard rule 9); the subject does not
@@ -31,6 +32,13 @@ public class MoneyWarningNotifier {
      * {@code stale} says that a part the budgets page rests on is stale (issue #463): the message then leaves the amount out.
      */
     public record PassedBudget(long categoryId, String label, Money overBy, boolean stale) {
+    }
+
+    /**
+     * A budget near its limit this month, not yet over it (issue #438): its category (an id and the owner's label), what is left of the limit (spent
+     * plus committed taken off) and the limit. {@code stale} as for {@link PassedBudget}.
+     */
+    public record NearBudget(long categoryId, String label, Money left, Money limit, boolean stale) {
     }
 
     /**
@@ -55,7 +63,13 @@ public class MoneyWarningNotifier {
         /** The budgets of this month that are over their limit; archived categories left out. */
         List<PassedBudget> passedBudgets();
 
+        /** The budgets of this month that are near their limit and not over it, by the overview's rule; archived categories left out (issue #438). */
+        List<NearBudget> nearBudgets();
+
         Figure freeToSpend();
+
+        /** Business available (issue #439): shown only with an after-tax source, as on the overview. */
+        Figure businessAvailable();
 
         Forecast forecast();
     }
@@ -80,7 +94,9 @@ public class MoneyWarningNotifier {
             return;
         }
         step("budgets", this::budgets);
+        step("budgets-near", this::nearBudgets);
         step("free-to-spend", this::freeToSpend);
+        step("business-available", this::businessAvailable);
         step("forecast", this::forecast);
     }
 
@@ -101,6 +117,15 @@ public class MoneyWarningNotifier {
         }
     }
 
+    private void nearBudgets() {
+        YearMonth month = facts.thisMonth();
+        for (NearBudget budget : facts.nearBudgets()) {
+            notifications.send(NotificationKind.BUDGET_NEAR, "budget_near:" + budget.categoryId() + ":" + month,
+                    NotificationMessages.budgetNear(budget.label(), budget.left(), budget.limit(), notifications.includeAmountsAndNames() && !budget.stale(),
+                            budget.stale()));
+        }
+    }
+
     private void freeToSpend() {
         Figure figure = facts.freeToSpend();
         if (!figure.shown()) {
@@ -112,6 +137,21 @@ public class MoneyWarningNotifier {
                     NotificationMessages.freeToSpendLow(figure.total(), notifications.includeAmountsAndNames() && !figure.stale(), figure.stale()));
         } else {
             notifications.closeEpisode(NotificationKind.FREE_TO_SPEND_LOW);
+        }
+    }
+
+    private void businessAvailable() {
+        Figure figure = facts.businessAvailable();
+        if (!figure.shown()) {
+            return;
+        }
+        long cents = figure.total().cents();
+        if (cents < 0 || cents < notifications.businessAvailableBelow().cents()) {
+            notifications.send(NotificationKind.BUSINESS_AVAILABLE_LOW,
+                    "business_available:" + notifications.openEpisode(NotificationKind.BUSINESS_AVAILABLE_LOW),
+                    NotificationMessages.businessAvailableLow(figure.total(), notifications.includeAmountsAndNames() && !figure.stale(), figure.stale()));
+        } else {
+            notifications.closeEpisode(NotificationKind.BUSINESS_AVAILABLE_LOW);
         }
     }
 

@@ -139,7 +139,7 @@ public class DataExport {
             "currency", "entered_at", "balance_type", "as_of", "as_of_basis");
     public static final List<String> CATEGORY_COLUMNS = List.of("id", "name", "scope", "archived");
     public static final List<String> RULE_COLUMNS = List.of("id", "position", "category_id", "category", "counterparty", "counterparty_iban",
-            "description_words", "account_id", "account", "scope", "direction");
+            "description_words", "account_id", "account", "scope", "direction", "category_hint");
     public static final List<String> RESERVATION_COLUMNS = List.of("id", "name", "scope", "amount", "amount_cents", "currency", "due_date",
             "yearly", "status", "closed_at", "transaction_id", "follows_id", "created_at", "changed_at", "anchor_date", "anchor_amount",
             "anchor_cents");
@@ -367,7 +367,7 @@ public class DataExport {
                         name(categoryNames, r.categoryId()), text(r.counterparty()), text(r.counterpartyIban()), text(r.descriptionWords()),
                         r.accountId() == null ? "" : r.accountId().toString(), r.accountId() == null ? "" : name(accountNames, r.accountId()),
                         r.scope() == null ? "" : r.scope().code(),
-                        r.direction() == null ? "" : r.direction().name().toLowerCase(java.util.Locale.ROOT)));
+                        r.direction() == null ? "" : r.direction().name().toLowerCase(java.util.Locale.ROOT), text(r.categoryHint())));
             }
         });
         table(zip, RESERVATIONS_ENTRY, now, csv -> {

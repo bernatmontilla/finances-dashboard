@@ -334,14 +334,22 @@ public class CategoryService {
      * @param counterparty text contained in the clean counterparty
      * @param iban the counterparty's IBAN
      * @param words words of the clean description, all of which must occur
+     * @param hint the {@code category_hint} a private expense from the bookkeeping tool must have (compared whole, ignoring case); never the only
+     *     condition of a rule (issue #171)
      */
     public record RuleInput(String counterparty, String iban, String words, Long accountId, Scope scope,
-            TransactionFilter.Direction direction, long categoryId) {
+            TransactionFilter.Direction direction, long categoryId, String hint) {
+
+        /** A rule input without a hint condition. */
+        public RuleInput(String counterparty, String iban, String words, Long accountId, Scope scope,
+                TransactionFilter.Direction direction, long categoryId) {
+            this(counterparty, iban, words, accountId, scope, direction, categoryId, null);
+        }
     }
 
     private static final String RULES = """
             select r.id, r.position, r.counterparty, r.counterparty_iban, r.description_words, r.account_id, r.scope, r.direction,
-                   r.category_id, c.scope as category_scope
+                   r.category_id, c.scope as category_scope, r.category_hint
             from category_rule r join category c on c.id = r.category_id
             """;
 
@@ -372,11 +380,11 @@ public class CategoryService {
         String now = Instant.now(clock).toString();
         Long id = inTransaction.execute(status -> jdbc.sql("""
                         insert into category_rule (position, counterparty, counterparty_iban, description_words, account_id, scope,
-                            direction, category_id, updated_at)
-                        values ((select coalesce(max(position), 0) + 1 from category_rule), ?, ?, ?, ?, ?, ?, ?, ?) returning id
+                            direction, category_id, updated_at, category_hint)
+                        values ((select coalesce(max(position), 0) + 1 from category_rule), ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id
                         """)
                 .params(clean.counterparty(), clean.iban(), clean.words(), clean.accountId(), code(clean.scope()), directionCode(clean.direction()),
-                        clean.categoryId(), now)
+                        clean.categoryId(), now, clean.hint())
                 .query(Long.class)
                 .single());
         return rule(id);
@@ -389,11 +397,11 @@ public class CategoryService {
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> jdbc.sql("""
                         update category_rule set counterparty = ?, counterparty_iban = ?, description_words = ?, account_id = ?, scope = ?,
-                            direction = ?, category_id = ?, updated_at = ?
+                            direction = ?, category_id = ?, updated_at = ?, category_hint = ?
                         where id = ?
                         """)
                 .params(clean.counterparty(), clean.iban(), clean.words(), clean.accountId(), code(clean.scope()), directionCode(clean.direction()),
-                        clean.categoryId(), now, id)
+                        clean.categoryId(), now, clean.hint(), id)
                 .update());
         return rule(id);
     }
@@ -443,6 +451,10 @@ public class CategoryService {
     private RuleInput validate(RuleInput input) {
         String counterparty = text(input.counterparty(), "counterparty");
         String words = text(input.words(), "words");
+        String hint = text(input.hint(), "hint");
+        if (hint != null) {
+            hint = RuleMatcher.fold(hint);
+        }
         String iban = null;
         if (input.iban() != null && !input.iban().isBlank()) {
             iban = RuleMatcher.compact(input.iban());
@@ -478,7 +490,7 @@ public class CategoryService {
         if (accountScope != null && input.scope() != null && accountScope != input.scope()) {
             throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "account");
         }
-        return new RuleInput(counterparty, iban, words, input.accountId(), input.scope(), input.direction(), input.categoryId());
+        return new RuleInput(counterparty, iban, words, input.accountId(), input.scope(), input.direction(), input.categoryId(), hint);
     }
 
     private static String text(String text, String field) {
@@ -2179,7 +2191,7 @@ public class CategoryService {
                 .orElseThrow(() -> new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction"));
         Category category = category(clean.categoryId());
         CategoryRule candidate = new CategoryRule(0, 0, clean.counterparty(), clean.iban(), clean.words(), clean.accountId(), clean.scope(),
-                clean.direction(), clean.categoryId(), category.scope());
+                clean.direction(), clean.categoryId(), category.scope(), clean.hint());
         if (!RuleMatcher.matches(candidate, source.subject())) {
             throw new CategoryException(CategoryException.Reason.NOT_MATCHING_SOURCE, "counterparty");
         }
@@ -2255,26 +2267,29 @@ public class CategoryService {
                    case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty,
                    coalesce(t.clean_description, t.description) as description,
                    coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban,
-                   t.rule_category_id, t.rule_id, t.rules_checked
+                   t.rule_category_id, t.rule_id, t.rules_checked,
+                   """ + TransactionService.HINT_NOW + """
+                    as category_hint
             from transactions t join account a on a.id = t.account_id
             """;
 
     /**
      * The values a writer of {@code rules_checked = 1} read, as a condition on the alias {@code t} (issues #273, #344): the shown counterparty,
-     * the description, the IBAN (compared with {@code is}, so null equals null), the direction and the scope of the row's account (issue #269).
-     * Its five parameters are {@link #readValues}, in this order. A delivery or an account's scope change that changed one of them after the
+     * the description, the IBAN (compared with {@code is}, so null equals null), the direction, the scope of the row's account (issue #269) and
+     * the bookkeeping hint (issue #171). Its six parameters are {@link #readValues}, in this order. A delivery or an account's scope change that changed one of them after the
      * read has reset the row to 0; a write bound to this condition then touches nothing, so the reset is not lost.
      */
     private static final String READ_VALUES_UNCHANGED = TransactionService.SHOWN_NOW + " is ? "
             + "and coalesce(t.clean_description, t.description) is ? "
             + "and coalesce(t.clean_counterparty_iban, t.counterparty_iban) is ? "
             + "and " + TransactionService.DIRECTION_NOW + " = ? "
-            + "and (select sa.scope from account sa where sa.id = t.account_id) = ?";
+            + "and (select sa.scope from account sa where sa.id = t.account_id) = ? "
+            + "and " + TransactionService.HINT_NOW + " is ?";
 
-    /** The five parameters of {@link #READ_VALUES_UNCHANGED}: what the row showed when it was read. */
+    /** The six parameters of {@link #READ_VALUES_UNCHANGED}: what the row showed when it was read. */
     private static Object[] readValues(RuleMatcher.Subject read) {
         return new Object[] {read.counterparty(), read.description(), read.iban(), Long.signum(read.amountCents()),
-                read.accountScope().code()};
+                read.accountScope().code(), read.categoryHint()};
     }
 
     private static Object[] concat(Object[] first, Object... second) {
@@ -2305,8 +2320,8 @@ public class CategoryService {
         long ruleId = rs.getLong("rule_id");
         Long rule = rs.wasNull() ? null : ruleId;
         return new Row(rs.getLong("id"), new RuleMatcher.Subject(rs.getLong("account_id"), Scope.parse(rs.getString("scope")),
-                rs.getLong("amount_cents"), rs.getString("counterparty"), rs.getString("description"), rs.getString("iban")),
-                ruleCategory, rule, rs.getInt("rules_checked") == 1);
+                rs.getLong("amount_cents"), rs.getString("counterparty"), rs.getString("description"), rs.getString("iban"),
+                rs.getString("category_hint")), ruleCategory, rule, rs.getInt("rules_checked") == 1);
     }
 
     /**
@@ -2469,7 +2484,7 @@ public class CategoryService {
             text.append(rule.id()).append('|').append(rule.position()).append('|').append(rule.counterparty()).append('|')
                     .append(rule.counterpartyIban()).append('|').append(rule.descriptionWords()).append('|').append(rule.accountId()).append('|')
                     .append(rule.scope()).append('|').append(rule.direction()).append('|').append(rule.categoryId()).append('|')
-                    .append(rule.categoryScope()).append('\n');
+                    .append(rule.categoryScope()).append('|').append(rule.categoryHint()).append('\n');
         }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8)));
@@ -2563,6 +2578,6 @@ public class CategoryService {
         return new CategoryRule(rs.getLong("id"), rs.getInt("position"), rs.getString("counterparty"), rs.getString("counterparty_iban"),
                 rs.getString("description_words"), accountId, scope == null ? null : Scope.parse(scope),
                 direction == null ? null : TransactionFilter.Direction.valueOf(direction.toUpperCase(Locale.ROOT)), rs.getLong("category_id"),
-                categoryScope == null ? null : Scope.parse(categoryScope));
+                categoryScope == null ? null : Scope.parse(categoryScope), rs.getString("category_hint"));
     }
 }

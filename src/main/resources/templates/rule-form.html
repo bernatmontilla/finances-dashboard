@@ -39,6 +39,15 @@
       </div>
       <div class="field">
         <div class="field-head">
+          <label for="hint" th:text="#{rule.field.hint}"></label>
+          <details th:replace="~{fragments :: help('rule.field.hint', 'rule.hint.hint')}"></details>
+        </div>
+        <input id="hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${form.hint}"
+               th:attr="aria-invalid=${errorField == 'hint'} ? 'true', aria-describedby=${errorField == 'hint'} ? 'hint-error'">
+        <p th:replace="~{fragments :: fieldError('hint')}"></p>
+      </div>
+      <div class="field">
+        <div class="field-head">
           <label for="account" th:text="#{rule.field.account}"></label>
         </div>
         <select id="account" name="account"

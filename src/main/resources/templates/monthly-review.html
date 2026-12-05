@@ -85,7 +85,7 @@
               <line class="average-halo" th:if="${line.hasAverageMark()}" th:attr="x1=${line.averageMark},x2=${line.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
               <line class="average-mark" th:if="${line.hasAverageMark()}" th:attr="x1=${line.averageMark},x2=${line.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
             </svg>
-            <details th:if="${line.hasLeftOut()}" class="age muted">
+            <details th:if="${line.hasLeftOut()}" class="details">
               <summary th:text="#{monthlyReview.leftOut(${line.leftOutAmount})}"></summary>
               <span th:text="#{monthlyReview.leftOut.note}"></span>
               <ul class="list received">
@@ -115,7 +115,7 @@
               <line class="average-halo" th:if="${view.spending.noCategory.hasAverageMark()}" th:attr="x1=${view.spending.noCategory.averageMark},x2=${view.spending.noCategory.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
               <line class="average-mark" th:if="${view.spending.noCategory.hasAverageMark()}" th:attr="x1=${view.spending.noCategory.averageMark},x2=${view.spending.noCategory.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
             </svg>
-            <details th:if="${view.spending.noCategory.hasLeftOut()}" class="age muted">
+            <details th:if="${view.spending.noCategory.hasLeftOut()}" class="details">
               <summary th:text="#{monthlyReview.leftOut(${view.spending.noCategory.leftOutAmount})}"></summary>
               <span th:text="#{monthlyReview.leftOut.note}"></span>
               <ul class="list received">
@@ -217,7 +217,7 @@
         </dl>
         <p><a th:href="${view.income.href}" th:text="#{monthlyReview.income.transactions}"></a></p>
 
-        <details th:if="${view.income.hasBookedElsewhere()}" class="age muted" open>
+        <details th:if="${view.income.hasBookedElsewhere()}" class="details" open>
           <summary th:text="#{monthlyReview.income.bookedElsewhere}"></summary>
           <ul class="list received">
             <li th:each="received : ${view.income.bookedElsewhere}">
@@ -230,7 +230,7 @@
             </li>
           </ul>
         </details>
-        <details th:if="${view.income.hasCountsElsewhere()}" class="age muted" open>
+        <details th:if="${view.income.hasCountsElsewhere()}" class="details" open>
           <summary th:text="#{monthlyReview.income.countsElsewhere}"></summary>
           <ul class="list received">
             <li th:each="received : ${view.income.countsElsewhere}">

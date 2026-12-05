@@ -383,6 +383,21 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
+    void theExplanationFoldsAreDetailsFoldsAndOnlyTheAgeBadgesUseTheAgeClass() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -5000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Pay', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')")
+                .update();
+        book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", "Groceries");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).containsPattern("<details class=\"details\">\\s*<summary>Counted as income, not as spending");
+        assertThat(page).as("the age class is for age badges only").doesNotContain("<details class=\"age").doesNotContainPattern("<details[^>]*class=\"age muted\"[^>]*open");
+    }
+
+    @Test
     void aStaleAccountMarksTheMonthIncompleteAndAFreshOneDoesNot() throws Exception {
         history();
         assertThat(get("/monthly-review").body()).doesNotContain("may be incomplete").doesNotContain("id=\"incomplete\"");

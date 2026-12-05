@@ -534,9 +534,9 @@ class BackupServiceTest {
         BackupFixtures older = BackupFixtures.openOlder(old, "49");
         older.jdbc.sql("insert into category_rule (position, counterparty, category_id, updated_at) values (1, 'corner grocery', "
                 + "(select id from category where name = 'Groceries'), '2026-06-06T10:00:00Z')").update();
-        Path file = backup(old, temp.resolve("v50.zip"));
+        Path file = backup(old, temp.resolve("v49.zip"));
 
-        Path fresh = folder("fresh50");
+        Path fresh = folder("fresh49");
         BackupService service = service(fresh);
         RestorePlan plan = service.stage(file);
         assertThat(plan.manifest().schemaVersion()).isEqualTo("49");

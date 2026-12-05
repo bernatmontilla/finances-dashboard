@@ -33,3 +33,8 @@ not an empty day inside one line.
 ## Left out
 
 Reserved amount on the chart (#598), history in the data export (#599), recording after a payment-link close (#600), a Private free to spend history (#601).
+
+## Own review (ui-checker, reviewer)
+
+The break days of the shared chart are not rows of the Details table and the last point of a step line ends as a vertical stroke: both are how
+`LineChart` already behaves for the after-tax chart and were left alone. The note under the chart no longer repeats the caption's gap sentence.

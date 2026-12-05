@@ -304,6 +304,9 @@ mention the test here.
   time. `LogCaptureTest` refuses a test that uses the root logger.
   Library lines (outside `finances.*`) are kept only at INFO and above: at DEBUG they carry random hashes and temp-folder
   digits that a short forbidden token such as `987` matches by chance (#449, `docs/decisions/449-log-capture-library-debug.md`).
+  A page test that makes requests opens `LogCapture.open(context)` (#326): it also keeps library lines at INFO and above from the request threads of that
+  context's own Tomcat (the pool's thread-name prefix, so another cached context's threads never match), and expects a line from them, for example
+  Spring's WARN for `GET /accounts/abc` (`docs/decisions/326-log-capture-request-threads.md`).
 
 ## Pull requests and labels
 

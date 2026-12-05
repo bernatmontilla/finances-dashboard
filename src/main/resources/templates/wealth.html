@@ -185,6 +185,11 @@
               </li>
             </ul>
           </div>
+          <div id="wealth-investments-history" th:if="${page.investments.hasChart()}">
+            <h3 th:text="#{wealth.investments.history}"></h3>
+            <th:block th:replace="~{fragments :: lineChart(${page.investments.chart})}"></th:block>
+            <p th:if="${page.investments.hasChartEnd()}" class="muted wealth-chart-end" th:text="#{wealth.investments.history.endsBefore(${page.investments.chartEnd})}"></p>
+          </div>
           <div class="muted wealth-age">
             <div th:if="${page.investments.hasOldest()}" class="age-line">
               <span th:text="#{wealth.investments.age.label}"></span>

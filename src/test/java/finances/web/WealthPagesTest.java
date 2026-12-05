@@ -609,4 +609,19 @@ class WealthPagesTest {
         assertThat(partial.substring(partial.indexOf("id=\"wealth-investments-scopes\""), partial.indexOf("id=\"wealth-scopes\"")))
                 .contains("Over 1 of 2 investment accounts");
     }
+
+    @Test
+    void theInvestmentsHaveAChartOfTheirValueAndTheAmountPutInOnlyWhenThereAreTwoDaysToDraw() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 100_000, 0);
+        deposit(a, 100_000, 60);
+        assertThat(get("/wealth").body()).as("one day with a value is not a line").doesNotContain("id=\"wealth-investments-history\"");
+
+        accounts.addBalance(a, Money.eur(90_000), today().minusDays(20));
+        accounts.addBalance(a, Money.eur(123_456), today().minusDays(2));
+        String page = get("/wealth").body();
+
+        String chart = page.substring(page.indexOf("id=\"wealth-investments-history\""), page.indexOf("id=\"wealth-scopes\""));
+        assertThat(chart).contains("Value and amount put in over time").contains("class=\"put-in\"").contains("Solid line: value. Dashed line: amount put in.")
+                .contains("€1,234.56").contains("€1,000.00").contains("class=\"line-chart\"");
+    }
 }

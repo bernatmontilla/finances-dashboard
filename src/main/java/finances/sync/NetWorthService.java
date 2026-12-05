@@ -19,6 +19,7 @@ import finances.money.InvestmentResult;
 import finances.money.InvestmentTotal;
 import finances.money.Money;
 import finances.money.NetWorth;
+import finances.money.PutInSeries;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -62,6 +63,15 @@ public class NetWorthService {
         }
     }
 
+    /**
+     * The value of all investment accounts together over time and the amount put in (issue #333): the value is {@link NetWorth#overTime}
+     * over those accounts (a day without a current value for every one is a break, never zero), the put in is the flows of all of them
+     * added up as {@link PutInSeries} draws one account's. The gap between the two lines is the gain; no figure is worked out here.
+     * {@code putIn} is empty when there are no flows or the running total does not fit.
+     */
+    public record InvestmentsOverTime(NetWorth.History value, Optional<BalanceSeries.Segment> putIn) {
+    }
+
     /** The total gain or loss of the investment accounts of one scope (issue #332), worked out by the same {@link InvestmentTotal}. */
     public record ScopeInvestments(Scope scope, InvestmentTotal.Outcome outcome) {
     }
@@ -72,7 +82,7 @@ public class NetWorthService {
      * some debt (issue #287): its interest figures follow the linked payments, and the page says so.
      */
     public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments,
-            List<ScopeInvestments> investmentsByScope, DebtTotal.Outcome debts, boolean debtsLinked) {
+            List<ScopeInvestments> investmentsByScope, InvestmentsOverTime investmentsOverTime, DebtTotal.Outcome debts, boolean debtsLinked) {
 
         /** The oldest balance date of the counted accounts, empty when none has a balance. */
         public Optional<LocalDate> oldest() {
@@ -110,12 +120,19 @@ public class NetWorthService {
         List<Line> lines = countedLines();
         List<NetWorth.Item> items = items(lines);
         List<NetWorth.Line> series = new ArrayList<>();
+        List<NetWorth.Line> investmentSeries = new ArrayList<>();
+        List<InvestmentResult.Flow> allFlows = new ArrayList<>();
         List<DebtTotal.Item> debtItems = new ArrayList<>();
         boolean linked = false;
         for (Line line : lines) {
             List<BalanceEntry> days = accounts.dailyHistory(line.account().id());
             List<BalanceSeries.DayValue> values = days.stream().map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
-            series.add(new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account()))));
+            NetWorth.Line netLine = new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account())));
+            series.add(netLine);
+            if (line.account().kind() == Kind.INVESTMENT) {
+                investmentSeries.add(netLine);
+                investments.flows(line.account().id()).forEach(flow -> allFlows.add(new InvestmentResult.Flow(flow.date(), flow.amount().cents())));
+            }
             if (line.debt()) {
                 List<DebtSchedule.Paid> paid = debts.paid(line.account().id());
                 linked |= !paid.isEmpty();
@@ -123,7 +140,7 @@ public class NetWorthService {
             }
         }
         return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines, null),
-                investmentsByScope(lines), DebtTotal.of(debtItems), linked);
+                investmentsByScope(lines), investmentsOverTime(investmentSeries, allFlows, today), DebtTotal.of(debtItems), linked);
     }
 
     /** The counted accounts with their newest balance and standing, sorted by name. */
@@ -165,6 +182,11 @@ public class NetWorthService {
                 DebtSchedule.interestInYear(balances, plainTerms, today.getYear(), today, paid),
                 DebtSchedule.interestInYear(balances, plainTerms, today.getYear() - 1, today, paid),
                 DebtSchedule.project(balances.getLast(), plainTerms, today));
+    }
+
+    private static InvestmentsOverTime investmentsOverTime(List<NetWorth.Line> series, List<InvestmentResult.Flow> flows, LocalDate today) {
+        List<InvestmentResult.Flow> ordered = flows.stream().sorted(Comparator.comparing(InvestmentResult.Flow::day)).toList();
+        return new InvestmentsOverTime(NetWorth.overTime(series), PutInSeries.of(ordered, today));
     }
 
     /** The same total for each scope that has an investment account (issue #332), private first. */

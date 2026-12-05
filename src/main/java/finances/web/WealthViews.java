@@ -58,7 +58,17 @@ final class WealthViews {
      * {@code staleRows} the counted accounts that are stale; accounts left out add neither.
      */
     record Investments(Figure gain, String putIn, String putInSince, String percent, int counted, int accounts, List<LeftOut> leftOut,
-            AccountViews.BalanceView oldest, List<Row> staleRows, List<ScopeGain> scopes) {
+            AccountViews.BalanceView oldest, List<Row> staleRows, List<ScopeGain> scopes, LineChart chart, String chartEnd) {
+
+        /** Whether there is a chart of the value and the amount put in (issue #333). */
+        public boolean hasChart() {
+            return chart != null;
+        }
+
+        /** Whether the value line stops before today (a counted account had no current value after that day). */
+        public boolean hasChartEnd() {
+            return chartEnd != null;
+        }
 
         /** Whether the gain is split per scope: only when both scopes have an investment account (otherwise the split is the total). */
         public boolean hasScopes() {
@@ -291,7 +301,25 @@ final class WealthViews {
                 outcome.counted().size(), outcome.accounts(),
                 outcome.leftOut().stream().map(left -> new LeftOut(left.name(), keys.get(left.reason()))).toList(),
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
-                wealth.investmentsByScope().stream().map(WealthViews::scopeGain).toList());
+                wealth.investmentsByScope().stream().map(WealthViews::scopeGain).toList(), investmentChart(wealth), investmentChartEnd(wealth));
+    }
+
+    /** The value of the investment accounts and the amount put in, as two lines on one scale; null while fewer than two days have a value for every account. */
+    private static LineChart investmentChart(NetWorthService.Wealth wealth) {
+        NetWorthService.InvestmentsOverTime over = wealth.investmentsOverTime();
+        if (over.value().completeDays() < 2) {
+            return null;
+        }
+        return LineChart.of(over.value().segments(), over.putIn().map(List::of).orElse(List.of()), false).orElse(null);
+    }
+
+    private static String investmentChartEnd(NetWorthService.Wealth wealth) {
+        NetWorthService.InvestmentsOverTime over = wealth.investmentsOverTime();
+        if (over.value().completeDays() < 2) {
+            return null;
+        }
+        LocalDate last = over.value().segments().getLast().to();
+        return last.isBefore(wealth.today()) ? last.toString() : null;
     }
 
     private static ScopeGain scopeGain(NetWorthService.ScopeInvestments scope) {

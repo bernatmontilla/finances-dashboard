@@ -311,4 +311,36 @@ class NetWorthServiceTest {
         h.accounts.archive(noValue.id());
         assertThat(netWorth.wealth().investmentsByScope()).extracting(NetWorthService.ScopeInvestments::scope).containsExactly(Scope.PRIVATE);
     }
+
+    @Test
+    void theInvestmentAccountsTogetherHaveAValueLineAndAPutInLine() {
+        Account a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null);
+        deposit(a, "1000.00", "2027-01-05");
+        balance(a, "1000.00", "2027-01-05");
+        balance(a, "1100.00", "2027-03-01");
+        Account b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(b, "500.00", "2027-02-01");
+        balance(b, "500.00", "2027-02-01");
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "10.00", "2027-01-01");
+
+        NetWorthService.InvestmentsOverTime over = netWorth.wealth().investmentsOverTime();
+
+        assertThat(over.value().completeDays()).as("only the days on which both accounts had a value").isPositive();
+        var firstStep = over.value().segments().getFirst().steps().getFirst();
+        assertThat(firstStep.from()).isEqualTo(LocalDate.parse("2027-02-01"));
+        assertThat(firstStep.cents()).as("the current account is not in it").isEqualTo(150_000);
+        var steps = over.putIn().orElseThrow().steps();
+        assertThat(steps).extracting(step -> step.from().toString(), step -> step.cents()).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("2027-01-05", 100_000L), org.assertj.core.groups.Tuple.tuple("2027-02-01", 150_000L));
+    }
+
+    @Test
+    void withoutInvestmentAccountsThereIsNoInvestmentLine() {
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "10.00", "2027-03-10");
+
+        NetWorthService.InvestmentsOverTime over = netWorth.wealth().investmentsOverTime();
+
+        assertThat(over.value().completeDays()).isZero();
+        assertThat(over.putIn()).isEmpty();
+    }
 }

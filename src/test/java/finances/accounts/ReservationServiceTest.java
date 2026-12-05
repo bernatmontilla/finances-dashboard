@@ -60,6 +60,150 @@ class ReservationServiceTest {
         return reservations.standing(reservations.get(reservation.id())).reserved();
     }
 
+
+    // ----- closing against a private expense of the bookkeeping tool (issue #173)
+
+    @Test
+    void aBookedPrivateExpenseIsACandidateOfAPrivateReservationAndLikelyWhenItFits() {
+        Reservation rent = rentSeen(0);
+        long energy = expense(DUE, 10000, "REF-K1");
+        long grocery = spend(everyday(), DUE.minusDays(3), 4000, "REF-1");
+
+        assertThat(reservations.paymentCandidates(rent.id())).extracting(c -> c.transaction().id(), PaymentCandidate::likely)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(energy, true), org.assertj.core.groups.Tuple.tuple(grocery, false));
+        assertThat(reservations.paymentCandidates(rent.id()).getFirst().transaction().accountId())
+                .isEqualTo(accounts.bookkeepingAccount().orElseThrow().id());
+    }
+
+    @Test
+    void aRemovedExpenseARefundAndAnExpenseToAnOwnIbanAreNoCandidateAndABusinessReservationSeesNone() {
+        Reservation rent = rentSeen(0);
+        Reservation business = reservations.create("Business rent", Scope.BUSINESS, eur("100.00"), DUE, false, null);
+        long wanted = expense(DUE, 10000, "REF-K1");
+        removedByTheTool(expense(DUE, 10000, "REF-K2"));
+        deliver(accounts.ensureBookkeepingAccount(), DUE, 10000, TransactionStatus.BOOKED, "REF-K3");
+        long toOwn = expense(DUE, 10000, "REF-K4");
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(toOwn).update();
+
+        assertThat(candidateIds(rent)).containsExactly(wanted);
+        assertThat(candidateIds(business)).isEmpty();
+    }
+
+    @Test
+    void aSearchFindsAPrivateExpenseButNotARemovedOneOrOneOfTheBusinessScope() {
+        Reservation business = reservations.create("Business rent", Scope.BUSINESS, eur("100.00"), DUE, false, null);
+        Reservation rent = rentSeen(5);
+        long wanted = expense(DUE.minusDays(100), 5000, "REF-K1");
+        removedByTheTool(expense(DUE.minusDays(100), 5001, "REF-K2"));
+
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(wanted);
+        assertThat(searched(business, "insurance", null, null, 0)).isEmpty();
+    }
+
+    @Test
+    void aLikelyPrivateExpenseIsProposedLikeAnyOtherPayment() {
+        Reservation insurance = insuranceSeenOnDec5();
+        long expense = expense(LocalDate.of(2026, 12, 3), 24000, "REF-K1");
+
+        assertThat(proposedFor(insurance)).isEqualTo(expense);
+        assertThat(reservations.proposals(Scope.PRIVATE)).containsOnlyKeys(insurance.id());
+    }
+
+    @Test
+    void aPrivateReservationClosedAgainstAnExpenseStoresTheLinkAndShowsThePaymentAndTheDifference() {
+        Reservation created = reservations.create("Example Energy", Scope.PRIVATE, eur("100.00"), DEC_31, false, null);
+        long paid = expense(JAN_1, 11234, "REF-K1");
+
+        Reservation closed = reservations.close(created.id(), paid);
+
+        assertThat(closed.isOpen()).isFalse();
+        assertThat(link(created)).isEqualTo(paid);
+        ClosedReservation row = closedRow(created);
+        assertThat(row.payment().id()).isEqualTo(paid);
+        assertThat(row.paid()).isEqualTo(eur("112.34"));
+        assertThat(row.difference()).isEqualTo(eur("12.34"));
+        assertThat(reservations.closedAgainst(paid)).extracting(Reservation::id).containsExactly(created.id());
+        assertThat(reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.from(JAN_1)).closed()).extracting(c -> c.reservation().id())
+                .containsExactly(created.id());
+    }
+
+    @Test
+    void anExpenseThatIsRemovedARefundAndOneOfTheOtherScopeAreRefusedWithTheirOwnReasonAndNothingChanges() {
+        Reservation created = premium();
+        Reservation business = reservations.create("Business rent", Scope.BUSINESS, eur("100.00"), DEC_31, false, null);
+        long removed = expense(JAN_1, 5000, "REF-K1");
+        removedByTheTool(removed);
+        long refund = deliver(accounts.ensureBookkeepingAccount(), JAN_1, 5000, TransactionStatus.BOOKED, "REF-K2");
+        long fine = expense(JAN_1, 5000, "REF-K3");
+
+        assertRefused(Reason.TRANSACTION_REMOVED, () -> reservations.close(created.id(), removed));
+        assertRefused(Reason.TRANSACTION_NOT_SPENDING, () -> reservations.close(created.id(), refund));
+        assertRefused(Reason.TRANSACTION_OUT_OF_SCOPE, () -> reservations.close(business.id(), fine));
+
+        assertThat(reservations.get(created.id()).isOpen()).isTrue();
+        assertThat(link(created)).isNull();
+        assertThat(reservations.get(business.id()).isOpen()).isTrue();
+        assertThat(link(business)).isNull();
+    }
+
+    @Test
+    void aRowABankSyncNoLongerReportsIsRefusedToo() {
+        Reservation created = premium();
+        long gone = spend(everyday(), JAN_1, 5000, "REF-1");
+        removedByTheTool(gone);
+
+        assertRefused(Reason.TRANSACTION_REMOVED, () -> reservations.close(created.id(), gone));
+        assertThat(reservations.get(created.id()).isOpen()).isTrue();
+    }
+
+    @Test
+    void aYearlyReservationClosedAgainstAnExpenseStartsNextYearAtThePaidAmountWhenAsked() {
+        Reservation created = yearlyPremium();
+        long paid = expense(JAN_1, 123456, "REF-K1");
+
+        reservations.close(created.id(), paid, true);
+
+        assertThat(reservations.open(Scope.PRIVATE).getFirst().amount()).isEqualTo(eur("1234.56"));
+    }
+
+    @Test
+    void theLinkToAnExpenseTheToolRemovesLaterStaysAndReopeningClearsIt() {
+        Reservation created = premium();
+        long paid = expense(JAN_1, 123456, "REF-K1");
+        reservations.close(created.id(), paid);
+
+        removedByTheTool(paid);
+
+        assertThat(reservations.get(created.id()).isOpen()).isFalse();
+        assertThat(link(created)).isEqualTo(paid);
+        ClosedReservation row = closedRow(created);
+        assertThat(row.paid()).isEqualTo(eur("1234.56"));
+        assertThat(row.difference()).isEqualTo(eur("34.56"));
+        assertThat(reservations.closedAgainst(paid)).extracting(Reservation::id).containsExactly(created.id());
+
+        reservations.reopen(created.id());
+
+        assertThat(link(created)).isNull();
+    }
+
+    @Test
+    void theLinkCanBeChangedToAnExpenseAndBackButNotToARemovedOne() {
+        Reservation created = premium();
+        long bank = spend(everyday(), JAN_1, 120000, "REF-1");
+        long paid = expense(JAN_1, 123456, "REF-K1");
+        long removed = expense(JAN_1, 5000, "REF-K2");
+        removedByTheTool(removed);
+        closedAgainst(created, bank);
+
+        reservations.changePayment(created.id(), paid);
+        assertThat(link(created)).isEqualTo(paid);
+        assertRefused(Reason.TRANSACTION_REMOVED, () -> reservations.changePayment(created.id(), removed));
+        assertThat(link(created)).isEqualTo(paid);
+        reservations.changePayment(created.id(), bank);
+
+        assertThat(link(created)).isEqualTo(bank);
+    }
+
     // ----- create
 
     @Test
@@ -559,6 +703,190 @@ class ReservationServiceTest {
         assertThat(link(created)).isEqualTo(payment);
     }
 
+    // ----- changing or removing the payment of a closed reservation (issue #53)
+
+    private Reservation closedAgainst(Reservation reservation, long payment) {
+        return reservations.close(reservation.id(), payment);
+    }
+
+    private ClosedReservation closedRow(Reservation reservation) {
+        return reservations.closedWithPayments(reservation.scope()).stream().filter(c -> c.reservation().id() == reservation.id())
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void changingThePaymentMovesTheLinkAndTheListShowsTheNewPaymentAndDifference() {
+        Reservation premium = premium();
+        long old = spend(everyday(), JAN_1, 120000, "REF-1");
+        long replacement = spend(everyday(), JAN_1.plusDays(1), 123456, "REF-2");
+        closedAgainst(premium, old);
+
+        Reservation changed = reservations.changePayment(premium.id(), replacement);
+
+        assertThat(changed.transactionId()).isEqualTo(replacement);
+        ClosedReservation row = closedRow(premium);
+        assertThat(row.payment().id()).isEqualTo(replacement);
+        assertThat(row.paid()).isEqualTo(eur("1234.56"));
+        assertThat(row.difference()).isEqualTo(eur("34.56"));
+        assertThat(reservations.closedAgainst(old)).isEmpty();
+        assertThat(reservations.closedAgainst(replacement)).extracting(Reservation::id).containsExactly(premium.id());
+    }
+
+    @Test
+    void removingTheLinkLeavesNoPaymentAndNoDifference() {
+        Reservation premium = premium();
+        closedAgainst(premium, spend(everyday(), JAN_1, 120000, "REF-1"));
+
+        Reservation changed = reservations.changePayment(premium.id(), null);
+
+        assertThat(changed.transactionId()).isNull();
+        assertThat(changed.isOpen()).isFalse();
+        ClosedReservation row = closedRow(premium);
+        assertThat(row.hasPayment()).isFalse();
+        assertThat(row.difference()).isNull();
+    }
+
+    @Test
+    void aLinkCanBeAddedToAReservationClosedWithoutOne() {
+        Reservation premium = premium();
+        reservations.close(premium.id());
+        long payment = spend(everyday(), JAN_1, 120000, "REF-1");
+
+        assertThat(reservations.changePayment(premium.id(), payment).transactionId()).isEqualTo(payment);
+    }
+
+    @Test
+    void changingThePaymentTouchesNothingElseAndTheReviewKeepsTheMonth() {
+        Reservation premium = premium();
+        long old = spend(everyday(), JAN_1, 120000, "REF-1");
+        long replacement = spend(everyday(), JAN_1, 100000, "REF-2");
+        closedAgainst(premium, old);
+        Reservation before = reservations.get(premium.id());
+        clock.set(LocalDate.of(2026, 3, 10));
+
+        reservations.changePayment(premium.id(), replacement);
+        reservations.changePayment(premium.id(), null);
+
+        Reservation after = reservations.get(premium.id());
+        assertThat(after).isEqualTo(new Reservation(before.id(), before.name(), before.scope(), before.amount(), before.dueDate(),
+                before.yearly(), before.anchorDate(), before.anchorAmount(), before.followsId(), before.createdAt(), before.changedAt(),
+                before.closedAt(), null));
+        assertThat(reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 1)).closed()).extracting(c -> c.reservation().id())
+                .containsExactly(premium.id());
+    }
+
+    @Test
+    void aYearlyReservationWhoseNextRoundWasEditedCanStillHaveItsPaymentChangedAndTheRoundStaysAsItWas() {
+        Reservation premium = yearlyPremium();
+        long old = spend(everyday(), JAN_1, 120000, "REF-1");
+        long replacement = spend(everyday(), JAN_1, 123456, "REF-2");
+        closedAgainst(premium, old);
+        Reservation next = reservations.open(Scope.PRIVATE).getFirst();
+        clock.set(LocalDate.of(2026, 2, 1));
+        reservations.update(next.id(), next.name(), Scope.PRIVATE, eur("1300.00"), next.dueDate(), true);
+        Reservation editedNext = reservations.get(next.id());
+        assertThat(editedNext.isUntouched()).isFalse();
+        assertRefused(Reason.NEXT_ROUND_CHANGED, () -> reservations.reopen(premium.id()));
+
+        reservations.changePayment(premium.id(), replacement);
+        reservations.changePayment(premium.id(), null);
+
+        assertThat(link(premium)).isNull();
+        assertThat(reservations.get(next.id())).isEqualTo(editedNext);
+        assertThat(reservations.get(next.id()).followsId()).isEqualTo(premium.id());
+    }
+
+    @Test
+    void aNextRoundThatTookThePaidAmountKeepsItWhenThePaymentChanges() {
+        Reservation premium = yearlyPremium();
+        long old = spend(everyday(), JAN_1, 123456, "REF-1");
+        long replacement = spend(everyday(), JAN_1, 100000, "REF-2");
+        reservations.close(premium.id(), old, true);
+
+        reservations.changePayment(premium.id(), replacement);
+
+        Reservation next = reservations.open(Scope.PRIVATE).getFirst();
+        assertThat(next.amount()).isEqualTo(eur("1234.56"));
+        assertThat(next.isUntouched()).isTrue();
+        assertThat(reservations.all()).hasSize(2);
+    }
+
+    @Test
+    void anOpenReservationAndAnUnknownOneAreRefusedAndNothingChanges() {
+        Reservation open = premium();
+        long payment = spend(everyday(), JAN_1, 120000, "REF-1");
+
+        assertRefused(Reason.NOT_CLOSED, () -> reservations.changePayment(open.id(), payment));
+        assertRefused(Reason.NOT_CLOSED, () -> reservations.changePayment(open.id(), null));
+        assertRefused(Reason.NOT_FOUND, () -> reservations.changePayment(4242, payment));
+        assertRefused(Reason.NOT_FOUND, () -> reservations.changePayment(4242, null));
+
+        assertThat(reservations.get(open.id()).isOpen()).isTrue();
+        assertThat(link(open)).isNull();
+    }
+
+    @Test
+    void aPaymentThatCannotSettleItIsRefusedWithItsOwnReasonAndTheOldLinkStays() {
+        Reservation premium = premium();
+        Account everyday = everyday();
+        long old = spend(everyday, JAN_1, 120000, "REF-1");
+        long pending = deliver(everyday, JAN_1, -5000, TransactionStatus.PENDING, "REF-P");
+        long income = deliver(everyday, JAN_1, 5000, TransactionStatus.BOOKED, "REF-I");
+        long otherScope = spend(business(), JAN_1, 5000, "REF-B");
+        closedAgainst(premium, old);
+
+        assertRefused(Reason.TRANSACTION_NOT_FOUND, () -> reservations.changePayment(premium.id(), 9999L));
+        assertRefused(Reason.TRANSACTION_NOT_BOOKED, () -> reservations.changePayment(premium.id(), pending));
+        assertRefused(Reason.TRANSACTION_NOT_SPENDING, () -> reservations.changePayment(premium.id(), income));
+        assertRefused(Reason.TRANSACTION_OUT_OF_SCOPE, () -> reservations.changePayment(premium.id(), otherScope));
+
+        assertThat(link(premium)).isEqualTo(old);
+    }
+
+    /** A booked private expense of the bookkeeping tool (issue #173), of the private scope. */
+    private long expense(LocalDate date, long cents, String reference) {
+        return spend(accounts.ensureBookkeepingAccount(), date, cents, reference);
+    }
+
+    private void removedByTheTool(long expense) {
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-12-01T00:00:00Z' where id = ?").param(expense).update();
+    }
+
+    @Test
+    void aPaymentFromAnArchivedAccountOfTheScopeAndOneAnotherReservationLinksAreAccepted() {
+        Reservation one = premium();
+        Reservation two = reservations.create("Second", Scope.PRIVATE, eur("10.00"), DEC_31, false, null);
+        Account everyday = everyday();
+        long first = spend(everyday, JAN_1, 100, "REF-1");
+        long second = spend(everyday, JAN_1, 200, "REF-2");
+        reservations.close(one.id(), first);
+        closedAgainst(two, second);
+        accounts.archive(everyday.id());
+
+        reservations.changePayment(two.id(), first);
+
+        assertThat(link(one)).isEqualTo(first);
+        assertThat(link(two)).isEqualTo(first);
+        assertThat(reservations.closedAgainst(first)).hasSize(2);
+    }
+
+    @Test
+    void theSamePaymentAgainAndRemovingAMissingLinkChangeNothing() {
+        Reservation linked = premium();
+        Reservation plain = reservations.create("Plain", Scope.PRIVATE, eur("10.00"), DEC_31, false, null);
+        long payment = spend(everyday(), JAN_1, 120000, "REF-1");
+        closedAgainst(linked, payment);
+        reservations.close(plain.id());
+        Reservation linkedBefore = reservations.get(linked.id());
+        Reservation plainBefore = reservations.get(plain.id());
+
+        assertThat(reservations.changePayment(linked.id(), payment)).isEqualTo(linkedBefore);
+        assertThat(reservations.changePayment(plain.id(), null)).isEqualTo(plainBefore);
+
+        assertThat(reservations.get(linked.id())).isEqualTo(linkedBefore);
+        assertThat(reservations.get(plain.id())).isEqualTo(plainBefore);
+    }
+
     // ----- the paid amount for the next round (issue #60)
 
     private Reservation yearlyPremium() {
@@ -851,6 +1179,153 @@ class ReservationServiceTest {
         });
     }
 
+    // ----- proposing the payment that closes a reservation (issue #55)
+
+    private static final LocalDate TODAY_55 = LocalDate.of(2026, 12, 5);
+    private static final LocalDate DUE_55 = LocalDate.of(2026, 12, 10);
+
+    /** A private reservation of 240.00 due on 10 December, seen on 5 December. */
+    private Reservation insuranceSeenOnDec5() {
+        clock.set(TODAY_55);
+        return reservations.create("Example Insurance yearly", Scope.PRIVATE, eur("240.00"), DUE_55, false, null);
+    }
+
+    private Long proposedFor(Reservation reservation) {
+        return reservations.proposedTransaction(reservation.id()).map(Transaction::id).orElse(null);
+    }
+
+    private List<String> tableCounts() {
+        List<String> tables = jdbc.sql("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name")
+                .query(String.class).list();
+        return tables.stream().map(name -> name + "=" + count("select count(*) from \"" + name + "\"")).toList();
+    }
+
+    @Test
+    void aLikelyBookedPaymentIsProposedForAnOpenReservation() {
+        Reservation insurance = insuranceSeenOnDec5();
+        long paid = spend(everyday(), LocalDate.of(2026, 12, 3), 24000, "REF-1");
+
+        assertThat(proposedFor(insurance)).isEqualTo(paid);
+        assertThat(reservations.proposals(Scope.PRIVATE)).containsOnlyKeys(insurance.id());
+        assertThat(reservations.proposals(Scope.PRIVATE).get(insurance.id()).id()).isEqualTo(paid);
+        assertThat(reservations.proposals(Scope.BUSINESS)).isEmpty();
+    }
+
+    @Test
+    void theProposalFollowsTheLikelyRuleAtTheAmountEdges() {
+        Reservation insurance = insuranceSeenOnDec5();
+        Account everyday = everyday();
+        spend(everyday, LocalDate.of(2026, 12, 3), 26401, "REF-1");
+        spend(everyday, LocalDate.of(2026, 12, 3), 21599, "REF-2");
+        assertThat(proposedFor(insurance)).as("a cent over a tenth more or less").isNull();
+
+        long upper = spend(everyday, LocalDate.of(2026, 12, 3), 26400, "REF-3");
+        assertThat(proposedFor(insurance)).as("exactly a tenth more").isEqualTo(upper);
+        jdbc.sql("delete from transactions where id = ?").param(upper).update();
+        long lower = spend(everyday, LocalDate.of(2026, 12, 3), 21600, "REF-4");
+        assertThat(proposedFor(insurance)).as("exactly a tenth less").isEqualTo(lower);
+    }
+
+    @Test
+    void theProposalFollowsTheLikelyRuleAtTheDateEdges() {
+        Reservation insurance = insuranceSeenOnDec5();
+        Account everyday = everyday();
+        spend(everyday, DUE_55.minusDays(15), 24000, "REF-1");
+        assertThat(proposedFor(insurance)).as("fifteen days before the due date").isNull();
+
+        long edge = spend(everyday, DUE_55.minusDays(14), 24000, "REF-2");
+        assertThat(proposedFor(insurance)).as("fourteen days before the due date").isEqualTo(edge);
+    }
+
+    @Test
+    void aRowThatCannotSettleItIsNeverProposed() {
+        Reservation insurance = insuranceSeenOnDec5();
+        Account everyday = everyday();
+        LocalDate day = LocalDate.of(2026, 12, 3);
+        deliver(everyday, day, -24000, TransactionStatus.PENDING, "REF-P");
+        long transfer = spend(everyday, day, 24000, "REF-T");
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        spend(business(), day, 24000, "REF-B");
+        long gone = spend(everyday, day, 24000, "REF-G");
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-12-01T00:00:00Z' where id = ?").param(gone).update();
+        deliver(everyday, day, 24000, TransactionStatus.BOOKED, "REF-I");
+
+        assertThat(proposedFor(insurance)).isNull();
+        assertThat(reservations.proposals(Scope.PRIVATE)).isEmpty();
+    }
+
+    @Test
+    void aRowThatClosesAnotherClosedReservationIsNotProposedButOneOfAReopenedReservationIs() {
+        Reservation insurance = insuranceSeenOnDec5();
+        Reservation other = reservations.create("Example Gym year", Scope.PRIVATE, eur("240.00"), DUE_55, false, null);
+        long paid = spend(everyday(), LocalDate.of(2026, 12, 3), 24000, "REF-1");
+        reservations.close(other.id(), paid);
+
+        assertThat(proposedFor(insurance)).as("closed against another reservation").isNull();
+
+        reservations.reopen(other.id());
+
+        assertThat(proposedFor(insurance)).as("the other one is open again and has no link left").isEqualTo(paid);
+    }
+
+    @Test
+    void twoLikelyRowsClosestAmountWinsThenClosestDateThenLowestId() {
+        Reservation insurance = insuranceSeenOnDec5();
+        Account everyday = everyday();
+        spend(everyday, LocalDate.of(2026, 12, 3), 24500, "REF-1");
+        long nearer = spend(everyday, LocalDate.of(2026, 12, 1), 24100, "REF-2");
+        assertThat(proposedFor(insurance)).as("closest amount").isEqualTo(nearer);
+
+        long sooner = spend(everyday, LocalDate.of(2026, 12, 4), 24100, "REF-3");
+        assertThat(proposedFor(insurance)).as("same amount: closest date").isEqualTo(sooner);
+
+        spend(everyday, LocalDate.of(2026, 12, 4), 24100, "REF-4");
+        assertThat(proposedFor(insurance)).as("same amount and day: lowest id").isEqualTo(sooner);
+    }
+
+    @Test
+    void theProposalSkipsATopRowThatAlreadyClosesAnotherAndTakesTheNextLikelyOne() {
+        Reservation insurance = insuranceSeenOnDec5();
+        Reservation other = reservations.create("Example Gym year", Scope.PRIVATE, eur("240.00"), DUE_55, false, null);
+        Account everyday = everyday();
+        long exact = spend(everyday, LocalDate.of(2026, 12, 3), 24000, "REF-1");
+        long near = spend(everyday, LocalDate.of(2026, 12, 3), 24100, "REF-2");
+        reservations.close(other.id(), exact);
+
+        assertThat(proposedFor(insurance)).isEqualTo(near);
+    }
+
+    @Test
+    void aClosedReservationAndTheNextRoundOfAYearlyOneHaveNoProposal() {
+        clock.set(TODAY_55);
+        Reservation yearly = reservations.create("Example Insurance yearly", Scope.PRIVATE, eur("240.00"), DUE_55, true, null);
+        long paid = spend(everyday(), LocalDate.of(2026, 12, 3), 24000, "REF-1");
+        assertThat(proposedFor(yearly)).isEqualTo(paid);
+
+        reservations.close(yearly.id(), paid);
+
+        assertThat(reservations.proposedTransaction(yearly.id())).as("closed").isEmpty();
+        Reservation next = reservations.open(Scope.PRIVATE).getFirst();
+        assertThat(reservations.proposedTransaction(next.id())).as("next year's round").isEmpty();
+        assertThat(reservations.proposals(Scope.PRIVATE)).isEmpty();
+        assertThat(reservations.proposedTransaction(4242)).as("unknown").isEmpty();
+    }
+
+    @Test
+    void workingOutProposalsWritesNothing() {
+        insuranceSeenOnDec5();
+        spend(everyday(), LocalDate.of(2026, 12, 3), 24000, "REF-1");
+        List<String> before = tableCounts();
+        String reservationsBefore = reservations.all().toString();
+
+        reservations.proposals(Scope.PRIVATE);
+        reservations.proposals(Scope.BUSINESS);
+        reservations.proposedTransaction(reservations.open(Scope.PRIVATE).getFirst().id());
+
+        assertThat(tableCounts()).isEqualTo(before);
+        assertThat(reservations.all().toString()).isEqualTo(reservationsBefore);
+    }
+
     // ----- the summary
 
     @Test
@@ -873,6 +1348,125 @@ class ReservationServiceTest {
         clock.set(JAN_1.plusYears(50).minusDays(1));
         assertThat(reservations.standing(created).reserved().cents()).isBetween(0L, Reserving.MAX_AMOUNT_CENTS);
         assertThat(reservations.summary(Scope.PRIVATE, 3).reserved().cents()).isPositive();
+    }
+
+    // ----- searching the payments beyond the window (issue #54)
+
+    private List<Long> searched(Reservation reservation, String text, LocalDate from, LocalDate to, int page) {
+        return reservations.searchPayments(reservation.id(), text, from, to, page).items().stream().map(c -> c.transaction().id()).toList();
+    }
+
+    @Test
+    void aSearchFindsABookedPaymentOfTheScopeFarOlderThanTheWindow() {
+        Reservation rent = rentSeen(5);
+        long old = spend(everyday(), DUE.minusDays(200), 5000, "REF-1");
+
+        assertThat(candidateIds(rent)).as("outside the window").doesNotContain(old);
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(old);
+    }
+
+    @Test
+    void aSearchLeavesOutPendingIncomeTransfersNoLongerReportedAndOtherScopeRows() {
+        Reservation rent = rentSeen(5);
+        Account everyday = everyday();
+        long wanted = spend(everyday, DUE.minusDays(100), 5000, "REF-1");
+        deliver(everyday, DUE, -5001, TransactionStatus.PENDING, "REF-2");
+        deliver(everyday, DUE, 5002, TransactionStatus.BOOKED, "REF-3");
+        long transfer = spend(everyday, DUE, 5003, "REF-4");
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        long gone = spend(everyday, DUE, 5005, "REF-6");
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-03-01T00:00:00Z' where id = ?").param(gone).update();
+        spend(business(), DUE, 5006, "REF-7");
+
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(wanted);
+    }
+
+    @Test
+    void aSearchIncludesTheRowsOfAnArchivedAccountOfTheScope() {
+        Reservation rent = rentSeen(5);
+        Account everyday = everyday();
+        long payment = spend(everyday, DUE.minusDays(100), 5000, "REF-1");
+        accounts.archive(everyday.id());
+
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(payment);
+    }
+
+    @Test
+    void aSearchNeverListsARowBookedAfterTodayEvenWhenToIsLater() {
+        Reservation rent = rentSeen(5);
+        long today = spend(everyday(), DUE.plusDays(5), 5000, "REF-1");
+        spend(everyday(), DUE.plusDays(6), 5000, "REF-2");
+
+        assertThat(searched(rent, "insurance", null, DUE.plusDays(30), 0)).containsExactly(today);
+        assertThat(searched(rent, "insurance", null, null, 0)).containsExactly(today);
+    }
+
+    @Test
+    void aSearchByDatesAloneListsEveryBookedSpendingRowInRangeNewestFirstWithBothEdgeDaysIncluded() {
+        Reservation rent = rentSeen(5);
+        Account everyday = everyday();
+        spend(everyday, DUE.minusDays(11), 5000, "REF-1"); // the day before the range
+        long first = spend(everyday, DUE.minusDays(10), 5000, "REF-2");
+        long middle = spend(everyday, DUE.minusDays(5), 5000, "REF-3");
+        long last = spend(everyday, DUE.minusDays(2), 5000, "REF-4");
+        long sameDay = spend(everyday, DUE.minusDays(2), 5000, "REF-5");
+        spend(everyday, DUE.minusDays(1), 5000, "REF-6"); // the day after the range
+
+        assertThat(searched(rent, null, DUE.minusDays(10), DUE.minusDays(2), 0)).containsExactly(sameDay, last, middle, first);
+        assertThat(searched(rent, "  ", DUE.minusDays(10), DUE.minusDays(2), 0)).as("a blank phrase is no phrase").hasSize(4);
+    }
+
+    @Test
+    void aSearchPagesFiftyAtATimeAndAPageBeyondTheEndIsEmpty() {
+        Reservation rent = rentSeen(5);
+        for (int i = 0; i < 51; i++) {
+            spend(everyday(), DUE.minusDays(100).plusDays(i % 20), 5000 + i, "REF-" + i);
+        }
+
+        PaymentCandidatePage first = reservations.searchPayments(rent.id(), "insurance", null, null, 0);
+        PaymentCandidatePage second = reservations.searchPayments(rent.id(), "insurance", null, null, 1);
+        PaymentCandidatePage beyond = reservations.searchPayments(rent.id(), "insurance", null, null, 5);
+
+        assertThat(first.items()).hasSize(50);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(first.hasPrevious()).isFalse();
+        assertThat(second.items()).hasSize(1);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(second.hasPrevious()).isTrue();
+        assertThat(beyond.items()).isEmpty();
+        assertThat(reservations.searchPayments(rent.id(), "insurance", null, null, -1).page()).as("a negative page is page 0").isZero();
+    }
+
+    @Test
+    void aSearchMatchesAsTheTransactionsPageDoesAccentsAndCaseIgnoredAPercentSignLiteralAndALongPhraseCut() {
+        Reservation rent = rentSeen(5);
+        long plain = spend(everyday(), DUE.minusDays(100), 5000, "REF-1");
+        jdbc.sql("update transactions set counterparty_name = 'Caf\u00e9 Voorbeeld', clean_counterparty = null, description = '50% off' where id = ?")
+                .param(plain).update();
+        long other = spend(everyday(), DUE.minusDays(101), 5000, "REF-2");
+
+        assertThat(searched(rent, "CAFE", null, null, 0)).containsExactly(plain);
+        assertThat(searched(rent, "%", null, null, 0)).containsExactly(plain);
+        assertThat(searched(rent, "insurance", null, null, 0)).contains(other);
+        assertThat(searched(rent, "x".repeat(300), null, null, 0)).isEmpty();
+    }
+
+    @Test
+    void aSearchedRowIsMarkedLikelyAndAlreadyClosingAnotherLikeThePickerDoes() {
+        Reservation rent = rentSeen(20);
+        long likely = spend(everyday(), DUE.plusDays(2), 10500, "REF-1");
+        long other = spend(everyday(), DUE.minusDays(100), 10500, "REF-2");
+        Reservation closedOne = reservations.create("Other", Scope.PRIVATE, eur("10.00"), DUE.plusDays(30), false, null);
+        reservations.close(closedOne.id(), other);
+
+        assertThat(reservations.searchPayments(rent.id(), "insurance", null, null, 0).items())
+                .extracting(c -> c.transaction().id(), PaymentCandidate::likely, PaymentCandidate::alreadyCloses)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(likely, true, false), org.assertj.core.groups.Tuple.tuple(other, false, true));
+    }
+
+    @Test
+    void searchingAnUnknownReservationIsRefused() {
+        assertRefused(Reason.NOT_FOUND, () -> reservations.searchPayments(4242, "x", null, null, 0));
     }
 
     private int count(String sql) {

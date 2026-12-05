@@ -101,6 +101,7 @@ mention the test here.
   changes a reservation's amount or due date must re-anchor (`docs/decisions/20-reservations.md`).
 - A reservation closed against a payment (#51) links only a **booked** transaction (a bank sync deletes pending rows); a closed one is never
   removed, reopen it first (`docs/decisions/51-close-against-transaction.md`).
+  Its payment is changed or unlinked on `/reservations/{id}/link` without reopening: `ReservationService.changePayment` writes only `transaction_id` and never reads the next round (`docs/decisions/53-change-payment-of-closed.md`).
 
 - The paid amount for next year's round (#60): the close page has two checkboxes (`usePaid`, `usePaidShared`) swapped by CSS `:has()`; the server picks the one that
   counts with `ReservationService.closesAnother`, never the browser (`docs/decisions/60-paid-amount-next-round.md`).

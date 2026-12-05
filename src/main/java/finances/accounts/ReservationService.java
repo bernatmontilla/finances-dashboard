@@ -13,7 +13,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -146,19 +148,23 @@ public class ReservationService {
     }
 
     /**
-     * The recent booked payments of the reservation's scope that it can be closed against: booked spending from 60 days before the
+     * The recent booked payments of the reservation's scope that it can be closed against, a private expense of the bookkeeping tool
+     * among them (issue #173): booked spending from 60 days before the
      * earlier of today and the due date up to today, at most 100. The likely ones come first: an amount within one tenth of the
      * reserved amount and a date within 14 days of the due date, the closest amount first, then the closest date, then the earliest
      * stored. The rest follow, newest first.
      */
     public List<PaymentCandidate> paymentCandidates(long id) {
-        Reservation reservation = get(id);
+        return paymentCandidates(get(id));
+    }
+
+    private List<PaymentCandidate> paymentCandidates(Reservation reservation) {
+        long id = reservation.id();
         LocalDate today = accounts.today();
         LocalDate earliest = reservation.dueDate().isBefore(today) ? reservation.dueDate() : today;
         List<Transaction> recent = transactions.bookedSpending(reservation.scope(), earliest.minusDays(CANDIDATE_DAYS_BEFORE), today,
-                MAX_CANDIDATES);
-        Set<Long> taken = new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "
-                + "and closed_at is not null and id <> ?").param(id).query(Long.class).list());
+                MAX_CANDIDATES, true);
+        Set<Long> taken = takenPayments(id);
         List<PaymentCandidate> likely = new ArrayList<>();
         List<PaymentCandidate> others = new ArrayList<>();
         for (Transaction transaction : recent) {
@@ -172,6 +178,58 @@ public class ReservationService {
         List<PaymentCandidate> all = new ArrayList<>(likely);
         all.addAll(others);
         return all;
+    }
+
+    /**
+     * The payment proposed for closing an open reservation (issue #55): the first of its {@link #paymentCandidates} that is likely (the
+     * one rule of issue #51, never a second matcher) and does not already close another reservation, so the closest amount, then the
+     * closest date, then the earliest stored. Empty for a closed or unknown reservation and when nothing fits. Worked out when asked and
+     * never stored; reads only, one query of at most {@value #MAX_CANDIDATES} rows.
+     */
+    public Optional<Transaction> proposedTransaction(long id) {
+        return find(id).flatMap(this::proposedFor);
+    }
+
+    /** The proposal of each open reservation of a scope that has one, by reservation id. Reads only. */
+    public Map<Long, Transaction> proposals(Scope scope) {
+        Map<Long, Transaction> proposed = new LinkedHashMap<>();
+        for (Reservation reservation : open(scope)) {
+            proposedFor(reservation).ifPresent(transaction -> proposed.put(reservation.id(), transaction));
+        }
+        return proposed;
+    }
+
+    private Optional<Transaction> proposedFor(Reservation reservation) {
+        if (!reservation.isOpen()) {
+            return Optional.empty();
+        }
+        return paymentCandidates(reservation).stream().filter(c -> c.likely() && !c.alreadyCloses()).findFirst()
+                .map(PaymentCandidate::transaction);
+    }
+
+    /**
+     * Searches all the booked spending of the reservation's scope up to today for a payment to close it against (issue #54), newest first,
+     * {@link TransactionService#PAGE_SIZE} to a page. {@code text} is searched as on the transactions page, {@code from} and {@code to}
+     * bound the booking day; a blank {@code to}, or one after today, means today. Each row is marked as in {@link #paymentCandidates}, but
+     * the order stays newest first. Throws {@link ReservationException.Reason#NOT_FOUND} for an unknown reservation.
+     */
+    public PaymentCandidatePage searchPayments(long id, String text, LocalDate from, LocalDate to, int page) {
+        Reservation reservation = get(id);
+        LocalDate today = accounts.today();
+        LocalDate end = to == null || to.isAfter(today) ? today : to;
+        TransactionPage found = transactions.bookedSpending(reservation.scope(),
+                new TransactionFilter(text, null, null, from, end, null, null, null), page, true);
+        Set<Long> taken = takenPayments(id);
+        List<PaymentCandidate> items = found.items().stream()
+                .map(transaction -> new PaymentCandidate(transaction, isLikely(reservation, transaction), taken.contains(transaction.id())))
+                .toList();
+        return new PaymentCandidatePage(items, found.page(), found.hasNext());
+    }
+
+    /** The payments that another closed reservation is closed against (issue #60). */
+    private Set<Long> takenPayments(long id) {
+        return new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "
+                + "and closed_at is not null and id <> ?").param(id).query(Long.class).list());
     }
 
     /** How far a payment is from the reserved amount in cents; the largest value when that does not fit (it is then never close). */
@@ -313,8 +371,10 @@ public class ReservationService {
 
     /**
      * Closes a reservation against the payment that settled it (issue #51), or without one when {@code transactionId} is null. The
-     * payment must exist, be booked (a bank sync may remove a pending row, which would break the link), be spending, and belong to
-     * an account of the reservation's scope; archived accounts count.  The difference is only shown unless asked for next year's round. Several
+     * payment must exist, be booked (a bank sync may remove a pending row, which would break the link), be spending, still be reported
+     * by its source (a private expense the bookkeeping tool removed is refused, issue #173), and belong to an account of the
+     * reservation's scope, the bookkeeping tool's private expenses included; archived accounts count. The difference is only shown unless
+     * asked for next year's round. Several
      * reservations may be closed against one payment.
      */
     @Transactional
@@ -375,6 +435,26 @@ public class ReservationService {
     }
 
     /**
+     * Moves the link of a closed reservation to another payment, or removes it when {@code transactionId} is null (issue #53), without
+     * reopening it. The payment is checked as when closing ({@link #close(long, Long)}). Only the link is written: the closing time,
+     * the amount, the due date, the anchor and the next round of a yearly reservation (which is never read) stay as they are. The same
+     * payment again, or removing a link that is not there, changes nothing. Refused: {@link Reason#NOT_FOUND}, {@link Reason#NOT_CLOSED}
+     * (an open reservation is closed against a payment instead), and what {@code checkPayment} refuses.
+     */
+    @Transactional
+    public Reservation changePayment(long id, Long transactionId) {
+        Reservation current = get(id);
+        if (current.isOpen()) {
+            throw new ReservationException(Reason.NOT_CLOSED);
+        }
+        if (transactionId != null) {
+            checkPayment(current, transactionId);
+        }
+        jdbc.sql("update reservation set transaction_id = ? where id = ?").params(transactionId, id).update();
+        return get(id);
+    }
+
+    /**
      * The owner removes an open reservation. A closed one is reopened first (history, and its link to a payment, are never one tap
      * from gone), whoever calls this. A round that followed it stays, unlinked.
      */
@@ -399,9 +479,12 @@ public class ReservationService {
         if (payment.amount().cents() >= 0) {
             throw new ReservationException(Reason.TRANSACTION_NOT_SPENDING);
         }
-        Account paidFrom = accounts.get(payment.accountId());
-        // A private expense of the bookkeeping tool (issue #117) left no private balance: nothing is reserved for it.
-        if (paidFrom.source() == Source.BOOKKEEPING || paidFrom.scope() != reservation.scope()) {
+        if (payment.noLongerReported()) {
+            throw new ReservationException(Reason.TRANSACTION_REMOVED);
+        }
+        // A private expense of the bookkeeping tool (issue #173) is a payment like a bank row: it is of the private scope, so only a
+        // private reservation can be closed against it.
+        if (accounts.get(payment.accountId()).scope() != reservation.scope()) {
             throw new ReservationException(Reason.TRANSACTION_OUT_OF_SCOPE);
         }
     }

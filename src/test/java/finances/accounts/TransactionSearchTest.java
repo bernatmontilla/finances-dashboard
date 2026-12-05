@@ -664,6 +664,32 @@ class TransactionSearchTest {
                 .incoming()).isEqualTo(Money.eur(0));
     }
 
+    // ----- the booked spending of a scope, searched and paged (issue #54)
+
+    @Test
+    void bookedSpendingByAFilterListsTheSameRowsAsTheWindowedOneFoundByPhraseAndDaysNewestFirstFiftyToAPage() {
+        for (int i = 0; i < 51; i++) {
+            deliver(everyday, booked(LocalDate.of(2026, 9, 1).plusDays(i % 25), -(100 + i), "Corner Grocery", "row " + i, "P" + i));
+        }
+        deliver(everyday, booked(LocalDate.of(2026, 9, 2), 500, "Corner Grocery", "income", "I1"));
+        deliver(business, booked(LocalDate.of(2026, 9, 2), -500, "Corner Grocery", "other scope", "B1"));
+        deliver(everyday, booked(LocalDate.of(2026, 9, 2), -777, "Example Gym", "no match", "G1"));
+
+        TransactionPage first = transactions.bookedSpending(Scope.PRIVATE, text("grocery"), 0);
+        TransactionPage second = transactions.bookedSpending(Scope.PRIVATE, text("grocery"), 1);
+
+        assertThat(first.items()).hasSize(50);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(second.items()).hasSize(1);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(first.items()).extracting(Transaction::bookingDate).isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        TransactionFilter days = new TransactionFilter(null, null, null, LocalDate.of(2026, 9, 2), LocalDate.of(2026, 9, 2), null, null, null);
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, days, 0).items()).extracting(Transaction::shownDescription)
+                .containsExactlyInAnyOrder("row 1", "row 26", "no match");
+        assertThat(transactions.bookedSpending(Scope.BUSINESS, days, 0).items()).extracting(Transaction::shownDescription)
+                .containsExactly("other scope");
+    }
+
     // ----- what the owner entered
 
     @Test

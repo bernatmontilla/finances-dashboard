@@ -472,6 +472,26 @@
     </span>
   </th:block>
 
+  <!-- The payments a reservation can be closed against, as radio choices (issues #51 and #53): the close page and the change page. `currentId` is the one linked now, pre-checked; null on the close page. -->
+  <ul th:fragment="paymentChoices(candidates, currentId)" class="list payments choices">
+    <li th:each="candidate : ${candidates}">
+      <label class="check choice" th:classappend="${candidate.likely} ? 'likely'">
+        <input type="radio" name="transaction" th:value="${candidate.id}" th:attr="data-shared=${candidate.alreadyCloses} ? 'yes'" th:checked="${currentId != null and candidate.id == currentId}" required>
+        <span class="choice-body">
+          <strong class="amount choice-amount" th:text="${candidate.amount}"></strong>
+          <span class="choice-detail">
+            <span class="nowrap" th:text="${candidate.date}"></span>
+            <span th:text="${candidate.account}"></span>
+            <span th:if="${candidate.counterparty != null}" th:text="${candidate.counterparty}"></span>
+          </span>
+          <span class="choice-detail" th:if="${!candidate.description.isEmpty()}" th:text="${candidate.description}"></span>
+          <strong class="choice-flag likely-word" th:if="${candidate.likely}"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span><span th:text="#{reservation.close.likely}"></span></strong>
+          <strong class="choice-flag" th:if="${candidate.alreadyCloses}" th:text="#{reservation.close.alreadyCloses}"></strong>
+        </span>
+      </label>
+    </li>
+  </ul>
+
   <!-- The word that says where a fixed cost stands this month, with its sign (never a colour alone): missing, price changed, else its status (issue #313). -->
   <strong th:fragment="fixedCostWord(row)" class="fc-word" th:classappend="${row.wordClass}">
     <span class="fc-sign" aria-hidden="true" th:text="#{${row.signKey}}"></span>

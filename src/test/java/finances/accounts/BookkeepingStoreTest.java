@@ -404,4 +404,28 @@ class BookkeepingStoreTest {
         assertThat(transactions.bookedSpending(Scope.PRIVATE, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 50)).hasSize(1);
         assertThat(fixedCosts.matchPayments()).isEqualTo(1);
     }
+
+    @Test
+    void aReservationCanAskForPrivateExpensesTooButOnlyBookedSpendingStillReportedAndNotToAnOwnIban() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        LocalDate to = LocalDate.of(2026, 11, 30);
+        deliver(expense("exp-1", "2026-11-15", 10000, "Example Energy", "Energy"),
+                expense("exp-2", "2026-11-16", 2000, "Example Telecom", "Telecom"),
+                new DeliveredTransaction(LocalDate.parse("2026-11-17"), null, 5000, "EUR", "Example Energy", null, "Refund",
+                        TransactionStatus.BOOKED, "exp-refund", "{\"id\":\"exp-refund\"}"),
+                new DeliveredTransaction(LocalDate.parse("2026-11-18"), null, -3000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "To savings",
+                        TransactionStatus.BOOKED, "exp-own", "{\"id\":\"exp-own\"}"));
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        transfers.recognise();
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-11-20T00:00:00Z' where id = ?").param(stored("exp-2").id()).update();
+
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, from, to, 50, true)).extracting(Transaction::reference).containsExactly("exp-1");
+        assertThat(transactions.bookedSpending(Scope.BUSINESS, from, to, 50, true)).isEmpty();
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, from, to, 50)).isEmpty();
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, from, to, 50, false)).isEmpty();
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, new TransactionFilter(null, null, null, from, to, null, null, null), 0, true)
+                .items()).extracting(Transaction::reference).containsExactly("exp-1");
+        assertThat(transactions.bookedSpending(Scope.PRIVATE, new TransactionFilter(null, null, null, from, to, null, null, null), 0)
+                .items()).isEmpty();
+    }
 }

@@ -38,6 +38,20 @@
             <span th:if="${row.hasPerMonth()}" th:text="#{reservation.perMonth(${row.perMonth})}"></span>
             <span th:unless="${row.hasPerMonth()}" th:text="#{reservation.isDue}"></span>
           </span>
+          <div class="reservation-proposal" th:if="${row.hasProposal()}">
+            <p class="proposal-line">
+              <strong class="likely-word"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span><span th:text="#{reservation.proposal.word}"></span></strong>
+              <span th:text="#{${row.proposal.counterparty != null ? 'reservation.proposal.lineNamed' : 'reservation.proposal.line'}(${row.proposal.amount}, ${row.proposal.date}, ${row.proposal.account}, ${row.proposal.counterparty})}"></span>
+            </p>
+            <form method="post" class="proposal-form" th:action="@{/reservations/{id}/close(id=${row.id})}">
+              <input type="hidden" name="transaction" th:value="${row.proposal.id}">
+              <label class="check" th:if="${row.yearly}"><input type="checkbox" name="usePaid" th:value="${yesValue}" checked><span th:text="#{reservation.close.usePaid}"></span></label>
+              <span class="actions">
+                <button type="submit" th:attr="aria-label=#{reservation.proposal.for(${row.name})}" th:text="#{reservation.proposal.button}"></button>
+                <a th:href="@{/reservations/{id}/close(id=${row.id})}" th:text="#{reservation.proposal.link}"></a>
+              </span>
+            </form>
+          </div>
           <details class="details reservation-menu">
             <summary th:text="#{reservation.menu}"></summary>
             <span class="actions">
@@ -67,6 +81,7 @@
               </span>
             </span>
             <span class="actions">
+              <a th:href="@{/reservations/{id}/link(id=${row.id})}" th:text="#{reservation.payment.change}"></a>
               <form method="post" th:action="@{/reservations/{id}/reopen(id=${row.id})}" class="inline">
                 <button type="submit" class="link" th:text="#{reservation.reopen}"></button>
               </form>

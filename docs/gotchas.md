@@ -234,7 +234,7 @@ mention the test here.
   The one built-in source "Paid by the business" (#296) is an `income_source` row with `builtin = 'business_paid'` (V30, unique), made only by
   `IncomeService.ensureBusinessPaidSource()` and the migration. What it received is a second, separate query of `IncomeService.month` (`paidByTheBusiness`): the bookkeeping
   rows booked in the month with `is_transfer = 0` and `no_longer_reported_at is null`, amount negated, minus what the owner paid back (an outgoing row of a private account to an own business IBAN, same method). It is never a bank row, so `INCOMING_ROWS`, `countedForASource`,
-  `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update` and `link` refuse it (`BUILT_IN`), and `remove` does
+  `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update`, `link` and `pause` refuse it (`BUILT_IN`); only its name can change, through `renameBuiltIn` and `/income/{id}/rename` (#300, as #174 for the private-expenses account), and `remove` is refused
   while expenses are stored (`HAS_EXPENSES`); the view reads `IncomeSource.builtIn()`, never the name. The income page uses `BudgetViews.staleOf`, so the private-expenses
   source's age marks it.
 - Pausing an income source (#168): `income_pause` stretches are written only by `IncomeService.pause/resume`; a paused month expects nothing (`SourceMonth.paused`) but a payment from the

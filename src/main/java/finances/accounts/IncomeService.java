@@ -436,6 +436,24 @@ public class IncomeService {
     }
 
     /**
+     * The one thing that can be changed of the built-in source is its name (issue #300, as #174 does for the private-expenses account). Nothing
+     * else is written: the expected amounts, {@code created_at} and the built-in marker stay, and the source is found by that marker, never by its name.
+     *
+     * @throws IncomeException {@code NOT_FOUND}, {@code NOT_BUILT_IN} for an ordinary source (it is edited with {@code update}),
+     *         {@code NAME_REQUIRED}, {@code NAME_TOO_LONG}
+     */
+    @Transactional
+    public IncomeSource renameBuiltIn(long id, String name) {
+        IncomeSource current = find(id).orElseThrow(() -> new IncomeException(Reason.NOT_FOUND));
+        if (!current.builtIn()) {
+            throw new IncomeException(Reason.NOT_BUILT_IN);
+        }
+        jdbc.sql("update income_source set name = ?, changed_at = ? where id = ? and builtin is not null")
+                .params(cleanName(name), now(), id).update();
+        return get(id);
+    }
+
+    /**
      * Removes a source with its expected amounts and the choices that named it; its rows are other income, or another source's. The
      * built-in source is refused while the private-expenses account holds any transaction (issue #296): it would still have to exist.
      */
@@ -665,18 +683,24 @@ public class IncomeService {
         return false;
     }
 
+    /** The name of a source: trimmed, not empty, at most {@code AccountService.MAX_NAME_LENGTH} characters (one rule for every way to name one). */
+    private static String cleanName(String name) {
+        String clean = name == null ? "" : name.strip();
+        if (clean.isEmpty()) {
+            throw new IncomeException(Reason.NAME_REQUIRED);
+        }
+        if (clean.length() > AccountService.MAX_NAME_LENGTH) {
+            throw new IncomeException(Reason.NAME_TOO_LONG);
+        }
+        return clean;
+    }
+
     private record Valid(String name, String payerName, String payerIban) {
     }
 
     private Valid validate(String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn, String payerName,
             String payerIban, Long except) {
-        String cleanName = name == null ? "" : name.strip();
-        if (cleanName.isEmpty()) {
-            throw new IncomeException(Reason.NAME_REQUIRED);
-        }
-        if (cleanName.length() > AccountService.MAX_NAME_LENGTH) {
-            throw new IncomeException(Reason.NAME_TOO_LONG);
-        }
+        String cleanName = cleanName(name);
         if (kind == null) {
             throw new IncomeException(Reason.INVALID_KIND);
         }

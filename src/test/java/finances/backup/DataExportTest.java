@@ -855,6 +855,17 @@ class DataExportTest {
     }
 
     @Test
+    void aRenamedBuiltInSourceCarriesItsNewNameAndStaysBuiltinYes() throws IOException {
+        income.ensureBusinessPaidSource();
+        long id = income.sources().stream().filter(finances.accounts.IncomeSource::builtIn).findFirst().orElseThrow().id();
+        income.renameBuiltIn(id, "Company card");
+
+        List<Map<String, String>> rows = rows("income_sources.csv");
+
+        assertThat(rows).extracting(r -> r.get("name") + "/" + r.get("builtin")).containsExactly("Company card/yes");
+    }
+
+    @Test
     void anExpectedAmountShowsItsSourceTheMonthAndTheAmount() throws IOException {
         long source = income.create("Irregular Client", IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
         income.setExpected(source, YearMonth.of(2026, 10), Money.eur(1234));

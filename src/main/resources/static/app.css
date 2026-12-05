@@ -1017,3 +1017,9 @@ main p > a, main h2 > a, main h3 > a, main li > a { padding-block: var(--space-3
 #wealth-total, #wealth-runway, #wealth-history, #runway-figures > .card { margin: var(--space-3) 0; }
 .cards > #wealth-accounts { grid-column: 1 / -1; }
 @media (min-width: 90rem) { .cards > #wealth-accounts { grid-column: span 2; } }
+
+/* The folds of the wealth, goals and runway pages (issue #452): their summary is a flex box, which hides the browser's triangle, so a chevron says it opens. */
+#goal-add > summary::after, #runway-history-details > summary::after, #runway-assumed > summary::after, .runway-inputs > summary::after,
+.wealth-debts-details > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+#goal-add[open] > summary::after, #runway-history-details[open] > summary::after, #runway-assumed[open] > summary::after, .runway-inputs[open] > summary::after,
+.wealth-debts-details[open] > summary::after { content: "\25B4"; }

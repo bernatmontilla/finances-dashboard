@@ -232,12 +232,24 @@ class AfterTaxSourceChangeTest {
     @Test
     void sameSourceKeepsAnswerOfTheNewSourceThatNoSetApartValueMatches() {
         threeValuesBefore();
+        fetch(after, "2026-01-05T12:00:00Z", 99_000);
         fetch(after, "2026-01-04T12:00:00Z", 123_457);
-        fetch(after, "2026-01-04T12:00:00Z", 123_456);
 
         assertThat(after.keepOldHistory()).isEqualTo(3);
 
-        assertThat(after.history()).extracting(AfterTaxValue::availableCents).containsExactly(100_000L, 110_000L, 123_456L, 123_457L);
+        assertThat(after.history()).extracting(AfterTaxValue::availableCents).containsExactly(100_000L, 110_000L, 123_456L, 99_000L, 123_457L);
+    }
+
+    @Test
+    void sameSourceNeverChangesTheValueShownWhenTwoAnswersShareAMoment() {
+        threeValuesBefore();
+        fetch(after, "2026-01-04T12:00:00Z", 123_457);
+        fetch(after, "2026-01-04T12:00:00Z", 123_456);
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(123_456));
+
+        after.keepOldHistory();
+
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(123_456));
     }
 
     @Test

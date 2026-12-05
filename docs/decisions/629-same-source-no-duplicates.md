@@ -16,3 +16,5 @@ The set-apart row stays, so the older id is kept. Rows of the current source tha
 - The return value is still the number of set-apart rows made current; the deleted rows are not counted.
 - Only the owner's "Same source" answer deletes anything here, and only a row that repeats an answer already held, so no figure the owner entered is lost (hard rule 10).
 - No migration, no contract change; `after_tax_values.csv` and `after_tax_reserved.csv` keep their columns.
+- A row that shares its `as_of` with another row of the current source is kept even when it repeats a set-apart answer: `current()` shows the one
+  received last, and deleting it could change the figure shown. A listed duplicate in that rare case is better than a wrong figure (found in review).

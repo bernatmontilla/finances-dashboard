@@ -114,10 +114,14 @@ class AfterTaxStore {
         }
         List<AfterTaxValue> setApart = jdbc.sql(VALUE + " where " + SET_APART + " order by id").param(fingerprint)
                 .query(AfterTaxStore::bare).list().stream().map(this::withLines).toList();
-        for (AfterTaxValue held : history(fingerprint)) {
-            if (setApart.stream().anyMatch(old -> old.sameAnswerAs(held))) {
-                jdbc.sql("delete from after_tax_reserved where value_id = ?").param(held.id()).update();
-                jdbc.sql("delete from after_tax_value where id = ?").param(held.id()).update();
+        List<AfterTaxValue> held = history(fingerprint);
+        for (AfterTaxValue row : held) {
+            // Two different answers for one moment: the one received last is the one shown ({@link #current}), so a row that is not
+            // alone at its moment stays, even when it repeats a set-apart answer; deleting it could change the figure shown.
+            boolean aloneAtItsMoment = held.stream().noneMatch(other -> other.id() != row.id() && other.asOf().equals(row.asOf()));
+            if (aloneAtItsMoment && setApart.stream().anyMatch(old -> old.sameAnswerAs(row))) {
+                jdbc.sql("delete from after_tax_reserved where value_id = ?").param(row.id()).update();
+                jdbc.sql("delete from after_tax_value where id = ?").param(row.id()).update();
             }
         }
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();

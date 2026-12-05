@@ -60,8 +60,8 @@ class SyncSchedulerFixedCostsTest {
     }
 
     private AfterTaxService afterTax() {
-        return new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), Duration.ofSeconds(1)), new AfterTaxStore(h.jdbc),
-                Freshness.Limits.defaults(), h.clock, h.manager);
+        return h.own(new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), Duration.ofSeconds(1)), new AfterTaxStore(h.jdbc),
+                Freshness.Limits.defaults(), h.clock, h.manager));
     }
 
     private FixedCostGoalNotifier goalCheck() {
@@ -74,8 +74,8 @@ class SyncSchedulerFixedCostsTest {
     }
 
     private SyncScheduler scheduler(FixedCostCatchUp fixedCosts, FixedCostGoalNotifier goals) {
-        return new SyncScheduler(bank, afterTax(), h.privateExpenses, null, null, goals, fixedCosts, h.clock, true, "04:30", Duration.ofSeconds(5),
-                Duration.ofMillis(20));
+        return h.own(new SyncScheduler(bank, afterTax(), h.privateExpenses, null, null, goals, fixedCosts, h.clock, true, "04:30", Duration.ofSeconds(5),
+                Duration.ofMillis(20)));
     }
 
     private void syncEnds(SyncSummary summary) {

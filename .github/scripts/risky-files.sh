@@ -35,6 +35,8 @@ item_re='^[[:space:]]+-[[:space:]]+([^[:space:]]+)([[:space:]]+#.*)?[[:space:]]*
 while IFS= read -r line || [[ -n $line ]]; do
   lineno=$((lineno + 1))
   line=${line%$'\r'}
+  # YAML reads a lone CR as a line break, `read` does not: it could hide a risk: key (#477).
+  [[ $line != *$'\r'* ]] || die "a carriage return inside a line"
   if ((in_risk)) && [[ $line == *$'\t'* ]]; then die "a tab in a risk: section"; fi
   [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue                         # blank or comment
   if [[ $line =~ ^[^[:space:]] ]]; then                                  # column 0: a label

@@ -156,6 +156,16 @@ class SyncScheduler {
         }
     }
 
+    /** For tests: stops the daily thread, if it was started, and waits for it to end, so that nothing writes to the data folder once it is removed (#327). */
+    boolean stopAndAwait(Duration timeout) throws InterruptedException {
+        ScheduledExecutorService running;
+        synchronized (this) {
+            running = executor;
+            stop();
+        }
+        return running == null || running.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
     private synchronized void scheduleNext() {
         queued++;
         executor.schedule(this::runOnce, untilNext(clock, time).toMillis(), TimeUnit.MILLISECONDS);

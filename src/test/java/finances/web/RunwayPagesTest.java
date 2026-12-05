@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -66,6 +67,9 @@ class RunwayPagesTest {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
         }
     }
+
+    @Autowired
+    ApplicationContext context;
 
     @LocalServerPort
     int port;
@@ -348,14 +352,16 @@ class RunwayPagesTest {
         accounts.addBalance(savings, Money.eur(1_234_567), today());
         spendEveryMonth(everyday, 98_765);
         List<Long> before = rowCounts();
-        LogCapture log = LogCapture.open();
+        LogCapture log = LogCapture.open(context);
         try (log) {
             assertThat(get("/runway").body()).contains("SecretSavings");
             assertThat(get("/").statusCode()).isEqualTo(200);
+            assertThat(get("/accounts/abc").statusCode()).isEqualTo(400);
         }
 
         assertThat(rowCounts()).as("no table changed").isEqualTo(before);
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).as("the capture sees Spring\'s own line on a request thread").contains("MethodArgumentTypeMismatchException");
         assertThat(everything).doesNotContain("SecretSavings", "12345.67", "1234567", "987.65", "98765", "NL24XMPL0000000002");
     }
 

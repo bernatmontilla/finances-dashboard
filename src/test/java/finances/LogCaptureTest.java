@@ -79,6 +79,51 @@ class LogCaptureTest {
         assertThat(messages(log)).containsExactly("own debug line");
     }
 
+    private static void onThreadNamed(String name, Runnable run) throws InterruptedException {
+        Thread thread = new Thread(run, name);
+        thread.start();
+        thread.join();
+    }
+
+    @Test
+    void aLibraryLineOfARequestThreadOfTheTestsOwnServerIsCapturedAtInfoAndAbove() throws InterruptedException {
+        LogCapture log = LogCapture.open("http-nio-127.0.0.1-auto-7-exec-");
+        try (log) {
+            onThreadNamed("http-nio-127.0.0.1-auto-7-exec-3", () -> {
+                LIBRARY.warn("Resolved [a mismatch]");
+                LIBRARY.debug("Rendering view 987");
+            });
+        }
+        assertThat(messages(log)).containsExactly("Resolved [a mismatch]");
+    }
+
+    @Test
+    void aLibraryLineOfARequestThreadOfAnotherServerIsNotCaptured() throws InterruptedException {
+        LogCapture log = LogCapture.open("http-nio-127.0.0.1-auto-7-exec-");
+        try (log) {
+            onThreadNamed("http-nio-127.0.0.1-auto-70-exec-1", () -> LIBRARY.warn("of another context"));
+            onThreadNamed("http-nio-127.0.0.1-auto-8-exec-1", () -> LIBRARY.warn("of another context too"));
+            onThreadNamed("other-test-thread", () -> LIBRARY.warn("of a test thread"));
+        }
+        assertThat(messages(log)).isEmpty();
+    }
+
+    @Test
+    void withoutAServerNoRequestThreadMatches() throws InterruptedException {
+        LogCapture log = LogCapture.open((String) null);
+        try (log) {
+            onThreadNamed("http-nio-127.0.0.1-auto-7-exec-3", () -> LIBRARY.warn("no server given"));
+        }
+        assertThat(messages(log)).isEmpty();
+        assertThat(LogCapture.requestThreadPrefix(new org.springframework.context.support.GenericApplicationContext())).isNull();
+    }
+
+    @Test
+    void theRequestThreadPrefixIsThePoolsThreadNameWithoutItsNumber() {
+        assertThat(LogCapture.requestThreadPrefix("http-nio-127.0.0.1-auto-1-exec-12")).isEqualTo("http-nio-127.0.0.1-auto-1-exec-");
+        assertThat(LogCapture.requestThreadPrefix("http-nio-auto-3-exec-")).isEqualTo("http-nio-auto-3-exec-");
+    }
+
     @Test
     void aLoggerThatOnlyStartsWithTheApplicationNameIsNotTheApplication() {
         assertThat(LogCapture.isApplicationLogger("finances")).isTrue();

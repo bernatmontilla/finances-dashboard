@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -74,6 +75,9 @@ class MonthlyReviewPagesTest {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
         }
     }
+
+    @Autowired
+    ApplicationContext context;
 
     @LocalServerPort
     int port;
@@ -600,17 +604,19 @@ class MonthlyReviewPagesTest {
         long before = jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category)"
                 + " + (select count(*) from income_choice) + (select count(*) from budget) + (select sum(amount_cents) from transactions)")
                 .query(Long.class).single();
-        LogCapture log = LogCapture.open();
+        LogCapture log = LogCapture.open(context);
         try (log) {
             assertThat(get("/monthly-review").body()).contains("1,234.56").contains("SecretSource");
             assertThat(get("/monthly-review?month=" + last.minusMonths(1)).statusCode()).isEqualTo(200);
             assertThat(get("/monthly-review?month=abc").statusCode()).isEqualTo(400);
+            assertThat(get("/accounts/abc").statusCode()).isEqualTo(400);
         }
 
         assertThat(jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category)"
                 + " + (select count(*) from income_choice) + (select count(*) from budget) + (select sum(amount_cents) from transactions)")
                 .query(Long.class).single()).as("a GET writes nothing").isEqualTo(before);
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).as("the capture sees Spring\'s own line on a request thread").contains("MethodArgumentTypeMismatchException");
         assertThat(everything).doesNotContain("SecretCounterparty", "SecretSource", "1234.56", "1,234.56", "123456", "987.65", "98765", "NL10SHOP0000000101",
                 "NL53SHOP0000000103", "NL51XMPL0000000001");
     }

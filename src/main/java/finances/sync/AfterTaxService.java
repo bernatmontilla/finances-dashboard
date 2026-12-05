@@ -6,6 +6,7 @@ import finances.outbound.AfterTaxClient;
 import finances.outbound.AfterTaxException;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -91,6 +92,12 @@ public class AfterTaxService {
     @PreDestroy
     void stop() {
         executor.shutdownNow();
+    }
+
+    /** For tests: stops the thread and waits for it to end, so that nothing writes to the data folder once it is removed (#327). */
+    boolean stopAndAwait(Duration timeout) throws InterruptedException {
+        executor.shutdownNow();
+        return executor.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     // ----- fetching

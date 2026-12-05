@@ -234,7 +234,9 @@ class DemoDataTest {
                 .doesNotContain("The address the bank sends you back to is not set");
         assertThat(page("/settings/bank/link?country=NL")).contains("Example Bank").contains("Sample Savings Bank");
         String consent = page("/settings/bank/consents/" + linked.consentId());
-        assertThat(consent).contains("Example Bank").contains("Multi-currency account").contains("NL24XMPL0000000002");
+        assertThat(consent).contains("Example Bank").contains("Accounts of this bank").contains("Everyday (Example Bank)")
+                .contains("Accounts waiting for your confirmation").contains("NL24XMPL0000000002").contains("Create a new account").contains("Or attach to an existing account").contains("Not supported")
+                .contains("currency XXX is not supported and is not linked");
         assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is not null").param(linked.consentId())
                 .query(Long.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is null and currency = 'EUR'")

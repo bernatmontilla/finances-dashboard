@@ -7,6 +7,8 @@ import finances.sync.BankLinkService;
 import finances.sync.BankStatus;
 import finances.sync.FakeEnableBanking;
 import finances.sync.LinkOutcome;
+import finances.sync.SyncSummary;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -38,7 +40,7 @@ public final class DemoBank {
         bank.transactionsBody("{\"transactions\":[]}");
         bank.balancesBody(FakeEnableBanking.CURRENT_UID, "{\"balances\":[{\"name\":\"Booked balance\",\"balance_amount\":{\"currency\":\"EUR\","
                 + "\"amount\":\"" + BALANCE + "\"},\"balance_type\":\"CLBD\",\"last_change_date_time\":\"" + now + "\",\"reference_date\":\""
-                + LocalDate.now() + "\"}]}");
+                + LocalDate.now(context.getBean(Clock.class)) + "\"}]}");
         bank.authorisationUrl(AUTHORISATION_URL);
         BankLinkService links = context.getBean(BankLinkService.class);
         links.start("NL", BANK_NAME, null);
@@ -47,7 +49,10 @@ public final class DemoBank {
                 .filter(link -> DemoData.PRIVATE_CURRENT_IBAN.equals(link.iban())).findFirst().orElseThrow();
         Account account = context.getBean(AccountService.class).everyAccount().stream()
                 .filter(a -> DemoData.PRIVATE_CURRENT_IBAN.equals(a.iban())).findFirst().orElseThrow();
-        links.attach(outcome.consentId(), everyday.id(), account.id(), Map.of());
+        SyncSummary first = links.attach(outcome.consentId(), everyday.id(), account.id(), Map.of());
+        if (first.state() != SyncSummary.State.DONE || first.failed() > 0) {
+            throw new IllegalStateException("The first sync of the demo bank did not run well: " + first);
+        }
         return outcome;
     }
 }

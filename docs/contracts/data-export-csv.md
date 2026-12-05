@@ -240,7 +240,7 @@ The months in which the owner said a missing charge is not coming.
 
 ## fixed_cost_matches.csv
 
-The booked transaction the app matched to a month of a fixed cost.
+The booked transaction that marks a month of a fixed cost paid: matched by the app, or chosen by the owner.
 
 | Column | Content |
 |---|---|
@@ -248,7 +248,8 @@ The booked transaction the app matched to a month of a fixed cost.
 | `fixed_cost` | its name |
 | `month` | the month of the expected charge |
 | `transaction_id` | the transaction, in `transactions.csv` |
-| `matched_at` | when it was matched (UTC) |
+| `matched_at` | when it was matched or chosen (UTC) |
+| `chosen_by_hand` | `yes` when the owner chose or changed it, `no` when the app matched it |
 
 ## fixed_cost_prices_kept.csv
 

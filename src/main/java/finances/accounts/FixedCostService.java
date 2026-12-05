@@ -94,9 +94,10 @@ public class FixedCostService {
 
     /** Every stored link of a fixed cost's month to a transaction, by fixed cost then month (the CSV export, issue #212). */
     public List<StoredFixedCostMatch> links() {
-        return jdbc.sql("select fixed_cost_id, month, transaction_id, matched_at from fixed_cost_match order by fixed_cost_id, month")
+        return jdbc.sql("select fixed_cost_id, month, transaction_id, matched_at, chosen_by_hand from fixed_cost_match "
+                + "order by fixed_cost_id, month")
                 .query((rs, row) -> new StoredFixedCostMatch(rs.getLong(1), YearMonth.parse(rs.getString(2)), rs.getLong(3),
-                        Instant.parse(rs.getString(4)))).list();
+                        Instant.parse(rs.getString(4)), rs.getInt(5) == 1)).list();
     }
 
     /** Every kept price, by fixed cost then transaction (the CSV export, issue #212). */
@@ -542,7 +543,7 @@ public class FixedCostService {
                 || !firstDue.equals(current.firstDue());
         if (matchingChanged) {
             jdbc.sql("""
-                    delete from fixed_cost_match where fixed_cost_id = ? and month >= ?
+                    delete from fixed_cost_match where fixed_cost_id = ? and month >= ? and chosen_by_hand = 0
                       and month not in (select month from fixed_cost_unpaid where fixed_cost_id = ?)""")
                     .params(id, YearMonth.from(today).toString(), id).update();
         }
@@ -571,7 +572,7 @@ public class FixedCostService {
                 select m.month, t.account_id, a.scope, a.source, t.counterparty_name, t.counterparty_iban,
                        t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from fixed_cost_match m join transactions t on t.id = m.transaction_id join account a on a.id = t.account_id
-                where m.fixed_cost_id = ? and m.month < ?
+                where m.fixed_cost_id = ? and m.month < ? and m.chosen_by_hand = 0
                   and m.month not in (select month from fixed_cost_unpaid where fixed_cost_id = ?)""")
                 .params(cost.id(), current.toString(), cost.id())
                 .query((rs, row) -> {
@@ -686,6 +687,104 @@ public class FixedCostService {
             throw new FixedCostException(Reason.NO_CHARGE_THIS_MONTH);
         }
         return month;
+    }
+
+    // ----- choosing the payment by hand (issue #68)
+
+    /** How far from the expected date a payment is still offered as likely in the picker: wider than the matching window (issue #68). */
+    private static final int LIKELY_DAYS = 14;
+    private static final int MAX_PAYMENT_CANDIDATES = 100;
+    private static final int PAYMENT_DAYS_BEFORE = 60;
+
+    /**
+     * The booked payments the owner can choose for this month's charge of a fixed cost (issue #68): booked spending of the cost's scope
+     * (archived accounts included, as {@link TransactionService#bookedSpending}) from 60 days before the earlier of today and the
+     * expected date, up to today, at most 100. The one linked now comes first, then the likely ones (the counterparty, or an amount
+     * within a tenth and a date within 14 days of the expected date; closest amount, then closest date), then the rest, newest first.
+     * A transaction that marks another fixed cost's month is listed but cannot be chosen. Read only.
+     */
+    public List<PaymentChoice> paymentChoices(long id) {
+        YearMonth month = requireTickable(id);
+        FixedCost cost = get(id);
+        LocalDate expected = cost.schedule().chargeIn(month).orElseThrow();
+        LocalDate today = accounts.today();
+        LocalDate earliest = expected.isBefore(today) ? expected : today;
+        List<Transaction> recent = transactions.bookedSpending(cost.scope(), earliest.minusDays(PAYMENT_DAYS_BEFORE), today,
+                MAX_PAYMENT_CANDIDATES);
+        Long current = linksOfMonth(month).get(id);
+        Map<Long, Long> marked = new HashMap<>();
+        jdbc.sql("select transaction_id, fixed_cost_id from fixed_cost_match").query((rs, row) -> marked.put(rs.getLong(1), rs.getLong(2))).list();
+        String wantedIban = cost.counterpartyIban();
+        String wantedName = TransactionService.normalise(cost.counterpartyName());
+        List<PaymentChoice> chosen = new ArrayList<>();
+        List<PaymentChoice> likely = new ArrayList<>();
+        List<PaymentChoice> others = new ArrayList<>();
+        for (Transaction transaction : recent) {
+            boolean isCurrent = current != null && current == transaction.id();
+            boolean marksOther = marked.containsKey(transaction.id()) && !isCurrent;
+            boolean close = isCounterparty(wantedIban, wantedName, transaction) || isLikely(cost, expected, transaction);
+            PaymentChoice choice = new PaymentChoice(transaction, close, isCurrent, marksOther);
+            (isCurrent ? chosen : close ? likely : others).add(choice);
+        }
+        likely.sort(Comparator.comparingLong((PaymentChoice c) -> gap(cost, c.transaction()))
+                .thenComparingLong(c -> Math.abs(ChronoUnit.DAYS.between(c.transaction().bookingDate(), expected)))
+                .thenComparingLong(c -> c.transaction().id()));
+        chosen.addAll(likely);
+        chosen.addAll(others);
+        return chosen;
+    }
+
+    private static boolean isLikely(FixedCost cost, LocalDate expected, Transaction transaction) {
+        return Math.abs(ChronoUnit.DAYS.between(transaction.bookingDate(), expected)) <= LIKELY_DAYS
+                && ReservationService.amountClose(gap(cost, transaction), cost.amount().cents());
+    }
+
+    private static long gap(FixedCost cost, Transaction transaction) {
+        return ReservationService.amountGap(-transaction.amount().cents(), cost.amount().cents());
+    }
+
+    private static boolean isCounterparty(String wantedIban, String wantedName, Transaction transaction) {
+        if (wantedIban != null) {
+            return wantedIban.equals(compactIban(transaction.counterpartyIban()))
+                    || transaction.derived() && wantedIban.equals(compactIban(transaction.cleanCounterpartyIban()));
+        }
+        return !wantedName.isEmpty() && (wantedName.equals(TransactionService.normalise(transaction.counterpartyName()))
+                || transaction.derived() && wantedName.equals(TransactionService.normalise(transaction.cleanCounterparty())));
+    }
+
+    /**
+     * The owner says which transaction paid this month's charge (issue #68), or changes the one that was linked. The link is stored as
+     * chosen by hand: matching never moves it and a change of the fixed cost's terms does not drop it (hard rule 10). It is the owner's
+     * last word on the month: an earlier tick, untick or skip of it no longer holds. Refused when the fixed cost does not run or has no
+     * charge this month, when the transaction is not booked spending of the cost's scope (the picker's rule), or when it already marks
+     * another fixed cost's month. The transaction's amount and date are not checked: a payment the matching rules miss is the point;
+     * a different amount shows as a price change to answer, as for any linked charge.
+     */
+    @Transactional
+    public void choosePayment(long id, long transactionId) {
+        YearMonth month = requireTickable(id);
+        FixedCost cost = get(id);
+        if (jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Integer.class).single() == 0) {
+            throw new FixedCostException(Reason.TRANSACTION_NOT_FOUND);
+        }
+        if (jdbc.sql("""
+                select count(*) from transactions t join account a on a.id = t.account_id
+                where t.id = ? and a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.is_transfer = 0
+                  and t.no_longer_reported_at is null and t.amount_cents < 0""").params(transactionId, cost.scope().code())
+                .query(Integer.class).single() == 0) {
+            throw new FixedCostException(Reason.TRANSACTION_NOT_A_PAYMENT);
+        }
+        Optional<String> holder = jdbc.sql("select fixed_cost_id || ' ' || month from fixed_cost_match where transaction_id = ?")
+                .param(transactionId).query(String.class).optional();
+        if (holder.isPresent() && !holder.get().equals(id + " " + month)) {
+            throw new FixedCostException(Reason.TRANSACTION_TAKEN);
+        }
+        jdbc.sql("delete from fixed_cost_match where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
+        jdbc.sql("insert into fixed_cost_match (fixed_cost_id, month, transaction_id, matched_at, chosen_by_hand) values (?, ?, ?, ?, 1)")
+                .params(id, month.toString(), transactionId, now()).update();
+        jdbc.sql("delete from fixed_cost_paid where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
+        jdbc.sql("delete from fixed_cost_unpaid where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
+        jdbc.sql("delete from fixed_cost_skipped where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
     }
 
     // ----- matching against transactions (issue #63)

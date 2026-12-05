@@ -506,6 +506,7 @@
       <form method="post" th:if="${row.paid()}" th:action="@{/fixed-costs/{id}/untick(id=${row.id})}" class="inline">
         <button type="submit" class="secondary" th:text="#{fixedcosts.untick}"></button>
       </form>
+      <a th:if="${row.tickable()}" th:href="@{/fixed-costs/{id}/payment(id=${row.id})}" th:text="#{fixedcosts.choosePayment}"></a>
       <a th:unless="${row.ended()}" th:href="@{/fixed-costs/{id}/edit(id=${row.id})}" th:text="#{fixedcosts.edit}"></a>
       <a th:if="${row.hasCategory()}" th:href="@{/rules/new(fixedCost=${row.id})}" th:text="#{fixedcosts.makeRule}"></a>
       <form method="post" th:if="${!row.paused() and !row.ended()}" th:action="@{/fixed-costs/{id}/pause(id=${row.id})}" class="inline">

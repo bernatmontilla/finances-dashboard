@@ -173,6 +173,20 @@ final class FixedCostViews {
     record ChargeRow(long transactionId, String booked, String amount, String account) {
     }
 
+    /**
+     * One payment the owner can choose for a fixed cost's charge this month (issue #68): {@code current} is the one linked now,
+     * {@code marksOther} one that already marks another fixed cost's month (shown, not selectable).
+     */
+    record PaymentRow(long id, String date, String account, String counterparty, String description, String amount, boolean likely,
+            boolean current, boolean marksOther) {
+    }
+
+    static PaymentRow paymentRow(finances.accounts.PaymentChoice choice) {
+        Transaction t = choice.transaction();
+        return new PaymentRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
+                paid(t), choice.likely(), choice.current(), choice.marksOther());
+    }
+
     /** A rejected proposal, kept until the owner undoes it. */
     record RejectionRow(long id, String name, String amount, String scopeKey) {
     }

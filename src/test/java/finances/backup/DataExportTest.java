@@ -582,6 +582,18 @@ class DataExportTest {
     }
 
     @Test
+    void theMatchesFileSaysWhetherTheOwnerChoseTheLinkByHand() throws IOException {
+        long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 10, 1), null, null, null).id();
+        transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-2500, "R1"), booked(-2400, "R2")));
+        List<Long> ids = jdbc.sql("select id from transactions order by id").query(Long.class).list();
+        jdbc.sql("insert into fixed_cost_match (fixed_cost_id, month, transaction_id, matched_at, chosen_by_hand) values (?, ?, ?, ?, 0), (?, ?, ?, ?, 1)")
+                .params(gym, "2026-09", ids.get(0), "2026-10-11T08:00:00Z", gym, "2026-10", ids.get(1), "2026-10-12T08:00:00Z").update();
+
+        assertThat(rows("fixed_cost_matches.csv")).extracting(r -> r.get("month") + " " + r.get("chosen_by_hand"))
+                .containsExactly("2026-09 no", "2026-10 yes");
+    }
+
+    @Test
     void aKeptPriceShowsItsAmountAndOneWithoutAnAmountLeavesBothFieldsEmpty() throws IOException {
         long gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(1000), Rhythm.MONTHLY, LocalDate.of(2026, 10, 1), null, null, null).id();
         transactions.deliver(everyday.id(), Source.CSV, List.of(booked(-1234, "R1"), booked(-1300, "R2")));

@@ -143,7 +143,7 @@ public class DataExport {
     public static final List<String> FIXED_COST_UNPAID_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "unticked_at");
     public static final List<String> FIXED_COST_SKIPPED_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "skipped_at");
     public static final List<String> FIXED_COST_MATCH_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "transaction_id",
-            "matched_at");
+            "matched_at", "chosen_by_hand");
     public static final List<String> FIXED_COST_PRICE_KEPT_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "transaction_id", "amount",
             "amount_cents", "currency", "kept_at");
     public static final List<String> FIXED_COST_PROPOSAL_COLUMNS = List.of("id", "name", "scope", "counterparty", "counterparty_iban",
@@ -391,7 +391,7 @@ public class DataExport {
         table(zip, FIXED_COST_MATCHES_ENTRY, now, csv -> {
             for (StoredFixedCostMatch m : fixedCosts.links()) {
                 csv.row(List.of(Long.toString(m.fixedCostId()), name(fixedCostNames, m.fixedCostId()), m.month().toString(),
-                        Long.toString(m.transactionId()), moment(m.matchedAt())));
+                        Long.toString(m.transactionId()), moment(m.matchedAt()), m.chosenByHand() ? "yes" : "no"));
             }
         });
         table(zip, FIXED_COST_PRICES_KEPT_ENTRY, now, csv -> {

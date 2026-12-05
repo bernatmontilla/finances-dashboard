@@ -31,7 +31,10 @@ public class FixedCostException extends RuntimeException {
         NOT_FLAGGED,
         NOT_SKIPPED,
         PROPOSAL_NOT_OPEN,
-        REJECTION_NOT_FOUND
+        REJECTION_NOT_FOUND,
+        TRANSACTION_NOT_FOUND,
+        TRANSACTION_NOT_A_PAYMENT,
+        TRANSACTION_TAKEN
     }
 
     private final Reason reason;

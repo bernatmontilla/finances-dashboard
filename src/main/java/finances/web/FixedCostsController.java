@@ -214,6 +214,44 @@ class FixedCostsController {
         return act(id, model, response, () -> fixedCosts.untick(id));
     }
 
+    // ----- choosing the payment by hand (issue #68)
+
+    @GetMapping("/fixed-costs/{id}/payment")
+    String paymentPage(@PathVariable long id, Model model, HttpServletResponse response) {
+        FixedCost cost = found(id);
+        try {
+            return paymentForm(model, cost);
+        } catch (FixedCostException e) {
+            return refused(response, model, e, listPage(model));
+        }
+    }
+
+    @PostMapping("/fixed-costs/{id}/payment")
+    String choosePayment(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model,
+            HttpServletResponse response) {
+        FixedCost cost = found(id);
+        try {
+            fixedCosts.choosePayment(id, parseTransaction(transaction));
+            return "redirect:/fixed-costs";
+        } catch (FixedCostException e) {
+            try {
+                return refused(response, model, e, paymentForm(model, cost));
+            } catch (FixedCostException unavailable) {
+                return refused(response, model, e, listPage(model));
+            }
+        }
+    }
+
+    private String paymentForm(Model model, FixedCost cost) {
+        var choices = fixedCosts.paymentChoices(cost.id());
+        model.addAttribute("cost", cost.name());
+        model.addAttribute("amount", cost.amount().format());
+        model.addAttribute("expected", cost.schedule().chargeIn(YearMonth.from(accounts.today())).map(Object::toString).orElse(""));
+        model.addAttribute("id", cost.id());
+        model.addAttribute("choices", choices.stream().map(FixedCostViews::paymentRow).toList());
+        return "fixed-cost-payment";
+    }
+
     // ----- the flags and the owner's answers (issue #22)
 
     /** The owner says the charge of a month flagged as missing was paid. */

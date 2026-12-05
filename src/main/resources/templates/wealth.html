@@ -149,10 +149,14 @@
           <p th:if="${page.investments.gain.shown() and page.investments.gain.negative}" class="muted" th:text="#{wealth.investments.loss}"></p>
           <p th:unless="${page.investments.gain.shown()}" class="headline-hidden" th:text="#{${page.investments.gain.hiddenKey}}"></p>
           <p th:if="${page.investments.partial()}" class="muted wealth-investments-partial" th:text="#{wealth.investments.partial(${page.investments.counted}, ${page.investments.accounts})}"></p>
-          <ul th:if="${page.investments.gain.shown() and (page.investments.hasPutIn() or page.investments.hasPercent())}" class="list rows">
+          <ul th:if="${page.investments.gain.shown() and (page.investments.hasPutIn() or page.investments.hasPutInSince() or page.investments.hasPercent())}" class="list rows">
             <li th:if="${page.investments.hasPutIn()}">
               <span class="row-name" th:text="#{wealth.investments.putIn}"></span>
               <span class="row-amount"><strong class="amount" th:text="${page.investments.putIn}"></strong></span>
+            </li>
+            <li th:if="${page.investments.hasPutInSince()}" id="wealth-investments-putinsince">
+              <span class="row-name" th:text="#{wealth.investments.putInSince}"></span>
+              <span class="row-amount"><strong class="amount" th:text="${page.investments.putInSince}"></strong></span>
             </li>
             <li th:if="${page.investments.hasPercent()}">
               <span class="row-name" th:text="#{wealth.investments.percent}"></span>

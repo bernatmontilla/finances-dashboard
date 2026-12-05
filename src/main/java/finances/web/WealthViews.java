@@ -53,10 +53,11 @@ final class WealthViews {
 
     /**
      * The total gain or loss of the investment accounts (issue #281). {@code gain} has the amount, or the key of why there is none;
-     * {@code putIn} and {@code percent} are null when they cannot be worked out. {@code oldest} is the age of the oldest value counted and
+     * {@code putIn}, {@code putInSince} (issue #334: put in after the newest values, not in the gain yet) and {@code percent} are null when
+     * they cannot be worked out. {@code oldest} is the age of the oldest value counted and
      * {@code staleRows} the counted accounts that are stale; accounts left out add neither.
      */
-    record Investments(Figure gain, String putIn, String percent, int counted, int accounts, List<LeftOut> leftOut,
+    record Investments(Figure gain, String putIn, String putInSince, String percent, int counted, int accounts, List<LeftOut> leftOut,
             AccountViews.BalanceView oldest, List<Row> staleRows) {
 
         public boolean partial() {
@@ -65,6 +66,10 @@ final class WealthViews {
 
         public boolean hasPutIn() {
             return putIn != null;
+        }
+
+        public boolean hasPutInSince() {
+            return putInSince != null;
         }
 
         public boolean hasPercent() {
@@ -268,6 +273,7 @@ final class WealthViews {
         Map<InvestmentTotal.Reason, String> keys = Map.of(InvestmentTotal.Reason.NO_VALUE, "wealth.investments.reason.noValue",
                 InvestmentTotal.Reason.NO_PUT_IN, "wealth.investments.reason.noPutIn", InvestmentTotal.Reason.TOO_LARGE, "wealth.investments.reason.tooLarge");
         return new Investments(gain, known && outcome.putIn().isPresent() ? Money.eur(outcome.putIn().getAsLong()).format() : null,
+                known && outcome.putInSince().isPresent() ? Money.eur(outcome.putInSince().getAsLong()).format() : null,
                 known && outcome.tenthsOfPercent().isPresent() ? InvestmentResult.percent(outcome.tenthsOfPercent().getAsLong()) : null,
                 outcome.counted().size(), outcome.accounts(),
                 outcome.leftOut().stream().map(left -> new LeftOut(left.name(), keys.get(left.reason()))).toList(),

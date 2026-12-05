@@ -561,4 +561,31 @@ class WealthPagesTest {
     private static String debtsSection(String page) {
         return page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
     }
+
+    @Test
+    void theTotalPutInSinceTheNewestValuesIsShownAndNotPartOfTheGain() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+        deposit(a, 25_000, 5);
+        long b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null, 90_000, 10);
+        deposit(b, 100_000, 60);
+        investments.addFlow(b, InvestmentFlow.Direction.WITHDRAWAL, Money.eur(5_000), today().minusDays(2));
+
+        String section = investmentsSection(get("/wealth").body());
+
+        assertThat(section).contains("id=\"wealth-investments-putinsince\"").contains("Put in since the newest values (not in the gain yet)")
+                .contains("€200.00").as("250.00 - 50.00").contains("€134.56").as("the gain does not change");
+    }
+
+    @Test
+    void withoutADepositAfterTheNewestValuesThePutInSinceIsZeroNotMissing() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+
+        assertThat(investmentsSection(get("/wealth").body())).contains("id=\"wealth-investments-putinsince\"").contains("€0.00");
+    }
+
+    private static String investmentsSection(String page) {
+        return page.substring(page.indexOf("id=\"wealth-investments\""), page.indexOf("id=\"wealth-scopes\""));
+    }
 }

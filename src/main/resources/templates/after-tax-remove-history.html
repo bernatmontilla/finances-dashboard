@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{aftertax.remove.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{aftertax.remove.title}"></h1>
+    <p class="purpose" th:text="#{aftertax.remove.purpose}"></p>
+    <th:block th:if="${change != null}">
+      <p th:text="#{${change.messageKey}(${change.count}, ${change.from}, ${change.to})}"></p>
+      <p class="notice warning" th:text="#{aftertax.remove.warning}"></p>
+      <form method="post" th:action="@{/settings/after-tax/old-history/remove}">
+        <p class="actions">
+          <button type="submit" class="danger" th:text="#{aftertax.sourceChanged.remove}"></button>
+          <a th:href="@{/settings#after-tax}" th:text="#{aftertax.remove.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <th:block th:if="${change == null}">
+      <p th:text="#{aftertax.remove.nothing}"></p>
+      <p><a th:href="@{/settings#after-tax}" th:text="#{aftertax.remove.back}"></a></p>
+    </th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

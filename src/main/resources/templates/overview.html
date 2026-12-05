@@ -15,7 +15,7 @@
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
     <div class="cards">
       <section class="card" id="needs-you" aria-labelledby="needs-you-title"
-               th:with="needsNothing=${attention.empty and expiring.empty and fixedCostFlags le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and staleAfterTax == null and stalePrivateExpenses == null and forecastWarning == null and notificationFailure == null}">
+               th:with="needsNothing=${attention.empty and expiring.empty and fixedCostFlags le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and staleAfterTax == null and !afterTaxSourceChanged and stalePrivateExpenses == null and forecastWarning == null and notificationFailure == null}">
         <h2 id="needs-you-title" th:text="#{overview.needsYou}"></h2>
         <p th:if="${needsNothing}"
            class="needs-none" th:text="#{overview.needsYou.none}"></p>
@@ -48,6 +48,13 @@
               <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
               <span th:text="#{overview.staleSource.afterTax}"></span>
               <th:block th:replace="~{fragments :: stale(${staleAfterTax})}"></th:block>
+              <a th:href="@{/settings#after-tax}" th:text="#{overview.staleSource.link}"></a>
+            </div>
+          </li>
+          <li th:if="${afterTaxSourceChanged}" id="after-tax-source-changed" class="warning">
+            <div>
+              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
+              <span th:text="#{overview.sourceChanged.afterTax}"></span>
               <a th:href="@{/settings#after-tax}" th:text="#{overview.staleSource.link}"></a>
             </div>
           </li>

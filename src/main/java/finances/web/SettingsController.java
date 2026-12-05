@@ -184,6 +184,30 @@ class SettingsController {
         };
     }
 
+    /**
+     * "Same source, keep the history" (issue #45): the set-apart values count again. Asked from Settings or from the business build-up page
+     * ({@code from=build-up}); any other {@code from} goes back to Settings. Idempotent.
+     */
+    @PostMapping("/settings/after-tax/old-history/keep")
+    String keepOldAfterTaxHistory(@RequestParam(required = false) String from) {
+        afterTax.keepOldHistory();
+        return "build-up".equals(from) ? "redirect:/build-up/business" : "redirect:/settings?afterTax=kept#after-tax";
+    }
+
+    /** The confirm page of "Remove the old history": what is set apart right now, and a button that does nothing else. */
+    @GetMapping("/settings/after-tax/old-history/remove")
+    String confirmRemoveOldAfterTaxHistory(Model model) {
+        model.addAttribute("change", AfterTaxViews.sourceChange(afterTax, clock.getZone()));
+        return "after-tax-remove-history";
+    }
+
+    /** Deletes what is set apart at this moment and nothing else; with nothing set apart it deletes nothing and says so. */
+    @PostMapping("/settings/after-tax/old-history/remove")
+    String removeOldAfterTaxHistory() {
+        int removed = afterTax.removeOldHistory();
+        return "redirect:/settings?afterTax=" + (removed > 0 ? "removed" : "none") + "#after-tax";
+    }
+
     // ----- private-expenses source
 
     /** Fetches the source once and waits for the answer (the exchange has a hard cap); a valid answer is stored like any other. */
@@ -405,6 +429,7 @@ class SettingsController {
     String restore(@PathVariable String token, @RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.restore(token, confirm);
+            afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
             return "redirect:/settings?done=restored";
@@ -443,6 +468,7 @@ class SettingsController {
     String undo(@RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.undoRestore(confirm);
+            afterTax.claimUnmarked();
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
             return "redirect:/settings?done=undone";

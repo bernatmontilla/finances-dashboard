@@ -43,6 +43,7 @@ public final class FakeAfterTaxSource implements AutoCloseable {
     private volatile String body = valid(Instant.parse("2026-11-26T06:00:00Z"));
     private volatile String location;
     private volatile int padBytes;
+    private final java.util.Set<String> aliases = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public FakeAfterTaxSource() throws IOException {
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -73,6 +74,12 @@ public final class FakeAfterTaxSource implements AutoCloseable {
 
     public String url() {
         return "http://127.0.0.1:" + server.getAddress().getPort() + PATH;
+    }
+
+    /** Another path this server answers on, like {@link #PATH}, and its address: a source whose address changed to another path (issue #45). */
+    public String alias(String path) {
+        aliases.add(path);
+        return url(path);
     }
 
     /** The address of a path of this server (a redirect target, for instance). */
@@ -130,7 +137,7 @@ public final class FakeAfterTaxSource implements AutoCloseable {
         requests.add(new Request(exchange.getRequestMethod(), exchange.getRequestURI().getPath(), exchange.getRequestURI().getRawQuery(),
                 headers, requestBody));
         try (exchange) {
-            if (!PATH.equals(exchange.getRequestURI().getPath())) {
+            if (!PATH.equals(exchange.getRequestURI().getPath()) && !aliases.contains(exchange.getRequestURI().getPath())) {
                 exchange.sendResponseHeaders(404, -1);
                 return;
             }

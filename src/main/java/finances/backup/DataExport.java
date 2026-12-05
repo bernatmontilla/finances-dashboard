@@ -157,7 +157,7 @@ public class DataExport {
             "first_due", "counterparty", "counterparty_iban", "account_id", "account", "paused_at", "ended_on", "created_at", "changed_at", "category_id",
             "category");
     public static final List<String> AFTER_TAX_VALUE_COLUMNS = List.of("id", "received_at", "as_of", "available", "available_cents",
-            "gross_balance", "gross_balance_cents", "currency", "mismatch");
+            "gross_balance", "gross_balance_cents", "currency", "mismatch", "set_apart");
     public static final List<String> AFTER_TAX_RESERVED_COLUMNS = List.of("value_id", "position", "label", "amount", "amount_cents",
             "currency");
     public static final List<String> FIXED_COST_PAID_COLUMNS = List.of("fixed_cost_id", "fixed_cost", "month", "ticked_at");
@@ -408,12 +408,15 @@ public class DataExport {
                         f.categoryId() == null ? "" : name(categoryNames, f.categoryId())));
             }
         });
-        List<AfterTaxValue> values = afterTax.history().stream().sorted(Comparator.comparingLong(AfterTaxValue::id)).toList();
+        List<AfterTaxService.StoredValue> afterTaxValues = afterTax.everyValue().stream()
+                .sorted(Comparator.comparingLong(entry -> entry.value().id())).toList();
+        List<AfterTaxValue> values = afterTaxValues.stream().map(AfterTaxService.StoredValue::value).toList();
         table(zip, AFTER_TAX_VALUES_ENTRY, now, csv -> {
-            for (AfterTaxValue v : values) {
+            for (AfterTaxService.StoredValue entry : afterTaxValues) {
+                AfterTaxValue v = entry.value();
                 csv.row(List.of(Long.toString(v.id()), v.receivedAt().toString(), v.asOf().toString(), v.available().plain(),
                         Long.toString(v.availableCents()), v.hasGross() ? v.gross().plain() : "",
-                        v.hasGross() ? Long.toString(v.grossBalanceCents()) : "", EUR, yesNo(v.mismatch())));
+                        v.hasGross() ? Long.toString(v.grossBalanceCents()) : "", EUR, yesNo(v.mismatch()), yesNo(entry.setApart())));
             }
         });
         table(zip, AFTER_TAX_RESERVED_ENTRY, now, csv -> {

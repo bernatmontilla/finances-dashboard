@@ -13,6 +13,8 @@
       <div th:replace="~{fragments :: headline(${page.headline}, false)}"></div>
     </section>
 
+    <th:block th:if="${afterTaxSourceChange != null}" th:replace="~{fragments :: afterTaxSourceChange(${afterTaxSourceChange}, false)}"></th:block>
+
     <section th:if="${page.hasLines()}">
       <h2 th:text="#{buildup.counted}"></h2>
       <ul class="list buildup">

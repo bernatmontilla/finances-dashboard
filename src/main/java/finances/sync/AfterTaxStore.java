@@ -27,14 +27,27 @@ class AfterTaxStore {
     }
 
     /**
+     * The values of the current source (issue #45): the ones stamped with {@code fingerprint}, or not stamped yet. A value stamped with another
+     * fingerprint is set apart. With no fingerprint (no source configured) nothing is set apart. The text is a fixed constant; the fingerprint
+     * is only ever a bound parameter.
+     */
+    private static final String OF_SOURCE = " where (source_fingerprint is null or source_fingerprint = ?)";
+    private static final String SET_APART = "source_fingerprint is not null and source_fingerprint <> ?";
+
+    /**
      * The current value: the one with the latest {@code as_of}, and when two share it the one received last. Moments are
      * compared as instants, never as text ({@code ...:00Z} sorts after {@code ...:00.500Z} although it is earlier). The history
-     * is one row per distinct answer, so reading every moment and choosing here is cheap.
+     * is one row per distinct answer, so reading every moment and choosing here is cheap. A value of another source is not a candidate.
      */
-    Optional<AfterTaxValue> current() {
+    Optional<AfterTaxValue> current(String fingerprint) {
         record Moment(long id, Instant asOf) {
         }
-        return jdbc.sql("select id, as_of from after_tax_value")
+        String sql = fingerprint == null ? "select id, as_of from after_tax_value" : "select id, as_of from after_tax_value" + OF_SOURCE;
+        var query = jdbc.sql(sql);
+        if (fingerprint != null) {
+            query = query.param(fingerprint);
+        }
+        return query
                 .query((rs, row) -> new Moment(rs.getLong("id"), Instant.parse(rs.getString("as_of"))))
                 .list().stream()
                 .max(Comparator.comparing(Moment::asOf).thenComparingLong(Moment::id))
@@ -42,21 +55,76 @@ class AfterTaxStore {
                 .map(this::withLines);
     }
 
-    /** Whether any stored value is this same answer (hard rule 10: reading the same data twice stores nothing twice). */
-    boolean holds(AfterTaxValue value) {
-        return history().stream().anyMatch(stored -> stored.sameAnswerAs(value));
+    /** Whether any stored value of the current source is this same answer (hard rule 10: reading the same data twice stores nothing twice). */
+    boolean holds(AfterTaxValue value, String fingerprint) {
+        return history(fingerprint).stream().anyMatch(stored -> stored.sameAnswerAs(value));
     }
 
-    /** The values received, oldest first. */
-    List<AfterTaxValue> history() {
-        return jdbc.sql(VALUE + " order by id").query(AfterTaxStore::bare).list().stream().map(this::withLines).toList();
+    /** The values of the current source received, oldest first. */
+    List<AfterTaxValue> history(String fingerprint) {
+        var query = fingerprint == null ? jdbc.sql(VALUE + " order by id") : jdbc.sql(VALUE + OF_SOURCE + " order by id").param(fingerprint);
+        return query.query(AfterTaxStore::bare).list().stream().map(this::withLines).toList();
     }
 
-    long insertValue(AfterTaxValue value) {
+    /** Every value stored, oldest first, each with whether it is set apart (the export, issue #45). */
+    List<AfterTaxService.StoredValue> everyValue(String fingerprint) {
+        List<AfterTaxService.StoredValue> all = new java.util.ArrayList<>();
+        for (AfterTaxValue value : jdbc.sql(VALUE + " order by id").query(AfterTaxStore::bare).list()) {
+            all.add(new AfterTaxService.StoredValue(withLines(value), false));
+        }
+        if (fingerprint == null) {
+            return all;
+        }
+        java.util.Set<Long> apart = new java.util.HashSet<>(
+                jdbc.sql("select id from after_tax_value where " + SET_APART).param(fingerprint).query(Long.class).list());
+        return all.stream().map(entry -> new AfterTaxService.StoredValue(entry.value(), apart.contains(entry.value().id()))).toList();
+    }
+
+    /** What is set apart: how many values, and the earliest and latest {@code as_of} (compared as instants); empty when nothing is. */
+    Optional<AfterTaxSourceChange> setApart(String fingerprint) {
+        if (fingerprint == null) {
+            return Optional.empty();
+        }
+        List<Instant> moments = jdbc.sql("select as_of from after_tax_value where " + SET_APART).param(fingerprint)
+                .query((rs, row) -> Instant.parse(rs.getString("as_of"))).list();
+        if (moments.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new AfterTaxSourceChange(moments.size(), moments.stream().min(Comparator.naturalOrder()).orElseThrow(),
+                moments.stream().max(Comparator.naturalOrder()).orElseThrow()));
+    }
+
+    /** Stamps the values that have no fingerprint yet with the current one; returns how many. */
+    int claimUnmarked(String fingerprint) {
+        if (fingerprint == null) {
+            return 0;
+        }
+        return jdbc.sql("update after_tax_value set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
+    }
+
+    /** "Same source": the set-apart values become the current source's; returns how many. */
+    int keepOldHistory(String fingerprint) {
+        if (fingerprint == null) {
+            return 0;
+        }
+        return jdbc.sql("update after_tax_value set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
+    }
+
+    /** Deletes the reserved lines and then the set-apart values (the caller holds the transaction); returns how many values. */
+    int removeOldHistory(String fingerprint) {
+        if (fingerprint == null) {
+            return 0;
+        }
+        jdbc.sql("delete from after_tax_reserved where value_id in (select id from after_tax_value where " + SET_APART + ")")
+                .param(fingerprint).update();
+        return jdbc.sql("delete from after_tax_value where " + SET_APART).param(fingerprint).update();
+    }
+
+    long insertValue(AfterTaxValue value, String fingerprint) {
         KeyHolder key = new GeneratedKeyHolder();
-        jdbc.sql("insert into after_tax_value (received_at, as_of, available_cents, gross_balance_cents, mismatch) values (?, ?, ?, ?, ?)")
+        jdbc.sql("insert into after_tax_value (received_at, as_of, available_cents, gross_balance_cents, mismatch, source_fingerprint) values (?, ?, ?, ?, ?, ?)")
                 .params(value.receivedAt().toString(), value.asOf().toString(), value.availableCents(), value.grossBalanceCents(),
-                        value.mismatch() ? 1 : 0)
+                        value.mismatch() ? 1 : 0, fingerprint)
                 .update(key);
         long id = key.getKey().longValue();
         int position = 0;

@@ -297,7 +297,9 @@ class DemoDataTest {
         java.time.LocalDate today = java.time.LocalDate.now();
         java.time.LocalDate januaryOfTheYearBefore = java.time.LocalDate.of((today.getMonthValue() == 1 ? today.getYear() - 2 : today.getYear() - 1), 1, 1);
         assertThat(java.time.LocalDate.parse(oldest)).isBefore(januaryOfTheYearBefore.plusMonths(1));
-        assertThat(page("/yearly-review")).contains("Year before:").doesNotContain("There is no full year before").doesNotContain("the year before has data from");
+        // In January nothing of the current year is over, so the latest reviewable year is asked for by name.
+        int reviewed = today.getMonthValue() == 1 ? today.getYear() - 1 : today.getYear();
+        assertThat(page("/yearly-review?year=" + reviewed)).contains("Year before:").doesNotContain("There is no full year before").doesNotContain("the year before has data from");
     }
 
     /** Issue #188: the demo has a fake bookkeeping tool; its fetch is in the source status and changes nothing that was stored (nothing is stored twice). */

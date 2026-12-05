@@ -51,8 +51,11 @@ final class YearlyReviewViews {
     record FurthestView(String month, String amount, String href) {
     }
 
-    /** One small column of a category's months: {@code x} is its place on the 12-slot axis, {@code height} is 1 to 100 and {@code y} the top. */
-    record MonthBarView(int x, int y, int height) {
+    /**
+     * One small column of a category's months: {@code x} is its place on the 12-slot axis, {@code height} is 1 to 100 and {@code y} the top.
+     * {@code monthKey} is the message key of the month's short name and {@code amount} what was spent in it, for the title on hover (issue #445).
+     */
+    record MonthBarView(int x, int y, int height, String monthKey, String amount) {
     }
 
     /**
@@ -207,7 +210,7 @@ final class YearlyReviewViews {
         for (int i = 0; i < months.size(); i++) {
             int height = bar(months.get(i).orElse(0), max);
             if (height > 0) {
-                bars.add(new MonthBarView(i * SLOT, 100 - height, height));
+                bars.add(new MonthBarView(i * SLOT, 100 - height, height, "yearlyReview.month.short." + (i + 1), Money.eur(months.get(i).orElse(0)).format()));
             }
         }
         return List.copyOf(bars);

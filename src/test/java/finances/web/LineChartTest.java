@@ -196,6 +196,74 @@ class LineChartTest {
         assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", null);
     }
 
+    // ----- a shorter table on a long history (issue #374)
+
+    private static LineChart daily(int days) {
+        List<DayValue> values = new ArrayList<>();
+        for (int i = 0; i < days; i++) {
+            values.add(new DayValue(START.plusDays(i), 100_000 + i)); // a new value every day
+        }
+        return LineChart.of(BalanceSeries.of(values, START.plusDays(days - 1), 14), false).orElseThrow();
+    }
+
+    @Test
+    void aHistoryOfOneYearOrLessKeepsEveryRow() {
+        LineChart chart = daily(366);
+
+        assertThat(chart.points()).hasSize(366);
+        assertThat(chart.isThinned()).isFalse();
+        assertThat(chart.thinnedBefore()).isNull();
+    }
+
+    @Test
+    void beyondAYearTheOlderRowsAreOnePerMonthWithTheValueOnTheFirstDayAndTheLastYearKeepsEveryRow() {
+        LineChart chart = daily(730);
+        LocalDate last = START.plusDays(729);
+        LocalDate cut = last.minusDays(366);
+
+        assertThat(chart.isThinned()).isTrue();
+        assertThat(chart.thinnedBefore()).isEqualTo(cut.toString());
+        List<LineChart.Point> older = chart.points().stream().filter(p -> LocalDate.parse(p.date()).isBefore(cut)).toList();
+        List<LineChart.Point> recent = chart.points().stream().filter(p -> !LocalDate.parse(p.date()).isBefore(cut)).toList();
+        assertThat(recent).as("a row for every day of the last year").hasSize(367);
+        assertThat(older.size()).as("about one per month for the year before").isBetween(11, 14);
+        assertThat(older).extracting(LineChart.Point::date).first().isEqualTo("2025-01-01");
+        assertThat(older.get(1).date()).as("then the first of each month").isEqualTo("2025-02-01");
+        assertThat(older.get(1).value()).as("the value that stood on that day, 31 days after the first value").isEqualTo("€1,000.31");
+        assertThat(chart.points().size()).isLessThan(730);
+    }
+
+    @Test
+    void aBreakInTheOlderYearsKeepsItsRowAndNeverBecomesAValue() {
+        List<DayValue> values = new ArrayList<>();
+        for (int i = 0; i < 800; i++) {
+            if (i < 200 || i >= 230) { // no value for thirty days, longer than the days a value is trusted
+                values.add(new DayValue(START.plusDays(i), 100_000 + i));
+            }
+        }
+
+        LineChart chart = LineChart.of(BalanceSeries.of(values, START.plusDays(799), 14), false).orElseThrow();
+
+        assertThat(chart.isThinned()).isTrue();
+        assertThat(chart.points()).as("the break keeps its row in the older years").filteredOn(p -> p.value() == null).isNotEmpty();
+        assertThat(chart.points().stream().filter(p -> p.value() == null).map(LineChart.Point::date).findFirst().orElseThrow())
+                .isEqualTo(START.plusDays(214).toString());
+        assertThat(chart.points()).as("and the day the value resumes, so the readout stops saying no balance there")
+                .anySatisfy(p -> {
+                    assertThat(p.date()).isEqualTo(START.plusDays(230).toString());
+                    assertThat(p.value()).isNotNull();
+                });
+        assertThat(chart.points()).extracting(LineChart.Point::x).isSorted().doesNotHaveDuplicates();
+    }
+
+    @Test
+    void aLongFlatLineIsNotMadeLongerByTheThinning() {
+        LineChart chart = LineChart.of(List.of(segment(0, 1_000, 12_345)), false).orElseThrow();
+
+        assertThat(chart.points()).hasSize(1);
+        assertThat(chart.isThinned()).isFalse();
+    }
+
     @Test
     void aChartWithoutAMarkIsTheSameAsBefore() {
         List<Segment> segments = List.of(segment(0, 30, 12_345));

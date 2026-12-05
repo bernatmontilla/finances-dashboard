@@ -6,7 +6,10 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import finances.LogCapture;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
+import finances.accounts.ReservationService;
+import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionService;
@@ -14,6 +17,7 @@ import finances.accounts.TransactionStatus;
 import finances.categories.CategoryColour;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import finances.money.Rhythm;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -89,14 +93,23 @@ class MonthlyReviewPagesTest {
     @Autowired
     CategoryService categories;
 
+    @Autowired
+    SavingsGoalService goals;
+
+    @Autowired
+    FixedCostService fixedCosts;
+
+    @Autowired
+    ReservationService reservations;
+
     private long account;
     private int references;
 
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
-        for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
-                "balance", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
+        for (String table : new String[] {"reservation", "income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+                "balance", "savings_goal", "fixed_cost_match", "fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_price_kept", "fixed_cost", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
         jdbc.sql("update category set archived = 0").update();
@@ -242,6 +255,12 @@ class MonthlyReviewPagesTest {
         assertThat(housing).containsPattern("<rect class=\"fill\"[^>]*width=\"20%\"").doesNotContain("average-mark");
         assertThat(none).as("grey, no category colour").doesNotContain("cat-").contains("Spent €5.00").containsPattern("<rect class=\"fill\"[^>]*width=\"5%\"")
                 .doesNotContain("average-mark");
+        assertThat(page).as("the page's own title is still the head's, not a bar's (issue #445)").containsPattern("<head>(?s:.*?)<title>[^<]*Monthly review[^<]*</title>(?s:.*?)</head>");
+        assertThat(page.substring(0, page.indexOf("</head>"))).as("no bar title in the head").doesNotContain("Spent €");
+        assertThat(groceries).as("values on hover (issue #445)").contains("<title>Spent €100.00. Average of 2 months: €30.00</title>");
+        assertThat(housing).contains("<title>Spent €20.00. Average of 2 months: ").contains("</title>");
+        assertThat(none).contains("<title>Spent €5.00");
+        assertThat(none).as("the word the product uses (issue #444)").contains("Not categorised").doesNotContain("No category");
         assertThat(page).contains("Average of 2 months: €30.00").contains("€70.00 above the average");
     }
 
@@ -380,6 +399,155 @@ class MonthlyReviewPagesTest {
         String page = get("/monthly-review").body();
 
         assertThat(page).contains("Spent €37.66").contains("Counted as income, not as spending: €1,234.56");
+    }
+
+    @Test
+    void theIncomeTotalsComeFirstAndTheListsOfSourcesAndOtherIncomeAreBehindDetails() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Pay', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')")
+                .update();
+        book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", null);
+        book(last.atDay(12), 2500, "Example Landlord", "NL80SHOP0000000102", null);
+
+        String page = get("/monthly-review").body();
+        String income = page.substring(page.indexOf("<section id=\"income\""), page.indexOf("<section id=\"budgets\""));
+
+        int totals = income.indexOf("<dl class=\"fields\">");
+        int fold = income.indexOf("<details class=\"details\">");
+        assertThat(totals).isPositive();
+        assertThat(fold).as("the fold comes after the totals").isGreaterThan(totals);
+        assertThat(income.indexOf("<summary>Details</summary>")).isGreaterThan(totals);
+        assertThat(income.indexOf("class=\"row-name\">Pay")).as("the source rows are inside the fold").isGreaterThan(fold);
+        assertThat(income.indexOf("Example Client BV")).isGreaterThan(fold);
+        assertThat(income).as("nothing in the income section is open by itself").doesNotContainPattern("<details[^>]*\\sopen");
+    }
+
+    @Test
+    void theFixedCostsOfTheMonthAreSummedUpWithWhatWasPaidMissingAndPaidAtAnotherPriceAndTheMissingOnesAreStillToDo() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        var energy = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, last.minusMonths(2).atDay(15), "Example Energy",
+                "NL10SHOP0000000101", null);
+        var gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("20.00"), Rhythm.MONTHLY, last.minusMonths(2).atDay(5), "Example Gym",
+                "NL80SHOP0000000102", null);
+        jdbc.sql("update fixed_cost set created_at = '2020-01-01T00:00:00Z'").update();
+        book(last.atDay(14), -13000, "Example Energy", "NL10SHOP0000000101", null);
+        fixedCosts.matchPayments();
+
+        String page = get("/monthly-review").body();
+        String section = page.substring(page.indexOf("<section id=\"fixed-costs\""), page.indexOf("<section id=\"goals\"") > 0
+                ? page.indexOf("<section id=\"goals\"") : page.length());
+        String todo = page.substring(page.indexOf("<section id=\"todo\""), page.indexOf("<section id=\"income\""));
+
+        assertThat(page.indexOf("<section id=\"fixed-costs\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
+        assertThat(section).contains("Paid: 1. Missing or not matched yet: 1. Paid at another price: 1.").contains("<summary>Details</summary>")
+                .contains("href=\"/fixed-costs#fixed-cost-" + energy.id() + "\"").contains("href=\"/fixed-costs#fixed-cost-" + gym.id() + "\"")
+                .contains("€130.00").contains("the fixed cost is set at €100.00").contains("Missing: no payment was found");
+        assertThat(section).as("no amount invented for a tick").doesNotContain("no amount kept");
+        assertThat(section.indexOf("Paid: 1.")).as("the figures come before the fold").isLessThan(section.indexOf("<summary>Details</summary>"));
+        assertThat(todo).contains("id=\"todo-fixed-costs\"").contains("1 fixed cost has no payment matched in this month.")
+                .doesNotContain("Nothing is waiting for this month.");
+    }
+
+    @Test
+    void aMonthWithNoFixedCostAndAMonthBeyondTheHistorySayTheirOwnLine() throws Exception {
+        history();
+
+        String page = get("/monthly-review").body();
+        String old = get("/monthly-review?month=" + lastFullMonth().minusMonths(14)).body();
+
+        assertThat(page).contains("No fixed cost had a charge in this month.").doesNotContain("id=\"todo-fixed-costs\"");
+        assertThat(old).contains("the history reaches back twelve full months").doesNotContain("No fixed cost had a charge in this month.");
+    }
+
+    @Test
+    void theReservationsShowWhatTheyBuiltUpWhatCannotBeToldAndWhatWasClosedAgainstAPayment() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        LocalDate today = LocalDate.now(clock);
+        var untouched = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.parse("1200.00"), today.plusMonths(6), false, null);
+        var edited = reservations.create("Example Holiday", Scope.PRIVATE, Money.parse("600.00"), today.plusMonths(6), false, null);
+        var closed = reservations.create("Example Roof", Scope.PRIVATE, Money.parse("100.00"), today.plusDays(1), false, null);
+        long payment = book(last.atDay(16), -12000, "Example Landlord", "NL80SHOP0000000102", null);
+        reservations.close(closed.id(), payment);
+        // created long ago and untouched since; the second one was edited after the month; the third was closed on the 20th of the month
+        jdbc.sql("update reservation set created_at = '2020-01-01T00:00:00Z', anchor_date = '2020-01-01'").update();
+        jdbc.sql("update reservation set anchor_date = ? where id = ?").params(today.toString(), edited.id()).update();
+        jdbc.sql("update reservation set due_date = ? where id = ?").params(last.atDay(15).toString(), closed.id()).update();
+        jdbc.sql("update reservation set closed_at = ? where id = ?").params(last.atDay(20) + "T10:00:00Z", closed.id()).update();
+
+        String page = get("/monthly-review").body();
+        String section = page.substring(page.indexOf("<section id=\"reservations\""), page.indexOf("<section id=\"goals\"") > 0
+                ? page.indexOf("<section id=\"goals\"") : page.length());
+
+        assertThat(page.indexOf("<section id=\"reservations\"")).as("after the fixed costs").isGreaterThan(page.indexOf("<section id=\"fixed-costs\""));
+        String built = section.substring(section.indexOf("id=\"review-reservation-" + untouched.id() + "\""));
+        assertThat(built.substring(0, built.indexOf("</li>"))).contains("Example Insurance premium").containsPattern("€[0-9,.]+ built up").contains("reserved at the end of the month");
+        String unknown = section.substring(section.indexOf("id=\"review-reservation-" + edited.id() + "\""));
+        assertThat(unknown.substring(0, unknown.indexOf("</li>"))).contains("Example Holiday").contains("Not known").contains("You changed it after this month")
+                .doesNotContainPattern("[0-9] built up");
+        String done = section.substring(section.indexOf("id=\"review-reservation-closed-" + closed.id() + "\""));
+        assertThat(done.substring(0, done.indexOf("</li>"))).contains("Example Roof").contains("€100.00 reserved").contains("Closed " + last.atDay(20))
+                .contains("Paid €120.00").contains("€20.00 more than reserved");
+        assertThat(section).contains("Built up").contains("Closed in this month").contains("href=\"/reservations\"").doesNotContain("No reservation was open");
+    }
+
+    @Test
+    void withNoReservationTheSectionSaysSo() throws Exception {
+        history();
+
+        assertThat(get("/monthly-review").body()).contains("No reservation was open or closed in this month.");
+    }
+
+    @Test
+    void theSavingsGoalsAreShownAsTheyStandNowWithTheAgeOfTheirBalanceAndOnlyWhenThereAreOpenOnes() throws Exception {
+        history();
+        assertThat(get("/monthly-review").body()).as("no goal, no section").doesNotContain("id=\"goals\"");
+
+        long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        accounts.addBalance(savings, Money.eur(130_000), LocalDate.now(clock));
+        goals.add(savings, "New bike", Money.eur(100_000), LocalDate.now(clock).plusMonths(7), Money.eur(50_000));
+        goals.add(savings, "Holiday fund", Money.eur(120_000), null, Money.eur(70_000));
+
+        String page = get("/monthly-review").body();
+        String section = page.substring(page.indexOf("<section id=\"goals\""));
+
+        assertThat(page.indexOf("<section id=\"goals\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
+        assertThat(section).contains("Savings goals").contains("href=\"/accounts/" + savings + "\"").contains("New bike").contains("Holiday fund")
+                .contains("Progress: €500.00 of €1,000.00").contains("as of " + LocalDate.now(clock)).contains("href=\"/goals\"")
+                .contains("Goals are shown only").doesNotContain("Not assigned");
+        assertThat(section).as("no goal is under water, so there is no shortfall note").doesNotContain("role=\"status\"").doesNotContain("Under water");
+    }
+
+    @Test
+    void aGoalUnderWaterIsMarkedWithWordsOnTheReview() throws Exception {
+        history();
+        long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        accounts.addBalance(savings, Money.eur(100_000), LocalDate.now(clock).minusDays(10));
+        goals.add(savings, "New bike", Money.eur(100_000), null, Money.eur(30_000));
+        goals.add(savings, "Holiday fund", Money.eur(120_000), null, Money.eur(40_000));
+        accounts.addBalance(savings, Money.eur(50_000), LocalDate.now(clock));
+
+        String section = get("/monthly-review").body();
+        section = section.substring(section.indexOf("<section id=\"goals\""));
+
+        assertThat(section).contains("Under water").contains("role=\"status\"");
+    }
+
+    @Test
+    void theExplanationFoldsAreDetailsFoldsAndOnlyTheAgeBadgesUseTheAgeClass() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -5000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Pay', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')")
+                .update();
+        book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", "Groceries");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).containsPattern("<details class=\"details\">\\s*<summary>Counted as income, not as spending");
+        assertThat(page).as("the age class is for age badges only").doesNotContain("<details class=\"age").doesNotContainPattern("<details[^>]*class=\"age muted\"[^>]*open");
     }
 
     @Test

@@ -2,6 +2,7 @@ package finances.money;
 
 import java.time.LocalDate;
 import java.time.Period;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
@@ -40,6 +41,34 @@ public final class Reserving {
         long rest = Math.subtractExact(amount.cents(), anchorAmount.cents());
         long share = Math.ceilDiv(Math.multiplyExact(rest, elapsed), span);
         return Money.eur(Math.addExact(anchorAmount.cents(), share));
+    }
+
+    /** What was reserved at the start of a month (the end of the day before it) and at the end of its last day, and so what was built up in it (issue #243). */
+    public record Build(Money atStart, Money atEnd) {
+
+        public Money builtUp() {
+            return atEnd.minus(atStart);
+        }
+    }
+
+    /**
+     * What a reservation built up in a past month (issue #243), or empty when that cannot be told. A reservation keeps only its latest anchor, so the
+     * build-up of a day is known only for days from the anchor on: when the anchor is before the first day of the month (an edit on the first day itself moved the
+     * start of that month, so it counts as later), both ends are worked out from it; when the anchor is the day the reservation was created (it never moved) and that day is inside the month, it began the month at nothing;
+     * otherwise an edit later than the month moved the anchor and the schedule of that month is gone, so nothing is said. The caller leaves out a
+     * reservation created after the month. Never stored; the same rule as {@link #reservedOn}.
+     */
+    public static Optional<Build> buildIn(Money amount, LocalDate due, LocalDate anchor, Money anchorAmount, LocalDate created, YearMonth month) {
+        LocalDate first = month.atDay(1);
+        LocalDate last = month.atEndOfMonth();
+        if (anchor.isBefore(first)) {
+            // the anchor is on or before the last day of the month before, so the day before the month is on the schedule; the day before the month, so that the months add up to the amount with nothing lost between them
+            return Optional.of(new Build(reservedOn(amount, due, anchor, anchorAmount, first.minusDays(1)), reservedOn(amount, due, anchor, anchorAmount, last)));
+        }
+        if (anchor.equals(created) && !created.isAfter(last)) {
+            return Optional.of(new Build(Money.zero(), reservedOn(amount, due, anchor, anchorAmount, last)));
+        }
+        return Optional.empty();
     }
 
     /**

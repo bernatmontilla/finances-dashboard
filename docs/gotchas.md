@@ -273,6 +273,8 @@ mention the test here.
 
 - Thymeleaf's `~{fragments :: nav}` also selects every other `<nav>` element in that file, not only the
   one with `th:fragment="nav"`: never put another `<nav>` in `fragments.html`. Methods read by a template on a package-private record must be `public`.
+- The same holds for a page's `~{::title}`: it selects every `<title>` in the template, an SVG's tooltip `<title>` too, and evaluates it in the head's scope. A page whose SVG has a `<title>` (the review bars, #445) passes `~{::head/title}`.
+- A savings goal's standing and a reservation's build-up are worked out on read from their latest anchor, never stored: a past month shows a goal as it stands now (#286), and what a reservation built up in a past month only when no edit has moved the anchor since (`Reserving.buildIn`, #243); otherwise the page says *not known* and shows no figure.
 
 - On a CI failure, read the check-run annotations:
   `gh api repos/{owner}/{repo}/check-runs/<job id>/annotations`.

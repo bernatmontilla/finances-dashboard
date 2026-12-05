@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
-<head th:replace="~{fragments :: pageHead(~{::title})}">
+<head th:replace="~{fragments :: pageHead(~{::head/title})}">
   <title th:text="#{monthlyReview.title}"></title>
 </head>
 <body>
@@ -80,12 +80,14 @@
               </th:block>
             </span>
             <svg class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <title th:if="${line.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${line.spent})}, #{${view.spending.averageKey()}(${view.spending.averageMonths}, ${line.average})})}"></title>
+              <title th:unless="${line.hasAverage()}" th:text="#{monthlyReview.spending.spent(${line.spent})}"></title>
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" th:if="${line.hasBar()}" x="0" y="0" height="4" th:attr="width=|${line.bar}%|"></rect>
               <line class="average-halo" th:if="${line.hasAverageMark()}" th:attr="x1=${line.averageMark},x2=${line.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
               <line class="average-mark" th:if="${line.hasAverageMark()}" th:attr="x1=${line.averageMark},x2=${line.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
             </svg>
-            <details th:if="${line.hasLeftOut()}" class="age muted">
+            <details th:if="${line.hasLeftOut()}" class="details">
               <summary th:text="#{monthlyReview.leftOut(${line.leftOutAmount})}"></summary>
               <span th:text="#{monthlyReview.leftOut.note}"></span>
               <ul class="list received">
@@ -110,12 +112,14 @@
               </th:block>
             </span>
             <svg class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <title th:if="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}, #{${view.spending.averageKey()}(${view.spending.averageMonths}, ${view.spending.noCategory.average})})}"></title>
+              <title th:unless="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}"></title>
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" th:if="${view.spending.noCategory.hasBar()}" x="0" y="0" height="4" th:attr="width=|${view.spending.noCategory.bar}%|"></rect>
               <line class="average-halo" th:if="${view.spending.noCategory.hasAverageMark()}" th:attr="x1=${view.spending.noCategory.averageMark},x2=${view.spending.noCategory.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
               <line class="average-mark" th:if="${view.spending.noCategory.hasAverageMark()}" th:attr="x1=${view.spending.noCategory.averageMark},x2=${view.spending.noCategory.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
             </svg>
-            <details th:if="${view.spending.noCategory.hasLeftOut()}" class="age muted">
+            <details th:if="${view.spending.noCategory.hasLeftOut()}" class="details">
               <summary th:text="#{monthlyReview.leftOut(${view.spending.noCategory.leftOutAmount})}"></summary>
               <span th:text="#{monthlyReview.leftOut.note}"></span>
               <ul class="list received">
@@ -150,7 +154,7 @@
 
         <section id="todo" class="card">
           <h2 th:text="#{monthlyReview.todo}"></h2>
-          <p th:if="${view.todo.inbox == 0 and view.todo.otherIncome == 0}" th:text="#{monthlyReview.todo.nothing}"></p>
+          <p th:if="${view.todo.inbox == 0 and view.todo.otherIncome == 0 and fixedCosts.unmatched() == 0}" th:text="#{monthlyReview.todo.nothing}"></p>
           <ul>
             <li th:if="${view.todo.inbox != 0}">
               <span th:text="#{monthlyReview.todo.inbox(${view.todo.inbox})}"></span>
@@ -161,6 +165,10 @@
               <span th:text="#{monthlyReview.todo.otherIncome(${view.todo.otherIncome})}"></span>
               <a th:href="@{/income(month=${view.nav.month})}" th:text="#{monthlyReview.todo.otherIncomeLink}"></a>
             </li>
+            <li th:if="${fixedCosts.unmatched() != 0}" id="todo-fixed-costs">
+              <span th:text="#{monthlyReview.todo.fixedCosts(${fixedCosts.unmatched()})}"></span>
+              <a th:href="@{/fixed-costs}" th:text="#{monthlyReview.todo.fixedCostsLink}"></a>
+            </li>
           </ul>
         </section>
       </div>
@@ -170,41 +178,6 @@
         <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span>
         <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.income', 'monthlyReview.income.intro')}"></th:block></div>
         <p th:unless="${view.income.hasSources()}" th:text="#{monthlyReview.income.none}"></p>
-        <ul class="list rows" th:if="${view.income.hasSources()}">
-          <li th:each="source : ${view.income.sources}">
-            <span class="row-name" th:text="${source.name}"></span>
-            <span class="row-amount"><strong class="amount" th:text="#{monthlyReview.income.received(${source.received})}"></strong></span>
-            <span class="row-detail">
-              <span th:if="${source.hasExpected()}" th:text="#{monthlyReview.income.expected(${source.expected})}"></span>
-              <span th:unless="${source.hasExpected()}" th:text="#{monthlyReview.income.expectedNone}"></span>
-              <span th:if="${source.showsDifference()}" th:class="${source.differenceCode == 'below'} ? 'pending'" th:text="#{${source.differenceKey()}(${source.difference})}"></span>
-            </span>
-            <ul class="list received" th:if="${!source.rows.isEmpty()}">
-              <li th:each="received : ${source.rows}">
-                <span class="meta muted" th:text="${received.date}"></span>
-                <a th:href="@{/transactions/{id}(id=${received.id})}">
-                  <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
-                  <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
-                </a>
-                <span class="amount incoming" th:text="${received.amount}"></span>
-              </li>
-            </ul>
-          </li>
-        </ul>
-
-        <h3 th:text="#{monthlyReview.income.other}"></h3>
-        <p th:unless="${view.income.hasOther()}" th:text="#{monthlyReview.income.otherNone}"></p>
-        <ul class="list received" th:if="${view.income.hasOther()}">
-          <li th:each="received : ${view.income.otherRows}">
-            <span class="meta muted" th:text="${received.date}"></span>
-            <a th:href="@{/transactions/{id}(id=${received.id})}">
-              <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
-              <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
-            </a>
-            <span class="amount incoming" th:text="${received.amount}"></span>
-          </li>
-        </ul>
-
         <dl class="fields">
           <dt th:text="#{monthlyReview.income.totalExpected}"></dt>
           <dd class="amount" th:text="${view.income.expected}"></dd>
@@ -216,33 +189,70 @@
           <dd class="amount"><strong th:text="${view.income.all}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span></dd>
         </dl>
         <p><a th:href="${view.income.href}" th:text="#{monthlyReview.income.transactions}"></a></p>
+        <div th:replace="~{fragments :: fold(null, ~{::#income-details})}"></div>
+        <th:block th:remove="all"><div id="income-details">
+            <ul class="list rows" th:if="${view.income.hasSources()}">
+              <li th:each="source : ${view.income.sources}">
+                <span class="row-name" th:text="${source.name}"></span>
+                <span class="row-amount"><strong class="amount" th:text="#{monthlyReview.income.received(${source.received})}"></strong></span>
+                <span class="row-detail">
+                  <span th:if="${source.hasExpected()}" th:text="#{monthlyReview.income.expected(${source.expected})}"></span>
+                  <span th:unless="${source.hasExpected()}" th:text="#{monthlyReview.income.expectedNone}"></span>
+                  <span th:if="${source.showsDifference()}" th:class="${source.differenceCode == 'below'} ? 'pending'" th:text="#{${source.differenceKey()}(${source.difference})}"></span>
+                </span>
+                <ul class="list received" th:if="${!source.rows.isEmpty()}">
+                  <li th:each="received : ${source.rows}">
+                    <span class="meta muted" th:text="${received.date}"></span>
+                    <a th:href="@{/transactions/{id}(id=${received.id})}">
+                      <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
+                      <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+                    </a>
+                    <span class="amount incoming" th:text="${received.amount}"></span>
+                  </li>
+                </ul>
+              </li>
+            </ul>
 
-        <details th:if="${view.income.hasBookedElsewhere()}" class="age muted" open>
-          <summary th:text="#{monthlyReview.income.bookedElsewhere}"></summary>
-          <ul class="list received">
-            <li th:each="received : ${view.income.bookedElsewhere}">
-              <span class="meta muted" th:text="#{monthlyReview.income.booked(${received.date})}"></span>
-              <a th:href="@{/transactions/{id}(id=${received.id})}">
-                <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
-                <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
-              </a>
-              <span class="amount incoming" th:text="${received.amount}"></span>
-            </li>
-          </ul>
-        </details>
-        <details th:if="${view.income.hasCountsElsewhere()}" class="age muted" open>
-          <summary th:text="#{monthlyReview.income.countsElsewhere}"></summary>
-          <ul class="list received">
-            <li th:each="received : ${view.income.countsElsewhere}">
-              <span class="meta muted" th:text="#{monthlyReview.income.counted(${received.counted})}"></span>
-              <a th:href="@{/transactions/{id}(id=${received.id})}">
-                <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
-                <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
-              </a>
-              <span class="amount incoming" th:text="${received.amount}"></span>
-            </li>
-          </ul>
-        </details>
+            <h3 th:text="#{monthlyReview.income.other}"></h3>
+            <p th:unless="${view.income.hasOther()}" th:text="#{monthlyReview.income.otherNone}"></p>
+            <ul class="list received" th:if="${view.income.hasOther()}">
+              <li th:each="received : ${view.income.otherRows}">
+                <span class="meta muted" th:text="${received.date}"></span>
+                <a th:href="@{/transactions/{id}(id=${received.id})}">
+                  <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
+                  <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+                </a>
+                <span class="amount incoming" th:text="${received.amount}"></span>
+              </li>
+            </ul>
+
+              <th:block th:if="${view.income.hasBookedElsewhere()}">
+              <h3 th:text="#{monthlyReview.income.bookedElsewhere}"></h3>
+              <ul class="list received">
+                <li th:each="received : ${view.income.bookedElsewhere}">
+                  <span class="meta muted" th:text="#{monthlyReview.income.booked(${received.date})}"></span>
+                  <a th:href="@{/transactions/{id}(id=${received.id})}">
+                    <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
+                    <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+                  </a>
+                  <span class="amount incoming" th:text="${received.amount}"></span>
+                </li>
+              </ul>
+              </th:block>
+              <th:block th:if="${view.income.hasCountsElsewhere()}">
+              <h3 th:text="#{monthlyReview.income.countsElsewhere}"></h3>
+              <ul class="list received">
+                <li th:each="received : ${view.income.countsElsewhere}">
+                  <span class="meta muted" th:text="#{monthlyReview.income.counted(${received.counted})}"></span>
+                  <a th:href="@{/transactions/{id}(id=${received.id})}">
+                    <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
+                    <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+                  </a>
+                  <span class="amount incoming" th:text="${received.amount}"></span>
+                </li>
+              </ul>
+              </th:block>
+        </div></th:block>
       </section>
 
       <section id="budgets">
@@ -261,6 +271,143 @@
             </span>
           </li>
         </ul>
+      </section>
+
+      <section id="fixed-costs">
+        <h2 th:text="#{monthlyReview.fixed}"></h2>
+        <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.fixed', 'monthlyReview.fixed.intro')}"></th:block></div>
+        <p th:unless="${fixedCosts.covered}" class="muted" th:text="#{monthlyReview.fixed.notCovered}"></p>
+        <p th:if="${fixedCosts.covered and !fixedCosts.hasAny()}" th:text="#{monthlyReview.fixed.none}"></p>
+        <th:block th:if="${fixedCosts.covered and fixedCosts.hasAny()}">
+          <p class="review-detail" th:text="#{monthlyReview.fixed.summary(${fixedCosts.paid.size()}, ${fixedCosts.missing.size() + fixedCosts.open.size()}, ${fixedCosts.priceChanges.size()})}"></p>
+          <div th:replace="~{fragments :: fold(null, ~{::#fixed-details})}"></div>
+          <th:block th:remove="all"><div id="fixed-details">
+            <th:block th:if="${!fixedCosts.paid.empty}">
+              <h3 th:text="#{monthlyReview.fixed.paid}"></h3>
+              <ul class="list rows">
+                <li th:each="row : ${fixedCosts.paid}">
+                  <a class="row-name" th:href="${row.href}" th:text="${row.name}"></a>
+                  <span class="row-amount"><strong class="amount" th:if="${row.hasAmount()}" th:text="${row.amount}"></strong></span>
+                  <span class="row-detail">
+                    <span th:if="${row.hasDetailArg()}" th:text="#{${row.detailKey}(${row.detailArg})}"></span>
+                    <span th:unless="${row.hasDetailArg()}" th:text="#{${row.detailKey}}"></span>
+                  </span>
+                </li>
+              </ul>
+            </th:block>
+            <th:block th:if="${!fixedCosts.priceChanges.empty}">
+              <h3 th:text="#{monthlyReview.fixed.changed}"></h3>
+              <ul class="list rows">
+                <li th:each="row : ${fixedCosts.priceChanges}">
+                  <a class="row-name" th:href="${row.href}" th:text="${row.name}"></a>
+                  <span class="row-amount"><strong class="amount" th:text="${row.amount}"></strong></span>
+                  <span class="row-detail"><span class="pending" th:text="#{monthlyReview.fixed.changedFrom(${row.stored})}"></span></span>
+                </li>
+              </ul>
+            </th:block>
+            <th:block th:if="${!fixedCosts.missing.empty}">
+              <h3 th:text="#{monthlyReview.fixed.missing}"></h3>
+              <ul class="list rows">
+                <li th:each="row : ${fixedCosts.missing}">
+                  <a class="row-name" th:href="${row.href}" th:text="${row.name}"></a>
+                  <span class="row-detail"><span class="pending" th:text="#{monthlyReview.fixed.expectedOn(${row.expected})}"></span></span>
+                </li>
+              </ul>
+            </th:block>
+            <th:block th:if="${!fixedCosts.open.empty}">
+              <h3 th:text="#{monthlyReview.fixed.open}"></h3>
+              <ul class="list rows">
+                <li th:each="row : ${fixedCosts.open}">
+                  <a class="row-name" th:href="${row.href}" th:text="${row.name}"></a>
+                  <span class="row-detail"><span th:text="#{monthlyReview.fixed.expectedOn(${row.expected})}"></span></span>
+                </li>
+              </ul>
+            </th:block>
+            <th:block th:if="${!fixedCosts.notMarked.empty}">
+              <h3 th:text="#{monthlyReview.fixed.notMarked}"></h3>
+              <p class="muted" th:text="#{monthlyReview.fixed.notMarked.note}"></p>
+              <ul class="list rows">
+                <li th:each="row : ${fixedCosts.notMarked}">
+                  <a class="row-name" th:href="${row.href}" th:text="${row.name}"></a>
+                  <span class="row-detail"><span th:text="#{monthlyReview.fixed.expectedOn(${row.expected})}"></span></span>
+                </li>
+              </ul>
+            </th:block>
+            <th:block th:if="${!fixedCosts.skipped.empty}">
+              <h3 th:text="#{monthlyReview.fixed.skipped}"></h3>
+              <ul class="list rows">
+                <li th:each="row : ${fixedCosts.skipped}">
+                  <a class="row-name" th:href="${row.href}" th:text="${row.name}"></a>
+                  <span class="row-detail"><span th:text="#{monthlyReview.fixed.expectedOn(${row.expected})}"></span></span>
+                </li>
+              </ul>
+            </th:block>
+          </div></th:block>
+        </th:block>
+        <p><a th:href="@{/fixed-costs}" th:text="#{monthlyReview.fixed.manage}"></a></p>
+      </section>
+
+      <section id="reservations">
+        <h2 th:text="#{monthlyReview.reservations}"></h2>
+        <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.reservations', 'monthlyReview.reservations.intro')}"></th:block></div>
+        <p th:unless="${reservations.hasAny()}" th:text="#{monthlyReview.reservations.none}"></p>
+        <th:block th:if="${reservations.hasOpen()}">
+          <h3 th:text="#{monthlyReview.reservations.builtUp}"></h3>
+          <ul class="list rows">
+            <li th:each="row : ${reservations.open}" th:id="${'review-reservation-' + row.id}">
+              <span class="row-name" th:text="${row.name}"></span>
+              <span class="row-amount">
+                <strong class="amount" th:if="${row.known}" th:text="#{monthlyReview.reservations.built(${row.builtUp})}"></strong>
+                <span class="muted" th:unless="${row.known}" th:text="#{monthlyReview.reservations.unknown}"></span>
+              </span>
+              <span class="row-detail">
+                <span th:if="${row.known}" th:text="#{monthlyReview.reservations.reservedOf(${row.reserved}, ${row.amount})}"></span>
+                <span th:unless="${row.known}" th:text="#{monthlyReview.reservations.unknown.note}"></span>
+                <span th:text="#{reservation.due(${row.dueDate})}"></span>
+                <strong th:if="${row.overdue}" class="pending" th:text="#{reservation.overdue}"></strong>
+              </span>
+            </li>
+          </ul>
+        </th:block>
+        <th:block th:if="${reservations.hasClosed()}">
+          <h3 th:text="#{monthlyReview.reservations.closed}"></h3>
+          <ul class="list rows">
+            <li th:each="row : ${reservations.closed}" th:id="${'review-reservation-closed-' + row.id}">
+              <span class="row-name" th:text="${row.name}"></span>
+              <span class="row-amount"><span class="amount" th:text="#{monthlyReview.reservations.reserved(${row.amount})}"></span></span>
+              <span class="row-detail">
+                <span th:text="#{reservation.closedOn(${row.closedOn})}"></span>
+                <span class="payment" th:if="${row.hasPayment()}">
+                  <span th:text="#{reservation.paid(${row.payment.paid}, ${row.payment.date}, ${row.payment.account})}"></span>
+                  <strong th:if="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}(${row.difference})}"></strong>
+                  <strong th:unless="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}}"></strong>
+                </span>
+                <span th:unless="${row.hasPayment()}" th:text="#{monthlyReview.reservations.noPayment}"></span>
+              </span>
+            </li>
+          </ul>
+        </th:block>
+        <p><a th:href="@{/reservations}" th:text="#{monthlyReview.reservations.manage}"></a></p>
+      </section>
+
+      <section id="goals" th:if="${!goalBlocks.empty}">
+        <h2 th:text="#{monthlyReview.goals}"></h2>
+        <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.goals', 'monthlyReview.goals.intro')}"></th:block></div>
+        <th:block th:each="block : ${goalBlocks}">
+          <h3><a th:href="@{/accounts/{id}(id=${block.accountId})}" th:text="${block.name}"></a></h3>
+          <div th:if="${block.hasBalance()}" class="muted">
+            <span th:text="#{goals.progressAsOf(${block.balanceDate})}"></span>
+            <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
+          </div>
+          <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
+          <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+          <ul class="list">
+            <li th:each="row : ${block.open}">
+              <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+            </li>
+          </ul>
+        </th:block>
+        <p><a th:href="@{/goals}" th:text="#{wealth.goals.manage}"></a></p>
       </section>
     </th:block>
   </main>

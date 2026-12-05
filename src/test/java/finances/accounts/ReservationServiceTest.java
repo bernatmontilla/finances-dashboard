@@ -119,6 +119,78 @@ class ReservationServiceTest {
         assertThat(reservations.open(Scope.BUSINESS)).hasSize(1);
     }
 
+    // ----- #243: what one past month did to the reservations
+
+    @Test
+    void theReviewOfAMonthSaysWhatEachOpenReservationBuiltUpWhereItIsKnownAndWhatWasClosedInIt() {
+        Reservation premium = premium(); // 1 January, 1,200.00 due 31 December
+        clock.set(LocalDate.of(2026, 3, 10));
+        Reservation holiday = reservations.create("Example Holiday", Scope.PRIVATE, eur("300.00"), DEC_31, false, eur("30.00"));
+        clock.set(LocalDate.of(2026, 4, 5));
+        reservations.update(premium.id(), premium.name(), Scope.PRIVATE, eur("1500.00"), DEC_31, false); // moves the anchor to 5 April
+        clock.set(LocalDate.of(2026, 4, 20));
+        reservations.close(holiday.id());
+        clock.set(LocalDate.of(2026, 6, 12));
+
+        ReservationReview february = reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 2));
+        ReservationReview march = reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 3));
+        ReservationReview april = reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 4));
+        ReservationReview may = reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 5));
+
+        assertThat(february.openAtEnd()).as("the holiday did not exist yet; the premium's January schedule is gone after the edit")
+                .singleElement().satisfies(line -> {
+                    assertThat(line.reservation().id()).isEqualTo(premium.id());
+                    assertThat(line.known()).isFalse();
+                    assertThat(line.builtUp()).isNull();
+                });
+        assertThat(march.openAtEnd()).extracting(line -> line.reservation().id()).containsExactly(premium.id(), holiday.id());
+        assertThat(march.openAtEnd().get(1)).satisfies(line -> {
+            assertThat(line.known()).isTrue();
+            assertThat(line.atStart()).isEqualTo(Money.zero());
+            assertThat(line.atEnd().cents()).isGreaterThan(3_000L);
+            assertThat(line.builtUp()).isEqualTo(line.atEnd());
+        });
+        assertThat(april.openAtEnd()).extracting(line -> line.reservation().id()).as("closed on 20 April").containsExactly(premium.id());
+        assertThat(april.closed()).singleElement().satisfies(each -> {
+            assertThat(each.reservation().id()).isEqualTo(holiday.id());
+            assertThat(each.hasPayment()).isFalse();
+        });
+        assertThat(may.closed()).isEmpty();
+        assertThat(may.openAtEnd()).singleElement().satisfies(line -> {
+            assertThat(line.known()).isTrue();
+            assertThat(line.builtUp().cents()).isPositive();
+            assertThat(line.atEnd().cents() - line.atStart().cents()).isEqualTo(line.builtUp().cents());
+            assertThat(line.overdue()).isFalse();
+        });
+        assertThat(reservations.reviewOf(Scope.BUSINESS, java.time.YearMonth.of(2026, 5)).isEmpty()).as("another scope").isTrue();
+    }
+
+    @Test
+    void aReservationClosedAgainstAPaymentIsListedWithWhatWasPaidAgainstWhatWasReservedAndAnOverdueOneIsMarked() {
+        Account everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        Reservation premium = reservations.create("Example Insurance premium", Scope.PRIVATE, eur("100.00"), LocalDate.of(2026, 2, 15), false, null);
+        reservations.create("Example Gym", Scope.PRIVATE, eur("50.00"), LocalDate.of(2026, 2, 10), false, null);
+        clock.set(LocalDate.of(2026, 2, 16));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2026, 2, 15), null, -12000, "EUR",
+                "Example Insurance", "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, "REF-1", "raw")));
+        long payment = jdbc.sql("select id from transactions where reference = 'REF-1'").query(Long.class).single();
+        reservations.close(premium.id(), payment);
+        clock.set(LocalDate.of(2026, 6, 12));
+
+        ReservationReview february = reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 2));
+
+        assertThat(february.closed()).singleElement().satisfies(each -> {
+            assertThat(each.paid()).isEqualTo(eur("120.00"));
+            assertThat(each.difference()).isEqualTo(eur("20.00"));
+        });
+        assertThat(february.openAtEnd()).singleElement().satisfies(line -> {
+            assertThat(line.reservation().name()).isEqualTo("Example Gym");
+            assertThat(line.overdue()).as("due on the 10th, still open at the end of the month").isTrue();
+            assertThat(line.atEnd()).isEqualTo(eur("50.00"));
+        });
+        assertThat(reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2025, 12)).isEmpty()).as("before they existed").isTrue();
+    }
+
     private static void assertRefused(Reason reason, Runnable action) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(ReservationException.class, e -> assertThat(e.reason()).isEqualTo(reason));
     }

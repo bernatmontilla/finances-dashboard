@@ -295,7 +295,7 @@ class CategoriesPagesTest {
         String byCategory = get("/transactions?category=" + marker).body();
         assertThat(byCategory).contains("Pagefilter Alpha").doesNotContain("Pagefilter Beta").contains("1 transaction").contains("category Page filter marker");
         String none = get("/transactions?category=none&q=Pagefilter").body();
-        assertThat(none).contains("Pagefilter Beta").doesNotContain("Pagefilter Alpha").contains("no category");
+        assertThat(none).contains("Pagefilter Beta").doesNotContain("Pagefilter Alpha").contains("not categorised");
         HttpResponse<String> unreadable = get("/transactions?category=abc");
         assertThat(unreadable.statusCode()).isEqualTo(200);
         assertThat(unreadable.body()).contains("Category: choose a category").doesNotContain("Pagefilter");

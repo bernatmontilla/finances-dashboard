@@ -727,7 +727,10 @@ class TransactionsPagesTest {
         assertThat(totals).contains("Out: -€12.34").contains("1 transfer, not in the sums");
         assertThat(get("/transactions?account=" + current + "&category=transfers").body()).contains("Move to savings")
                 .doesNotContain("Plain payment").doesNotContain("In: €");
-        assertThat(get("/transactions?account=" + current + "&category=none").body()).contains("Plain payment").doesNotContain("Move to savings");
+        String notCategorised = get("/transactions?account=" + current + "&category=none").body();
+        assertThat(notCategorised).contains("Plain payment").doesNotContain("Move to savings");
+        assertThat(notCategorised).as("the filter says not categorised, as the reviews do (issue #444)").contains(">Not categorised</option>")
+                .doesNotContain(">No category</option>");
         String detail = get("/transactions/" + out).body();
         assertThat(detail).contains("Not a transfer").contains("/transactions/" + out + "/transfer/not").doesNotContain("Choose the category yourself")
                 .doesNotContain("Let the dashboard decide");

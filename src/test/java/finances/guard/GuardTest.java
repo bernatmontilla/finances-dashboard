@@ -179,6 +179,24 @@ class GuardTest {
         assertThat(scriptProblems("page.html", "<!-- <a onclick=\"x\"> --><p data-online=\"1\" th:text=\"x\"></p>")).isEmpty();
     }
 
+    /** The script moves things with attributes the server named, never with a style (issue #370): no inline style anywhere, hard rule of the look. */
+    static List<String> scriptSetsStyle(String file, String script) {
+        List<String> found = new ArrayList<>();
+        for (String call : List.of(".style", "cssText", "setAttribute(\"style\"", "setAttribute('style'", "insertAdjacentHTML", "innerHTML")) {
+            if (script.contains(call)) {
+                found.add(file + ": the script holds " + call);
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void theLocalScriptSetsNoStyleAndWritesNoMarkup() throws IOException {
+        assertThat(scriptSetsStyle("app.js", Files.readString(STATIC.resolve("app.js")))).isEmpty();
+        assertThat(scriptSetsStyle("app.js", "line.style.left = 'x'")).as("the guard itself").isNotEmpty();
+        assertThat(scriptSetsStyle("app.js", "line.setAttribute('x1', x)")).isEmpty();
+    }
+
     @Test
     void theLocalScriptIsOneFileThatReachesNothing() throws IOException {
         String script = Files.readString(STATIC.resolve("app.js"));

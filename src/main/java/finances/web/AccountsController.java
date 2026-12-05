@@ -598,6 +598,12 @@ class AccountsController {
             var days = accounts.dailyHistory(account.id());
             model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today,
                     debts.lender(account.id()).orElse(null), debts.proposals(account.id()), debts.links(account.id())));
+            // The monthly payment as a fixed cost (issue #288): the link when there is one, else an offer when the terms have a payment in force.
+            var fixedCost = debts.fixedCost(account.id());
+            var inForce = debts.paymentInForce(account.id());
+            model.addAttribute("debtFixedCost", fixedCost.map(f -> new DebtViews.FixedCostLink(f.fixedCostId(), f.name(), f.amount().format(),
+                    inForce.isPresent() && !inForce.get().equals(f.amount()) ? inForce.get().format() : null)).orElse(null));
+            model.addAttribute("debtFixedCostOffer", fixedCost.isEmpty() && inForce.isPresent() && !account.archived() && debts.kind(account.id()).isPresent());
             model.addAttribute("termsAllowed", !account.archived());
             model.addAttribute("hasDebtKind", debts.kind(account.id()).isPresent());
         }

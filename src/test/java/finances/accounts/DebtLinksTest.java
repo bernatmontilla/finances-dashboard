@@ -320,4 +320,60 @@ class DebtLinksTest {
             assertThat(r.transactionId()).isEqualTo(first);
         });
     }
+
+    // ----- the monthly payment as a fixed cost (issue #288)
+
+    private FixedCostService fixedCosts() {
+        return new FixedCostService(jdbc, NOW, accounts, transactions);
+    }
+
+    @Test
+    void aFixedCostCanBeLinkedToADebtAndTheLinkGoesWhenTheFixedCostIsRemoved() {
+        assertThat(debts.fixedCostId(loan.id())).isEmpty();
+        FixedCost cost = fixedCosts().create("Car loan", Scope.PRIVATE, Money.parse("200.00"), finances.money.Rhythm.MONTHLY, LocalDate.of(2026, 6, 1),
+                "Example Bank", LOAN_IBAN, null);
+
+        debts.linkFixedCost(loan.id(), cost.id());
+
+        assertThat(debts.fixedCostId(loan.id())).hasValue(cost.id());
+        assertThat(debts.storedFixedCostLinks()).extracting(StoredDebtFixedCost::accountId, StoredDebtFixedCost::fixedCostId)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(loan.id(), cost.id()));
+        fixedCosts().remove(cost.id());
+        assertThat(debts.fixedCostId(loan.id())).as("the owner removed the fixed cost: the link goes with it").isEmpty();
+    }
+
+    @Test
+    void linkingAgainReplacesTheLinkAndAFixedCostBelongsToOneDebtOnly() {
+        Account second = accounts.addManual("Student loan", Scope.PRIVATE, Kind.DEBT, null);
+        debts.addTerms(second.id(), DebtKind.GENERAL, LocalDate.of(2026, 1, 1), 0, Money.parse("50.00"));
+        FixedCostService costs = fixedCosts();
+        FixedCost one = costs.create("Car loan", Scope.PRIVATE, Money.parse("200.00"), finances.money.Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+        FixedCost two = costs.create("Car loan 2", Scope.PRIVATE, Money.parse("200.00"), finances.money.Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+
+        debts.linkFixedCost(loan.id(), one.id());
+        debts.linkFixedCost(loan.id(), two.id());
+
+        assertThat(debts.fixedCostId(loan.id())).hasValue(two.id());
+        assertThatThrownBy(() -> debts.linkFixedCost(second.id(), two.id())).as("one fixed cost, one debt").isNotNull();
+    }
+
+    @Test
+    void anAccountThatIsNoDebtWithATermsKindCannotBeLinked() {
+        FixedCost cost = fixedCosts().create("Gym", Scope.PRIVATE, Money.parse("20.00"), finances.money.Rhythm.MONTHLY, LocalDate.of(2026, 6, 1), null, null, null);
+
+        refuse(Reason.NOT_DEBT, () -> debts.linkFixedCost(current.id(), cost.id()));
+        Account noKind = accounts.addManual("Old loan", Scope.PRIVATE, Kind.DEBT, null);
+        refuse(Reason.KIND_REQUIRED, () -> debts.linkFixedCost(noKind.id(), cost.id()));
+    }
+
+    @Test
+    void theMonthlyPaymentInForceTodayIsOfferedAndAPauseOrNoTermsOffersNothing() {
+        assertThat(debts.paymentInForce(loan.id())).hasValue(Money.parse("200.00"));
+        debts.addTerms(loan.id(), DebtKind.GENERAL, LocalDate.of(2026, 9, 1), 6_000, Money.parse("250.00"));
+        assertThat(debts.paymentInForce(loan.id())).as("a later rate is not in force yet").hasValue(Money.parse("200.00"));
+        Account student = accounts.addManual("Student loan", Scope.PRIVATE, Kind.DEBT, null);
+        assertThat(debts.paymentInForce(student.id())).isEmpty();
+        debts.addTerms(student.id(), DebtKind.STUDENT, LocalDate.of(2026, 1, 1), 0, Money.parse("0.00"));
+        assertThat(debts.paymentInForce(student.id())).as("a pause has no payment").isEmpty();
+    }
 }

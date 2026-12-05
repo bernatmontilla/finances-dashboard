@@ -364,4 +364,62 @@ class RunwayPagesTest {
         assertThat(everything).as("the capture sees Spring\'s own line on a request thread").contains("MethodArgumentTypeMismatchException");
         assertThat(everything).doesNotContain("SecretSavings", "12345.67", "1234567", "987.65", "98765", "NL24XMPL0000000002");
     }
+
+    @Test
+    void theRunwayInMonthsIsFirstAndTheHistoryTheInputsAndTheAssumptionsAreFolded() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+
+        String page = get("/runway").body();
+
+        int months = page.indexOf("8.1 months");
+        assertThat(months).isPositive();
+        assertThat(page).contains("id=\"runway-savings\" class=\"card\"").contains("amount wealth-amount");
+        assertThat(page.indexOf("class=\"details runway-inputs\"")).isGreaterThan(months);
+        assertThat(page).contains("<details id=\"runway-history-details\" class=\"details\">")
+                .contains("<details id=\"runway-assumed\" class=\"details\">");
+        assertThat(page.indexOf("id=\"runway-history-details\"")).isGreaterThan(months);
+        assertThat(page.indexOf("id=\"runway-assumed\"")).isGreaterThan(page.indexOf("id=\"runway-history-details\""));
+    }
+
+    @Test
+    void theWealthPageAlsoShowsTheRunwayWithInvestmentsAndMarksItStale() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+        assertThat(get("/wealth").body()).as("no investment account, no second line").doesNotContain("wealth-runway-investments");
+
+        long fund = accounts.addManual("Example fund", Scope.PRIVATE, Kind.INVESTMENT, null).id();
+        accounts.addBalance(fund, Money.eur(500_000), today());
+        String wealth = get("/wealth").body();
+
+        assertThat(wealth).contains("id=\"wealth-runway-investments\"").contains("Runway with investments: 12.1 months (estimate)");
+        assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        assertThat(lineOf(wealth)).doesNotContain("Stale");
+
+        accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));
+        jdbc.sql("delete from balance where account_id = ? and balance_date = ?").param(fund).param(today().toString()).update();
+        String stale = get("/wealth").body();
+        assertThat(lineOf(stale)).contains("Runway with investments: 12.1 months (estimate)").contains("Stale");
+    }
+
+    @Test
+    void theHistoryIsAlsoAChartOfTheRunwayAtTheMonthEndsWithAGapForAMonthEndNotKnown() throws Exception {
+        long everyday = everyday(100_000, today());
+        long saving = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
+        spendEveryMonth(everyday, 100_000);
+        YearMonth now = YearMonth.from(today());
+        assertThat(get("/runway").body()).as("no known month-end yet: no chart").doesNotContain("id=\"runway-history-chart\"")
+                .contains("A chart needs a runway figure for two month-ends.");
+
+        accounts.addBalance(saving, Money.eur(500_000), now.minusMonths(3).atEndOfMonth());
+        accounts.addBalance(saving, Money.eur(600_000), now.minusMonths(2).atEndOfMonth());
+        accounts.addBalance(saving, Money.eur(600_000), now.minusMonths(1).atEndOfMonth());
+        String page = get("/runway").body();
+
+        String chart = page.substring(page.indexOf("id=\"runway-history-chart\""), page.indexOf("id=\"runway-history-details\""));
+        assertThat(chart).contains("class=\"line-chart\"").contains("The values are months of runway at each month-end").contains("5.0").contains("6.0")
+                .doesNotContain("€");
+    }
 }

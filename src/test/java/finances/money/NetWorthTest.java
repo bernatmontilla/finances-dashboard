@@ -155,4 +155,57 @@ class NetWorthTest {
             assertThat(BalanceSeries.valueOn(history.segments(), d)).as(d.toString()).isEqualTo(expected);
         }
     }
+
+    // ----- archived accounts in the past (issue #328)
+
+    private static Line archived(LocalDate until, boolean debt, int limit, DayValue... values) {
+        return new Line(debt, BalanceSeries.of(List.of(values), TODAY, limit), until);
+    }
+
+    @Test
+    void anArchivedAccountCountsOnTheDaysBeforeItsArchiveDateAndNotOnOrAfterIt() {
+        Line active = line(false, 60, day("2026-01-01", 10_000));
+        Line old = archived(LocalDate.parse("2026-01-06"), false, 60, day("2026-01-01", 5_000));
+
+        NetWorth.History history = NetWorth.overTime(List.of(active, old));
+
+        List<Step> steps = history.segments().getFirst().steps();
+        assertThat(history.segments()).hasSize(1);
+        assertThat(steps).extracting(Step::cents).containsExactly(15_000L, 10_000L);
+        assertThat(steps.get(0).to()).isEqualTo(LocalDate.parse("2026-01-06")); // the next step starts on the archive date
+        assertThat(steps.get(1).from()).isEqualTo(LocalDate.parse("2026-01-06"));
+        assertThat(history.segments().getFirst().to()).as("the line reaches the last day of the active accounts").isEqualTo(LocalDate.parse("2026-03-01"));
+    }
+
+    @Test
+    void anArchivedDebtIsSubtractedBeforeItsDateAndAnArchivedAccountWithoutAnyBalanceIsIgnored() {
+        Line active = line(false, 60, day("2026-01-01", 10_000));
+        Line debt = archived(LocalDate.parse("2026-01-11"), true, 60, day("2026-01-01", 4_000));
+        Line neverHadAValue = archived(LocalDate.parse("2026-01-11"), false, 60);
+
+        NetWorth.History history = NetWorth.overTime(List.of(active, debt, neverHadAValue));
+
+        assertThat(history.segments().getFirst().steps()).extracting(Step::cents).containsExactly(6_000L, 10_000L);
+    }
+
+    @Test
+    void anArchivedAccountWithNoCurrentValueBeforeItsDateMakesThoseDaysABreakNotZero() {
+        Line active = line(false, 60, day("2026-01-01", 10_000));
+        Line old = archived(LocalDate.parse("2026-01-31"), false, 5, day("2026-01-01", 5_000));
+
+        NetWorth.History history = NetWorth.overTime(List.of(active, old));
+
+        assertThat(history.segments()).hasSize(2);
+        assertThat(history.segments().get(0).to()).isEqualTo(LocalDate.parse("2026-01-06")); // the value counts for 5 days
+        assertThat(history.segments().get(1).from()).isEqualTo(LocalDate.parse("2026-01-31"));
+        assertThat(history.segments().get(1).steps()).extracting(Step::cents).containsExactly(10_000L);
+    }
+
+    @Test
+    void withNoActiveAccountThereIsNoHistory() {
+        Line old = archived(LocalDate.parse("2026-01-06"), false, 60, day("2026-01-01", 5_000));
+
+        assertThat(NetWorth.overTime(List.of(old)).segments()).isEmpty();
+        assertThat(NetWorth.overTime(List.of(old)).completeDays()).isZero();
+    }
 }

@@ -53,11 +53,27 @@ final class WealthViews {
 
     /**
      * The total gain or loss of the investment accounts (issue #281). {@code gain} has the amount, or the key of why there is none;
-     * {@code putIn} and {@code percent} are null when they cannot be worked out. {@code oldest} is the age of the oldest value counted and
+     * {@code putIn}, {@code putInSince} (issue #334: put in after the newest values, not in the gain yet) and {@code percent} are null when
+     * they cannot be worked out. {@code oldest} is the age of the oldest value counted and
      * {@code staleRows} the counted accounts that are stale; accounts left out add neither.
      */
-    record Investments(Figure gain, String putIn, String percent, int counted, int accounts, List<LeftOut> leftOut,
-            AccountViews.BalanceView oldest, List<Row> staleRows) {
+    record Investments(Figure gain, String putIn, String putInSince, String percent, int counted, int accounts, List<LeftOut> leftOut,
+            AccountViews.BalanceView oldest, List<Row> staleRows, List<ScopeGain> scopes, LineChart chart, String chartEnd) {
+
+        /** Whether there is a chart of the value and the amount put in (issue #333). */
+        public boolean hasChart() {
+            return chart != null;
+        }
+
+        /** Whether the value line stops before today (a counted account had no current value after that day). */
+        public boolean hasChartEnd() {
+            return chartEnd != null;
+        }
+
+        /** Whether the gain is split per scope: only when both scopes have an investment account (otherwise the split is the total). */
+        public boolean hasScopes() {
+            return scopes.size() > 1;
+        }
 
         public boolean partial() {
             return counted > 0 && counted < accounts;
@@ -65,6 +81,10 @@ final class WealthViews {
 
         public boolean hasPutIn() {
             return putIn != null;
+        }
+
+        public boolean hasPutInSince() {
+            return putInSince != null;
         }
 
         public boolean hasPercent() {
@@ -81,6 +101,14 @@ final class WealthViews {
 
         public boolean hasStale() {
             return !staleRows.isEmpty();
+        }
+    }
+
+    /** The gain or loss of the investment accounts of one scope (issue #332), with how many of the scope's accounts it covers. */
+    record ScopeGain(String labelKey, Figure gain, int counted, int accounts) {
+
+        public boolean partial() {
+            return counted > 0 && counted < accounts;
         }
     }
 
@@ -116,13 +144,21 @@ final class WealthViews {
         }
     }
 
+    /** The interest still to pay (issue #338): a figure or the key of why there is none, with how many debts it covers of all. */
+    record ToPay(Figure figure, int counted, int debts) {
+
+        public boolean partial() {
+            return counted > 0 && counted < debts;
+        }
+    }
+
     /**
      * The debt figures (issue #289). {@code freeMonth} is the month all debts are paid off, {@code nothingOwed} says no debt owes anything;
      * with neither, {@code withoutEnd} names the debts that have no payoff month, with the key of why. {@code oldest} is the age of the
      * oldest debt balance and {@code staleRows} the debt accounts with a balance that are stale. {@code linked}: the interest follows
      * payments the owner linked to transactions (issue #287), and the note says so.
      */
-    record Debts(DebtYear thisYear, DebtYear lastYear, String freeMonth, boolean nothingOwed, List<LeftOut> withoutEnd, List<DebtRow> rows,
+    record Debts(DebtYear thisYear, DebtYear lastYear, ToPay toPay, String freeMonth, boolean nothingOwed, List<LeftOut> withoutEnd, List<DebtRow> rows,
             AccountViews.BalanceView oldest, List<Row> staleRows, boolean linked) {
 
         public String noteKey() {
@@ -260,10 +296,40 @@ final class WealthViews {
         Map<InvestmentTotal.Reason, String> keys = Map.of(InvestmentTotal.Reason.NO_VALUE, "wealth.investments.reason.noValue",
                 InvestmentTotal.Reason.NO_PUT_IN, "wealth.investments.reason.noPutIn", InvestmentTotal.Reason.TOO_LARGE, "wealth.investments.reason.tooLarge");
         return new Investments(gain, known && outcome.putIn().isPresent() ? Money.eur(outcome.putIn().getAsLong()).format() : null,
+                known && outcome.putInSince().isPresent() ? Money.eur(outcome.putInSince().getAsLong()).format() : null,
                 known && outcome.tenthsOfPercent().isPresent() ? InvestmentResult.percent(outcome.tenthsOfPercent().getAsLong()) : null,
                 outcome.counted().size(), outcome.accounts(),
                 outcome.leftOut().stream().map(left -> new LeftOut(left.name(), keys.get(left.reason()))).toList(),
-                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows);
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
+                wealth.investmentsByScope().stream().map(WealthViews::scopeGain).toList(), investmentChart(wealth), investmentChartEnd(wealth));
+    }
+
+    /** The value of the investment accounts and the amount put in, as two lines on one scale; null while fewer than two days have a value for every account. */
+    private static LineChart investmentChart(NetWorthService.Wealth wealth) {
+        NetWorthService.InvestmentsOverTime over = wealth.investmentsOverTime();
+        if (over.value().completeDays() < 2) {
+            return null;
+        }
+        return LineChart.of(over.value().segments(), over.putIn().map(List::of).orElse(List.of()), false).orElse(null);
+    }
+
+    private static String investmentChartEnd(NetWorthService.Wealth wealth) {
+        NetWorthService.InvestmentsOverTime over = wealth.investmentsOverTime();
+        if (over.value().completeDays() < 2) {
+            return null;
+        }
+        LocalDate last = over.value().segments().getLast().to();
+        return last.isBefore(wealth.today()) ? last.toString() : null;
+    }
+
+    private static ScopeGain scopeGain(NetWorthService.ScopeInvestments scope) {
+        InvestmentTotal.Outcome outcome = scope.outcome();
+        Figure gain = switch (outcome.status()) {
+            case KNOWN -> new Figure(Money.eur(outcome.gain()).format(), null, outcome.gain() < 0, false);
+            case NONE -> new Figure(null, "wealth.investments.scope.none", false, false);
+            case TOO_LARGE -> new Figure(null, "wealth.investments.scope.tooLarge", false, false);
+        };
+        return new ScopeGain("scope." + scope.scope().code(), gain, outcome.counted().size(), outcome.accounts());
     }
 
     /** Null when there is no debt account. The age and the stale marks are those of the debt accounts that have a balance. */
@@ -276,7 +342,7 @@ final class WealthViews {
         Optional<LocalDate> oldest = withBalance.stream().map(NetWorthService.Line::date).min(java.util.Comparator.naturalOrder());
         List<Row> staleRows = rows.stream().filter(row -> row.debt() && row.stale() != null).toList();
         DebtTotal.DebtFree free = outcome.debtFree();
-        return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1),
+        return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1), toPay(outcome.toPay()),
                 free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
                 outcome.debts().stream().map(debt -> debtRow(debt, today.getYear())).toList(),
@@ -291,6 +357,15 @@ final class WealthViews {
             case TOO_LARGE -> new Figure(null, "wealth.debts.interest.tooLarge", false, false);
         };
         return new DebtYear(Integer.toString(number), figure, year.counted(), year.debts(), year.missingMonths());
+    }
+
+    private static ToPay toPay(DebtTotal.Year year) {
+        Figure figure = switch (year.status()) {
+            case KNOWN -> new Figure(Money.eur(year.cents()).format(), null, false, false);
+            case NONE -> new Figure(null, "wealth.debts.toPay.none", false, false);
+            case TOO_LARGE -> new Figure(null, "wealth.debts.toPay.tooLarge", false, false);
+        };
+        return new ToPay(figure, year.counted(), year.debts());
     }
 
     private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear) {

@@ -11,6 +11,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -173,6 +174,64 @@ public class DebtService {
         return jdbc.sql("select transaction_id, account_id, linked_at from debt_link order by transaction_id")
                 .query((rs, row) -> new StoredDebtLink(rs.getLong("transaction_id"), rs.getLong("account_id"), Instant.parse(rs.getString("linked_at"))))
                 .list();
+    }
+
+    /** The fixed cost that stands for the monthly payment of this debt (issue #288), when the owner made or linked one. */
+    public Optional<Long> fixedCostId(long accountId) {
+        return jdbc.sql("select fixed_cost_id from debt_fixed_cost where account_id = ?").param(accountId).query(Long.class).optional();
+    }
+
+    /** The fixed cost of a debt as the debt's page shows it (issue #288): the link, its name and the amount it has now. */
+    public record DebtFixedCost(long fixedCostId, String name, Money amount) {
+    }
+
+    /** The fixed cost linked to this debt with its name and amount, empty when there is none. */
+    public Optional<DebtFixedCost> fixedCost(long accountId) {
+        return jdbc.sql("""
+                select f.id, f.name, f.amount_cents from debt_fixed_cost d join fixed_cost f on f.id = d.fixed_cost_id where d.account_id = ?""")
+                .param(accountId).query((rs, row) -> new DebtFixedCost(rs.getLong("id"), rs.getString("name"), Money.eur(rs.getLong("amount_cents")))).optional();
+    }
+
+    /**
+     * What the form of a new fixed cost is filled in with when it is made from a debt (issue #288): the debt's name and scope, the monthly payment
+     * in force today, and the lender (the account's own IBAN when none is entered). Nothing is stored; the owner saves the form.
+     *
+     * @throws DebtException when the account is no debt in use, has no kind, or has no monthly payment in force
+     */
+    public FixedCostOffer fixedCostOffer(long accountId) {
+        Account account = requireEditable(accountId);
+        if (kind(accountId).isEmpty()) {
+            throw new DebtException(DebtException.Reason.KIND_REQUIRED);
+        }
+        if (fixedCostId(accountId).isPresent()) {
+            throw new DebtException(DebtException.Reason.FIXED_COST_EXISTS);
+        }
+        Money payment = paymentInForce(accountId).orElseThrow(() -> new DebtException(DebtException.Reason.NO_PAYMENT));
+        DebtLender lender = lender(accountId).orElse(null);
+        String name = lender == null ? null : lender.counterpartyName();
+        String iban = lender != null && lender.counterpartyIban() != null ? lender.counterpartyIban() : lender == null ? account.iban() : null;
+        return new FixedCostOffer(account, payment, name, iban);
+    }
+
+    /** See {@link #fixedCostOffer}. */
+    public record FixedCostOffer(Account account, Money payment, String counterpartyName, String counterpartyIban) {
+    }
+
+    /** Every debt's fixed cost in account order, for the export. */
+    public List<StoredDebtFixedCost> storedFixedCostLinks() {
+        return jdbc.sql("select account_id, fixed_cost_id, linked_at from debt_fixed_cost order by account_id")
+                .query((rs, row) -> new StoredDebtFixedCost(rs.getLong("account_id"), rs.getLong("fixed_cost_id"), Instant.parse(rs.getString("linked_at"))))
+                .list();
+    }
+
+    /**
+     * The monthly payment of the terms in force today (the newest terms that have started), for the fixed cost the page offers; empty with no
+     * terms, with terms that have not started, or for a pause (a payment of zero): there is nothing to make a fixed cost of then.
+     */
+    public Optional<Money> paymentInForce(long accountId) {
+        LocalDate today = accounts.today();
+        return terms(accountId).stream().filter(t -> !t.appliesFrom().isAfter(today)).max(Comparator.comparing(DebtTerms::appliesFrom))
+                .map(DebtTerms::payment).filter(payment -> payment.cents() > 0);
     }
 
     /** Every dismissed suggestion in account, then transaction order, for the export. */
@@ -379,6 +438,24 @@ public class DebtService {
                             counterparty_iban = excluded.counterparty_iban, changed_at = excluded.changed_at
                         """)
                 .params(accountId, cleanName, cleanIban, Instant.now(clock).toString())
+                .update();
+    }
+
+    /**
+     * Says that this fixed cost is the monthly payment of the debt (issue #288), so the debt's page links to it. Replaces the debt's earlier
+     * fixed cost. The debt must be in use and have a kind; a fixed cost stands for one debt only (the primary key and the unique column).
+     */
+    @Transactional
+    public void linkFixedCost(long accountId, long fixedCostId) {
+        requireEditable(accountId);
+        if (kind(accountId).isEmpty()) {
+            throw new DebtException(DebtException.Reason.KIND_REQUIRED);
+        }
+        jdbc.sql("""
+                        insert into debt_fixed_cost (account_id, fixed_cost_id, linked_at) values (?, ?, ?)
+                        on conflict (account_id) do update set fixed_cost_id = excluded.fixed_cost_id, linked_at = excluded.linked_at
+                        """)
+                .params(accountId, fixedCostId, Instant.now(clock).toString())
                 .update();
     }
 

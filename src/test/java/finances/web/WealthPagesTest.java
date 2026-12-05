@@ -507,4 +507,121 @@ class WealthPagesTest {
         assertThat(withGoals.substring(withGoals.indexOf("id=\"wealth-accounts\"")))
                 .isEqualTo(without.substring(without.indexOf("id=\"wealth-accounts\"")));
     }
+
+    @Test
+    void theKeyFigureAndTheChartComeFirstAndTheRestIsInCards() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 123_456, 20, 123_456, 10, 123_456, 0);
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 10_000, 20, 10_000, 0);
+
+        String page = get("/wealth").body();
+
+        int total = page.indexOf("id=\"wealth-total\"");
+        int history = page.indexOf("id=\"wealth-history\"");
+        int cards = page.indexOf("class=\"cards\"");
+        assertThat(total).isPositive().isLessThan(history);
+        assertThat(history).isLessThan(cards);
+        for (String section : new String[] {"wealth-debts", "wealth-kinds", "wealth-scopes", "wealth-goals", "wealth-accounts"}) {
+            assertThat(page.indexOf("id=\"" + section + "\"")).as(section).isGreaterThan(cards);
+            assertThat(page).contains("<section class=\"card\" id=\"" + section + "\"");
+        }
+        // The explanation is folded behind a ? and the key figure is the big one.
+        assertThat(page).contains("class=\"page-help\"").contains("amount wealth-amount");
+    }
+
+    @Test
+    void theInterestStillToPayIsShownOverTheDebtsWithAPayoffMonthAndPartialWhenOneHasNone() throws Exception {
+        LocalDate balanceDay = YearMonth.from(today()).minusMonths(1).atEndOfMonth();
+        LocalDate from = balanceDay.minusMonths(2);
+        long loan = account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        accounts.addBalance(loan, Money.eur(100_000), balanceDay);
+        debts.addTerms(loan, DebtKind.GENERAL, from, 6_000, Money.eur(10_000));
+        long expected = finances.money.DebtSchedule.project(new finances.money.DebtSchedule.Balance(balanceDay, 100_000),
+                List.of(new finances.money.DebtSchedule.Terms(from, 6_000, 10_000)), today()).interestToPay();
+        assertThat(expected).isPositive();
+
+        String section = debtsSection(get("/wealth").body());
+
+        assertThat(section).contains("id=\"wealth-debts-topay\"").contains("Interest still to pay:").contains(Money.eur(expected).format())
+                .doesNotContain("wealth-debts-topay-partial");
+
+        account("Student loan", Scope.PRIVATE, Kind.DEBT, null, 50_000, 10);
+        String partial = debtsSection(get("/wealth").body());
+        assertThat(partial).contains(Money.eur(expected).format()).contains("Over 1 of 2 debt accounts. The others have no payoff month");
+    }
+
+    @Test
+    void withoutAnyPayoffMonthTheInterestStillToPayHasNoFigureAndNotZero() throws Exception {
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 100_000, 5);
+
+        String section = debtsSection(get("/wealth").body());
+
+        assertThat(section).contains("Interest still to pay:").contains("No figure: no debt has a payoff month.");
+    }
+
+    private static String debtsSection(String page) {
+        return page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+    }
+
+    @Test
+    void theTotalPutInSinceTheNewestValuesIsShownAndNotPartOfTheGain() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+        deposit(a, 25_000, 5);
+        long b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null, 90_000, 10);
+        deposit(b, 100_000, 60);
+        investments.addFlow(b, InvestmentFlow.Direction.WITHDRAWAL, Money.eur(5_000), today().minusDays(2));
+
+        String section = investmentsSection(get("/wealth").body());
+
+        assertThat(section).contains("id=\"wealth-investments-putinsince\"").contains("Put in since the newest values (not in the gain yet)")
+                .contains("€200.00").as("250.00 - 50.00").contains("€134.56").as("the gain does not change");
+    }
+
+    @Test
+    void withoutADepositAfterTheNewestValuesThePutInSinceIsZeroNotMissing() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+
+        assertThat(investmentsSection(get("/wealth").body())).contains("id=\"wealth-investments-putinsince\"").contains("€0.00");
+    }
+
+    private static String investmentsSection(String page) {
+        return page.substring(page.indexOf("id=\"wealth-investments\""), page.indexOf("id=\"wealth-scopes\""));
+    }
+
+    @Test
+    void theGainIsSplitPerScopeWhenBothScopesHaveAnInvestmentAccountAndOnlyThen() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+        assertThat(get("/wealth").body()).as("one scope: the split would be the total").doesNotContain("id=\"wealth-investments-scopes\"");
+
+        long b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null, 90_000, 10);
+        deposit(b, 100_000, 60);
+        String split = get("/wealth").body();
+        String scopes = split.substring(split.indexOf("id=\"wealth-investments-scopes\""), split.indexOf("id=\"wealth-scopes\""));
+
+        assertThat(scopes).contains("Per scope").contains("Private").contains("€234.56").contains("Business").contains("class=\"amount negative\">-€100.00")
+                .doesNotContain("Over ");
+
+        long c = account("Investments C", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(c, 100, 60);
+        String partial = get("/wealth").body();
+        assertThat(partial.substring(partial.indexOf("id=\"wealth-investments-scopes\""), partial.indexOf("id=\"wealth-scopes\"")))
+                .contains("Over 1 of 2 investment accounts");
+    }
+
+    @Test
+    void theInvestmentsHaveAChartOfTheirValueAndTheAmountPutInOnlyWhenThereAreTwoDaysToDraw() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 100_000, 0);
+        deposit(a, 100_000, 60);
+        assertThat(get("/wealth").body()).as("one day with a value is not a line").doesNotContain("id=\"wealth-investments-history\"");
+
+        accounts.addBalance(a, Money.eur(90_000), today().minusDays(20));
+        accounts.addBalance(a, Money.eur(123_456), today().minusDays(2));
+        String page = get("/wealth").body();
+
+        String chart = page.substring(page.indexOf("id=\"wealth-investments-history\""), page.indexOf("id=\"wealth-scopes\""));
+        assertThat(chart).contains("Value and amount put in over time").contains("class=\"put-in\"").contains("Solid line: value. Dashed line: amount put in.")
+                .contains("€1,234.56").contains("€1,000.00").contains("class=\"line-chart\"");
+    }
 }

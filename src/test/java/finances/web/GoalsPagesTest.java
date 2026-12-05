@@ -303,4 +303,14 @@ class GoalsPagesTest {
         assertThat(get("/").body()).isEqualTo(withGoals);
         assertThat(get("/forecast").body()).isEqualTo(forecastWithGoals);
     }
+
+    @Test
+    void theAddFormIsFoldedAndOpensOnAnError() throws Exception {
+        String folded = get("/goals").body();
+        assertThat(folded).contains("<details id=\"goal-add\" class=\"details\">").contains("action=\"/goals\"");
+
+        HttpResponse<String> refused = post("/goals", goal(savings, "Goal one", "0.00", "", "5.00"));
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("<details id=\"goal-add\" class=\"details\" open=\"open\">").contains("The target must be more than zero.");
+    }
 }

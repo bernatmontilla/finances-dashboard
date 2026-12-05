@@ -43,10 +43,12 @@ public final class InvestmentTotal {
      * @param counted the ids of the accounts in the total
      * @param gain the total gain or loss; meaningful only when {@code status} is {@link Status#KNOWN}
      * @param putIn the total put in at each value's day; empty when it does not fit
+     * @param putInSince the total put in (minus taken out) after the day of each counted account's value (issue #334); not part of the gain,
+     *         it counts once a newer value is entered; empty when there is no account counted or the sum does not fit
      * @param tenthsOfPercent the simple return in tenths of a percent; empty when it cannot be worked out
      */
     public record Outcome(int accounts, List<Long> counted, List<LeftOut> leftOut, Status status, long gain, OptionalLong putIn,
-            OptionalLong tenthsOfPercent) {
+            OptionalLong putInSince, OptionalLong tenthsOfPercent) {
 
         public Outcome {
             counted = List.copyOf(counted);
@@ -61,6 +63,8 @@ public final class InvestmentTotal {
         long putIn = 0;
         boolean gainFits = true;
         boolean putInFits = true;
+        long since = 0;
+        boolean sinceFits = true;
         for (Item item : items) {
             InvestmentResult result = item.result();
             if (result.gain().isEmpty()) {
@@ -76,6 +80,17 @@ public final class InvestmentTotal {
                     gainFits = false;
                 }
             }
+            if (sinceFits) {
+                if (result.putInSince().isEmpty()) {
+                    sinceFits = false;
+                } else {
+                    try {
+                        since = Math.addExact(since, result.putInSince().getAsLong());
+                    } catch (ArithmeticException e) {
+                        sinceFits = false;
+                    }
+                }
+            }
             if (putInFits) {
                 if (result.putInAtValue().isEmpty()) {
                     putInFits = false;
@@ -89,12 +104,13 @@ public final class InvestmentTotal {
             }
         }
         if (counted.isEmpty()) {
-            return new Outcome(items.size(), counted, leftOut, Status.NONE, 0, OptionalLong.empty(), OptionalLong.empty());
+            return new Outcome(items.size(), counted, leftOut, Status.NONE, 0, OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty());
         }
         if (!gainFits || gain == Long.MIN_VALUE) {
-            return new Outcome(items.size(), counted, leftOut, Status.TOO_LARGE, 0, OptionalLong.empty(), OptionalLong.empty());
+            return new Outcome(items.size(), counted, leftOut, Status.TOO_LARGE, 0, OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty());
         }
         OptionalLong total = putInFits && putIn != Long.MIN_VALUE ? OptionalLong.of(putIn) : OptionalLong.empty();
+        OptionalLong sinceTotal = sinceFits && since != Long.MIN_VALUE ? OptionalLong.of(since) : OptionalLong.empty();
         OptionalLong tenths = OptionalLong.empty();
         if (total.isPresent() && total.getAsLong() > 0) {
             try {
@@ -103,6 +119,6 @@ public final class InvestmentTotal {
                 tenths = OptionalLong.empty();
             }
         }
-        return new Outcome(items.size(), counted, leftOut, Status.KNOWN, gain, total, tenths);
+        return new Outcome(items.size(), counted, leftOut, Status.KNOWN, gain, total, sinceTotal, tenths);
     }
 }

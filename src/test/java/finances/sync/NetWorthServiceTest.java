@@ -285,4 +285,93 @@ class NetWorthServiceTest {
         assertThat(total.accounts()).isZero();
         assertThat(total.leftOut()).isEmpty();
     }
+
+    @Test
+    void theGainIsAlsoWorkedOutPerScopeAndAScopeWithoutAnInvestmentAccountHasNoLine() {
+        Account a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null);
+        deposit(a, "1000.00", "2027-01-05");
+        balance(a, "1234.56", "2027-03-01");
+        Account b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(b, "1000.00", "2027-01-05");
+        balance(b, "900.00", "2027-03-02");
+        Account noValue = account("Investments C", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(noValue, "100.00", "2027-01-05");
+
+        List<NetWorthService.ScopeInvestments> byScope = netWorth.wealth().investmentsByScope();
+
+        assertThat(byScope).extracting(NetWorthService.ScopeInvestments::scope).containsExactly(Scope.PRIVATE, Scope.BUSINESS);
+        assertThat(byScope.get(0).outcome().gain()).isEqualTo(23_456);
+        assertThat(byScope.get(0).outcome().counted()).containsExactly(a.id());
+        assertThat(byScope.get(1).outcome().gain()).isEqualTo(-10_000);
+        assertThat(byScope.get(1).outcome().accounts()).isEqualTo(2);
+        assertThat(byScope.get(1).outcome().leftOut()).extracting(InvestmentTotal.LeftOut::name).containsExactly("Investments C");
+        assertThat(netWorth.wealth().investments().gain()).as("the total is the sum of the scopes").isEqualTo(13_456);
+
+        h.accounts.archive(b.id());
+        h.accounts.archive(noValue.id());
+        assertThat(netWorth.wealth().investmentsByScope()).extracting(NetWorthService.ScopeInvestments::scope).containsExactly(Scope.PRIVATE);
+    }
+
+    @Test
+    void theInvestmentAccountsTogetherHaveAValueLineAndAPutInLine() {
+        Account a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null);
+        deposit(a, "1000.00", "2027-01-05");
+        balance(a, "1000.00", "2027-01-05");
+        balance(a, "1100.00", "2027-03-01");
+        Account b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(b, "500.00", "2027-02-01");
+        balance(b, "500.00", "2027-02-01");
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "10.00", "2027-01-01");
+
+        NetWorthService.InvestmentsOverTime over = netWorth.wealth().investmentsOverTime();
+
+        assertThat(over.value().completeDays()).as("only the days on which both accounts had a value").isPositive();
+        var firstStep = over.value().segments().getFirst().steps().getFirst();
+        assertThat(firstStep.from()).isEqualTo(LocalDate.parse("2027-02-01"));
+        assertThat(firstStep.cents()).as("the current account is not in it").isEqualTo(150_000);
+        var steps = over.putIn().orElseThrow().steps();
+        assertThat(steps).extracting(step -> step.from().toString(), step -> step.cents()).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("2027-01-05", 100_000L), org.assertj.core.groups.Tuple.tuple("2027-02-01", 150_000L));
+    }
+
+    @Test
+    void withoutInvestmentAccountsThereIsNoInvestmentLine() {
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "10.00", "2027-03-10");
+
+        NetWorthService.InvestmentsOverTime over = netWorth.wealth().investmentsOverTime();
+
+        assertThat(over.value().completeDays()).isZero();
+        assertThat(over.putIn()).isEmpty();
+    }
+
+    @Test
+    void pastNetWorthCountsAnAccountThatWasArchivedUntilItsArchiveDateAndTodayNever() {
+        Account everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        balance(everyday, "1000.00", "2027-03-01");
+        Account old = account("Old savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        balance(old, "500.00", "2027-03-01");
+        h.clock.set(Instant.parse("2027-03-05T12:00:00Z"));
+        h.accounts.archive(old.id());
+        h.clock.set(Instant.parse("2027-03-10T12:00:00Z"));
+
+        NetWorthService.Wealth wealth = netWorth.wealth();
+
+        assertThat(wealth.figures().total().cents()).as("today does not count it").isEqualTo(100_000);
+        var steps = wealth.history().segments().getFirst().steps();
+        assertThat(steps).extracting(step -> step.from().toString(), step -> step.cents()).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("2027-03-01", 150_000L), org.assertj.core.groups.Tuple.tuple("2027-03-05", 100_000L));
+    }
+
+    @Test
+    void anAccountArchivedBeforeTheDateWasStoredStaysOutOfThePast() {
+        Account everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        balance(everyday, "1000.00", "2027-03-01");
+        Account old = account("Old savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        balance(old, "500.00", "2027-03-01");
+        h.jdbc.sql("update account set archived = 1 where id = ?").param(old.id()).update();
+
+        NetWorthService.Wealth wealth = netWorth.wealth();
+
+        assertThat(wealth.history().segments().getFirst().steps()).extracting(step -> step.cents()).containsExactly(100_000L);
+    }
 }

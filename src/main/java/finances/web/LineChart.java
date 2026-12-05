@@ -113,10 +113,6 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
     }
 
     /**
-     * Draws one line of plain numbers (issue #294: months of runway in tenths): the same chart, with {@code format} turning a value into its
-     * text for the caption and the table instead of an amount of money. The unit is said by the page, never by this class.
-     */
-    /**
      * Draws the gross balance as the line and what was held back on the same scale (issue #277); the second line alone is never drawn. The
      * words of the caption and the table say "reserved", not "put in".
      */
@@ -124,6 +120,10 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         return of(gross, reserved, false, null, 0L, cents -> Money.eur(cents).format(), RESERVED);
     }
 
+    /**
+     * Draws one line of plain numbers (issue #294: months of runway in tenths): the same chart, with {@code format} turning a value into its
+     * text for the caption and the table instead of an amount of money. The unit is said by the page, never by this class.
+     */
     public static Optional<LineChart> ofNumbers(List<Segment> segments, LongFunction<String> format) {
         return of(segments, List.of(), false, null, 0L, format, PUT_IN);
     }

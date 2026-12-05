@@ -203,6 +203,9 @@ public class DebtService {
         if (kind(accountId).isEmpty()) {
             throw new DebtException(DebtException.Reason.KIND_REQUIRED);
         }
+        if (fixedCostId(accountId).isPresent()) {
+            throw new DebtException(DebtException.Reason.FIXED_COST_EXISTS);
+        }
         Money payment = paymentInForce(accountId).orElseThrow(() -> new DebtException(DebtException.Reason.NO_PAYMENT));
         DebtLender lender = lender(accountId).orElse(null);
         String name = lender == null ? null : lender.counterpartyName();

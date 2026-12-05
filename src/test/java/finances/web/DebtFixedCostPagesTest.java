@@ -136,6 +136,12 @@ class DebtFixedCostPagesTest {
                 .contains("href=\"/fixed-costs#fixed-cost-" + costId + "\"").doesNotContain("id=\"debt-fixed-cost-offer\"").doesNotContain("The terms say");
         assertThat(get("/fixed-costs").body()).contains("id=\"fixed-cost-" + costId + "\"").contains("Linked loan payment");
 
+        // A second offer is refused while one is linked (a stale tab, a second submit): no second fixed cost, the link stays.
+        assertThat(get("/fixed-costs/new?debt=" + loan).statusCode()).isEqualTo(400);
+        assertThat(post("/fixed-costs", form("Second payment", "200.00", Long.toString(loan))).statusCode()).isEqualTo(400);
+        assertThat(count("fixed_cost")).isEqualTo(before + 1);
+        assertThat(jdbc.sql("select fixed_cost_id from debt_fixed_cost where account_id = ?").param(loan).query(Long.class).single()).isEqualTo(costId);
+
         // The terms change: the fixed cost does not follow them, and the page says so.
         post("/accounts/" + loan + "/terms", Map.of("from", days(0), "rate", "6", "payment", "250,00"));
         assertThat(get("/accounts/" + loan).body()).contains("The terms say €250.00 a month now.");

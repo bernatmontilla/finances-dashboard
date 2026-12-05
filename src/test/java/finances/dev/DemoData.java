@@ -2,6 +2,7 @@ package finances.dev;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DebtKind;
 import finances.accounts.DebtService;
@@ -60,9 +61,15 @@ public final class DemoData {
     public static final String ENERGY_IBAN = "NL80SHOP0000000102";
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
 
+    /**
+     * A name cut off by a bank (issue #204): the start of "Example Telecom", on a payment with the IBAN of that counterparty. The page repairs it from the
+     * longer name on the other rows of the same IBAN ({@code docs/decisions/113-truncated-counterparty-names.md}), and "As delivered" still shows this.
+     */
+    static final String CUT_OFF_NAME = "Example Telec";
+
     /** Every counterparty name the demo may use: the fictional table of AGENTS.md (a fictional bank too: the lender of the demo loan, issue #287). */
     public static final Set<String> NAMES = Set.of(OWNER, "Robin Example", "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
-            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank");
+            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank", CUT_OFF_NAME);
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
@@ -88,6 +95,7 @@ public final class DemoData {
     private final BudgetService budgets;
     private final TransferService transfers;
     private final OwnIbanService ownIbans;
+    private final CleaningService cleaning;
     private final NotificationService notifications;
     private final FixedCostGoalNotifier fixedCostGoalNotifier;
     private final WeeklyDigestNotifier digest;
@@ -114,6 +122,7 @@ public final class DemoData {
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
         this.ownIbans = context.getBean(OwnIbanService.class);
+        this.cleaning = context.getBean(CleaningService.class);
         this.notifications = context.getBean(NotificationService.class);
         this.fixedCostGoalNotifier = context.getBean(FixedCostGoalNotifier.class);
         this.digest = context.getBean(WeeklyDigestNotifier.class);
@@ -154,6 +163,8 @@ public final class DemoData {
         income.ensureBusinessPaidSource();
         // Issue #235: an own IBAN that is not an account, named by one transfer of the everyday account (see build()). Adding it recognises at once.
         ownIbans.add(OTHER_OWN_IBAN, "Pocket savings (Example Bank)", Scope.PRIVATE);
+        // Issue #204: what every sync and import does after storing: the clean fields, and with them the repair of a cut-off counterparty name.
+        cleaning.rederive();
         transfers.recognise();
         advance();
 
@@ -402,6 +413,8 @@ public final class DemoData {
                 "Policy premium " + "for a fictional insurance with a very long description that must be cut by the page and not by the data "
                         .repeat(3).strip()));
         business.add(row(today.minusDays(40), 12_345_678, "Example Client BV", null, "Large fictional invoice"));
+        // Issue #204: the business pays the same telecom company, and its bank cut the name short.
+        business.add(row(today.minusDays(11), -2_500, CUT_OFF_NAME, TELECOM_IBAN, "Business phone"));
         for (Expense expense : bookkeepingExpenses(today)) {
             bookkeeping.add(new DeliveredTransaction(expense.date(), null, -expense.cents(), Money.EUR, expense.counterparty(), expense.iban(),
                     expense.description(), TransactionStatus.BOOKED, expense.id(), "fictional demo expense " + expense.id()));

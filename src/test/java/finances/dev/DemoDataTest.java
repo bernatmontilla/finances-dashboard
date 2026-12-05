@@ -268,6 +268,16 @@ class DemoDataTest {
         assertThat(page("/transactions")).contains("Transfer to Pocket savings (Example Bank)");
     }
 
+    /** Issue #204: a payment delivered with a cut-off name is shown with the longer name of the same IBAN, and its delivered text keeps the cut-off one. */
+    @Test
+    void aCutOffCounterpartyNameIsRepairedAndStillShownAsDelivered() throws Exception {
+        fillOnce();
+        long cutOff = jdbc.sql("select id from transactions where counterparty_name = ?").param(DemoData.CUT_OFF_NAME).query(Long.class).single();
+        assertThat(jdbc.sql("select clean_counterparty from transactions where id = ?").param(cutOff).query(String.class).single())
+                .isEqualTo("Example Telecom");
+        assertThat(page("/transactions/" + cutOff)).contains("Example Telecom").contains("As delivered").contains(DemoData.CUT_OFF_NAME);
+    }
+
     @Test
     void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
         fillOnce();

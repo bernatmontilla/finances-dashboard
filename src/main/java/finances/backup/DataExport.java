@@ -39,6 +39,7 @@ import finances.categories.StoredAdvance;
 import finances.categories.StoredAdvanceSettlement;
 import finances.categories.StoredBudget;
 import finances.categories.StoredCategoryChoice;
+import finances.categories.StoredNoCategoryMark;
 import finances.categories.StoredReviewSkip;
 import finances.categories.StoredSplit;
 import finances.categories.StoredSplitPart;
@@ -115,6 +116,7 @@ public class DataExport {
     public static final String ADVANCES_ENTRY = "advances.csv";
     public static final String ADVANCE_SETTLEMENTS_ENTRY = "advance_settlements.csv";
     public static final String OWN_IBANS_ENTRY = "own_ibans.csv";
+    public static final String NO_CATEGORY_MARKS_ENTRY = "no_category_marks.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -123,7 +125,8 @@ public class DataExport {
             FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
-            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY, OWN_IBANS_ENTRY);
+            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY, OWN_IBANS_ENTRY,
+            NO_CATEGORY_MARKS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -180,6 +183,7 @@ public class DataExport {
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> OWN_IBAN_COLUMNS = List.of("id", "iban", "name", "scope", "created_at");
+    public static final List<String> NO_CATEGORY_MARK_COLUMNS = List.of("transaction_id", "set_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -222,7 +226,8 @@ public class DataExport {
             Map.entry(NOTIFICATION_SWITCHES_ENTRY, NOTIFICATION_SWITCHES_COLUMNS),
             Map.entry(ADVANCES_ENTRY, ADVANCE_COLUMNS),
             Map.entry(ADVANCE_SETTLEMENTS_ENTRY, ADVANCE_SETTLEMENT_COLUMNS),
-            Map.entry(OWN_IBANS_ENTRY, OWN_IBAN_COLUMNS));
+            Map.entry(OWN_IBANS_ENTRY, OWN_IBAN_COLUMNS),
+            Map.entry(NO_CATEGORY_MARKS_ENTRY, NO_CATEGORY_MARK_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -588,6 +593,12 @@ public class DataExport {
         table(zip, OWN_IBANS_ENTRY, now, csv -> {
             for (StoredOwnIban o : ownIbans.storedEntries()) {
                 csv.row(List.of(Long.toString(o.id()), o.iban(), o.name(), o.scope().code(), moment(o.createdAt())));
+            }
+        });
+        // "No category" marks (issue #256).
+        table(zip, NO_CATEGORY_MARKS_ENTRY, now, csv -> {
+            for (StoredNoCategoryMark m : categories.storedNoCategoryMarks()) {
+                csv.row(List.of(Long.toString(m.transactionId()), moment(m.setAt())));
             }
         });
 

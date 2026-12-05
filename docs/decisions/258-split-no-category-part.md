@@ -4,7 +4,7 @@ Issue #258 (M7, bundle #578). One part of a split can be "No category" by hand. 
 
 ## Decisions
 
-- **Storage: a table of its own, `split_no_category_part` (V40)**, the pattern of `split_advance` (#156). `transaction_split_part.category_id` is `not null` and
+- **Storage: a table of its own, `split_no_category_part` (V45)**, the pattern of `split_advance` (#156). `transaction_split_part.category_id` is `not null` and
   every reader joins `category`, so putting these parts there would have changed what each reader means. Columns: `id`, `transaction_id` (references
   `transaction_split`), `position` (> 0, this kind of part's own count from 1), `amount_cents` (never 0, either sign), `note` (1 to 200 characters),
   unique `(transaction_id, position)`. SQL only; it changes no existing row. Only `CategoryService` writes it: `setSplit` updates by position (a part keeps
@@ -27,9 +27,12 @@ Issue #258 (M7, bundle #578). One part of a split can be "No category" by hand. 
   (a list of numbers, written as they are, not guarded). `split_parts` and `split_parts.csv` still list category parts only.
 - **Logging:** the existing count line only; no amount, note or counterparty.
 
+- **The migration is V45, not V40**: #439, #567, #575 and #583 merged `V40` to `V42` while this was built, and #564 and #539 are before it in the merge order (V43, V44), so this one took
+  the next free number (`MigrationV45Test`; main's earlier migration tests are untouched).
+
 ## Changed assertions (hard rule 3)
 
-The spec adds an entry and a column to two public formats, so the tests that list them changed with it: `DataExportTest` (38 entries, and the tests that
+The spec adds an entry and a column to two public formats, so the tests that list them changed with it: `DataExportTest` (39 entries, and the tests that
 count entries from the end moved by one), `SettingsBackupPagesTest`, `NotificationSettingsPagesTest`, `TransactionExportTest` (the header ends with
 `no_category_parts`). Nothing was loosened or deleted.
 

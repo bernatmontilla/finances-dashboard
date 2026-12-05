@@ -201,7 +201,7 @@ mention the test here.
   transfers has run with the new scope. `CategoryService.scopeChangeBlock` (a rolled-back dry run) and `saveUnlessScopeBlocked` share
   `blockersAfterRecognition`; `outOfScopeChoices` alone skips transfer rows and is not the whole answer. *Clear these choices* removes a split as a whole
   (`docs/decisions/503-scope-change-way-out.md`).
-- A part of a split without a category (#258) is a row of `split_no_category_part` (V40, written only by `CategoryService`, its own positions), the same
+- A part of a split without a category (#258) is a row of `split_no_category_part` (V45, written only by `CategoryService`, its own positions), the same
   pattern as advances, because `transaction_split_part.category_id` is `not null` and every reader joins `category`. A reader that lists or adds the parts
   of a split must be told about it: `SpendingService` has a third `union all` branch with `null as category_id`, and the "No category" filter and its totals
   in `TransactionService` match such a row and add only that part. Every other reader keys off `transaction_split` itself and needed no change

@@ -440,6 +440,62 @@ class FixedCostByHandTest {
         assertThat(fixedCosts.links()).as("reading the history stores nothing").isEmpty();
     }
 
+    // ----- #242: the monthly review's view of one past month
+
+    @Test
+    void theReviewOfAMonthSaysWhatHappenedToEachFixedCostInThatMonthAndNotInTheOthers() {
+        FixedCost cost = enteredInJanuary();
+        clock.set(date("2026-01-10"));
+        FixedCost gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("20.00"), Rhythm.MONTHLY, date("2026-01-05"), "Example Gym",
+                "NL80SHOP0000000102", null);
+        clock.set(date("2026-06-12"));
+        booked("2026-02-16", -10000, "REF-FEB");
+        booked("2026-05-14", -13000, "REF-DEARER");
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-05', '2026-05-20T08:00:00Z')").param(gym.id()).update();
+        fixedCosts.matchPayments();
+
+        FixedCostReview february = fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 2));
+        FixedCostReview may = fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 5));
+
+        assertThat(february.covered()).isTrue();
+        assertThat(february.paid()).extracting(line -> line.cost().id()).containsExactly(cost.id());
+        assertThat(february.priceChanges()).as("100.00 paid, 100.00 stored").isEmpty();
+        assertThat(february.missing()).extracting(line -> line.cost().id()).as("the gym had no charge booked").containsExactly(gym.id());
+        assertThat(may.paid()).extracting(line -> line.cost().name()).containsExactly("Example Energy", "Example Gym");
+        assertThat(may.priceChanges()).extracting(line -> line.cost().id()).as("130.00 paid, 100.00 stored").containsExactly(cost.id());
+        assertThat(may.unmatched()).isEmpty();
+    }
+
+    @Test
+    void onlyTheNewestPaidChargeIsComparedWithTodaysPriceAndATickedMonthHasNoAmount() {
+        FixedCost cost = enteredInJanuary(); // 100.00 now
+        booked("2026-03-16", -10000, "REF-MAR"); // paid at the price of its time
+        booked("2026-05-14", -13000, "REF-MAY"); // the newest charge: 130.00 against 100.00
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-04', '2026-04-20T08:00:00Z')").param(cost.id()).update();
+        fixedCosts.matchPayments();
+
+        assertThat(fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 3)).priceChanges()).as("an older charge is never marked").isEmpty();
+        assertThat(fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 5)).priceChanges()).hasSize(1);
+        FixedCostReview april = fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 4));
+        assertThat(april.paid()).singleElement().satisfies(line -> assertThat(line.entry().payment()).as("a tick records no amount").isEmpty());
+        assertThat(april.priceChanges()).isEmpty();
+    }
+
+    @Test
+    void aMonthThatIsNotOverOrTooFarBackIsNotCoveredAndAFixedCostWithoutCounterpartyIsNotMarked() {
+        clock.set(date("2026-01-10"));
+        FixedCost rent = fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.parse("800.00"), Rhythm.MONTHLY, date("2026-01-01"), null, null, null);
+        clock.set(date("2026-06-12"));
+
+        assertThat(fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 6)).covered()).as("this month is not over").isFalse();
+        assertThat(fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2025, 5)).covered()).as("thirteen months back").isFalse();
+        FixedCostReview may = fixedCosts.reviewOf(Scope.PRIVATE, YearMonth.of(2026, 5));
+        assertThat(may.covered()).isTrue();
+        assertThat(may.notMarked()).extracting(line -> line.cost().id()).containsExactly(rent.id());
+        assertThat(may.unmatched()).as("nothing can be matched, so nothing is unmatched").isEmpty();
+        assertThat(fixedCosts.reviewOf(Scope.BUSINESS, YearMonth.of(2026, 5)).lines()).as("another scope").isEmpty();
+    }
+
     @Test
     void aMonthTheOwnerUntickedIsNotPaidEvenThoughATransactionIsLinked() {
         FixedCost cost = enteredInJanuary();

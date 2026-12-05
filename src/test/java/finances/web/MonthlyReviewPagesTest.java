@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import finances.LogCapture;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
@@ -15,6 +16,7 @@ import finances.accounts.TransactionStatus;
 import finances.categories.CategoryColour;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import finances.money.Rhythm;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -93,6 +95,9 @@ class MonthlyReviewPagesTest {
     @Autowired
     SavingsGoalService goals;
 
+    @Autowired
+    FixedCostService fixedCosts;
+
     private long account;
     private int references;
 
@@ -100,7 +105,7 @@ class MonthlyReviewPagesTest {
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
-                "balance", "savings_goal", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
+                "balance", "savings_goal", "fixed_cost_match", "fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_price_kept", "fixed_cost", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
         jdbc.sql("update category set archived = 0").update();
@@ -407,6 +412,44 @@ class MonthlyReviewPagesTest {
         assertThat(income.indexOf("class=\"row-name\">Pay")).as("the source rows are inside the fold").isGreaterThan(fold);
         assertThat(income.indexOf("Example Client BV")).isGreaterThan(fold);
         assertThat(income).as("nothing in the income section is open by itself").doesNotContainPattern("<details[^>]*\\sopen");
+    }
+
+    @Test
+    void theFixedCostsOfTheMonthAreSummedUpWithWhatWasPaidMissingAndPaidAtAnotherPriceAndTheMissingOnesAreStillToDo() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        var energy = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, last.minusMonths(2).atDay(15), "Example Energy",
+                "NL10SHOP0000000101", null);
+        var gym = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("20.00"), Rhythm.MONTHLY, last.minusMonths(2).atDay(5), "Example Gym",
+                "NL80SHOP0000000102", null);
+        jdbc.sql("update fixed_cost set created_at = '2020-01-01T00:00:00Z'").update();
+        book(last.atDay(14), -13000, "Example Energy", "NL10SHOP0000000101", null);
+        fixedCosts.matchPayments();
+
+        String page = get("/monthly-review").body();
+        String section = page.substring(page.indexOf("<section id=\"fixed-costs\""), page.indexOf("<section id=\"goals\"") > 0
+                ? page.indexOf("<section id=\"goals\"") : page.length());
+        String todo = page.substring(page.indexOf("<section id=\"todo\""), page.indexOf("<section id=\"income\""));
+
+        assertThat(page.indexOf("<section id=\"fixed-costs\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
+        assertThat(section).contains("Paid: 1. Missing or not matched yet: 1. Paid at another price: 1.").contains("<summary>Details</summary>")
+                .contains("href=\"/fixed-costs#fixed-cost-" + energy.id() + "\"").contains("href=\"/fixed-costs#fixed-cost-" + gym.id() + "\"")
+                .contains("€130.00").contains("the fixed cost is set at €100.00").contains("Missing: no payment was found");
+        assertThat(section).as("no amount invented for a tick").doesNotContain("no amount kept");
+        assertThat(section.indexOf("Paid: 1.")).as("the figures come before the fold").isLessThan(section.indexOf("<summary>Details</summary>"));
+        assertThat(todo).contains("id=\"todo-fixed-costs\"").contains("1 fixed cost has no payment matched in this month.")
+                .doesNotContain("Nothing is waiting for this month.");
+    }
+
+    @Test
+    void aMonthWithNoFixedCostAndAMonthBeyondTheHistorySayTheirOwnLine() throws Exception {
+        history();
+
+        String page = get("/monthly-review").body();
+        String old = get("/monthly-review?month=" + lastFullMonth().minusMonths(14)).body();
+
+        assertThat(page).contains("No fixed cost had a charge in this month.").doesNotContain("id=\"todo-fixed-costs\"");
+        assertThat(old).contains("the history reaches back twelve full months").doesNotContain("No fixed cost had a charge in this month.");
     }
 
     @Test

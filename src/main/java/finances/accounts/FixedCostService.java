@@ -883,6 +883,48 @@ public class FixedCostService {
         return result;
     }
 
+    /**
+     * What happened to the fixed costs of a scope in one past month (issue #242), for the monthly review: {@link #history} read for that month, so the
+     * review and the fixed costs page say the same. A month that is not over, or more than {@value #HISTORY_MONTHS} full months back, is not
+     * {@link FixedCostReview#covered() covered}. A charge paid by a booked transaction is marked as a price change when it was paid at an amount
+     * outside the one tolerance of the matching (a tenth), compared with the amount the fixed cost has now, and only for the newest such charge of the fixed cost (as {@link #flags} looks at the latest charge): an older charge was paid at the price of its time. Lines are ordered by name. Reads only.
+     */
+    public FixedCostReview reviewOf(Scope scope, YearMonth month) {
+        YearMonth current = YearMonth.from(accounts.today());
+        if (!month.isBefore(current) || month.isBefore(current.minusMonths(HISTORY_MONTHS))) {
+            return new FixedCostReview(month, false, List.of());
+        }
+        Map<Long, List<FixedCostHistoryEntry>> history = history(scope);
+        List<FixedCostReview.Line> lines = new ArrayList<>();
+        for (FixedCost cost : all()) {
+            if (cost.scope() != scope) {
+                continue;
+            }
+            List<FixedCostHistoryEntry> entries = history.getOrDefault(cost.id(), List.of());
+            // The newest charge that a booked transaction paid: only that one is compared with the price the fixed cost has now. An older charge paid
+            // at the price of its time says nothing about today's price, so it is never marked (the history is newest first).
+            FixedCostHistoryEntry latestPaid = entries.stream().filter(e -> e.kind() == FixedCostHistoryEntry.Kind.PAID_BY_MATCH
+                    && e.payment().isPresent()).findFirst().orElse(null);
+            for (FixedCostHistoryEntry entry : entries) {
+                if (entry.month().equals(month)) {
+                    lines.add(new FixedCostReview.Line(cost, entry, entry == latestPaid && paidAtAnotherPrice(cost, entry)));
+                }
+            }
+        }
+        lines.sort(Comparator.comparing((FixedCostReview.Line line) -> line.cost().name(), String.CASE_INSENSITIVE_ORDER)
+                .thenComparingLong(line -> line.cost().id()));
+        return new FixedCostReview(month, true, lines);
+    }
+
+    private static boolean paidAtAnotherPrice(FixedCost cost, FixedCostHistoryEntry entry) {
+        if (entry.kind() != FixedCostHistoryEntry.Kind.PAID_BY_MATCH || entry.payment().isEmpty()) {
+            return false;
+        }
+        long paid = entry.payment().get().amount().cents();
+        long gap = ReservationService.amountGap(paid, cost.amount().cents());
+        return !ReservationService.amountClose(gap, cost.amount().cents());
+    }
+
     private static YearMonth minMonth(YearMonth a, YearMonth b) {
         return a.isBefore(b) ? a : b;
     }

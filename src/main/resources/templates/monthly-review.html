@@ -343,6 +343,49 @@
         <p><a th:href="@{/fixed-costs}" th:text="#{monthlyReview.fixed.manage}"></a></p>
       </section>
 
+      <section id="reservations">
+        <h2 th:text="#{monthlyReview.reservations}"></h2>
+        <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.reservations', 'monthlyReview.reservations.intro')}"></th:block></div>
+        <p th:unless="${reservations.hasAny()}" th:text="#{monthlyReview.reservations.none}"></p>
+        <th:block th:if="${reservations.hasOpen()}">
+          <h3 th:text="#{monthlyReview.reservations.builtUp}"></h3>
+          <ul class="list rows">
+            <li th:each="row : ${reservations.open}" th:id="${'review-reservation-' + row.id}">
+              <span class="row-name" th:text="${row.name}"></span>
+              <span class="row-amount">
+                <strong class="amount" th:if="${row.known}" th:text="#{monthlyReview.reservations.built(${row.builtUp})}"></strong>
+                <span class="muted" th:unless="${row.known}" th:text="#{monthlyReview.reservations.unknown}"></span>
+              </span>
+              <span class="row-detail">
+                <span th:if="${row.known}" th:text="#{monthlyReview.reservations.reservedOf(${row.reserved}, ${row.amount})}"></span>
+                <span th:unless="${row.known}" th:text="#{monthlyReview.reservations.unknown.note}"></span>
+                <span th:text="#{reservation.due(${row.dueDate})}"></span>
+                <strong th:if="${row.overdue}" class="pending" th:text="#{reservation.overdue}"></strong>
+              </span>
+            </li>
+          </ul>
+        </th:block>
+        <th:block th:if="${reservations.hasClosed()}">
+          <h3 th:text="#{monthlyReview.reservations.closed}"></h3>
+          <ul class="list rows">
+            <li th:each="row : ${reservations.closed}" th:id="${'review-reservation-closed-' + row.id}">
+              <span class="row-name" th:text="${row.name}"></span>
+              <span class="row-amount"><span class="amount" th:text="#{monthlyReview.reservations.reserved(${row.amount})}"></span></span>
+              <span class="row-detail">
+                <span th:text="#{reservation.closedOn(${row.closedOn})}"></span>
+                <span class="payment" th:if="${row.hasPayment()}">
+                  <span th:text="#{reservation.paid(${row.payment.paid}, ${row.payment.date}, ${row.payment.account})}"></span>
+                  <strong th:if="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}(${row.difference})}"></strong>
+                  <strong th:unless="${row.hasDifferenceAmount()}" th:text="#{${row.differenceKey}}"></strong>
+                </span>
+                <span th:unless="${row.hasPayment()}" th:text="#{monthlyReview.reservations.noPayment}"></span>
+              </span>
+            </li>
+          </ul>
+        </th:block>
+        <p><a th:href="@{/reservations}" th:text="#{monthlyReview.reservations.manage}"></a></p>
+      </section>
+
       <section id="goals" th:if="${!goalBlocks.empty}">
         <h2 th:text="#{monthlyReview.goals}"></h2>
         <div class="page-help"><th:block th:replace="~{fragments :: help('monthlyReview.goals', 'monthlyReview.goals.intro')}"></th:block></div>

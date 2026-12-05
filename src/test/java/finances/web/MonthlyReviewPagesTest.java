@@ -8,6 +8,7 @@ import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
+import finances.accounts.ReservationService;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.accounts.Source;
@@ -98,13 +99,16 @@ class MonthlyReviewPagesTest {
     @Autowired
     FixedCostService fixedCosts;
 
+    @Autowired
+    ReservationService reservations;
+
     private long account;
     private int references;
 
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
-        for (String table : new String[] {"income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
+        for (String table : new String[] {"reservation", "income_choice", "income_expected", "income_source", "budget", "advance_settlement", "split_advance", "transaction_split_part", "transaction_split", "transaction_category", "transactions",
                 "balance", "savings_goal", "fixed_cost_match", "fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_price_kept", "fixed_cost", "account", "fixed_cost_proposal", "fixed_cost_rejection"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -450,6 +454,45 @@ class MonthlyReviewPagesTest {
 
         assertThat(page).contains("No fixed cost had a charge in this month.").doesNotContain("id=\"todo-fixed-costs\"");
         assertThat(old).contains("the history reaches back twelve full months").doesNotContain("No fixed cost had a charge in this month.");
+    }
+
+    @Test
+    void theReservationsShowWhatTheyBuiltUpWhatCannotBeToldAndWhatWasClosedAgainstAPayment() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        LocalDate today = LocalDate.now(clock);
+        var untouched = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.parse("1200.00"), today.plusMonths(6), false, null);
+        var edited = reservations.create("Example Holiday", Scope.PRIVATE, Money.parse("600.00"), today.plusMonths(6), false, null);
+        var closed = reservations.create("Example Roof", Scope.PRIVATE, Money.parse("100.00"), today.plusDays(1), false, null);
+        long payment = book(last.atDay(16), -12000, "Example Landlord", "NL80SHOP0000000102", null);
+        reservations.close(closed.id(), payment);
+        // created long ago and untouched since; the second one was edited after the month; the third was closed on the 20th of the month
+        jdbc.sql("update reservation set created_at = '2020-01-01T00:00:00Z', anchor_date = '2020-01-01'").update();
+        jdbc.sql("update reservation set anchor_date = ? where id = ?").params(today.toString(), edited.id()).update();
+        jdbc.sql("update reservation set due_date = ? where id = ?").params(last.atDay(15).toString(), closed.id()).update();
+        jdbc.sql("update reservation set closed_at = ? where id = ?").params(last.atDay(20) + "T10:00:00Z", closed.id()).update();
+
+        String page = get("/monthly-review").body();
+        String section = page.substring(page.indexOf("<section id=\"reservations\""), page.indexOf("<section id=\"goals\"") > 0
+                ? page.indexOf("<section id=\"goals\"") : page.length());
+
+        assertThat(page.indexOf("<section id=\"reservations\"")).as("after the fixed costs").isGreaterThan(page.indexOf("<section id=\"fixed-costs\""));
+        String built = section.substring(section.indexOf("id=\"review-reservation-" + untouched.id() + "\""));
+        assertThat(built.substring(0, built.indexOf("</li>"))).contains("Example Insurance premium").containsPattern("€[0-9,.]+ built up").contains("reserved at the end of the month");
+        String unknown = section.substring(section.indexOf("id=\"review-reservation-" + edited.id() + "\""));
+        assertThat(unknown.substring(0, unknown.indexOf("</li>"))).contains("Example Holiday").contains("Not known").contains("You changed it after this month")
+                .doesNotContainPattern("[0-9] built up");
+        String done = section.substring(section.indexOf("id=\"review-reservation-closed-" + closed.id() + "\""));
+        assertThat(done.substring(0, done.indexOf("</li>"))).contains("Example Roof").contains("€100.00 reserved").contains("Closed " + last.atDay(20))
+                .contains("Paid €120.00").contains("€20.00 more than reserved");
+        assertThat(section).contains("Built up").contains("Closed in this month").contains("href=\"/reservations\"").doesNotContain("No reservation was open");
+    }
+
+    @Test
+    void withNoReservationTheSectionSaysSo() throws Exception {
+        history();
+
+        assertThat(get("/monthly-review").body()).contains("No reservation was open or closed in this month.");
     }
 
     @Test

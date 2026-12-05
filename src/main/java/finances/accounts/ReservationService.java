@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -115,6 +116,33 @@ public class ReservationService {
             result.add(new ClosedReservation(reservation, payment, paid, paid.minus(reservation.amount())));
         }
         return result;
+    }
+
+    /**
+     * What happened to the reservations of a scope in a past month (issue #243), for the monthly review. Open at the end of the month: created by
+     * then and not closed by then, each with what it built up in the month where {@link Reserving#buildIn} can tell (the earliest due date first).
+     * Closed in the month: the closed reservations whose closing day, in the application's calendar, is in it, with the payment each was closed against
+     * and the difference to what was reserved (the one {@link #closedWithPayments} says), the one closed last first. Reads only, stores nothing.
+     */
+    public ReservationReview reviewOf(Scope scope, YearMonth month) {
+        LocalDate last = month.atEndOfMonth();
+        List<ReservationReview.Line> openAtEnd = new ArrayList<>();
+        for (Reservation r : all()) {
+            if (r.scope() != scope || day(r.createdAt()).isAfter(last) || (r.closedAt() != null && !day(r.closedAt()).isAfter(last))) {
+                continue;
+            }
+            var build = Reserving.buildIn(r.amount(), r.dueDate(), r.anchorDate(), r.anchorAmount(), day(r.createdAt()), month);
+            openAtEnd.add(build.map(b -> new ReservationReview.Line(r, true, b.atStart(), b.atEnd(), b.builtUp(), last.isAfter(r.dueDate())))
+                    .orElseGet(() -> new ReservationReview.Line(r, false, null, null, null, last.isAfter(r.dueDate()))));
+        }
+        openAtEnd.sort(Comparator.comparing((ReservationReview.Line line) -> line.reservation().dueDate()).thenComparingLong(line -> line.reservation().id()));
+        List<ClosedReservation> closed = closedWithPayments(scope).stream()
+                .filter(each -> YearMonth.from(day(each.reservation().closedAt())).equals(month)).toList();
+        return new ReservationReview(month, openAtEnd, closed);
+    }
+
+    private LocalDate day(Instant at) {
+        return at.atZone(accounts.zone()).toLocalDate();
     }
 
     /**

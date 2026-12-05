@@ -98,4 +98,60 @@ class ReservingTest {
         assertThat(reserved(largest, far, JAN_1, Money.zero(), far)).isEqualTo(largest);
         assertThat(Reserving.perMonth(largest, far, JAN_1, Money.zero(), JAN_1)).isPresent();
     }
+
+    // ----- what a month built up (issue #243)
+
+    private static final java.time.YearMonth MARCH = java.time.YearMonth.of(2026, 3);
+
+    @Test
+    void anUntouchedReservationBuildsUpTheEvenShareInAMonthAndTheMonthsAddUpToTheAmount() {
+        // 1,200.00 from 1 January to 31 December, never touched
+        long february = Reserving.buildIn(YEAR, DEC_31, JAN_1, Money.zero(), JAN_1, java.time.YearMonth.of(2026, 2)).orElseThrow().builtUp().cents();
+        var march = Reserving.buildIn(YEAR, DEC_31, JAN_1, Money.zero(), JAN_1, MARCH).orElseThrow();
+
+        assertThat(march.atStart()).isEqualTo(reserved(YEAR, DEC_31, JAN_1, Money.zero(), MARCH.atDay(1).minusDays(1)));
+        assertThat(march.atEnd()).isEqualTo(reserved(YEAR, DEC_31, JAN_1, Money.zero(), MARCH.atEndOfMonth()));
+        assertThat(march.builtUp().cents()).isEqualTo(march.atEnd().cents() - march.atStart().cents()).isPositive();
+        assertThat(february).isBetween(9_000L, 11_000L);
+        long total = 0;
+        for (int month = 1; month <= 12; month++) {
+            total += Reserving.buildIn(YEAR, DEC_31, JAN_1, Money.zero(), JAN_1, java.time.YearMonth.of(2026, month)).orElseThrow().builtUp().cents();
+        }
+        assertThat(total).as("the twelve months add up to the amount").isEqualTo(YEAR.cents());
+    }
+
+    @Test
+    void aReservationCreatedInTheMonthBeganItAtNothingAndAnEditedOneFromTheNextMonthIsNotKnown() {
+        LocalDate created = LocalDate.of(2026, 3, 10);
+        var fresh = Reserving.buildIn(YEAR, DEC_31, created, Money.eur(5_000), created, MARCH).orElseThrow();
+
+        assertThat(fresh.atStart()).isEqualTo(Money.zero());
+        assertThat(fresh.atEnd()).isEqualTo(reserved(YEAR, DEC_31, created, Money.eur(5_000), MARCH.atEndOfMonth()));
+
+        // created in January, edited on 10 March: the anchor moved, so what January and February built up is gone
+        assertThat(Reserving.buildIn(YEAR, DEC_31, created, Money.eur(5_000), JAN_1, java.time.YearMonth.of(2026, 2))).isEmpty();
+        assertThat(Reserving.buildIn(YEAR, DEC_31, created, Money.eur(5_000), JAN_1, MARCH)).as("the edit is inside the month").isEmpty();
+        assertThat(Reserving.buildIn(YEAR, DEC_31, created, Money.eur(5_000), JAN_1, java.time.YearMonth.of(2026, 4))).isPresent();
+    }
+
+    @Test
+    void anEditOnTheFirstOfTheMonthMovedItsStartSoThatMonthIsNotKnown() {
+        LocalDate first = MARCH.atDay(1);
+
+        // created in January, 100.00 reserved by hand on 1 March: what stood at the end of February is gone
+        assertThat(Reserving.buildIn(YEAR, DEC_31, first, Money.eur(50_000), JAN_1, MARCH)).isEmpty();
+        // created on 1 March itself: it began the month at nothing
+        assertThat(Reserving.buildIn(YEAR, DEC_31, first, Money.eur(50_000), first, MARCH)).get().extracting(Reserving.Build::atStart).isEqualTo(Money.zero());
+        // anchored on 28 February: both ends are on its schedule
+        assertThat(Reserving.buildIn(YEAR, DEC_31, MARCH.atDay(1).minusDays(1), Money.eur(50_000), JAN_1, MARCH)).isPresent();
+    }
+
+    @Test
+    void aMonthAfterTheDueDateBuildsUpNothingMoreAndTheDueMonthEndsFull() {
+        var due = Reserving.buildIn(YEAR, DEC_31, JAN_1, Money.zero(), JAN_1, java.time.YearMonth.of(2026, 12)).orElseThrow();
+        var after = Reserving.buildIn(YEAR, DEC_31, JAN_1, Money.zero(), JAN_1, java.time.YearMonth.of(2027, 2)).orElseThrow();
+
+        assertThat(due.atEnd()).isEqualTo(YEAR);
+        assertThat(after.builtUp()).isEqualTo(Money.zero());
+    }
 }

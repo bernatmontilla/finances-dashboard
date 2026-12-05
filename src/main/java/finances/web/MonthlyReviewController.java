@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.AccountService;
 import finances.accounts.FixedCostService;
+import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.money.Freshness;
 import finances.sync.FreshnessService;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  * {@code ?month=YYYY-MM} for any earlier one. The rules live in {@code MonthlyReviewService} and {@code MonthlyReview}; this class reads the
  * month, calls them and shows what they say. The current month and later ones are not over: one line and a link to the last full month,
  * no figures. An unreadable month shows its error and no figures, never another month. The savings goals (issue #286) are shown as they stand now,
- * with the age of their balance, for every month; the fixed costs of the month (issue #242) are {@code FixedCostService.reviewOf}. A GET writes nothing.
+ * with the age of their balance, for every month; the fixed costs (issue #242) and the reservations (issue #243) of the month are {@code reviewOf} of their services. A GET writes nothing.
  */
 @Controller
 class MonthlyReviewController {
@@ -31,14 +32,16 @@ class MonthlyReviewController {
     private final FreshnessService freshness;
     private final GoalBlocks goalBlocks;
     private final FixedCostService fixedCosts;
+    private final ReservationService reservations;
 
     MonthlyReviewController(MonthlyReviewService reviews, AccountService accounts, FreshnessService freshness, GoalBlocks goalBlocks,
-            FixedCostService fixedCosts) {
+            FixedCostService fixedCosts, ReservationService reservations) {
         this.reviews = reviews;
         this.accounts = accounts;
         this.freshness = freshness;
         this.goalBlocks = goalBlocks;
         this.fixedCosts = fixedCosts;
+        this.reservations = reservations;
     }
 
     @GetMapping("/monthly-review")
@@ -59,6 +62,7 @@ class MonthlyReviewController {
         Map<Long, Freshness.Stale> stale = BudgetViews.staleOf(accounts, freshness);
         model.addAttribute("view", MonthlyReviewViews.review(reviews.review(wanted, stale), current, accounts.zone(), accounts.today(), stale));
         model.addAttribute("fixedCosts", MonthlyReviewFixedCostViews.view(fixedCosts.reviewOf(Scope.PRIVATE, wanted)));
+        model.addAttribute("reservations", MonthlyReviewReservationViews.view(reservations.reviewOf(Scope.PRIVATE, wanted), accounts.zone()));
         // Where the goals stand today, never as of the end of the month: a goal's standing is worked out on read from the newest balance (issue #286).
         model.addAttribute("goalBlocks", goalBlocks.forWealth());
         return "monthly-review";

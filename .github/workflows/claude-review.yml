@@ -182,7 +182,9 @@ jobs:
             recheck. Include its findings; in mode recheck a blocking finding of it means BLOCK.
             Put one line in review.md that starts with "risk-checker:" followed by the first line
             of its answer; without that line the review is rejected. If the file has no file, do
-            not run the risk-checker and write no such line.
+            not run the risk-checker and write no such line. If the file has a note that the PR
+            changes 3000 or more files, run the risk-checker anyway, on the files listed and on any
+            risky path you find in the rest of the PR, and write the line.
 
             Write two files and nothing else:
             1. ${{ runner.temp }}/pr/review.md: first line "Ready to merge" or what blocks it, then
@@ -222,9 +224,18 @@ jobs:
           fi
           # The line is the model's word. The execution log is the action's: a risk-checker call
           # with an answer must be in it (decision 394). No log counts as no call.
-          if [[ "${RISKY_COUNT:-}" != 0 ]] && ! bash .github/scripts/risk-checker-ran.sh "${EXECUTION_FILE:-}"; then
-            echo "::error::The execution log shows no answer from the risk-checker: re-run the review or add the label re-check"
-            exit 1
+          # The script is fetched from the base branch now, not run from the checkout: the model has
+          # Write and could have replaced the copy at the PR head while it ran.
+          if [[ "${RISKY_COUNT:-}" != 0 ]]; then
+            if ! gh api -H 'Accept: application/vnd.github.raw' \
+                "repos/$GITHUB_REPOSITORY/contents/.github/scripts/risk-checker-ran.sh?ref=$BASE" > "$dir/../risk-checker-ran.sh"; then
+              echo "::error::risk-checker-ran.sh could not be fetched from $BASE: re-run the review or add the label re-check"
+              exit 1
+            fi
+            if ! bash "$dir/../risk-checker-ran.sh" "${EXECUTION_FILE:-}"; then
+              echo "::error::The execution log shows no answer from the risk-checker: re-run the review or add the label re-check"
+              exit 1
+            fi
           fi
           { echo "**Claude review (${MODE:-full}): $verdict**"; echo; cat "$dir/review.md"; } > "$dir/post.md"
           # On the commit that was reviewed, not on a newer head pushed meanwhile: a re-check diffs from it.

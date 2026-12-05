@@ -150,15 +150,18 @@ final class BankHarness implements AutoCloseable {
         closed = true;
         // Whatever a run left behind may still be writing: end every thread, newest first, then remove the folder (#327).
         int stillRunning = 0;
-        for (Stoppable service : owned.reversed()) {
-            if (!service.stopAndAwait(Duration.ofSeconds(10))) {
-                stillRunning++;
+        try {
+            for (Stoppable service : owned.reversed()) {
+                if (!service.stopAndAwait(Duration.ofSeconds(10))) {
+                    stillRunning++;
+                }
             }
-        }
-        bank.close();
-        dataFolder.close();
-        try (var files = Files.walk(folder)) {
-            files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } finally {
+            bank.close();
+            dataFolder.close();
+            try (var files = Files.walk(folder)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
         }
         if (stillRunning > 0) {
             throw new IllegalStateException(stillRunning + " thread(s) of the services did not end within 10 seconds");

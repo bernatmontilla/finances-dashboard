@@ -9,6 +9,7 @@
 - `claude-review.yml`: the skip step reads the same count and never skips such a PR (step output
   `big`). The gather step then adds a `#` note to `risky-files.txt` saying the list is incomplete and
   adds one to `risky_count`, so the post step still requires the `risk-checker:` line.
+- The prompt tells the model to run the risk-checker when the note is there, so the post step's requirement can be met.
 - Guard: `GuardTest.aPullRequestWithManyChangedFilesCountsAsRisky` checks both workflows keep the
   `.changed_files` read and the `>= 3000` test.
 - Left out: listing the missing files (the diff of a PR that size does not load either).

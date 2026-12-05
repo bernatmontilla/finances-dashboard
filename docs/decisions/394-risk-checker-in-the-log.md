@@ -17,4 +17,5 @@
   log format is taken from the action's documented output and the SDK message shape, not from a run.
   If the format differs, every risky review fails closed (no post, the error says why) and nothing
   merges on it; the fix is in the jq filter. Check the first risky PR after the merge.
-- Like the skip step, the script comes from the PR head (decision 401, point 6, accepted).
+- The post step fetches the script from the base branch (`contents/...?ref=$BASE`) and runs that copy, never the checkout: the model has `Write` and runs before the post step, so a copy at the PR head could have been replaced. Until the script is on main (this PR's own merge) a review cannot run it and fails closed with a message; the Claude review cannot run on this PR anyway (it changes its own workflow).
+- A call and an answer that both lack an id are not a pair (`select(. != null)`).

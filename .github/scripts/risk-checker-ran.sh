@@ -17,7 +17,7 @@ jq -s -e '
     | (.message.content? // empty) | if type == "array" then .[] else empty end ] as $blocks
   | [ $blocks[]
       | select(.type? == "tool_use" and (.name == "Task" or .name == "Agent")
-               and (.input.subagent_type? == "risk-checker")) | .id ] as $calls
+               and (.input.subagent_type? == "risk-checker")) | .id | select(. != null) ] as $calls
   | any($blocks[]; .type? == "tool_result" and ((.is_error? // false) | not)
                    and (.tool_use_id as $id | $calls | index($id) != null))
 ' "$file" > /dev/null

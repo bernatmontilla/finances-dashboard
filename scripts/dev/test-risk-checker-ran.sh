@@ -49,10 +49,15 @@ ran "$root/missing.json" && fail "a missing file must not count"
 printf 'not json' > "$root/garbage.json"
 ran "$root/garbage.json" && fail "a file that is not JSON must not count"
 
+# A call and an answer that both lack an id are not a pair.
+printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Task","input":{"subagent_type":"risk-checker"}}]}},{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}]' > "$root/noid.json"
+ran "$root/noid.json" && fail "a call and an answer without ids must not count"
+
 # The workflow gives the post step the log, and the post step runs this script (text guard).
 WORKFLOW=.github/workflows/claude-review.yml
 grep -qF 'steps.claude.outputs.execution_file' "$WORKFLOW" || fail "claude-review.yml must pass the execution_file to the post step"
 grep -qF 'risk-checker-ran.sh' "$WORKFLOW" || fail "claude-review.yml must run risk-checker-ran.sh"
+grep -qF 'contents/.github/scripts/risk-checker-ran.sh?ref=$BASE' "$WORKFLOW" || fail "claude-review.yml must fetch risk-checker-ran.sh from the base branch, not run the copy the model could write"
 
 if [ "$failures" -ne 0 ]; then
   printf '%s check(s) of risk-checker-ran.sh failed\n' "$failures"

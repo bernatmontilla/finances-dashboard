@@ -262,6 +262,33 @@ class IncomePagesTest {
     }
 
     @Test
+    void theOwnerPausesARepeatingSourceSeesItPausedAndResumesIt() throws Exception {
+        LocalDate first = thisMonth().atDay(1);
+        post("/income", source("Monthly allowance", "repeating", "100,00", "monthly", first.toString()));
+        post("/income", source("Gifts", "irregular", "", "", ""));
+        long allowance = idOf("Monthly allowance");
+        long gifts = idOf("Gifts");
+        String running = get("/income").body();
+        assertThat(running).contains("expected €100.00").contains("action=\"/income/" + allowance + "/pause\"")
+                .doesNotContain("action=\"/income/" + gifts + "/pause\"").doesNotContain("action=\"/income/" + allowance + "/resume\"");
+
+        HttpResponse<String> paused = post("/income/" + allowance + "/pause", Map.of("view", thisMonth().toString()));
+
+        assertThat(paused.statusCode()).isEqualTo(302);
+        assertThat(paused.headers().firstValue("Location").orElseThrow()).endsWith("/income?month=" + thisMonth());
+        String page = get("/income").body();
+        assertThat(page).contains("paused: nothing is expected until you resume it").contains("action=\"/income/" + allowance + "/resume\"")
+                .doesNotContain("action=\"/income/" + allowance + "/pause\"").doesNotContain("expected €100.00");
+        assertThat(post("/income/" + allowance + "/pause", Map.of("view", thisMonth().toString())).body()).contains("already paused");
+        assertThat(post("/income/" + gifts + "/pause", Map.of()).statusCode()).isEqualTo(400);
+
+        assertThat(post("/income/" + allowance + "/resume", Map.of("view", thisMonth().toString())).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).contains("expected €100.00").doesNotContain("paused: nothing is expected");
+        assertThat(post("/income/" + allowance + "/resume", Map.of()).body()).contains("is not paused");
+        assertThat(post("/income/999999/pause", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
     void anUnreadableMonthShowsItsErrorAndNoTable() throws Exception {
         income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null);
 

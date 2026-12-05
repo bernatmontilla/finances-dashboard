@@ -75,7 +75,9 @@ class IncomeController {
         // The private-expenses source's own standing is in it (the built-in source "Paid by the business" rests on it, issue #296).
         Map<Long, Freshness.Stale> stale = BudgetViews.staleOf(accounts, freshness);
         IncomeMonth result = income.month(month);
-        model.addAttribute("view", IncomeViews.month(result, income.thisMonth(), accounts.zone(), accounts.today(), stale));
+        model.addAttribute("view", IncomeViews.month(result, income.thisMonth(), accounts.zone(), accounts.today(), stale,
+                income.pauses().stream().filter(pause -> pause.until() == null).map(finances.accounts.IncomeService.Pause::sourceId)
+                        .collect(java.util.stream.Collectors.toSet())));
         // Proposals count in no figure above: they are what the owner may still confirm (issue #167).
         Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = proposals.charges();
         model.addAttribute("proposals", proposals.proposals().stream()
@@ -158,6 +160,20 @@ class IncomeController {
             return monthPage(null, model, response, e); // the built-in source while expenses are stored (issue #296)
         }
         return "redirect:/income";
+    }
+
+    /** Pauses a repeating source from this month on (issue #168); the page of this month shows it. */
+    @PostMapping("/income/{id}/pause")
+    String pause(@PathVariable long id, @RequestParam(defaultValue = "") String view, Model model, HttpServletResponse response) {
+        found(id);
+        return act(view, model, response, () -> income.pause(id));
+    }
+
+    /** Resumes a paused source: it expects again from this month on (issue #168). */
+    @PostMapping("/income/{id}/resume")
+    String resume(@PathVariable long id, @RequestParam(defaultValue = "") String view, Model model, HttpServletResponse response) {
+        found(id);
+        return act(view, model, response, () -> income.resume(id));
     }
 
     // ----- expected amounts and the owner's choices (they come back to the month page that posted them)

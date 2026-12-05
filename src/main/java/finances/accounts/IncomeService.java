@@ -150,17 +150,20 @@ public class IncomeService {
                 paid.forEach(received -> shownAccounts.add(received.accountId()));
             }
         });
+        Map<Long, List<Pause>> pauses = pausesBySource();
         List<IncomeMonth.SourceMonth> rows = new ArrayList<>();
         List<Money> expectedAll = new ArrayList<>();
         List<Money> receivedAll = new ArrayList<>();
         for (IncomeSource source : sources) {
-            Optional<Money> expected = source.isRepeating()
+            // A month the owner paused the source for expects nothing (issue #168); what arrives from its payer still counts for it.
+            boolean paused = source.isRepeating() && pausedIn(pauses.get(source.id()), month);
+            Optional<Money> expected = paused ? Optional.empty() : source.isRepeating()
                     ? source.schedule().chargeIn(month).map(date -> source.amount())
                     : expectedOf(source.id(), month);
             List<IncomeMonth.Received> received = bySource.getOrDefault(source.id(), List.of());
             Money receivedTotal = Money.sum(received.stream().map(IncomeMonth.Received::amount).toList());
             Money expectedMoney = expected.orElse(Money.zero());
-            rows.add(new IncomeMonth.SourceMonth(source, expected, receivedTotal, receivedTotal.minus(expectedMoney), received));
+            rows.add(new IncomeMonth.SourceMonth(source, expected, receivedTotal, receivedTotal.minus(expectedMoney), received, paused));
             expectedAll.add(expectedMoney);
             receivedAll.add(receivedTotal);
         }
@@ -443,6 +446,83 @@ public class IncomeService {
             throw new IncomeException(Reason.HAS_EXPENSES);
         }
         jdbc.sql("delete from income_source where id = ?").param(id).update();
+    }
+
+    // ----- pausing a repeating source (issue #168)
+
+    /**
+     * One stretch of months in which a source expects nothing: from {@code from} up to, not including, {@code until}; {@code until} is null while
+     * the source is still paused.
+     */
+    public record Pause(long id, long sourceId, YearMonth from, YearMonth until, Instant createdAt) {
+
+        /** Whether the source expects nothing in {@code month}. */
+        public boolean covers(YearMonth month) {
+            return !month.isBefore(from) && (until == null || month.isBefore(until));
+        }
+    }
+
+    private static boolean pausedIn(List<Pause> pauses, YearMonth month) {
+        return pauses != null && pauses.stream().anyMatch(pause -> pause.covers(month));
+    }
+
+    private Map<Long, List<Pause>> pausesBySource() {
+        Map<Long, List<Pause>> bySource = new HashMap<>();
+        for (Pause pause : pauses()) {
+            bySource.computeIfAbsent(pause.sourceId(), id -> new ArrayList<>()).add(pause);
+        }
+        return bySource;
+    }
+
+    /** Every pause, by source then month (the data export, and what {@link #month} reads). */
+    public List<Pause> pauses() {
+        return jdbc.sql("select id, source_id, from_month, until_month, created_at from income_pause order by source_id, from_month")
+                .query((rs, row) -> new Pause(rs.getLong("id"), rs.getLong("source_id"), YearMonth.parse(rs.getString("from_month")),
+                        rs.getString("until_month") == null ? null : YearMonth.parse(rs.getString("until_month")),
+                        Instant.parse(rs.getString("created_at"))))
+                .list();
+    }
+
+    /** Whether the source is paused now: it has an open pause. */
+    public boolean isPaused(long sourceId) {
+        return jdbc.sql("select count(*) from income_pause where source_id = ? and until_month is null").param(sourceId).query(Long.class).single() > 0;
+    }
+
+    /**
+     * Pauses a repeating source from this month on: it expects nothing in this month and the months after, until it is resumed. Its payer, its
+     * schedule and what it received stay, and earlier months keep what they expected. Refused for the built-in source, for an irregular one and
+     * for one that is already paused.
+     */
+    @Transactional
+    public void pause(long sourceId) {
+        IncomeSource source = get(sourceId);
+        if (source.builtIn()) {
+            throw new IncomeException(Reason.BUILT_IN);
+        }
+        if (!source.isRepeating()) {
+            throw new IncomeException(Reason.NOT_REPEATING);
+        }
+        if (isPaused(sourceId)) {
+            throw new IncomeException(Reason.ALREADY_PAUSED);
+        }
+        jdbc.sql("insert into income_pause (source_id, from_month, until_month, created_at) values (?, ?, null, ?)")
+                .params(sourceId, thisMonth().toString(), now()).update();
+    }
+
+    /**
+     * Resumes a paused source: it expects again from this month on. The months it was paused in stay without an expectation. A pause that
+     * began in this very month leaves no trace.
+     */
+    @Transactional
+    public void resume(long sourceId) {
+        get(sourceId);
+        YearMonth now = thisMonth();
+        int closed = jdbc.sql("update income_pause set until_month = ? where source_id = ? and until_month is null and from_month < ?")
+                .params(now.toString(), sourceId, now.toString()).update();
+        if (closed == 0 && jdbc.sql("delete from income_pause where source_id = ? and until_month is null and from_month >= ?")
+                .params(sourceId, now.toString()).update() == 0) {
+            throw new IncomeException(Reason.NOT_PAUSED);
+        }
     }
 
     // ----- expected amounts of an irregular source

@@ -37,8 +37,17 @@ public record IncomeMonth(YearMonth month, List<SourceMonth> sources, List<Recei
         }
     }
 
-    /** One source this month: {@code expected} is empty when nothing is expected; {@code difference} is received minus expected (0 for none). */
-    public record SourceMonth(IncomeSource source, Optional<Money> expected, Money received, Money difference, List<Received> rows) {
+    /**
+     * One source this month: {@code expected} is empty when nothing is expected; {@code difference} is received minus expected (0 for none).
+     * {@code paused} says that the owner paused it for this month (issue #168), which is why {@code expected} is empty although its schedule has a date.
+     */
+    public record SourceMonth(IncomeSource source, Optional<Money> expected, Money received, Money difference, List<Received> rows,
+            boolean paused) {
+
+        /** Without a pause (issue #168 added the last component). */
+        public SourceMonth(IncomeSource source, Optional<Money> expected, Money received, Money difference, List<Received> rows) {
+            this(source, expected, received, difference, rows, false);
+        }
 
         /** Whole percent of what was expected that was received, truncated (the page's bar); empty when nothing is expected. */
         public OptionalInt percent() {

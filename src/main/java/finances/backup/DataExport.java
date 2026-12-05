@@ -129,6 +129,7 @@ public class DataExport {
     public static final String DEBT_FIXED_COSTS_ENTRY = "debt_fixed_costs.csv";
     public static final String OWN_IBANS_ENTRY = "own_ibans.csv";
     public static final String NO_CATEGORY_MARKS_ENTRY = "no_category_marks.csv";
+    public static final String INCOME_PAUSES_ENTRY = "income_pauses.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -139,7 +140,8 @@ public class DataExport {
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
             FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY,
-            DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY);
+            DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY,
+            INCOME_PAUSES_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -195,6 +197,7 @@ public class DataExport {
             "business_available_below_cents", "forecast_warn_below_cents");
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
+    public static final List<String> INCOME_PAUSE_COLUMNS = List.of("id", "source_id", "source", "from_month", "until_month", "created_at");
     public static final List<String> SPLIT_NO_CATEGORY_PART_COLUMNS = List.of("id", "transaction_id", "position", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS = List.of("transaction_id", "excluded_at");
@@ -253,7 +256,8 @@ public class DataExport {
             Map.entry(SPLIT_NO_CATEGORY_PARTS_ENTRY, SPLIT_NO_CATEGORY_PART_COLUMNS),
             Map.entry(DEBT_FIXED_COSTS_ENTRY, DEBT_FIXED_COST_COLUMNS),
             Map.entry(OWN_IBANS_ENTRY, OWN_IBAN_COLUMNS),
-            Map.entry(NO_CATEGORY_MARKS_ENTRY, NO_CATEGORY_MARK_COLUMNS));
+            Map.entry(NO_CATEGORY_MARKS_ENTRY, NO_CATEGORY_MARK_COLUMNS),
+            Map.entry(INCOME_PAUSES_ENTRY, INCOME_PAUSE_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -663,6 +667,14 @@ public class DataExport {
         table(zip, NO_CATEGORY_MARKS_ENTRY, now, csv -> {
             for (StoredNoCategoryMark m : categories.storedNoCategoryMarks()) {
                 csv.row(List.of(Long.toString(m.transactionId()), moment(m.setAt())));
+            }
+        });
+
+        // Pauses of a repeating income source (issue #168), by source then month, as IncomeService reads them.
+        table(zip, INCOME_PAUSES_ENTRY, now, csv -> {
+            for (IncomeService.Pause p : income.pauses()) {
+                csv.row(List.of(Long.toString(p.id()), Long.toString(p.sourceId()), name(sourceNames, p.sourceId()), p.from().toString(),
+                        p.until() == null ? "" : p.until().toString(), moment(p.createdAt())));
             }
         });
 

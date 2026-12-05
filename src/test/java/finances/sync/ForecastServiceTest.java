@@ -175,6 +175,18 @@ class ForecastServiceTest {
     }
 
     @Test
+    void aPausedIncomeSourceAddsNoIncomeUntilItIsResumed() {
+        IncomeSource source = allowance();
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).as("a running source is expected").isNotEmpty();
+
+        income.pause(source.id());
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).isEmpty();
+
+        income.resume(source.id());
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).isNotEmpty();
+    }
+
+    @Test
     void freeToSpendOnTheFirstDayIsTheHeadlineAndAReservationStopsHoldingWhenItIsDue() {
         reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-04-20"), false, eur("300.00"));
         reservations.create("Business tax", Scope.BUSINESS, eur("700.00"), day("2027-04-21"), false, Money.zero());

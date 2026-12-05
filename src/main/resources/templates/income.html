@@ -59,7 +59,9 @@
             </svg>
             <span class="balance">
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
-              <span class="muted" th:unless="${row.hasExpected()}" th:text="#{income.expectedNone}"></span>
+              <span class="pending" th:if="${row.pausedNow}" th:text="#{income.paused}"></span>
+              <span class="muted" th:if="${row.pausedThisMonth and !row.pausedNow}" th:text="#{income.pausedThisMonth}"></span>
+              <span class="muted" th:unless="${row.hasExpected() or row.pausedThisMonth}" th:text="#{income.expectedNone}"></span>
               <strong class="amount" th:text="#{income.received(${row.received})}"></strong>
               <span th:if="${row.showsDifference()}" th:class="${row.differenceCode == 'below'} ? 'pending'" th:text="#{${row.differenceKey()}(${row.difference})}"></span>
             </span>
@@ -97,6 +99,14 @@
                 </li>
               </ul>
               <span class="actions" th:unless="${row.builtIn}">
+                <form method="post" th:if="${row.canPause()}" th:action="@{/income/{id}/pause(id=${row.id})}" class="inline">
+                  <input type="hidden" name="view" th:value="${view.month}">
+                  <button type="submit" class="link" th:text="#{income.pause}"></button>
+                </form>
+                <form method="post" th:if="${row.pausedNow}" th:action="@{/income/{id}/resume(id=${row.id})}" class="inline">
+                  <input type="hidden" name="view" th:value="${view.month}">
+                  <button type="submit" class="link" th:text="#{income.resume}"></button>
+                </form>
                 <a th:href="@{/income/{id}/edit(id=${row.id})}" th:text="#{income.edit}"></a>
               </span>
             </details>

@@ -148,6 +148,7 @@ jobs:
           echo "risky_count=$count" >> "$GITHUB_OUTPUT"
 
       - name: Claude reviews
+        id: claude
         if: steps.skip.outputs.skip != 'true'
         uses: anthropics/claude-code-action@v1
         with:
@@ -198,6 +199,7 @@ jobs:
         if: always() && steps.skip.outputs.skip != 'true'
         env:
           RISKY_COUNT: ${{ steps.gather.outputs.risky_count }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/pr"
@@ -216,6 +218,12 @@ jobs:
           # (the model can write risky-files.txt); a missing count counts as risky.
           if [[ "${RISKY_COUNT:-}" != 0 ]] && ! grep -q '^risk-checker:' "$dir/review.md"; then
             echo "::error::The review did not run the risk-checker on the risky files: re-run it or add the label re-check"
+            exit 1
+          fi
+          # The line is the model's word. The execution log is the action's: a risk-checker call
+          # with an answer must be in it (decision 394). No log counts as no call.
+          if [[ "${RISKY_COUNT:-}" != 0 ]] && ! bash .github/scripts/risk-checker-ran.sh "${EXECUTION_FILE:-}"; then
+            echo "::error::The execution log shows no answer from the risk-checker: re-run the review or add the label re-check"
             exit 1
           fi
           { echo "**Claude review (${MODE:-full}): $verdict**"; echo; cat "$dir/review.md"; } > "$dir/post.md"

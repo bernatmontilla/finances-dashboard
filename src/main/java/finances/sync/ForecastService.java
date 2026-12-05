@@ -165,7 +165,7 @@ public class ForecastService {
             reservationEvents(events, today, horizon);
             budgetEvents(events, today, thisMonth, counted);
             averageEvents(events, today, thisMonth, averageMonths, countedIds);
-            Forecast.Result result = Forecast.of(today, start, events, periodEnds(today));
+            Forecast.Result result = Forecast.of(today, start, events, periodEnds(today), holds());
             if (!result.shown()) {
                 return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
             }
@@ -237,6 +237,18 @@ public class ForecastService {
             kept.add(charge);
         }
         return kept;
+    }
+
+    /**
+     * What the open private reservations hold back from the balance until they are due (issue #209), from the same open list the headline
+     * number reads, so that on the first day the free-to-spend figure of the forecast is the headline's.
+     */
+    private List<Forecast.Hold> holds() {
+        List<Forecast.Hold> holds = new ArrayList<>();
+        for (Reservation reservation : reservations.open(Scope.PRIVATE)) {
+            holds.add(new Forecast.Hold(reservation.amount(), reservation.dueDate(), reservation.anchorDate(), reservation.anchorAmount()));
+        }
+        return holds;
     }
 
     /** An open private reservation leaves the balance in full on its due date (today when that has passed): the forecast is of balances. */

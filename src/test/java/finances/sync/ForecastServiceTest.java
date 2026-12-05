@@ -158,6 +158,23 @@ class ForecastServiceTest {
         assertThat(forecast.estimate().start().format()).isEqualTo("€1,000.00");
     }
 
+    @Test
+    void freeToSpendOnTheFirstDayIsTheHeadlineAndAReservationStopsHoldingWhenItIsDue() {
+        reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-04-20"), false, eur("300.00"));
+        reservations.create("Business tax", Scope.BUSINESS, eur("700.00"), day("2027-04-21"), false, Money.zero());
+
+        ForecastService.Estimate estimate = estimate();
+        Forecast.Result result = estimate.result();
+
+        assertThat(result.freeDays().getFirst().amount()).as("the headline holds back the reservation").isEqualTo(estimate.number().result().total());
+        assertThat(result.freeDays().getFirst().amount().format()).isEqualTo("€700.00");
+        assertThat(result.freeDays().getFirst().amount().format()).isNotEqualTo(result.days().getFirst().amount().format());
+        assertThat(result.freeLowest().date()).as("paying it is the lowest point: it stops holding and the money is gone").isEqualTo(day("2027-04-20"));
+        assertThat(result.freeLowest().amount().format()).isEqualTo("€400.00");
+        assertThat(result.freeDays().getLast().amount()).as("the business reservation never holds a private balance")
+                .isEqualTo(result.days().getLast().amount());
+    }
+
     private List<Integer> rowCounts() {
         List<String> tables = h.jdbc.sql("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name")
                 .query(String.class).list();

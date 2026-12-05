@@ -160,7 +160,9 @@ class ForecastPagesTest {
     void aBalanceThatStaysAboveZeroGivesNoWarning() throws Exception {
         everyday(100_000, today());
 
-        assertThat(get("/forecast").body()).contains("Lowest expected balance: €1,000.00").doesNotContain("class=\"notice warning\" id=\"forecast-lowest\"");
+        assertThat(get("/forecast").body()).contains("Lowest expected balance: €1,000.00").doesNotContain("class=\"notice warning\" id=\"forecast-lowest\"")
+                .contains("id=\"forecast-lowest-free\"").contains("Lowest expected free to spend: €1,000.00")
+                .contains("Free to spend at the end of the period: €1,000.00");
         assertThat(get("/").body()).doesNotContain("id=\"forecast-warning\"");
     }
 

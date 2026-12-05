@@ -26,6 +26,10 @@
         <a th:href="${'#' + page.lowest.periodId}" th:text="#{forecast.lowest.link}"></a>
         <span th:if="${page.warns}" class="pending" th:text="${page.lowest.negative} ? #{forecast.lowest.negative} : #{forecast.lowest.threshold(${page.threshold})}"></span>
       </p>
+      <p id="forecast-lowest-free" class="muted forecast-lowest" th:if="${page.hasLowestFree()}">
+        <strong class="forecast-lowest-amount" th:classappend="${page.lowestFree.negative} ? 'negative'" th:text="#{forecast.lowestFree(${page.lowestFree.amount}, ${page.lowestFree.date})}"></strong>
+        <a th:href="${'#' + page.lowestFree.periodId}" th:text="#{forecast.lowest.link}"></a>
+      </p>
       <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>
 
       <div id="forecast-chart" th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></div>
@@ -52,6 +56,7 @@
             </li>
           </ul>
           <p class="muted" th:text="#{forecast.period.end(${period.balance})}"></p>
+          <p class="muted" th:text="#{forecast.period.free(${period.free})}"></p>
         </details>
       </section>
     </th:block>
@@ -62,6 +67,7 @@
         <summary th:text="#{details.label}"></summary>
         <ul>
           <li th:text="#{forecast.assumed.reservations}"></li>
+          <li th:text="#{forecast.assumed.free}"></li>
           <li th:text="#{forecast.assumed.income}"></li>
           <li th:text="#{forecast.assumed.fixedCosts}"></li>
           <li th:text="#{forecast.assumed.budgets}"></li>

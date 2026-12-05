@@ -35,7 +35,7 @@ public class TransactionExport {
     /** The column names, in order. The format is a public interface: columns are only ever added at the end. */
     public static final List<String> COLUMNS = List.of("id", "booking_date", "value_date", "account", "scope", "status", "amount",
             "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-            "delivered_counterparty", "delivered_description", "advances");
+            "delivered_counterparty", "delivered_description", "advances", "removed");
 
     /** Rows per read. */
     static final int BATCH = 200;
@@ -119,6 +119,7 @@ public class TransactionExport {
         row.add(t.counterpartyName());
         row.add(t.description());
         row.add(split == null ? "" : advances(split));
+        row.add(t.noLongerReported() ? "yes" : "no");
         return row;
     }
 

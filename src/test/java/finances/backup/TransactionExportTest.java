@@ -113,7 +113,7 @@ class TransactionExportTest {
         assertThat(file).startsWith(0xEF, 0xBB, 0xBF);
         assertThat(new String(file, StandardCharsets.UTF_8)).isEqualTo("﻿id,booking_date,value_date,account,scope,status,amount,"
                 + "amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,"
-                + "delivered_counterparty,delivered_description,advances\r\n");
+                + "delivered_counterparty,delivered_description,advances,removed\r\n");
     }
 
     @Test
@@ -200,10 +200,20 @@ class TransactionExportTest {
     }
 
     @Test
-    void theColumnsEndWithAdvancesAndTheEarlierOnesAreUnchanged() {
+    void theColumnsEndWithAdvancesAndRemovedAndTheEarlierOnesAreUnchanged() {
         assertThat(TransactionExport.COLUMNS).containsExactly("id", "booking_date", "value_date", "account", "scope", "status", "amount",
                 "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-                "delivered_counterparty", "delivered_description", "advances");
+                "delivered_counterparty", "delivered_description", "advances", "removed");
+    }
+
+    @Test
+    void aTransactionTheSourceStoppedReportingIsRemovedYesAndEveryOtherNo() throws IOException {
+        deliver(everyday, booked(DAY, -1234, "Corner Grocery", "kept", "G1"), booked(DAY, -500, "Corner Grocery", "gone", "G2"));
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-11-14T08:00:00Z' where reference = 'G2'").update();
+
+        List<Map<String, String>> rows = rows(TransactionFilter.none());
+
+        assertThat(rows).extracting(r -> r.get("description") + "/" + r.get("removed")).containsExactlyInAnyOrder("kept/no", "gone/yes");
     }
 
     @Test

@@ -139,7 +139,7 @@ class TransfersController {
 
     @PostMapping(PATH + "/pair")
     String pair(@RequestParam long out, @RequestParam("in") long in, Model model) {
-        return act(model, () -> transfers.pairByHand(out, in));
+        return act(model, () -> transfers.pairProposal(out, in));
     }
 
     @PostMapping(PATH + "/reject")

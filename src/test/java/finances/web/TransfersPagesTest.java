@@ -147,6 +147,37 @@ class TransfersPagesTest {
     }
 
     @Test
+    void aRowInARecognisedPairIsPairedWithAnotherRowFromItsPageInOneStep() throws Exception {
+        long a = accounts.addManual("Re Current", Scope.PRIVATE, Kind.CURRENT, "NL12XMPL0000000071").id();
+        long b = accounts.addManual("Re Savings", Scope.PRIVATE, Kind.SAVINGS, "NL12XMPL0000000072").id();
+        transactions.deliver(a, Source.CSV, List.of(new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL12XMPL0000000072",
+                "Move X-OUT", TransactionStatus.BOOKED, "X-OUT", "raw")));
+        transactions.deliver(b, Source.CSV, List.of(new DeliveredTransaction(DAY.plusDays(1), null, 10000, "EUR", "Sam Voorbeeld", "NL12XMPL0000000071",
+                "Move X-IN", TransactionStatus.BOOKED, "X-IN", "raw")));
+        deliver(company, 10000, "X-OTHER", DAY.plusDays(2));
+        transfers.recognise();
+        long out = idOf("X-OUT");
+        long in = idOf("X-IN");
+        long other = idOf("X-OTHER");
+
+        String page = get("/transactions/" + out).body();
+
+        assertThat(page).contains("Transfer to Re Savings").contains("id=\"transfer-candidates\"").contains("id=\"transfer-candidates-replace\"")
+                .contains("Pairing it with another one ends that pair").contains("Pair Company").contains("name=\"with\" value=\"" + other + "\"")
+                .doesNotContain("name=\"with\" value=\"" + in + "\"");
+
+        HttpResponse<String> paired = post("/transactions/" + out + "/transfer/pair", Map.of("with", Long.toString(other)));
+
+        assertThat(paired.statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + out).body()).contains("Transfer to Pair Company").contains("by hand").doesNotContain("transfer-candidates-replace");
+        // The old partner names an own account, so it is a transfer without a pair, and the page does not claim a pair or a hand choice for it.
+        String old = get("/transactions/" + in).body();
+        assertThat(old).doesNotContain("by hand").doesNotContain("Transfer from Re Current");
+        assertThat(jdbc.sql("select transfer_with from transactions where id = ?").param(out).query(Long.class).single()).isEqualTo(other);
+        assertThat(jdbc.sql("select count(*) from transfer_choice").query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
     void aPairByHandThatIsRefusedShowsWhyAndSavesNothing() throws Exception {
         deliver(current, -10000, "R-OUT", DAY);
         deliver(current, 10000, "R-SAME", DAY);

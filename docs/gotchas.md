@@ -181,7 +181,8 @@ mention the test here.
   hand actions (`transfer_choice` is the owner's and is never written by a delivery, sync, import or recognition); a new sum of spending or income must add
   `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`). A pair the owner made by hand
   (#148) is two `transfer_choice` rows of choice `transfer` that point at each other, and `transfer_rejection` is the owner's too: no delivery, sync, import or
-  recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`).
+  recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`). A row of a *recognised* pair can be paired by hand in one step (#227): the pair ends, the old partner is freed and recognised again; a hand pair is
+  never taken apart in passing (`TransferService.pair`, `docs/decisions/227-re-pair-in-one-step.md`).
   The list of own IBANs without an account (#149) is `own_iban`, written only by `OwnIbanService`; recognition reads it, an account's IBAN wins over an
   entry, and a row naming an entry is never paired (`docs/decisions/149-own-ibans.md`). The account form (add and edit, not a bank link) refuses an
   IBAN that is an entry (#236, `docs/decisions/236-account-form-and-own-ibans.md`). An entry's name and scope are edited in place (#237, `OwnIbanService.update`); only a changed scope recognises again.

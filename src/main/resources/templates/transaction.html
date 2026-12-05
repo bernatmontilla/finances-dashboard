@@ -130,6 +130,8 @@
       <div th:if="${!transferCandidates.empty}" id="transfer-candidates">
         <h3 th:text="#{transaction.transfer.candidates}"></h3>
         <p class="muted" th:text="#{transaction.transfer.candidates.intro(${pairDays})}"></p>
+        <p class="muted" id="transfer-candidates-replace" th:if="${transaction.transferred and transaction.transfer.hasOther() and !transaction.transfer.byHand}"
+           th:text="#{transaction.transfer.candidates.replace}"></p>
         <ul class="list candidates">
           <li th:each="c : ${transferCandidates}">
             <a th:href="@{/transactions/{id}(id=${c.id})}">

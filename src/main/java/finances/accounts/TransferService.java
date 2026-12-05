@@ -557,7 +557,12 @@ public class TransferService {
 
     /** A booked row with what pairing looks at, as plain values. {@code paired}: it is on one side of a pair already. */
     private record Side(long id, long account, String accountName, boolean business, boolean booked, boolean bookkeeping, LocalDate day, long cents,
-            boolean paired) {
+            boolean paired, boolean chosen) {
+
+        /** In a pair the owner made: a recognised pair has no row in {@code transfer_choice}, a hand pair has one for each side. */
+        boolean handPaired() {
+            return paired && chosen;
+        }
 
         boolean usableCents() {
             return cents != 0 && cents != Long.MIN_VALUE;
@@ -566,13 +571,14 @@ public class TransferService {
 
     private static final String SIDE = """
             select t.id, t.account_id, a.name, a.scope, a.source, t.status, t.booking_date, t.amount_cents,
-                   (t.transfer_with is not null or exists (select 1 from transactions p where p.transfer_with = t.id)) as paired
+                   (t.transfer_with is not null or exists (select 1 from transactions p where p.transfer_with = t.id)) as paired,
+                   exists (select 1 from transfer_choice c where c.transaction_id = t.id) as chosen
             from transactions t join account a on a.id = t.account_id""";
 
     private static Side side(ResultSet rs) throws SQLException {
         return new Side(rs.getLong("id"), rs.getLong("account_id"), rs.getString("name"), "business".equals(rs.getString("scope")),
                 "booked".equals(rs.getString("status")), "bookkeeping".equals(rs.getString("source")), LocalDate.parse(rs.getString("booking_date")),
-                rs.getLong("amount_cents"), rs.getInt("paired") == 1);
+                rs.getLong("amount_cents"), rs.getInt("paired") == 1, rs.getInt("chosen") == 1);
     }
 
     private java.util.Optional<Side> side(long id) {
@@ -587,11 +593,12 @@ public class TransferService {
      * The booked transactions that could be the other side of this one, to pair by hand: another own account (not the bookkeeping one), the
      * exact opposite amount, at most {@link #PAIR_DAYS} days apart, and not in a pair. A one-sided transfer, a row the owner said is no
      * transfer and a row with a foreign IBAN can be offered: the owner decides. Closest date first, then the lowest id. Empty for a row that
-     * is pending, from the bookkeeping tool, already in a pair, or unknown.
+     * is pending, from the bookkeeping tool, in a pair the owner made, or unknown. A row in a pair the dashboard recognised has candidates
+     * too (issue #227): pairing it with one of them ends the recognised pair.
      */
     public List<TransferCandidate> candidates(long id) {
         Side mine = side(id).orElse(null);
-        if (mine == null || !mine.booked() || mine.bookkeeping() || mine.paired() || !mine.usableCents()) {
+        if (mine == null || !mine.booked() || mine.bookkeeping() || mine.handPaired() || !mine.usableCents()) {
             return List.of();
         }
         List<Side> found = new ArrayList<>(jdbc.sql(SIDE + " " + """
@@ -609,11 +616,26 @@ public class TransferService {
      * sync, an import nor the recognition undoes it (hard rule 10). An earlier choice about either row is replaced: it is the owner's own newer
      * decision. Nothing is stored when it refuses.
      *
+     * <p>The first row may sit in a pair the dashboard recognised itself (issue #227): that pair ends in the same step, its other row is
+     * freed and recognised again, and the owner's own decisions are never touched. The second row must be free, and neither may sit in a
+     * pair the owner made.
+     *
      * @throws TransferException {@code NOT_FOUND}, {@code NOT_BOOKED}, {@code BOOKKEEPING}, {@code SAME_ACCOUNT}, {@code IN_PAIR},
-     *         {@code NOT_A_CANDIDATE} (not the opposite amount, more than {@link #PAIR_DAYS} days apart, or the same row)
+     *         {@code NOT_A_CANDIDATE} (not the opposite amount, more than {@link #PAIR_DAYS} days apart, or the same row), {@code SCOPE_CHOICE}
+     *         (the row freed from a recognised pair carries a hand choice of another scope than its account's, issue #531)
      */
     public synchronized void pairByHand(long id, long otherId) {
+        pair(id, otherId, true);
+    }
+
+    /** Pairs a proposed pair (issue #148): the same as {@link #pairByHand}, but a row that sits in any pair now is refused, never taken out of it. */
+    public synchronized void pairProposal(long outId, long inId) {
+        pair(outId, inId, false);
+    }
+
+    private void pair(long id, long otherId, boolean replaceRecognised) {
         String now = Instant.now(clock).toString();
+        boolean[] replaced = {false};
         inTransaction.executeWithoutResult(status -> {
             jdbc.sql("update transfer_choice set choice = choice where 0").update();
             Side first = side(id).orElseThrow(() -> new TransferException(TransferException.Reason.NOT_FOUND));
@@ -630,11 +652,23 @@ public class TransferService {
             if (first.account() == second.account()) {
                 throw new TransferException(TransferException.Reason.SAME_ACCOUNT);
             }
-            if (first.paired() || second.paired()) {
+            if (second.paired() || first.handPaired() || (first.paired() && !replaceRecognised)) {
                 throw new TransferException(TransferException.Reason.IN_PAIR);
             }
             if (!first.usableCents() || second.cents() != -first.cents() || !near(first, second)) {
                 throw new TransferException(TransferException.Reason.NOT_A_CANDIDATE);
+            }
+            if (first.paired()) {
+                // The recognised pair ends: its other row is no transfer until the recognition decides about it again. Freed like "Not a
+                // transfer" frees a row, so it is refused when it would show a choice of another scope (issue #531).
+                long partner = partnerOf(id);
+                List<Long> blocking = withChoiceOfAnotherScope(List.of(partner));
+                if (!blocking.isEmpty()) {
+                    throw new TransferException(TransferException.Reason.SCOPE_CHOICE, blocking);
+                }
+                // Release the pointers first: the unique index on transfer_with never sees two rows point at one row.
+                jdbc.sql("update transactions set is_transfer = 0, transfer_with = null where id in (?, ?)").params(partner, id).update();
+                replaced[0] = true;
             }
             for (long[] pair : new long[][] {{id, otherId}, {otherId, id}}) {
                 jdbc.sql("""
@@ -647,7 +681,20 @@ public class TransferService {
             jdbc.sql("update transactions set transfer_with = ? where id = ?").params(otherId, id).update();
             jdbc.sql("update transactions set transfer_with = ? where id = ?").params(id, otherId).update();
         });
-        LOG.info("Paired two transactions by hand");
+        if (replaced[0]) {
+            LOG.info("Paired two transactions by hand, in place of a recognised pair");
+            recognise();
+        } else {
+            LOG.info("Paired two transactions by hand");
+        }
+    }
+
+    /** The other row of the pair this row sits in (it points at the row, or the row points at it). */
+    private long partnerOf(long id) {
+        return jdbc.sql("""
+                        select coalesce(t.transfer_with, (select p.id from transactions p where p.transfer_with = t.id))
+                        from transactions t where t.id = ?""")
+                .param(id).query(Long.class).single();
     }
 
     /**

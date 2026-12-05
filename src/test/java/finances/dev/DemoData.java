@@ -5,6 +5,7 @@ import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DebtKind;
 import finances.accounts.DebtService;
+import finances.accounts.FixedCost;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
@@ -27,6 +28,7 @@ import finances.categories.CategoryService;
 import finances.categories.SplitParts;
 import finances.money.Money;
 import finances.money.Rhythm;
+import finances.sync.FixedCostGoalNotifier;
 import finances.sync.NotificationService;
 import finances.sync.WeeklyDigestNotifier;
 import java.time.Clock;
@@ -82,6 +84,7 @@ public final class DemoData {
     private final BudgetService budgets;
     private final TransferService transfers;
     private final NotificationService notifications;
+    private final FixedCostGoalNotifier fixedCostGoalNotifier;
     private final WeeklyDigestNotifier digest;
     private final LocalDate today;
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
@@ -105,6 +108,7 @@ public final class DemoData {
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
         this.notifications = context.getBean(NotificationService.class);
+        this.fixedCostGoalNotifier = context.getBean(FixedCostGoalNotifier.class);
         this.digest = context.getBean(WeeklyDigestNotifier.class);
         this.today = LocalDate.now(context.getBean(Clock.class));
     }
@@ -161,6 +165,7 @@ public final class DemoData {
         // Issue #194: in a budgeted category, so early in a month, before its charge, the budgets page shows it as committed.
         fixedCosts.create("Telecom", Scope.PRIVATE, Money.eur(2_500), Rhythm.MONTHLY, back(8, 2), "Example Telecom", TELECOM_IBAN, null,
                 categoryId("Subscriptions"));
+        missingCharge(current);
         fixedCosts.matchPayments();
         proposals.detect();
 
@@ -175,9 +180,23 @@ public final class DemoData {
         // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
         // message has no facts in it. Without a channel configured nothing is sent and nothing is stored.
         notifications.sendTest();
+        // Issue #461: what the daily run of the scheduler would send about a fixed cost and a goal: a price change (Energy), a charge that did not
+        // arrive (Contents insurance) and an account that is under water (Car repairs; the message is sent for each goal the account holds), and, by the data that was there already, a goal past its date.
+        fixedCostGoalNotifier.check();
         // Issue #467: the weekly to-do digest, at the end, when the inbox and the proposals hold what they hold: the scheduler is off in the demo, so
         // the check is made here, through the notifier itself (it sends once per week, and nothing without a channel).
         digest.check();
+    }
+
+    /**
+     * A confirmed fixed cost whose charge did not arrive (issue #461): 15.00 a month to Example Insurance, due ten days ago, on the everyday account (only an account with deliveries can say a charge did not arrive), with no such charge in the
+     * rows (the premiums of the demo fall twenty-two days back, outside its window). The fixed cost is entered "two months ago" (written straight to the
+     * table of this demo database, like the date of a goal): what closed before it was entered is not flagged as missing.
+     */
+    private void missingCharge(Account current) {
+        FixedCost cost = fixedCosts.create("Contents insurance", Scope.PRIVATE, Money.eur(1_500), Rhythm.MONTHLY, back(10, 2), "Example Insurance", null, current.id());
+        jdbc.sql("update fixed_cost set created_at = ? where id = ?")
+                .params(today.minusMonths(2).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString(), cost.id()).update();
     }
 
     /**
@@ -242,6 +261,10 @@ public final class DemoData {
         goals.add(saving.id(), "Holiday fund", Money.eur(120_000), null, Money.eur(60_000));
         var reached = goals.add(saving.id(), "Winter tyres", Money.eur(40_000), today.plusDays(30), Money.eur(0));
         goals.markReached(reached.id());
+        // Issue #461: a goal whose share is above what the account holds now (a balance that fell since the share was set; the service refuses such a
+        // share, so it is set low and raised straight in the table of this demo database): the account is under water.
+        var repairs = goals.add(saving.id(), "Car repairs", Money.eur(1_500_000), null, Money.eur(1_100_000));
+        jdbc.sql("update savings_goal set share_cents = ? where id = ?").params(1_200_000, repairs.id()).update();
         var late = goals.add(investments.id(), "Pension top-up", Money.eur(500_000), today.plusDays(30), null);
         jdbc.sql("update savings_goal set target_date = ? where id = ?").params(today.minusDays(20).toString(), late.id()).update();
     }
@@ -331,7 +354,8 @@ public final class DemoData {
     private void build() {
         for (int month = 0; month < 3; month++) {
             everyday.add(row(back(20, month), -95_000, "Example Landlord", LANDLORD_IBAN, "Rent"));
-            everyday.add(row(back(12, month), -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
+            // Issue #461: the newest advance payment is 99.00 where the fixed cost says 85.00, so the fixed costs page flags a price change.
+            everyday.add(row(back(12, month), month == 0 ? -9_900 : -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
             everyday.add(row(back(8, month), -2_500, "Example Telecom", TELECOM_IBAN, "Phone and internet"));
             everyday.add(row(back(4, month), -3_000, "Example Gym", null, "Gym membership"));
             everyday.add(row(back(18, month), 250_000, "Example Client BV", null, "Salary"));

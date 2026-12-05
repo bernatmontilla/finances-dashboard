@@ -5,7 +5,7 @@ Left out of #63. Matching (`63-fixed-costs-matched.md`) pairs a booked payment w
 
 ## What the owner can do
 
-On the fixed costs page the menu of a running fixed cost with a charge this month has **Choose the payment**: `GET /fixed-costs/{id}/payment`
+On the fixed costs page the menu of a running fixed cost with a charge this month has **Choose the payment**: `GET /fixed-costs/{id}/match`
 lists booked spending of the cost's scope (archived accounts included, `TransactionService.bookedSpending`, the same list as the reservation
 picker of #51), from 60 days before the earlier of today and the expected date, up to today, at most 100. `FixedCostService.paymentChoices`
 decides the order: the one linked now (marked *Linked now*), then the likely ones (the counterparty's at any amount, or an amount within a

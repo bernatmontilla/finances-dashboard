@@ -160,18 +160,18 @@ class FixedCostsByHandPagesTest {
         long half = deliver(account, today(), -5000, "Example Energy", "REF-HALF");
         long other = deliver(account, today().minusDays(1), -9000, "Example Gym", "REF-OTHER");
 
-        assertThat(get("/fixed-costs").body()).contains("href=\"/fixed-costs/" + id + "/payment\"").contains("Choose the payment");
-        String picker = get("/fixed-costs/" + id + "/payment").body();
+        assertThat(get("/fixed-costs").body()).contains("href=\"/fixed-costs/" + id + "/match\"").contains("Choose the payment");
+        String picker = get("/fixed-costs/" + id + "/match").body();
         assertThat(picker).contains("Choose the payment of Example Energy").contains("value=\"" + half + "\"").contains("value=\"" + other + "\"")
                 .contains("€50.00").contains("€90.00").contains("Likely match");
 
-        assertThat(post("/fixed-costs/" + id + "/payment", Map.of("transaction", Long.toString(half))).statusCode()).isEqualTo(302);
+        assertThat(post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(half))).statusCode()).isEqualTo(302);
         String page = get("/fixed-costs").body();
         assertThat(page).as("a different amount is a price change to answer, as for any linked charge").contains("Price changed")
                 .contains("paid by a transaction booked " + today() + ": €50.00").contains("Not paid after all");
-        assertThat(get("/fixed-costs/" + id + "/payment").body()).contains("Linked now").contains("checked");
+        assertThat(get("/fixed-costs/" + id + "/match").body()).contains("Linked now").contains("checked");
 
-        assertThat(post("/fixed-costs/" + id + "/payment", Map.of("transaction", Long.toString(other))).statusCode()).isEqualTo(302);
+        assertThat(post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(other))).statusCode()).isEqualTo(302);
         assertThat(get("/fixed-costs").body()).contains("paid by a transaction booked " + today().minusDays(1) + ": €90.00");
     }
 
@@ -181,13 +181,13 @@ class FixedCostsByHandPagesTest {
         long id = addEnergy();
         long incoming = deliver(account, today(), 5000, "Example Client BV", "REF-IN");
 
-        HttpResponse<String> refused = post("/fixed-costs/" + id + "/payment", Map.of("transaction", Long.toString(incoming)));
+        HttpResponse<String> refused = post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(incoming)));
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(refused.body()).contains("This is not a booked payment of this scope.");
-        HttpResponse<String> unreadable = post("/fixed-costs/" + id + "/payment", Map.of("transaction", "x"));
+        HttpResponse<String> unreadable = post("/fixed-costs/" + id + "/match", Map.of("transaction", "x"));
         assertThat(unreadable.statusCode()).isEqualTo(400);
         assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).isZero();
-        assertThat(get("/fixed-costs/999999/payment").statusCode()).isEqualTo(404);
+        assertThat(get("/fixed-costs/999999/match").statusCode()).isEqualTo(404);
     }
 
     @Test
@@ -196,8 +196,8 @@ class FixedCostsByHandPagesTest {
         long id = addEnergy();
         assertThat(post("/fixed-costs/" + id + "/pause", Map.of()).statusCode()).isEqualTo(302);
 
-        assertThat(get("/fixed-costs/" + id + "/payment").statusCode()).isEqualTo(400);
-        assertThat(get("/fixed-costs").body()).doesNotContain("/payment\"");
+        assertThat(get("/fixed-costs/" + id + "/match").statusCode()).isEqualTo(400);
+        assertThat(get("/fixed-costs").body()).doesNotContain("/match\"");
     }
 
     // ----- #67: tick next month early

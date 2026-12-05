@@ -277,7 +277,7 @@ class FixedCostsController {
 
     // ----- choosing the payment by hand (issue #68)
 
-    @GetMapping("/fixed-costs/{id}/payment")
+    @GetMapping("/fixed-costs/{id}/match")
     String paymentPage(@PathVariable long id, Model model, HttpServletResponse response) {
         FixedCost cost = found(id);
         try {
@@ -287,7 +287,7 @@ class FixedCostsController {
         }
     }
 
-    @PostMapping("/fixed-costs/{id}/payment")
+    @PostMapping("/fixed-costs/{id}/match")
     String choosePayment(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model,
             HttpServletResponse response) {
         FixedCost cost = found(id);
@@ -310,7 +310,7 @@ class FixedCostsController {
         model.addAttribute("expected", cost.schedule().chargeIn(YearMonth.from(accounts.today())).map(Object::toString).orElse(""));
         model.addAttribute("id", cost.id());
         model.addAttribute("choices", choices.stream().map(FixedCostViews::paymentRow).toList());
-        return "fixed-cost-payment";
+        return "fixed-cost-match";
     }
 
     // ----- the flags and the owner's answers (issue #22)

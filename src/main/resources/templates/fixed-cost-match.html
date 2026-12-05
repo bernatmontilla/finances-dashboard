@@ -11,7 +11,7 @@
     <p><strong class="amount" th:text="${amount}"></strong> <span class="muted nowrap" th:text="#{fixedcosts.expected(${expected})}"></span></p>
     <p class="muted" th:text="#{fixedcosts.payment.intro}"></p>
     <p th:if="${choices.empty}" th:text="#{fixedcosts.payment.none}"></p>
-    <form th:unless="${choices.empty}" method="post" th:action="@{/fixed-costs/{id}/payment(id=${id})}">
+    <form th:unless="${choices.empty}" method="post" th:action="@{/fixed-costs/{id}/match(id=${id})}">
       <ul class="list payments">
         <li th:each="choice : ${choices}">
           <label class="check">

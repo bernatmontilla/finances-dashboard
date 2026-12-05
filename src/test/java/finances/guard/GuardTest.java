@@ -386,6 +386,17 @@ class GuardTest {
     }
 
     @Test
+    void aPullRequestWithManyChangedFilesCountsAsRisky() throws IOException {
+        // Issue #473: the files API lists at most 3000 files, so auto-merge and the review's skip step
+        // must not trust the list of a PR that changes that many or more.
+        for (String name : List.of("auto-merge.yml", "claude-review.yml")) {
+            String workflow = Files.readString(Path.of(".github/workflows/" + name))
+                    .lines().filter(line -> !line.strip().startsWith("#")).reduce("", (a, b) -> a + b + "\n");
+            assertThat(workflow).as(name).contains(".changed_files").contains("changed >= 3000");
+        }
+    }
+
+    @Test
     void deployFilesAndTheInstallGuideHoldOnlyPlaceholders() throws IOException {
         // Issue #5, hard rule 1: templates only, no real installation's home path, host or address.
         Pattern homePath = Pattern.compile("/home/|/Users/|/root\\b|[A-Za-z]:\\\\Users");

@@ -80,7 +80,13 @@ jobs:
             exit 1
           fi
           sort -u "$RUNNER_TEMP/pr/risky-raw.txt" > "$RUNNER_TEMP/pr/risky-all.txt"
-          if [[ "$ACTION" != "labeled" ]] && ! grep -q '^risk:' <<<"$labels" && [[ ! -s "$RUNNER_TEMP/pr/risky-all.txt" ]]; then
+          # The files API lists at most 3000 files: a PR with that many or more may hide a risky
+          # one, so it counts as risky (decision 473). A count that is not a number counts too.
+          changed="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.changed_files')"
+          if [[ ! "$changed" =~ ^[0-9]+$ ]] || (( changed >= 3000 )); then
+            echo "The PR changes 3000 or more files, more than GitHub lists: it counts as risky."
+            echo "big=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$ACTION" != "labeled" ]] && ! grep -q '^risk:' <<<"$labels" && [[ ! -s "$RUNNER_TEMP/pr/risky-all.txt" ]]; then
             echo "No risk:* label and no risky file changed: the worker's own review and the build are the check."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
@@ -88,6 +94,8 @@ jobs:
       - name: Gather what the reviewer reads
         id: gather
         if: steps.skip.outputs.skip != 'true'
+        env:
+          BIG: ${{ steps.skip.outputs.big }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pr"
@@ -129,9 +137,15 @@ jobs:
                 cat "$RUNNER_TEMP/pr/risky-all.txt"; } > "$risky"
             fi
           fi
+          count="$(grep -cvE '^(#|$)' "$risky" || true)"
+          if [[ "$BIG" == true ]]; then
+            # The list above is incomplete: the risk-checker is required whatever it holds.
+            echo "# The PR changes 3000 or more files and GitHub lists no more: the files above are only those it listed. Look for risky paths (migrations, deploy, workflows, money code) in the whole PR, with git diff against the base." >> "$risky"
+            count=$((count + 1))
+          fi
           echo "Risky files for the risk-checker:"; cat "$risky"
           # The post step trusts this count, never the file: the model can write to that folder.
-          echo "risky_count=$(grep -cvE '^(#|$)' "$risky" || true)" >> "$GITHUB_OUTPUT"
+          echo "risky_count=$count" >> "$GITHUB_OUTPUT"
 
       - name: Claude reviews
         if: steps.skip.outputs.skip != 'true'

@@ -4,8 +4,9 @@
 #   workflow_run workflow always does), so a PR cannot change the rules it is merged by.
 #   1. Sets the risk:* labels again from main's .github/labeler.yml, so the decision never depends
 #      on whether the "PR labels" workflow was quick enough.
-#   2. Leaves the PR alone when it is a draft, got a newer push, comes from Dependabot, or has a
-#      risk:* label, hold, changes-requested or needs-owner. Those wait for the review and the owner.
+#   2. Leaves the PR alone when it is a draft, got a newer push, comes from Dependabot, changes 3000
+#      or more files (the files API lists no more, so a risky one may be unseen), or has a risk:*
+#      label, hold, changes-requested or needs-owner. Those wait for the review and the owner.
 #   3. Otherwise squash-merges it (or turns on auto-merge when another required check is pending).
 #
 # Token: with the secret AUTOMERGE_TOKEN (a fine-grained token for this repository with Contents and
@@ -71,6 +72,12 @@ jobs:
           fi
           if [[ -n "$hold" ]]; then
             echo "Not merging #$PR by itself: $hold"; exit 0
+          fi
+          # The files API lists at most 3000 files, so the labeler may not have seen a risky one
+          # (docs/decisions/473-many-changed-files.md): such a PR is risky.
+          changed="$(jq -r '.changed_files' <<<"$info")"
+          if [[ ! "$changed" =~ ^[0-9]+$ ]] || (( changed >= 3000 )); then
+            echo "Not merging #$PR by itself: it changes 3000 or more files, more than GitHub lists."; exit 0
           fi
           if [[ "$(jq -r '.head.sha' <<<"$info")" != "$SHA" ]]; then
             echo "A newer push arrived: its own CI run decides."; exit 0

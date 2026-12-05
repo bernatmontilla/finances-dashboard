@@ -1431,6 +1431,11 @@ public class CategoryService {
      * newest of them; 0 when the group was already dealt with. Logs the count only.
      */
     public synchronized OlderSet setHandForOlderGroup(Scope scope, String key, long categoryId) {
+        return setHandForOlderGroup(scope, key, categoryId, Instant.now(clock));
+    }
+
+    /** As above, with the time every row of the write stores as {@code set_at}: the page carries it to the undo (issue #419). */
+    public synchronized OlderSet setHandForOlderGroup(Scope scope, String key, long categoryId, Instant at) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1445,7 +1450,7 @@ public class CategoryService {
         if (!category.appliesTo(scope)) {
             throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         String where = " from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS;
         OlderSet done = inTransaction.execute(status -> {
             Long newest = jdbc.sql("select max(t.id)" + where).params(scope.code(), key).query(Long.class).optional().orElse(null);
@@ -1480,6 +1485,11 @@ public class CategoryService {
      * in the meantime adds nothing. Returns how many rows were set; logs the count only.
      */
     public synchronized int setHandForOlderGroups(List<OlderRef> groups, long categoryId) {
+        return setHandForOlderGroups(groups, categoryId, Instant.now(clock));
+    }
+
+    /** As above, with the time every row of the write stores as {@code set_at} (issue #419). */
+    public synchronized int setHandForOlderGroups(List<OlderRef> groups, long categoryId, Instant at) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1503,7 +1513,7 @@ public class CategoryService {
                 throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
             }
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         Integer total = inTransaction.execute(status -> {
             int count = 0;
             for (OlderRef group : chosen) {
@@ -1554,6 +1564,11 @@ public class CategoryService {
      * written and not counted (hard rule 10). Returns how many rows were set.
      */
     public synchronized int setHandForOlderRows(long sourceId, Collection<Long> ids, long categoryId) {
+        return setHandForOlderRows(sourceId, ids, categoryId, Instant.now(clock));
+    }
+
+    /** As above, with the time every row of the write stores as {@code set_at} (issue #419). */
+    public synchronized int setHandForOlderRows(long sourceId, Collection<Long> ids, long categoryId, Instant at) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1573,7 +1588,7 @@ public class CategoryService {
         if (chosen.size() > TransactionService.PAGE_SIZE) {
             throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         String marks = String.join(",", Collections.nCopies(chosen.size(), "?"));
         List<Object> params = new ArrayList<>(List.of(categoryId, now));
         params.addAll(chosen);
@@ -1593,10 +1608,15 @@ public class CategoryService {
      * each row can undo on its own page. Only the rows of {@link #olderGroups} for this scope and key are marked. Returns how many.
      */
     public synchronized int leaveOlderGroup(Scope scope, String key) {
+        return leaveOlderGroup(scope, key, Instant.now(clock));
+    }
+
+    /** As above, with the time every mark of the write stores as {@code set_at} (issue #419). */
+    public synchronized int leaveOlderGroup(Scope scope, String key, Instant at) {
         if (key == null || key.isBlank()) {
             throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         Integer count = inTransaction.execute(status -> jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select t.id, ? "
                         + "from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS
                         + " on conflict (transaction_id) do nothing")
@@ -1605,6 +1625,50 @@ public class CategoryService {
         int done = count == null ? 0 : count;
         LOG.info("Left {} old transactions of one counterparty uncategorised", done);
         return done;
+    }
+
+    /** The time of a write that is about to be made, so the page can carry it to the undo (issue #419). */
+    public Instant writeTime() {
+        return Instant.now(clock);
+    }
+
+    /**
+     * The rows an undo may touch although their mark carries the time of the write: a row the owner changed since is left alone. It has become a
+     * transfer, been split, been marked "no category" or become a repayment of an advance (issue #419).
+     */
+    private static final String UNDO_UNCHANGED = " and not exists (select 1 from transactions t where t.id = %s.transaction_id and t.is_transfer = 1)"
+            + " and not exists (select 1 from transaction_split sp where sp.transaction_id = %<s.transaction_id)"
+            + " and not exists (select 1 from transaction_no_category m where m.transaction_id = %<s.transaction_id)"
+            + " and not exists (select 1 from advance_settlement r where r.transaction_id = %<s.transaction_id)";
+
+    /**
+     * Undoes a history clean-up write of "set a category" (issue #419, docs/decisions/419-history-cleanup-undo.md): removes the hand choices that
+     * hold this category and were stored with exactly this time, the time every row of one write shares. A row the owner changed since (another
+     * category or the same one set again, which stores a new time; a split; "no category"; a transfer; a repayment) is not touched (hard rule 10).
+     * Returns how many choices were removed; logs the count only.
+     */
+    public synchronized int undoOlderSet(Instant at, long categoryId) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from transaction_category where set_at = ? and category_id = ?"
+                        + UNDO_UNCHANGED.formatted("transaction_category"))
+                .params(at.toString(), categoryId)
+                .update());
+        LOG.info("Undid a category set by hand on {} old transactions", removed);
+        return removed;
+    }
+
+    /**
+     * Undoes a history clean-up write of "leave uncategorised": removes the skip marks stored with exactly this time, so the rows are old
+     * uncategorised rows again. A row that was changed since (a category, a split, "no category", a transfer, a repayment) is not touched.
+     * Returns how many marks were removed; logs the count only.
+     */
+    public synchronized int undoOlderLeave(Instant at) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from transaction_review_skip where set_at = ?"
+                        + UNDO_UNCHANGED.formatted("transaction_review_skip")
+                        + " and not exists (select 1 from transaction_category h where h.transaction_id = transaction_review_skip.transaction_id)")
+                .params(at.toString())
+                .update());
+        LOG.info("Undid leaving {} old transactions uncategorised", removed);
+        return removed;
     }
 
     // ----- suggestions (issue #310, docs/decisions/310-inbox-suggestions.md)

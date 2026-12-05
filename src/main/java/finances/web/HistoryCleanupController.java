@@ -10,7 +10,9 @@ import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
 import finances.categories.RuleOffer;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -45,7 +47,9 @@ class HistoryCleanupController {
 
     @GetMapping(PATH)
     String page(@RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page, @RequestParam(required = false) String offer,
-            @RequestParam(required = false) String caught, @RequestParam(required = false) String set, @RequestParam(required = false) String left, Model model) {
+            @RequestParam(required = false) String caught, @RequestParam(required = false) String set, @RequestParam(required = false) String left,
+            @RequestParam(required = false) String at, @RequestParam(required = false) String cat, @RequestParam(required = false) String undone,
+            @RequestParam(required = false) String of, Model model) {
         CategoryService.OlderSort order = CategoryService.OlderSort.parse(sort);
         int number = TransactionViews.pageNumber(page);
         CategoryViews.OfferView view = null;
@@ -56,7 +60,56 @@ class HistoryCleanupController {
                 view = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(offered.get()), number);
             }
         }
-        return show(model, order, number, null, view, number(caught), number(set), number(left));
+        model.addAttribute("undone", number(undone));
+        model.addAttribute("undoneOf", number(of));
+        Instant written = instant(at);
+        Long setCount = number(set);
+        Long leftCount = number(left);
+        Long undoCategory = number(cat);
+        if (written != null) {
+            if (setCount != null && setCount > 0 && undoCategory != null) {
+                model.addAttribute("undoSet", new HistoryCleanupViews.UndoView("set", written.toString(), undoCategory, setCount));
+            } else if (leftCount != null && leftCount > 0 && cat == null) {
+                model.addAttribute("undoLeft", new HistoryCleanupViews.UndoView("left", written.toString(), 0, leftCount));
+            }
+        }
+        return show(model, order, number, null, view, number(caught), setCount, leftCount);
+    }
+
+    /**
+     * Undoes the history clean-up write the notice is about, right after it (issue #419): {@code kind=set} removes the hand choices of that write,
+     * {@code kind=left} its skip marks. The write is found by the time it stored on its rows, so a row changed since is left alone.
+     */
+    @PostMapping(PATH + "/undo")
+    String undo(@RequestParam(defaultValue = "") String kind, @RequestParam(defaultValue = "") String at, @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "0") String of, @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page) {
+        Instant written = instant(at);
+        Long total = number(of);
+        if (written == null || total == null || !(kind.equals("set") || kind.equals("left"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        int removed;
+        if (kind.equals("set")) {
+            Long chosen = number(category);
+            if (chosen == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            removed = categories.undoOlderSet(written, chosen);
+        } else {
+            removed = categories.undoOlderLeave(written);
+        }
+        return "redirect:" + href(CategoryService.OlderSort.parse(sort), TransactionViews.pageNumber(page)) + "&undone=" + removed + "&of=" + total + "#undone";
+    }
+
+    private static Instant instant(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return Instant.parse(text.strip());
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     /** Give every old row of one group the chosen category by hand: no rule is made, the rule is offered after. */
@@ -72,15 +125,16 @@ class HistoryCleanupController {
             return show(model, order, number, "error.rule.unknown_category", null, null, null, null);
         }
         CategoryService.OlderSet done;
+        Instant at = categories.writeTime();
         try {
-            done = categories.setHandForOlderGroup(parsed, counterparty, chosen);
+            done = categories.setHandForOlderGroup(parsed, counterparty, chosen, at);
         } catch (CategoryException e) {
             if (e.reason() == CategoryException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             return show(model, order, number, CategoryViews.errorKey(e), null, null, null, null);
         }
-        return "redirect:" + href(order, number) + "&set=" + done.count() + (done.count() > 0 ? "&offer=" + done.newestId() + "#offer" : "#set");
+        return "redirect:" + href(order, number) + "&set=" + done.count() + (done.count() > 0 ? "&offer=" + done.newestId() + undoParams(at, chosen) + "#offer" : "#set");
     }
 
     /**
@@ -111,15 +165,21 @@ class HistoryCleanupController {
         }
         model.addAttribute("severalSelected", chosen);
         int set;
+        Instant at = categories.writeTime();
         try {
-            set = categories.setHandForOlderGroups(refs, chosen);
+            set = categories.setHandForOlderGroups(refs, chosen, at);
         } catch (CategoryException e) {
             if (e.reason() == CategoryException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             return show(model, order, number, CategoryViews.errorKey(e), null, null, null, null);
         }
-        return "redirect:" + href(order, number) + "&set=" + set + "#set";
+        return "redirect:" + href(order, number) + "&set=" + set + (set > 0 ? undoParams(at, chosen) : "") + "#set";
+    }
+
+    /** The time of the write and its category, carried in the redirect so the notice can offer the undo (issue #419). */
+    private static String undoParams(Instant at, long category) {
+        return "&at=" + at + "&cat=" + category;
     }
 
     /** The old rows of one group, all ticked: the owner unticks the exceptions and sets one category on the rest (issue #418). */
@@ -147,15 +207,16 @@ class HistoryCleanupController {
             return showGroup(model, id, order, number, "error.rule.unknown_category", ticked, null);
         }
         int set;
+        Instant at = categories.writeTime();
         try {
-            set = categories.setHandForOlderRows(id, ticked, chosen);
+            set = categories.setHandForOlderRows(id, ticked, chosen, at);
         } catch (CategoryException e) {
             if (e.reason() == CategoryException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             return showGroup(model, id, order, number, CategoryViews.errorKey(e), ticked, chosen);
         }
-        return "redirect:" + href(order, number) + "&set=" + set + "#set";
+        return "redirect:" + href(order, number) + "&set=" + set + (set > 0 ? undoParams(at, chosen) : "") + "#set";
     }
 
     private String showGroup(Model model, long id, CategoryService.OlderSort order, int number, String error, Set<Long> ticked, Long selected) {
@@ -178,12 +239,13 @@ class HistoryCleanupController {
             @RequestParam(defaultValue = "count") String sort, @RequestParam(defaultValue = "0") String page) {
         Scope parsed = scope(scope);
         int left;
+        Instant at = categories.writeTime();
         try {
-            left = categories.leaveOlderGroup(parsed, counterparty);
+            left = categories.leaveOlderGroup(parsed, counterparty, at);
         } catch (CategoryException e) {
             throw new ResponseStatusException(e.reason() == CategoryException.Reason.NOT_FOUND ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST);
         }
-        return "redirect:" + href(CategoryService.OlderSort.parse(sort), TransactionViews.pageNumber(page)) + "&left=" + left + "#left";
+        return "redirect:" + href(CategoryService.OlderSort.parse(sort), TransactionViews.pageNumber(page)) + "&left=" + left + (left > 0 ? "&at=" + at : "") + "#left";
     }
 
     /** Save the offered rule, or count again with the edited values ({@code action=check}), which stores nothing. */

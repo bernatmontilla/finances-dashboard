@@ -321,7 +321,7 @@ class HistoryCleanupPagesTest {
                 "group=private%3Acorner+grocery&group=private%3Aexample+gym&category=" + groceries + "&sort=count&page=0");
 
         assertThat(response.statusCode()).isEqualTo(302);
-        assertThat(response.headers().firstValue("Location").orElseThrow()).endsWith("/history-cleanup?sort=count&page=0&set=3#set");
+        assertThat(response.headers().firstValue("Location").orElseThrow()).contains("/history-cleanup?sort=count&page=0&set=3&at=").endsWith("#set");
         assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(3);
         assertThat(jdbc.sql("select count(*) from category_rule").query(Long.class).single()).isZero();
         String page = get("/history-cleanup?sort=count&page=0&set=3").body();
@@ -369,7 +369,7 @@ class HistoryCleanupPagesTest {
                 "ids=" + first + "&ids=" + idOf("G3") + "&ids=" + idOf("X1") + "&ids=" + idOf("NEW") + "&category=" + groceries + "&sort=count&page=0");
 
         assertThat(set.statusCode()).isEqualTo(302);
-        assertThat(set.headers().firstValue("Location").orElseThrow()).endsWith("/history-cleanup?sort=count&page=0&set=2#set");
+        assertThat(set.headers().firstValue("Location").orElseThrow()).contains("/history-cleanup?sort=count&page=0&set=2&at=").endsWith("#set");
         assertThat(categories.assignment(first).has()).isTrue();
         assertThat(categories.assignment(idOf("G3")).has()).isTrue();
         assertThat(categories.assignment(idOf("G2")).has()).isFalse();
@@ -405,5 +405,97 @@ class HistoryCleanupPagesTest {
         categories.setHand(first, categoryByName("Groceries"));
 
         assertThat(get("/history-cleanup/group/" + first).body()).contains("already dealt with");
+    }
+
+    // ----- undo (issue #419)
+
+    private static String queryOf(String location) {
+        return location.substring(location.indexOf("/history-cleanup"));
+    }
+
+    private static Map<String, String> undoForm(String kind, String page) {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("kind", kind);
+        form.put("at", java.util.regex.Pattern.compile("[?&]at=([^&#]+)").matcher(page).results().findFirst().map(m -> m.group(1)).orElse(""));
+        form.put("of", "2");
+        form.put("sort", "count");
+        form.put("page", "0");
+        return form;
+    }
+
+    @Test
+    void theNoticeAfterASetOffersTheUndoAndUndoingRemovesThatWritesChoices() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -100, "Corner Grocery", "G2"), row(OLD, -300, "Example Gym", "X1"));
+        long groceries = categoryByName("Groceries");
+        String location = post("/history-cleanup/category", group("corner grocery", String.valueOf(groceries))).headers().firstValue("Location").orElseThrow();
+        assertThat(location).contains("&at=").contains("&cat=" + groceries);
+
+        String page = get(queryOf(location)).body();
+        assertThat(page).contains("action=\"/history-cleanup/undo\"").contains("name=\"kind\" value=\"set\"").contains(">Undo</button>");
+
+        Map<String, String> form = undoForm("set", location);
+        form.put("category", String.valueOf(groceries));
+        HttpResponse<String> undone = post("/history-cleanup/undo", form);
+
+        assertThat(undone.statusCode()).isEqualTo(302);
+        String back = undone.headers().firstValue("Location").orElseThrow();
+        assertThat(back).contains("&undone=2&of=2").endsWith("#undone");
+        String after = get(queryOf(back)).body();
+        assertThat(after).contains("Undid 2 of 2 rows").contains("Corner Grocery").contains("0 of 3 old rows categorised").doesNotContain("action=\"/history-cleanup/undo\"");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void undoingAfterTheOwnerChangedARowSaysHowManyWereUndone() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -100, "Corner Grocery", "G2"));
+        long groceries = categoryByName("Groceries");
+        long energy = categoryByName("Energy");
+        String location = post("/history-cleanup/category", group("corner grocery", String.valueOf(groceries))).headers().firstValue("Location").orElseThrow();
+        categories.setHand(jdbc.sql("select id from transactions where reference = 'G1'").query(Long.class).single(), energy);
+
+        Map<String, String> form = undoForm("set", location);
+        form.put("category", String.valueOf(groceries));
+        String back = post("/history-cleanup/undo", form).headers().firstValue("Location").orElseThrow();
+
+        assertThat(back).contains("&undone=1&of=2");
+        assertThat(get(queryOf(back)).body()).contains("Undid 1 of 2 rows");
+        assertThat(jdbc.sql("select category_id from transaction_category").query(Long.class).single()).isEqualTo(energy);
+    }
+
+    @Test
+    void theNoticeAfterLeavingOffersTheUndoAndItPutsTheRowsBack() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -100, "Corner Grocery", "G2"), row(OLD, -300, "Example Gym", "X1"));
+        String location = post("/history-cleanup/leave", group("corner grocery", null)).headers().firstValue("Location").orElseThrow();
+        assertThat(location).contains("&left=2&at=");
+
+        assertThat(get(queryOf(location)).body()).contains("name=\"kind\" value=\"left\"").contains(">Undo</button>");
+
+        String back = post("/history-cleanup/undo", undoForm("left", location)).headers().firstValue("Location").orElseThrow();
+
+        assertThat(back).contains("&undone=2&of=2");
+        String after = get(queryOf(back)).body();
+        assertThat(after).contains("Undid 2 of 2 rows").contains("0 of 3 old rows categorised");
+        assertThat(after.substring(after.indexOf("class=\"list history-groups\""))).contains("Corner Grocery");
+        assertThat(jdbc.sql("select count(*) from transaction_review_skip").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void noUndoIsOfferedWithoutAWriteAndABadUndoIsRefused() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "G1"));
+
+        assertThat(get("/history-cleanup").body()).doesNotContain("/history-cleanup/undo");
+        assertThat(get("/history-cleanup?set=0&at=2026-11-15T10:00:00Z&cat=1").body()).doesNotContain("/history-cleanup/undo");
+        assertThat(get("/history-cleanup?set=1&at=nonsense&cat=1").body()).doesNotContain("/history-cleanup/undo");
+        Map<String, String> bad = new LinkedHashMap<>();
+        bad.put("kind", "set");
+        bad.put("at", "nonsense");
+        bad.put("category", "1");
+        assertThat(post("/history-cleanup/undo", bad).statusCode()).isEqualTo(400);
+        bad.put("at", "2026-11-15T10:00:00Z");
+        bad.put("kind", "other");
+        assertThat(post("/history-cleanup/undo", bad).statusCode()).isEqualTo(400);
+        bad.put("kind", "set");
+        bad.remove("category");
+        assertThat(post("/history-cleanup/undo", bad).statusCode()).isEqualTo(400);
     }
 }

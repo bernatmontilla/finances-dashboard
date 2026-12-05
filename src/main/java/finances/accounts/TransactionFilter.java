@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 /**
  * What narrows the list of transactions (issue #84); every part that is null does not narrow. The parts combine with AND.
  *
- * @param text a phrase searched in the clean and the delivered counterparty and description, any case (ASCII letters); a phrase
+ * @param text a phrase searched in the clean and the delivered counterparty and description, ignoring accents and the case of any letter (issue #135, {@link SearchText}); a phrase
  *     that reads as the start of an IBAN (issue #136, see {@link #ibanPhrase()}) is searched in the counterparty IBAN as well
  * @param accountId one account, archived ones included
  * @param scope the scope of the account

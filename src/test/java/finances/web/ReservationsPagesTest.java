@@ -781,4 +781,176 @@ class ReservationsPagesTest {
         assertThat(page).doesNotContain("<p class=\"muted\">Money that is already meant for something");
         assertThat(page.indexOf("class=\"scope-total\"")).isPositive().isLessThan(page.indexOf("class=\"list reservations rows\""));
     }
+
+    // ----- changing or removing the payment of a closed reservation (issue #53)
+
+    private long closedPremium(long paymentId) {
+        long id = premiumId();
+        reservations.close(id, paymentId);
+        return id;
+    }
+
+    @Test
+    void theOwnerMovesThePaymentOfAClosedReservationAndTheListAndTheTransactionPagesFollow() throws Exception {
+        Account everyday = everyday();
+        long old = payment(everyday, today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-OLD");
+        long replacement = payment(everyday, today().minusDays(2), -123_456, TransactionStatus.BOOKED, "REF-NEW");
+        long id = closedPremium(old);
+        var before = reservations.get(id);
+
+        HttpResponse<String> page = get("/reservations/" + id + "/link");
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("Change the payment").contains("Paid €1,200.00 on " + today().minusDays(1) + " from Everyday")
+                .contains("Exactly as reserved").contains("action=\"/reservations/" + id + "/link\"").contains("name=\"transaction\"")
+                .doesNotContain("name=\"usePaid\"").doesNotContain("onclick").doesNotContain("onchange");
+        assertThat(page.body()).containsPattern("value=\"" + old + "\"[^>]*checked").doesNotContainPattern("value=\"" + replacement + "\"[^>]*checked");
+
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(replacement))).statusCode()).isEqualTo(302);
+
+        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + today().minusDays(2) + " from Everyday")
+                .contains("€34.56 more than reserved").doesNotContain("Exactly as reserved");
+        var after = reservations.get(id);
+        assertThat(after.transactionId()).isEqualTo(replacement);
+        assertThat(after.closedAt()).isEqualTo(before.closedAt());
+        assertThat(after.changedAt()).isEqualTo(before.changedAt());
+        assertThat(after.amount()).isEqualTo(before.amount());
+        assertThat(after.dueDate()).isEqualTo(before.dueDate());
+        assertThat(reservations.closedAgainst(old)).isEmpty();
+    }
+
+    @Test
+    void theLinkCanBeRemovedAndTheButtonIsOnlyThereWhileThereIsALink() throws Exception {
+        long id = closedPremium(payment(everyday(), today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-OLD"));
+
+        String linked = get("/reservations/" + id + "/link").body();
+        assertThat(linked).contains("Remove the link");
+
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", "")).statusCode()).isEqualTo(302);
+
+        assertThat(reservations.get(id).transactionId()).isNull();
+        assertThat(reservations.get(id).isOpen()).isFalse();
+        assertThat(get("/reservations").body()).doesNotContain("Paid €").doesNotContain("than reserved");
+        String unlinked = get("/reservations/" + id + "/link").body();
+        assertThat(unlinked).doesNotContain("Remove the link").contains("No payment is linked.");
+    }
+
+    @Test
+    void aCurrentPaymentOutsideTheWindowIsStillShownAtTheTopAndNotPreChecked() throws Exception {
+        Account everyday = everyday();
+        long old = payment(everyday, today().minusDays(300), -120_000, TransactionStatus.BOOKED, "REF-OLD");
+        long recent = payment(everyday, today().minusDays(1), -5_000, TransactionStatus.BOOKED, "REF-NEW");
+        long id = closedPremium(old);
+
+        String page = get("/reservations/" + id + "/link").body();
+
+        assertThat(page).contains("Paid €1,200.00 on " + today().minusDays(300) + " from Everyday").doesNotContain("value=\"" + old + "\"");
+        assertThat(page).contains("value=\"" + recent + "\"").doesNotContainPattern("value=\"" + recent + "\"[^>]*checked");
+        assertThat(reservations.get(id).transactionId()).isEqualTo(old);
+    }
+
+    @Test
+    void thePageSaysThatNextYearsRoundStaysAsItIsAndAYearlyOneAddsThatItsAmountCanBeEdited() throws Exception {
+        Account everyday = everyday();
+        long paid = payment(everyday, today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-1");
+        long oneOff = closedPremium(paid);
+        long yearly = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(20_000), today().plusDays(2), true, null).id();
+        reservations.close(yearly, paid);
+
+        String oneOffPage = get("/reservations/" + oneOff + "/link").body();
+        String yearlyPage = get("/reservations/" + yearly + "/link").body();
+
+        assertThat(oneOffPage).contains("nothing else about it changes").doesNotContain("round for next year");
+        assertThat(yearlyPage).contains("The round for next year stays as it is");
+    }
+
+    @Test
+    void aLinkedPaymentAnotherReservationClosesIsFlaggedAndCanStillBePicked() throws Exception {
+        Account everyday = everyday();
+        long shared = payment(everyday, today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-S");
+        long other = payment(everyday, today().minusDays(2), -5_000, TransactionStatus.BOOKED, "REF-O");
+        long first = closedPremium(shared);
+        long second = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(20_000), today().plusDays(2), false, null).id();
+        reservations.close(second, other);
+
+        assertThat(get("/reservations/" + second + "/link").body()).contains("Already closes another reservation");
+        assertThat(post("/reservations/" + second + "/link", Map.of("transaction", Long.toString(shared))).statusCode()).isEqualTo(302);
+
+        assertThat(reservations.get(first).transactionId()).isEqualTo(shared);
+        assertThat(reservations.get(second).transactionId()).isEqualTo(shared);
+    }
+
+    @Test
+    void theChangePageOfAnOpenOrUnknownReservationIs404AndNothingChanges() throws Exception {
+        long open = premiumId();
+        long paid = payment(everyday(), today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-1");
+
+        assertThat(get("/reservations/" + open + "/link").statusCode()).isEqualTo(404);
+        assertThat(get("/reservations/999999/link").statusCode()).isEqualTo(404);
+        assertThat(post("/reservations/" + open + "/link", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(404);
+        assertThat(post("/reservations/999999/link", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(404);
+
+        assertThat(reservations.get(open).isOpen()).isTrue();
+        assertThat(reservations.get(open).transactionId()).isNull();
+    }
+
+    @Test
+    void aRefusedPaymentShowsThePageAgainWithTheReasonAndStatus400AndTheOldLinkStays() throws Exception {
+        Account everyday = everyday();
+        long old = payment(everyday, today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-OLD");
+        long pending = payment(everyday, today(), -20_000, TransactionStatus.PENDING, "REF-P");
+        long income = payment(everyday, today(), 20_000, TransactionStatus.BOOKED, "REF-I");
+        long business = payment(accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003"), today(), -20_000,
+                TransactionStatus.BOOKED, "REF-B");
+        long id = closedPremium(old);
+
+        HttpResponse<String> notBooked = post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(pending)));
+        assertThat(notBooked.statusCode()).isEqualTo(400);
+        assertThat(notBooked.body()).contains("Change the payment").contains("Only a booked payment can settle a reservation.")
+                .contains("Remove the link");
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(income))).body())
+                .contains("Only money that left an account can settle a reservation.");
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(business))).body())
+                .contains("This payment is from an account of the other scope.");
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", "999999")).body()).contains("This payment does not exist.");
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", "abc")).statusCode()).isEqualTo(400);
+
+        assertThat(reservations.get(id).transactionId()).isEqualTo(old);
+    }
+
+    @Test
+    void aPostToChangeThePaymentFromAnotherOriginIsRefusedAndChangesNothing() throws Exception {
+        long old = payment(everyday(), today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-OLD");
+        long id = closedPremium(old);
+
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", ""), "Origin", "https://evil.example.com").statusCode())
+                .isEqualTo(403);
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", ""), "Sec-Fetch-Site", "cross-site").statusCode())
+                .isEqualTo(403);
+
+        assertThat(reservations.get(id).transactionId()).isEqualTo(old);
+    }
+
+    @Test
+    void eachClosedRowLinksToItsChangePageAndAnOpenRowDoesNot() throws Exception {
+        long closed = closedPremium(payment(everyday(), today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-1"));
+        long open = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(20_000), today().plusDays(2), false, null).id();
+
+        String page = get("/reservations").body();
+
+        assertThat(page).contains("href=\"/reservations/" + closed + "/link\"").contains("Change the payment")
+                .doesNotContain("href=\"/reservations/" + open + "/link\"");
+        assertThat(page).contains("action=\"/reservations/" + closed + "/reopen\"");
+    }
+
+    @Test
+    void aClosedReservationWithoutALinkOffersTheSamePageToAddOne() throws Exception {
+        long id = premiumId();
+        reservations.close(id);
+        long paid = payment(everyday(), today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-1");
+
+        assertThat(get("/reservations").body()).contains("href=\"/reservations/" + id + "/link\"");
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
+
+        assertThat(reservations.get(id).transactionId()).isEqualTo(paid);
+    }
 }

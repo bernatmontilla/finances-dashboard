@@ -559,6 +559,187 @@ class ReservationServiceTest {
         assertThat(link(created)).isEqualTo(payment);
     }
 
+    // ----- changing or removing the payment of a closed reservation (issue #53)
+
+    private Reservation closedAgainst(Reservation reservation, long payment) {
+        return reservations.close(reservation.id(), payment);
+    }
+
+    private ClosedReservation closedRow(Reservation reservation) {
+        return reservations.closedWithPayments(reservation.scope()).stream().filter(c -> c.reservation().id() == reservation.id())
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void changingThePaymentMovesTheLinkAndTheListShowsTheNewPaymentAndDifference() {
+        Reservation premium = premium();
+        long old = spend(everyday(), JAN_1, 120000, "REF-1");
+        long replacement = spend(everyday(), JAN_1.plusDays(1), 123456, "REF-2");
+        closedAgainst(premium, old);
+
+        Reservation changed = reservations.changePayment(premium.id(), replacement);
+
+        assertThat(changed.transactionId()).isEqualTo(replacement);
+        ClosedReservation row = closedRow(premium);
+        assertThat(row.payment().id()).isEqualTo(replacement);
+        assertThat(row.paid()).isEqualTo(eur("1234.56"));
+        assertThat(row.difference()).isEqualTo(eur("34.56"));
+        assertThat(reservations.closedAgainst(old)).isEmpty();
+        assertThat(reservations.closedAgainst(replacement)).extracting(Reservation::id).containsExactly(premium.id());
+    }
+
+    @Test
+    void removingTheLinkLeavesNoPaymentAndNoDifference() {
+        Reservation premium = premium();
+        closedAgainst(premium, spend(everyday(), JAN_1, 120000, "REF-1"));
+
+        Reservation changed = reservations.changePayment(premium.id(), null);
+
+        assertThat(changed.transactionId()).isNull();
+        assertThat(changed.isOpen()).isFalse();
+        ClosedReservation row = closedRow(premium);
+        assertThat(row.hasPayment()).isFalse();
+        assertThat(row.difference()).isNull();
+    }
+
+    @Test
+    void aLinkCanBeAddedToAReservationClosedWithoutOne() {
+        Reservation premium = premium();
+        reservations.close(premium.id());
+        long payment = spend(everyday(), JAN_1, 120000, "REF-1");
+
+        assertThat(reservations.changePayment(premium.id(), payment).transactionId()).isEqualTo(payment);
+    }
+
+    @Test
+    void changingThePaymentTouchesNothingElseAndTheReviewKeepsTheMonth() {
+        Reservation premium = premium();
+        long old = spend(everyday(), JAN_1, 120000, "REF-1");
+        long replacement = spend(everyday(), JAN_1, 100000, "REF-2");
+        closedAgainst(premium, old);
+        Reservation before = reservations.get(premium.id());
+        clock.set(LocalDate.of(2026, 3, 10));
+
+        reservations.changePayment(premium.id(), replacement);
+        reservations.changePayment(premium.id(), null);
+
+        Reservation after = reservations.get(premium.id());
+        assertThat(after).isEqualTo(new Reservation(before.id(), before.name(), before.scope(), before.amount(), before.dueDate(),
+                before.yearly(), before.anchorDate(), before.anchorAmount(), before.followsId(), before.createdAt(), before.changedAt(),
+                before.closedAt(), null));
+        assertThat(reservations.reviewOf(Scope.PRIVATE, java.time.YearMonth.of(2026, 1)).closed()).extracting(c -> c.reservation().id())
+                .containsExactly(premium.id());
+    }
+
+    @Test
+    void aYearlyReservationWhoseNextRoundWasEditedCanStillHaveItsPaymentChangedAndTheRoundStaysAsItWas() {
+        Reservation premium = yearlyPremium();
+        long old = spend(everyday(), JAN_1, 120000, "REF-1");
+        long replacement = spend(everyday(), JAN_1, 123456, "REF-2");
+        closedAgainst(premium, old);
+        Reservation next = reservations.open(Scope.PRIVATE).getFirst();
+        clock.set(LocalDate.of(2026, 2, 1));
+        reservations.update(next.id(), next.name(), Scope.PRIVATE, eur("1300.00"), next.dueDate(), true);
+        Reservation editedNext = reservations.get(next.id());
+        assertThat(editedNext.isUntouched()).isFalse();
+        assertRefused(Reason.NEXT_ROUND_CHANGED, () -> reservations.reopen(premium.id()));
+
+        reservations.changePayment(premium.id(), replacement);
+        reservations.changePayment(premium.id(), null);
+
+        assertThat(link(premium)).isNull();
+        assertThat(reservations.get(next.id())).isEqualTo(editedNext);
+        assertThat(reservations.get(next.id()).followsId()).isEqualTo(premium.id());
+    }
+
+    @Test
+    void aNextRoundThatTookThePaidAmountKeepsItWhenThePaymentChanges() {
+        Reservation premium = yearlyPremium();
+        long old = spend(everyday(), JAN_1, 123456, "REF-1");
+        long replacement = spend(everyday(), JAN_1, 100000, "REF-2");
+        reservations.close(premium.id(), old, true);
+
+        reservations.changePayment(premium.id(), replacement);
+
+        Reservation next = reservations.open(Scope.PRIVATE).getFirst();
+        assertThat(next.amount()).isEqualTo(eur("1234.56"));
+        assertThat(next.isUntouched()).isTrue();
+        assertThat(reservations.all()).hasSize(2);
+    }
+
+    @Test
+    void anOpenReservationAndAnUnknownOneAreRefusedAndNothingChanges() {
+        Reservation open = premium();
+        long payment = spend(everyday(), JAN_1, 120000, "REF-1");
+
+        assertRefused(Reason.NOT_CLOSED, () -> reservations.changePayment(open.id(), payment));
+        assertRefused(Reason.NOT_CLOSED, () -> reservations.changePayment(open.id(), null));
+        assertRefused(Reason.NOT_FOUND, () -> reservations.changePayment(4242, payment));
+        assertRefused(Reason.NOT_FOUND, () -> reservations.changePayment(4242, null));
+
+        assertThat(reservations.get(open.id()).isOpen()).isTrue();
+        assertThat(link(open)).isNull();
+    }
+
+    @Test
+    void aPaymentThatCannotSettleItIsRefusedWithItsOwnReasonAndTheOldLinkStays() {
+        Reservation premium = premium();
+        Account everyday = everyday();
+        long old = spend(everyday, JAN_1, 120000, "REF-1");
+        long pending = deliver(everyday, JAN_1, -5000, TransactionStatus.PENDING, "REF-P");
+        long income = deliver(everyday, JAN_1, 5000, TransactionStatus.BOOKED, "REF-I");
+        long otherScope = spend(business(), JAN_1, 5000, "REF-B");
+        long bookkeeping = bookkeepingSpend(JAN_1, 5000);
+        closedAgainst(premium, old);
+
+        assertRefused(Reason.TRANSACTION_NOT_FOUND, () -> reservations.changePayment(premium.id(), 9999L));
+        assertRefused(Reason.TRANSACTION_NOT_BOOKED, () -> reservations.changePayment(premium.id(), pending));
+        assertRefused(Reason.TRANSACTION_NOT_SPENDING, () -> reservations.changePayment(premium.id(), income));
+        assertRefused(Reason.TRANSACTION_OUT_OF_SCOPE, () -> reservations.changePayment(premium.id(), otherScope));
+        assertRefused(Reason.TRANSACTION_OUT_OF_SCOPE, () -> reservations.changePayment(premium.id(), bookkeeping));
+
+        assertThat(link(premium)).isEqualTo(old);
+    }
+
+    private long bookkeepingSpend(LocalDate date, long cents) {
+        return spend(accounts.ensureBookkeepingAccount(), date, cents, "REF-K");
+    }
+
+    @Test
+    void aPaymentFromAnArchivedAccountOfTheScopeAndOneAnotherReservationLinksAreAccepted() {
+        Reservation one = premium();
+        Reservation two = reservations.create("Second", Scope.PRIVATE, eur("10.00"), DEC_31, false, null);
+        Account everyday = everyday();
+        long first = spend(everyday, JAN_1, 100, "REF-1");
+        long second = spend(everyday, JAN_1, 200, "REF-2");
+        reservations.close(one.id(), first);
+        closedAgainst(two, second);
+        accounts.archive(everyday.id());
+
+        reservations.changePayment(two.id(), first);
+
+        assertThat(link(one)).isEqualTo(first);
+        assertThat(link(two)).isEqualTo(first);
+        assertThat(reservations.closedAgainst(first)).hasSize(2);
+    }
+
+    @Test
+    void theSamePaymentAgainAndRemovingAMissingLinkChangeNothing() {
+        Reservation linked = premium();
+        Reservation plain = reservations.create("Plain", Scope.PRIVATE, eur("10.00"), DEC_31, false, null);
+        long payment = spend(everyday(), JAN_1, 120000, "REF-1");
+        closedAgainst(linked, payment);
+        reservations.close(plain.id());
+        Reservation linkedBefore = reservations.get(linked.id());
+        Reservation plainBefore = reservations.get(plain.id());
+
+        assertThat(reservations.changePayment(linked.id(), payment)).isEqualTo(linkedBefore);
+        assertThat(reservations.changePayment(plain.id(), null)).isEqualTo(plainBefore);
+
+        assertThat(reservations.get(linked.id())).isEqualTo(linkedBefore);
+        assertThat(reservations.get(plain.id())).isEqualTo(plainBefore);
+    }
+
     // ----- the paid amount for the next round (issue #60)
 
     private Reservation yearlyPremium() {

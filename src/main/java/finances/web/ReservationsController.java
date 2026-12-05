@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.ClosedReservation;
 import finances.accounts.PaymentCandidatePage;
 import finances.accounts.Reservation;
 import finances.accounts.ReservationException;
@@ -229,6 +230,39 @@ class ReservationsController {
         }
     }
 
+    // ----- change or remove the link of a closed reservation (issue #53)
+
+    /** The page that moves the link of a closed reservation to another payment, or removes it; an open or unknown reservation is 404. */
+    @GetMapping("/reservations/{id}/link")
+    String linkForm(@PathVariable long id, Model model) {
+        return linkPage(model, closedOne(id));
+    }
+
+    /** A blank {@code transaction} removes the link; a refusal shows the page again with its reason and status 400. */
+    @PostMapping("/reservations/{id}/link")
+    String link(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model, HttpServletResponse response) {
+        Reservation reservation = closedOne(id);
+        try {
+            reservations.changePayment(id, transaction.isBlank() ? null : parseTransaction(transaction));
+            return "redirect:/reservations";
+        } catch (ReservationException e) {
+            return refused(response, model, e, linkPage(model, reservation));
+        }
+    }
+
+    private String linkPage(Model model, Reservation reservation) {
+        ClosedReservation closed = reservations.closedWithPayments(reservation.scope()).stream()
+                .filter(each -> each.reservation().id() == reservation.id()).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        model.addAttribute("reservation", reservation);
+        model.addAttribute("closedRow", ReservationViews.closedRow(closed, accounts.zone()));
+        model.addAttribute("hasLink", reservation.transactionId() != null);
+        model.addAttribute("currentId", reservation.transactionId());
+        model.addAttribute("candidates",
+                reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
+        return "reservation-link";
+    }
+
     // ----- pages and helpers
 
     private String closePage(Model model, Reservation reservation) {
@@ -302,6 +336,15 @@ class ReservationsController {
     private Reservation openOne(long id) {
         Reservation reservation = found(id);
         if (!reservation.isOpen()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return reservation;
+    }
+
+    /** Only a closed reservation has a payment to change; an open one is closed against one instead. */
+    private Reservation closedOne(long id) {
+        Reservation reservation = found(id);
+        if (reservation.isOpen()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         return reservation;

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{reservation.payment.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('reservations')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{reservation.payment.title}"></h1>
+    <p th:replace="~{fragments :: error}"></p>
+    <section class="card reservation-current" id="reservation-current">
+      <p class="row-detail">
+        <strong class="row-name" th:text="${closedRow.name}"></strong>
+        <span class="amount" th:text="${closedRow.amount}"></span>
+        <span th:text="#{reservation.due(${closedRow.dueDate})}"></span>
+        <span th:if="${closedRow.yearly}" th:text="#{reservation.yearly.mark}"></span>
+        <span th:text="#{reservation.closedOn(${closedRow.closedOn})}"></span>
+      </p>
+      <p class="payment" th:if="${closedRow.hasPayment()}">
+        <span th:text="#{reservation.paid(${closedRow.payment.paid}, ${closedRow.payment.date}, ${closedRow.payment.account})}"></span>
+        <strong th:if="${closedRow.hasDifferenceAmount()}" th:text="#{${closedRow.differenceKey}(${closedRow.difference})}"></strong>
+        <strong th:unless="${closedRow.hasDifferenceAmount()}" th:text="#{${closedRow.differenceKey}}"></strong>
+      </p>
+      <p class="muted" th:unless="${closedRow.hasPayment()}" th:text="#{reservation.payment.currentNone}"></p>
+    </section>
+    <div class="page-help">
+      <details class="help">
+        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{reservation.payment.intro.name})}"></span></summary>
+        <p th:text="#{reservation.payment.intro}"></p>
+        <p th:if="${reservation.yearly}" th:text="#{reservation.payment.introYearly}"></p>
+      </details>
+    </div>
+    <p th:if="${candidates.empty}" th:text="#{reservation.payment.none}"></p>
+    <form th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/link(id=${reservation.id})}">
+      <ul th:replace="~{fragments :: paymentChoices(${candidates}, ${currentId})}"></ul>
+      <p class="actions">
+        <button type="submit" th:text="#{reservation.payment.submit}"></button>
+        <a th:href="@{/reservations}" th:text="#{reservation.cancel}"></a>
+      </p>
+    </form>
+    <form th:if="${hasLink}" method="post" th:action="@{/reservations/{id}/link(id=${reservation.id})}">
+      <input type="hidden" name="transaction" value="">
+      <p class="actions">
+        <button type="submit" class="secondary" th:text="#{reservation.payment.remove}"></button>
+        <a th:if="${candidates.empty}" th:href="@{/reservations}" th:text="#{reservation.cancel}"></a>
+      </p>
+    </form>
+    <p th:unless="${hasLink or !candidates.empty}"><a th:href="@{/reservations}" th:text="#{reservation.cancel}"></a></p>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

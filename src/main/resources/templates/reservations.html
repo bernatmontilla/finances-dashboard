@@ -67,6 +67,7 @@
               </span>
             </span>
             <span class="actions">
+              <a th:href="@{/reservations/{id}/link(id=${row.id})}" th:text="#{reservation.payment.change}"></a>
               <form method="post" th:action="@{/reservations/{id}/reopen(id=${row.id})}" class="inline">
                 <button type="submit" class="link" th:text="#{reservation.reopen}"></button>
               </form>

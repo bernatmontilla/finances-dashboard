@@ -399,6 +399,26 @@ public class ReservationService {
     }
 
     /**
+     * Moves the link of a closed reservation to another payment, or removes it when {@code transactionId} is null (issue #53), without
+     * reopening it. The payment is checked as when closing ({@link #close(long, Long)}). Only the link is written: the closing time,
+     * the amount, the due date, the anchor and the next round of a yearly reservation (which is never read) stay as they are. The same
+     * payment again, or removing a link that is not there, changes nothing. Refused: {@link Reason#NOT_FOUND}, {@link Reason#NOT_CLOSED}
+     * (an open reservation is closed against a payment instead), and what {@code checkPayment} refuses.
+     */
+    @Transactional
+    public Reservation changePayment(long id, Long transactionId) {
+        Reservation current = get(id);
+        if (current.isOpen()) {
+            throw new ReservationException(Reason.NOT_CLOSED);
+        }
+        if (transactionId != null) {
+            checkPayment(current, transactionId);
+        }
+        jdbc.sql("update reservation set transaction_id = ? where id = ?").params(transactionId, id).update();
+        return get(id);
+    }
+
+    /**
      * The owner removes an open reservation. A closed one is reopened first (history, and its link to a payment, are never one tap
      * from gone), whoever calls this. A round that followed it stays, unlinked.
      */

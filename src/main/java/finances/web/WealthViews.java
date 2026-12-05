@@ -116,13 +116,21 @@ final class WealthViews {
         }
     }
 
+    /** The interest still to pay (issue #338): a figure or the key of why there is none, with how many debts it covers of all. */
+    record ToPay(Figure figure, int counted, int debts) {
+
+        public boolean partial() {
+            return counted > 0 && counted < debts;
+        }
+    }
+
     /**
      * The debt figures (issue #289). {@code freeMonth} is the month all debts are paid off, {@code nothingOwed} says no debt owes anything;
      * with neither, {@code withoutEnd} names the debts that have no payoff month, with the key of why. {@code oldest} is the age of the
      * oldest debt balance and {@code staleRows} the debt accounts with a balance that are stale. {@code linked}: the interest follows
      * payments the owner linked to transactions (issue #287), and the note says so.
      */
-    record Debts(DebtYear thisYear, DebtYear lastYear, String freeMonth, boolean nothingOwed, List<LeftOut> withoutEnd, List<DebtRow> rows,
+    record Debts(DebtYear thisYear, DebtYear lastYear, ToPay toPay, String freeMonth, boolean nothingOwed, List<LeftOut> withoutEnd, List<DebtRow> rows,
             AccountViews.BalanceView oldest, List<Row> staleRows, boolean linked) {
 
         public String noteKey() {
@@ -276,7 +284,7 @@ final class WealthViews {
         Optional<LocalDate> oldest = withBalance.stream().map(NetWorthService.Line::date).min(java.util.Comparator.naturalOrder());
         List<Row> staleRows = rows.stream().filter(row -> row.debt() && row.stale() != null).toList();
         DebtTotal.DebtFree free = outcome.debtFree();
-        return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1),
+        return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1), toPay(outcome.toPay()),
                 free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
                 outcome.debts().stream().map(debt -> debtRow(debt, today.getYear())).toList(),
@@ -291,6 +299,15 @@ final class WealthViews {
             case TOO_LARGE -> new Figure(null, "wealth.debts.interest.tooLarge", false, false);
         };
         return new DebtYear(Integer.toString(number), figure, year.counted(), year.debts(), year.missingMonths());
+    }
+
+    private static ToPay toPay(DebtTotal.Year year) {
+        Figure figure = switch (year.status()) {
+            case KNOWN -> new Figure(Money.eur(year.cents()).format(), null, false, false);
+            case NONE -> new Figure(null, "wealth.debts.toPay.none", false, false);
+            case TOO_LARGE -> new Figure(null, "wealth.debts.toPay.tooLarge", false, false);
+        };
+        return new ToPay(figure, year.counted(), year.debts());
     }
 
     private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear) {

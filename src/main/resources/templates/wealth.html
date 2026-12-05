@@ -73,6 +73,12 @@
           </p>
           <p th:if="${page.debts.thisYear.partial()}" class="muted wealth-debts-partial" th:text="#{wealth.debts.partial(${page.debts.thisYear.counted}, ${page.debts.thisYear.debts})}"></p>
           <p th:if="${page.debts.thisYear.missingMonths}" class="muted wealth-debts-months" th:text="#{wealth.debts.missingMonths}"></p>
+          <p id="wealth-debts-topay">
+            <span th:text="#{wealth.debts.toPay}"></span>
+            <strong th:if="${page.debts.toPay.figure.shown()}" class="amount" th:text="${page.debts.toPay.figure.amount}"></strong>
+            <span th:unless="${page.debts.toPay.figure.shown()}" class="headline-hidden" th:text="#{${page.debts.toPay.figure.hiddenKey}}"></span>
+          </p>
+          <p th:if="${page.debts.toPay.partial()}" class="muted wealth-debts-topay-partial" th:text="#{wealth.debts.toPay.partial(${page.debts.toPay.counted}, ${page.debts.toPay.debts})}"></p>
           <p>
             <span th:text="#{wealth.debts.free}"></span>
             <strong th:if="${page.debts.hasFreeMonth()}" class="amount" th:text="${page.debts.freeMonth}"></strong>

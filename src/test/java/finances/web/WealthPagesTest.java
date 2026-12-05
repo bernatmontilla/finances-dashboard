@@ -527,4 +527,38 @@ class WealthPagesTest {
         // The explanation is folded behind a ? and the key figure is the big one.
         assertThat(page).contains("class=\"page-help\"").contains("amount wealth-amount");
     }
+
+    @Test
+    void theInterestStillToPayIsShownOverTheDebtsWithAPayoffMonthAndPartialWhenOneHasNone() throws Exception {
+        LocalDate balanceDay = YearMonth.from(today()).minusMonths(1).atEndOfMonth();
+        LocalDate from = balanceDay.minusMonths(2);
+        long loan = account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        accounts.addBalance(loan, Money.eur(100_000), balanceDay);
+        debts.addTerms(loan, DebtKind.GENERAL, from, 6_000, Money.eur(10_000));
+        long expected = finances.money.DebtSchedule.project(new finances.money.DebtSchedule.Balance(balanceDay, 100_000),
+                List.of(new finances.money.DebtSchedule.Terms(from, 6_000, 10_000)), today()).interestToPay();
+        assertThat(expected).isPositive();
+
+        String section = debtsSection(get("/wealth").body());
+
+        assertThat(section).contains("id=\"wealth-debts-topay\"").contains("Interest still to pay:").contains(Money.eur(expected).format())
+                .doesNotContain("wealth-debts-topay-partial");
+
+        account("Student loan", Scope.PRIVATE, Kind.DEBT, null, 50_000, 10);
+        String partial = debtsSection(get("/wealth").body());
+        assertThat(partial).contains(Money.eur(expected).format()).contains("Over 1 of 2 debt accounts. The others have no payoff month");
+    }
+
+    @Test
+    void withoutAnyPayoffMonthTheInterestStillToPayHasNoFigureAndNotZero() throws Exception {
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 100_000, 5);
+
+        String section = debtsSection(get("/wealth").body());
+
+        assertThat(section).contains("Interest still to pay:").contains("No figure: no debt has a payoff month.");
+    }
+
+    private static String debtsSection(String page) {
+        return page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+    }
 }

@@ -50,9 +50,14 @@ public final class DebtTotal {
 
     /**
      * The payoff of one debt: {@code reason} is null when it has an end, then {@code month} is the month of the last step, or null when
-     * nothing is owed.
+     * nothing is owed, and {@code interestToPay} is the interest of the steps still to come (issue #338; 0 when nothing is owed, and
+     * meaningless without an end).
      */
-    public record Payoff(Reason reason, YearMonth month) {
+    public record Payoff(Reason reason, YearMonth month, long interestToPay) {
+
+        public Payoff(Reason reason, YearMonth month) {
+            this(reason, month, 0);
+        }
 
         public boolean hasEnd() {
             return reason == null;
@@ -99,8 +104,12 @@ public final class DebtTotal {
         }
     }
 
-    /** @param debts the debt accounts, in the order given */
-    public record Outcome(List<Debt> debts, Year thisYear, Year lastYear, DebtFree debtFree) {
+    /**
+     * @param debts the debt accounts, in the order given
+     * @param toPay the interest still to pay over the debts that have a payoff month (issue #338); the others are the debts without an end
+     *         that {@code debtFree} names. Only {@code status}, {@code cents}, {@code counted} and {@code debts} are meant; there is no year.
+     */
+    public record Outcome(List<Debt> debts, Year thisYear, Year lastYear, DebtFree debtFree, Year toPay) {
 
         public Outcome {
             debts = List.copyOf(debts);
@@ -112,7 +121,7 @@ public final class DebtTotal {
         for (Item item : items) {
             debts.add(new Debt(item.id(), item.name(), interest(item, item.thisYear()), interest(item, item.lastYear()), payoff(item)));
         }
-        return new Outcome(debts, year(debts, true), year(debts, false), debtFree(debts));
+        return new Outcome(debts, year(debts, true), year(debts, false), debtFree(debts), toPay(debts));
     }
 
     private static Interest interest(Item item, Optional<YearInterest> year) {
@@ -140,7 +149,7 @@ public final class DebtTotal {
         }
         Projection projection = item.projection();
         return switch (projection.outcome()) {
-            case PAID_OFF -> new Payoff(null, YearMonth.from(projection.payoff()));
+            case PAID_OFF -> new Payoff(null, YearMonth.from(projection.payoff()), projection.interestToPay());
             case ALREADY_PAID -> new Payoff(null, null);
             case NO_TERMS -> new Payoff(Reason.NO_TERMS, null);
             case TOO_LONG -> new Payoff(Reason.TOO_LONG, null);
@@ -175,6 +184,30 @@ public final class DebtTotal {
         }
         return fits ? new Year(Status.KNOWN, cents, counted, debts.size(), missingMonths)
                 : new Year(Status.TOO_LARGE, 0, counted, debts.size(), missingMonths);
+    }
+
+    /** The interest still to pay: each debt with an end adds its own figure (nothing owed adds 0); one that does not fit makes it "too large". */
+    private static Year toPay(List<Debt> debts) {
+        int counted = 0;
+        long cents = 0;
+        boolean fits = true;
+        for (Debt debt : debts) {
+            if (!debt.payoff().hasEnd()) {
+                continue;
+            }
+            counted++;
+            if (fits) {
+                try {
+                    cents = Math.addExact(cents, debt.payoff().interestToPay());
+                } catch (ArithmeticException e) {
+                    fits = false;
+                }
+            }
+        }
+        if (counted == 0) {
+            return new Year(Status.NONE, 0, 0, debts.size(), false);
+        }
+        return fits ? new Year(Status.KNOWN, cents, counted, debts.size(), false) : new Year(Status.TOO_LARGE, 0, counted, debts.size(), false);
     }
 
     private static DebtFree debtFree(List<Debt> debts) {

@@ -2,6 +2,7 @@ package finances.backup;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.DebtLender;
 import finances.accounts.DebtService;
 import finances.accounts.DebtTerms;
 import finances.accounts.FixedCost;
@@ -21,6 +22,8 @@ import finances.accounts.ReservationService;
 import finances.accounts.StoredBalance;
 import finances.accounts.StoredDebt;
 import finances.accounts.StoredExclusion;
+import finances.accounts.StoredDebtLink;
+import finances.accounts.StoredDebtRejection;
 import finances.accounts.StoredFixedCostMatch;
 import finances.accounts.StoredIncomeChoice;
 import finances.accounts.StoredIncomeExpected;
@@ -114,6 +117,9 @@ public class DataExport {
     public static final String ADVANCES_ENTRY = "advances.csv";
     public static final String ADVANCE_SETTLEMENTS_ENTRY = "advance_settlements.csv";
     public static final String FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY = "fixed_cost_proposal_exclusions.csv";
+    public static final String DEBT_LENDERS_ENTRY = "debt_lenders.csv";
+    public static final String DEBT_LINKS_ENTRY = "debt_links.csv";
+    public static final String DEBT_LINK_REJECTIONS_ENTRY = "debt_link_rejections.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -123,7 +129,7 @@ public class DataExport {
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
-            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY);
+            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -181,6 +187,9 @@ public class DataExport {
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS = List.of("transaction_id", "excluded_at");
+    public static final List<String> DEBT_LENDER_COLUMNS = List.of("account_id", "account", "counterparty_name", "counterparty_iban", "changed_at");
+    public static final List<String> DEBT_LINK_COLUMNS = List.of("transaction_id", "account_id", "account", "linked_at");
+    public static final List<String> DEBT_LINK_REJECTION_COLUMNS = List.of("account_id", "account", "transaction_id", "rejected_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -223,7 +232,10 @@ public class DataExport {
             Map.entry(NOTIFICATION_SWITCHES_ENTRY, NOTIFICATION_SWITCHES_COLUMNS),
             Map.entry(ADVANCES_ENTRY, ADVANCE_COLUMNS),
             Map.entry(ADVANCE_SETTLEMENTS_ENTRY, ADVANCE_SETTLEMENT_COLUMNS),
-            Map.entry(FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS));
+            Map.entry(FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS),
+            Map.entry(DEBT_LENDERS_ENTRY, DEBT_LENDER_COLUMNS),
+            Map.entry(DEBT_LINKS_ENTRY, DEBT_LINK_COLUMNS),
+            Map.entry(DEBT_LINK_REJECTIONS_ENTRY, DEBT_LINK_REJECTION_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -234,7 +246,7 @@ public class DataExport {
             "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
             "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at", "from_month", "limit", "limit_cents", "set_at",
             "chosen_at", "flow_date", "target", "target_cents", "target_date", "share", "share_cents", "applies_from", "rate_percent",
-            "rate_thousandths", "monthly_amount", "monthly_amount_cents", "excluded_at");
+            "rate_thousandths", "monthly_amount", "monthly_amount_cents", "excluded_at", "linked_at");
 
     private final AccountService accounts;
     private final InvestmentService investments;
@@ -586,6 +598,23 @@ public class DataExport {
         table(zip, FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, now, csv -> {
             for (StoredExclusion e : proposals.storedExclusions()) {
                 csv.row(List.of(Long.toString(e.transactionId()), moment(e.excludedAt())));
+            }
+        });
+
+        table(zip, DEBT_LENDERS_ENTRY, now, csv -> {
+            for (DebtLender l : debts.storedLenders()) {
+                csv.row(List.of(Long.toString(l.accountId()), name(accountNames, l.accountId()), l.counterpartyName() == null ? "" : l.counterpartyName(),
+                        l.counterpartyIban() == null ? "" : l.counterpartyIban(), moment(l.changedAt())));
+            }
+        });
+        table(zip, DEBT_LINKS_ENTRY, now, csv -> {
+            for (StoredDebtLink l : debts.storedLinks()) {
+                csv.row(List.of(Long.toString(l.transactionId()), Long.toString(l.accountId()), name(accountNames, l.accountId()), moment(l.linkedAt())));
+            }
+        });
+        table(zip, DEBT_LINK_REJECTIONS_ENTRY, now, csv -> {
+            for (StoredDebtRejection r : debts.storedRejections()) {
+                csv.row(List.of(Long.toString(r.accountId()), name(accountNames, r.accountId()), Long.toString(r.transactionId()), moment(r.rejectedAt())));
             }
         });
 

@@ -183,6 +183,38 @@ class NetWorthServiceTest {
     }
 
     @Test
+    void theInterestFollowsTheLinkedPaymentsAsThePageOfTheDebtDoesAndTheOwedBalanceStaysTheEnteredOne() {
+        h.clock.set(Instant.parse("2027-05-10T12:00:00Z"));
+        Account loan = account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        Account everyday = account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        balance(loan, "1000.00", "2026-10-31");
+        balance(loan, "700.00", "2027-01-31");
+        debts.addTerms(loan.id(), DebtKind.GENERAL, LocalDate.parse("2026-01-01"), 6_000, Money.parse("200.00"));
+        h.transactions.deliver(everyday.id(), finances.accounts.Source.CSV, List.of(new finances.accounts.DeliveredTransaction(LocalDate.parse("2027-02-26"), null,
+                -19_000, "EUR", "Example Bank", "NL67XMPL0000000004", "Fictional", finances.accounts.TransactionStatus.BOOKED, "P1", "raw")));
+        long row = h.jdbc.sql("select id from transactions where reference = 'P1'").query(Long.class).single();
+        List<DebtSchedule.Balance> balances = List.of(new DebtSchedule.Balance(LocalDate.parse("2026-10-31"), 100_000),
+                new DebtSchedule.Balance(LocalDate.parse("2027-01-31"), 70_000));
+        List<DebtSchedule.Terms> terms = List.of(new DebtSchedule.Terms(LocalDate.parse("2026-01-01"), 6_000, 20_000));
+        LocalDate today = LocalDate.parse("2027-05-10");
+        long without = DebtSchedule.interestInYear(balances, terms, 2027, today).orElseThrow().cents();
+        assertThat(netWorth.wealth().debtsLinked()).isFalse();
+
+        debts.link(loan.id(), row);
+
+        NetWorthService.Wealth wealth = netWorth.wealth();
+        List<DebtSchedule.Paid> paid = debts.paid(loan.id());
+        assertThat(paid).containsExactly(new DebtSchedule.Paid(LocalDate.parse("2027-02-26"), 19_000));
+        DebtSchedule.YearInterest expected = DebtSchedule.interestInYear(balances, terms, 2027, today, paid).orElseThrow();
+        assertThat(wealth.debtsLinked()).isTrue();
+        assertThat(wealth.debts().debts().getFirst().thisYear().cents()).isEqualTo(expected.cents()).isNotEqualTo(without);
+        assertThat(wealth.debts().thisYear().cents()).isEqualTo(expected.cents());
+        // what is owed in net worth is the balance the lender gave, never the calculated one
+        assertThat(wealth.lines()).filteredOn(line -> line.account().id() == loan.id()).singleElement()
+                .satisfies(line -> assertThat(line.balance()).isEqualTo(Money.parse("700.00")));
+    }
+
+    @Test
     void aDebtWithoutTermsOrWithoutABalanceIsNamedWithWhatIsMissing() {
         Account noTerms = account("No terms", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
         balance(noTerms, "100.00", "2027-03-10");

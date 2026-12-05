@@ -5,6 +5,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeSet;
 
 /**
  * What a debt costs and when it ends (issue #125): month by month from a balance the lender gave and the terms the owner entered. Pure
@@ -20,6 +21,10 @@ import java.util.Optional;
  * everything in cents, that is the annual rate divided by twelve, rounded half up to the cent. The last payment is the smaller of the
  * payment and what is owed, so the balance ends at exactly zero. Any multiplication or sum that does not fit a {@code long} throws an
  * {@link ArithmeticException}; nothing wraps.
+ *
+ * <p>Linked payments (issue #287, {@link Paid}): a month in which the owner linked a payment takes the sum of the links booked in it
+ * after the date the calculation starts from, instead of the payment of the terms; any other month takes the payment of the terms. A
+ * payment booked on or before the date of a balance is already in that balance. Without links every figure is as it was in #125.
  */
 public final class DebtSchedule {
 
@@ -40,6 +45,10 @@ public final class DebtSchedule {
     public record Balance(LocalDate day, long cents) {
     }
 
+    /** A payment the owner linked to a transaction: the day it was booked and what was paid, in positive cents. */
+    public record Paid(LocalDate day, long cents) {
+    }
+
     /** One month: the interest added, the payment taken (never more than was owed) and what is owed afterwards. */
     public record Step(LocalDate day, long interestCents, long paymentCents, long balanceCents) {
     }
@@ -51,7 +60,7 @@ public final class DebtSchedule {
     }
 
     /** The terms in force on a day: the newest {@code appliesFrom} on or before it. {@code sorted} is oldest first. */
-    static Optional<Terms> termsOn(List<Terms> sorted, LocalDate day) {
+    public static Optional<Terms> termsOn(List<Terms> sorted, LocalDate day) {
         Terms found = null;
         for (Terms terms : sorted) {
             if (!terms.appliesFrom().isAfter(day)) {
@@ -66,15 +75,35 @@ public final class DebtSchedule {
         return day.equals(month.atEndOfMonth()) ? month.plusMonths(1) : month;
     }
 
+    /**
+     * What is taken in the month of {@code day} when the calculation runs from a balance dated {@code from}: the sum of the payments
+     * linked in that month and booked after {@code from} when the month has any link (even all before {@code from}: they are in the
+     * balance), else the payment of the terms.
+     */
+    private static long taken(LocalDate day, LocalDate from, long termsPayment, List<Paid> paid) {
+        YearMonth month = YearMonth.from(day);
+        long sum = 0;
+        boolean linked = false;
+        for (Paid link : paid) {
+            if (YearMonth.from(link.day()).equals(month)) {
+                linked = true;
+                if (link.day().isAfter(from)) {
+                    sum = Math.addExact(sum, link.cents());
+                }
+            }
+        }
+        return linked ? sum : termsPayment;
+    }
+
     /** One step, or null when no terms apply on its day. */
-    private static Step step(LocalDate day, long balance, List<Terms> sorted) {
+    private static Step step(LocalDate day, long balance, List<Terms> sorted, LocalDate from, List<Paid> paid) {
         Optional<Terms> terms = termsOn(sorted, day);
         if (terms.isEmpty()) {
             return null;
         }
         long owed = Math.addExact(balance, interest(balance, terms.get().rateThousandths()));
         long interest = owed - balance;
-        long payment = Math.min(terms.get().paymentCents(), owed);
+        long payment = Math.min(taken(day, from, terms.get().paymentCents(), paid), owed);
         return new Step(day, interest, payment, owed - payment);
     }
 
@@ -85,11 +114,16 @@ public final class DebtSchedule {
      * @throws ArithmeticException when an amount does not fit a {@code long}
      */
     public static List<Step> steps(Balance from, List<Terms> sorted, LocalDate through) {
+        return steps(from, sorted, through, List.of());
+    }
+
+    /** The same with the payments the owner linked (issue #287): see the class comment for what a month with a link takes. */
+    public static List<Step> steps(Balance from, List<Terms> sorted, LocalDate through, List<Paid> paid) {
         List<Step> steps = new ArrayList<>();
         long balance = from.cents();
         YearMonth month = firstMonthAfter(from.day());
         while (balance > 0 && !month.atEndOfMonth().isAfter(through)) {
-            Step step = step(month.atEndOfMonth(), balance, sorted);
+            Step step = step(month.atEndOfMonth(), balance, sorted, from.day(), paid);
             if (step != null) {
                 steps.add(step);
                 balance = step.balanceCents();
@@ -145,7 +179,7 @@ public final class DebtSchedule {
                 if (day.isAfter(limit)) {
                     return new Projection(Outcome.TOO_LONG, null, 0);
                 }
-                Step step = step(day, balance, sorted);
+                Step step = step(day, balance, sorted, newest.day(), List.of());
                 month = month.plusMonths(1);
                 if (step == null) {
                     continue;
@@ -183,10 +217,15 @@ public final class DebtSchedule {
 
     /** @param balances one per day, oldest first */
     public static Optional<YearInterest> interestInYear(List<Balance> balances, List<Terms> sorted, int year, LocalDate today) {
+        return interestInYear(balances, sorted, year, today, List.of());
+    }
+
+    /** The same with the payments the owner linked (issue #287). */
+    public static Optional<YearInterest> interestInYear(List<Balance> balances, List<Terms> sorted, int year, LocalDate today, List<Paid> paid) {
         try {
             long total = 0;
             YearMonth first = null;
-            for (Step step : chain(balances, sorted, today)) {
+            for (Step step : chain(balances, sorted, today, paid)) {
                 if (step.day().getYear() == year) {
                     total = Math.addExact(total, step.interestCents());
                     if (first == null) {
@@ -201,11 +240,11 @@ public final class DebtSchedule {
     }
 
     /** Every step from the first balance to today, each balance starting the calculation again. */
-    private static List<Step> chain(List<Balance> balances, List<Terms> sorted, LocalDate today) {
+    private static List<Step> chain(List<Balance> balances, List<Terms> sorted, LocalDate today, List<Paid> paid) {
         List<Step> all = new ArrayList<>();
         for (int i = 0; i < balances.size(); i++) {
             LocalDate through = i + 1 < balances.size() ? balances.get(i + 1).day() : today;
-            for (Step step : steps(balances.get(i), sorted, through)) {
+            for (Step step : steps(balances.get(i), sorted, through, paid)) {
                 if (!step.day().isAfter(today)) {
                     all.add(step);
                 }
@@ -223,13 +262,18 @@ public final class DebtSchedule {
      * of the newest one. Empty when there is no earlier balance, or no step falls between the two (nothing was expected).
      */
     public static Optional<Difference> difference(List<Balance> balances, List<Terms> sorted) {
+        return difference(balances, sorted, List.of());
+    }
+
+    /** The same with the payments the owner linked (issue #287): the page must not contradict its own balance for today. */
+    public static Optional<Difference> difference(List<Balance> balances, List<Terms> sorted, List<Paid> paid) {
         if (balances.size() < 2) {
             return Optional.empty();
         }
         Balance newest = balances.getLast();
         Balance before = balances.get(balances.size() - 2);
         try {
-            List<Step> steps = steps(before, sorted, newest.day());
+            List<Step> steps = steps(before, sorted, newest.day(), paid);
             if (steps.isEmpty()) {
                 return Optional.empty();
             }
@@ -237,5 +281,80 @@ public final class DebtSchedule {
         } catch (ArithmeticException e) {
             return Optional.of(new Difference(true, 0));
         }
+    }
+
+    // ----- what the linked payments say (issue #287)
+
+    /**
+     * The balance for today: the newest balance the lender gave, run forward over the months with the linked payments, then the links
+     * booked after both the newest balance and the last month-end (up to today) taken off. The interest of the month in progress is not
+     * added: it comes at its month-end. Never below zero.
+     *
+     * @param tooLarge an amount did not fit a {@code long}: no figure
+     * @param newestPaid the booking date of the newest link up to today
+     */
+    public record Today(boolean tooLarge, long cents, LocalDate newestPaid) {
+    }
+
+    /** Empty when there is no balance, no terms, or no link booked after the newest balance (up to {@code today}). */
+    public static Optional<Today> balanceToday(List<Balance> balances, List<Terms> sorted, List<Paid> paid, LocalDate today) {
+        if (balances.isEmpty() || sorted.isEmpty()) {
+            return Optional.empty();
+        }
+        Balance newest = balances.getLast();
+        LocalDate newestPaid = null;
+        for (Paid link : paid) {
+            if (link.day().isAfter(newest.day()) && !link.day().isAfter(today) && (newestPaid == null || link.day().isAfter(newestPaid))) {
+                newestPaid = link.day();
+            }
+        }
+        if (newestPaid == null) {
+            return Optional.empty();
+        }
+        try {
+            long balance = newest.cents();
+            LocalDate since = newest.day();
+            List<Step> steps = steps(newest, sorted, today, paid);
+            if (!steps.isEmpty()) {
+                balance = steps.getLast().balanceCents();
+                since = steps.getLast().day();
+            }
+            for (Paid link : paid) {
+                if (link.day().isAfter(since) && !link.day().isAfter(today)) {
+                    balance = Math.max(0, Math.subtractExact(balance, link.cents()));
+                }
+            }
+            return Optional.of(new Today(false, balance, newestPaid));
+        } catch (ArithmeticException e) {
+            return Optional.of(new Today(true, 0, newestPaid));
+        }
+    }
+
+    /**
+     * The months, oldest first, that have a step on or before {@code today}, are in or after the month of the first link and have no
+     * link: they took the payment of the terms (a pause: nothing). The page names them so a link that is missing is never silent.
+     */
+    public static List<YearMonth> assumedMonths(List<Balance> balances, List<Terms> sorted, List<Paid> paid, LocalDate today) {
+        TreeSet<YearMonth> linked = new TreeSet<>();
+        for (Paid link : paid) {
+            if (!link.day().isAfter(today)) {
+                linked.add(YearMonth.from(link.day()));
+            }
+        }
+        if (linked.isEmpty()) {
+            return List.of();
+        }
+        List<YearMonth> assumed = new ArrayList<>();
+        try {
+            for (Step step : chain(balances, sorted, today, paid)) {
+                YearMonth month = YearMonth.from(step.day());
+                if (!month.isBefore(linked.first()) && !linked.contains(month)) {
+                    assumed.add(month);
+                }
+            }
+        } catch (ArithmeticException e) {
+            return List.of(); // the page says "too large" for the figures; nothing is named from a calculation that does not fit
+        }
+        return assumed;
     }
 }

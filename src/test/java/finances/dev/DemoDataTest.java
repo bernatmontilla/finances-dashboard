@@ -157,6 +157,10 @@ class DemoDataTest {
         long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
         assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("paused: no payment").contains("Paid off in")
                 .contains("differs from what the calculation expected").contains("Interest in ");
+        // Issue #287: the demo loan has three confirmed payments, one suggestion, a balance for today and the month without a link named
+        long loan = jdbc.sql("select id from account where name like 'Loan (%'").query(Long.class).single();
+        assertThat(page("/accounts/" + loan)).contains("Calculated for today").contains("Linked payments (3)").contains("Suggested payments")
+                .contains("the monthly payment of the terms is assumed");
         assertThat(page("/runway")).contains("Savings (Sample Savings Bank)").contains("estimate");
         assertThat(overview).contains("id=\"runway-line\"");
         assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"").contains("id=\"wealth-investments\"").contains("id=\"wealth-debts\"")

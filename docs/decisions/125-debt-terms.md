@@ -6,7 +6,7 @@ repayments and notifications are not part of #125.
 
 ## What is stored: `debt` and `debt_terms`
 
-Migration `V28__debt_terms.sql` adds two tables (new tables only; not the `account` table, so `accounts.csv` and every existing row stay
+Migration `V29__debt_terms.sql` adds two tables (new tables only; not the `account` table, so `accounts.csv` and every existing row stay
 as they are). `debt` has one row per debt account that has a kind: `general` or `student`. `debt_terms` is the history: yearly interest
 rate, monthly payment and the plain date the terms apply from, one row per change, at most one per day (unique index). `DebtService` is
 the only writer. No sync, import, restore or migration writes either table (hard rule 10); the backup is the whole database file, so they

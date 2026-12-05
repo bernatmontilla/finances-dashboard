@@ -250,7 +250,7 @@ class NotificationSettingsPagesTest {
             }
         }
 
-        assertThat(names).hasSize(38);
+        assertThat(names).hasSize(41);
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(names.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")

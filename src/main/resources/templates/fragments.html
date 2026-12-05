@@ -531,7 +531,7 @@
         <li th:each="entry : ${row.history}">
           <span class="nowrap" th:text="${entry.expected}"></span>
           <strong th:text="#{${entry.kindKey}}"></strong>
-          <a th:if="${entry.hasPayment()}" class="nowrap" th:href="@{/transactions/{id}(id=${entry.transaction})}"
+          <a th:if="${entry.hasPayment()}" th:href="@{/transactions/{id}(id=${entry.transaction})}"
              th:text="#{fixedcosts.history.paidBy(${entry.paidOn}, ${entry.paidAmount})}"></a>
         </li>
       </ul>

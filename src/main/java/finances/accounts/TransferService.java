@@ -748,12 +748,14 @@ public class TransferService {
         return new Naming(byName, byIban, ownIbans, withoutIban);
     }
 
+    private static final java.util.regex.Pattern WHITE_SPACE = java.util.regex.Pattern.compile("[\\s\\u00a0]+");
+
     /** A name as proposals compare it: folded, trimmed, inner white space as one space; null when nothing is left. */
     private static String nameKey(String name) {
         if (name == null) {
             return null;
         }
-        String key = SearchText.fold(name).trim().replaceAll("\\s+", " ");
+        String key = WHITE_SPACE.matcher(SearchText.fold(name)).replaceAll(" ").trim();
         return key.isEmpty() ? null : key;
     }
 

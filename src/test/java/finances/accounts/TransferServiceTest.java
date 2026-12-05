@@ -941,6 +941,17 @@ class TransferServiceTest {
     }
 
     @Test
+    void aOneSidedTransferIsNeverProposedWithARowThatHasNoIban() {
+        // Recognition decides this pair (the IBAN names the account); proposals never reach for it, even before recognition has run.
+        tx(1, 1, "2026-03-10", -10000, S);
+        jdbc.sql("update transactions set is_transfer = 1 where id = 1").update();
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals()).isEmpty();
+        assertThat(transfers.inProposals(allIds())).isEmpty();
+    }
+
+    @Test
     void aRejectionOfAProposalByNameIsStoredOnceAndProposeAgainBringsItBack() {
         savingsWithoutIban();
         tx(1, 1, "2026-03-10", -10000, OTHER);

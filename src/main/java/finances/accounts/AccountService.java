@@ -104,6 +104,7 @@ public class AccountService {
         if (source != Source.MANUAL && source != Source.CSV) {
             throw new AccountException(AccountException.Reason.INVALID_SOURCE);
         }
+        requireNotAnOwnIbanEntry(cleanIban(iban));
         return insert(name, scope, kind, iban, source);
     }
 
@@ -129,6 +130,10 @@ public class AccountService {
         String cleanName = cleanName(name);
         String cleanIban = cleanIban(iban);
         requireIbanFree(cleanIban, id);
+        // An IBAN the account has already stays whatever the list says: only a new one is looked up (a bank link may have given it, issue #236).
+        if (cleanIban != null && !cleanIban.equals(current.iban())) {
+            requireNotAnOwnIbanEntry(cleanIban);
+        }
         // A saved balance means "owed" for a debt and "held" for anything else: moving an account across
         // that line would silently turn a debt into an asset (or the reverse), so it is refused.
         if ((kind == Kind.DEBT) != (current.kind() == Kind.DEBT) && hasBalance(id)) {
@@ -598,6 +603,21 @@ public class AccountService {
                 .single();
         if (taken > 0) {
             throw new AccountException(AccountException.Reason.IBAN_DUPLICATE);
+        }
+    }
+
+    /**
+     * The owner's list of own IBANs without an account (issue #149) holds this IBAN: refused, so that one IBAN is never an entry and an
+     * account at once (issue #236, docs/decisions/236-account-form-and-own-ibans.md). Only the hand actions ask; a bank link never does,
+     * because the bank says what its accounts are.
+     */
+    private void requireNotAnOwnIbanEntry(String iban) {
+        if (iban == null) {
+            return;
+        }
+        int listed = jdbc.sql("select count(*) from own_iban where iban = ?").param(iban).query(Integer.class).single();
+        if (listed > 0) {
+            throw new AccountException(AccountException.Reason.IBAN_OWN_ENTRY);
         }
     }
 

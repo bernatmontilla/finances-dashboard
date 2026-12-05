@@ -923,12 +923,12 @@ public class CategoryService {
             long currentCents) {
     }
 
-    /** The splits that need review ({@link Split#needsReview()}): newest booking first. Read-only; nothing here logs. */
+    /** The splits that need review ({@link Split#needsReview()}) on a transaction its source still reports: newest booking first. Read-only; nothing here logs. */
     public List<SplitReviewRow> splitsNeedingReview() {
         return jdbc.sql("select t.id, t.booking_date, " + SHOWN_COUNTERPARTY + " as counterparty, t.account_id, a.name as account_name, "
                         + "s.amount_cents as made, t.amount_cents as now_cents "
                         + "from transaction_split s join transactions t on t.id = s.transaction_id join account a on a.id = t.account_id "
-                        + "where s.amount_cents <> t.amount_cents order by t.booking_date desc, t.id desc")
+                        + "where s.amount_cents <> t.amount_cents and t.no_longer_reported_at is null order by t.booking_date desc, t.id desc")
                 .query((rs, i) -> new SplitReviewRow(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")),
                         rs.getString("counterparty") == null ? "" : rs.getString("counterparty").strip(), rs.getLong("account_id"),
                         rs.getString("account_name"), rs.getLong("made"), rs.getLong("now_cents")))
@@ -937,7 +937,8 @@ public class CategoryService {
 
     /** How many splits need review: the same rule as {@link #splitsNeedingReview()}, for the overview. */
     public long splitReviewCount() {
-        return jdbc.sql("select count(*) from transaction_split s join transactions t on t.id = s.transaction_id where s.amount_cents <> t.amount_cents")
+        return jdbc.sql("select count(*) from transaction_split s join transactions t on t.id = s.transaction_id "
+                        + "where s.amount_cents <> t.amount_cents and t.no_longer_reported_at is null")
                 .query(Long.class).single();
     }
 

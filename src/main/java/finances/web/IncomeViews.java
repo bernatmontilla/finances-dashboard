@@ -103,6 +103,35 @@ final class IncomeViews {
         }
     }
 
+    /**
+     * A proposal (issue #167): what repeating incoming money suggests. {@code latestBooked} is the booking date of its latest payment, its
+     * age (hard rule 9).
+     */
+    record ProposalRow(long id, String name, String amount, String rhythmKey, int charges, String latestBooked, List<ChargeRow> chargeList) {
+
+        public boolean hasChargeList() {
+            return !chargeList.isEmpty();
+        }
+    }
+
+    /** One payment of a proposal's run: its booking date, the amount received and the account it was booked on. */
+    record ChargeRow(String booked, String amount, String account) {
+    }
+
+    /** A rejected proposal, kept until the owner undoes it. */
+    record RejectionRow(long id, String name, String amount) {
+    }
+
+    static ProposalRow proposalRow(finances.accounts.IncomeProposal proposal, List<finances.accounts.IncomeProposalCharge> charges) {
+        return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
+                proposal.charges(), proposal.latestBooked().toString(),
+                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
+    }
+
+    static RejectionRow rejectionRow(finances.accounts.IncomeRejection rejection) {
+        return new RejectionRow(rejection.id(), rejection.name(), rejection.amount().format());
+    }
+
     static MonthView month(IncomeMonth income, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         List<SourceRow> sources = income.sources().stream().map(IncomeViews::sourceRow).toList();
         List<SourceOption> options = income.sources().stream().filter(s -> !s.source().builtIn())

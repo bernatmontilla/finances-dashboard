@@ -135,7 +135,7 @@ class SyncSchedulerDataProblemsTest {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
         BankSyncService failing = new BankSyncService(new finances.outbound.EnableBankingClient(new finances.outbound.ApplicationCredentials(h.dataFolder),
                 h.clock, h.bank.baseUrl(), 10), h.store, h.sessions, h.accounts, h.transactions, h.fixedCosts, h.proposals,
-                new finances.accounts.CleaningService(h.jdbc, h.manager), h.transfers, h.categories, h.clock, h.manager, 7) {
+                new finances.accounts.CleaningService(h.jdbc, h.manager), h.transfers, h.categories, h.clock, h.manager, h.incomeProposals, 7) {
             @Override
             public SyncSummary syncAll(SyncTrigger trigger, java.util.Map<String, String> userHeaders) {
                 throw new NoClassDefFoundError("fictional");

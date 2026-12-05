@@ -14,6 +14,7 @@ import finances.categories.CategoryService;
 import finances.accounts.BalanceEntry;
 import finances.accounts.FixedCostMonth;
 import finances.accounts.FixedCostProposalService;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -67,6 +68,7 @@ class CsvImportServiceTest {
                 new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), transfers);
         importing = new CsvImportService(accounts, transactions, fixedCosts,
                 new FixedCostProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)),
+                new IncomeProposalService(jdbc, CLOCK, accounts, new DataSourceTransactionManager(dataSource)),
                 new CleaningService(jdbc, new DataSourceTransactionManager(dataSource)), transfers,
                 categories, jdbc, CLOCK);
         csv = accounts.addCsv("Imported current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
@@ -253,6 +255,35 @@ class CsvImportServiceTest {
         jdbc.sql("drop table fixed_cost_proposal_charge").update();
         jdbc.sql("drop table fixed_cost_proposal").update();
         byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,-100.00,Example Energy,NL10SHOP0000000101,Energy June\n");
+
+        assertThat(importDetected(bytes).added()).isEqualTo(1);
+    }
+
+    // ----- income proposals after an import (issue #167)
+
+    @Test
+    void anImportOfRepeatingIncomeProposesAnIncomeSourceAndTheSameFileAgainStoresTheSameProposal() {
+        byte[] bytes = text("date,amount,name,iban,description\n2026-04-14,100.00,Example Client BV,NL10SHOP0000000101,April\n"
+                + "2026-05-14,100.00,Example Client BV,NL10SHOP0000000101,May\n2026-06-14,100.00,Example Client BV,NL10SHOP0000000101,June\n");
+
+        assertThat(importDetected(bytes).added()).isEqualTo(3);
+
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from income_proposal_charge").query(Integer.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).as("nothing is added by itself").isZero();
+        assertThat(jdbc.sql("select count(*) from fixed_cost_proposal").query(Integer.class).single()).as("income is no fixed cost").isZero();
+        long id = jdbc.sql("select id from income_proposal").query(Long.class).single();
+
+        assertThat(importDetectedConfirmed(bytes).added()).isZero();
+        assertThat(jdbc.sql("select id from income_proposal").query(Long.class).single()).isEqualTo(id);
+    }
+
+    @Test
+    void aFailureWhileLookingForIncomeProposalsDoesNotFailTheImport() {
+        jdbc.sql("drop table income_proposal_charge").update();
+        jdbc.sql("drop table income_proposal").update();
+        jdbc.sql("drop table income_rejection").update();
+        byte[] bytes = text("date,amount,name,iban,description\n2026-06-14,100.00,Example Client BV,NL10SHOP0000000101,June\n");
 
         assertThat(importDetected(bytes).added()).isEqualTo(1);
     }

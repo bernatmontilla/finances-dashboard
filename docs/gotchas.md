@@ -144,6 +144,11 @@ mention the test here.
   `387-bulk-fixed-cost-categories.md`, `133-exclude-proposal-charges.md`). A new file at the end of the data export zip changes four tests that
   pin its length and the "Nth to last" positions in `DataExportTest`.
 
+- Income proposals (#167): the same rule as fixed cost proposals (`RepeatingCharges`, positive cents; no second threshold). Only `IncomeProposalService` writes
+  `income_proposal`, `income_proposal_charge` and `income_rejection`; proposals are derived data, a rejection is the owner's and only its undo deletes it. The payer
+  is grouped on the delivered IBAN, else the delivered name (as `IncomeAttribution` matches it), never the `clean_*` columns, and rows with an `income_choice` are left out
+  (`docs/decisions/167-income-proposals.md`).
+
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).

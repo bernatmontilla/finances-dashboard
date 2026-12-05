@@ -236,7 +236,7 @@ class NotificationSettingsPagesTest {
 
     @Test
     @Order(7)
-    void theExportHasThe37EntriesWithTheTwoNotificationFilesAfterThe33AndTheAdvanceFilesLast() throws Exception {
+    void theExportHasThe39EntriesWithTheTwoNotificationFilesAfterThe33TheAdvanceFilesAfterThemAndTheOwnIbansAndNoCategoryMarksLast() throws Exception {
         HttpResponse<byte[]> response = CLIENT.send(HttpRequest.newBuilder(uri("/settings/export")).POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         List<String> names = new ArrayList<>();
@@ -250,9 +250,10 @@ class NotificationSettingsPagesTest {
             }
         }
 
-        assertThat(names).hasSize(37);
+        assertThat(names).hasSize(39);
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(names.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
+        assertThat(names.subList(37, 39)).containsExactly("own_ibans.csv", "no_category_marks.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")
                 .containsPattern("no,[^,\\r\\n]*,0,7,19:00\r\n");
     }

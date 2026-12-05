@@ -12,6 +12,8 @@ import finances.accounts.FixedCostTick;
 import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
 import finances.accounts.InvestmentFlow;
+import finances.accounts.OwnIbanService;
+import finances.accounts.StoredOwnIban;
 import finances.accounts.InvestmentService;
 import finances.accounts.SavingsGoal;
 import finances.accounts.SavingsGoalService;
@@ -112,6 +114,7 @@ public class DataExport {
     public static final String NOTIFICATION_SWITCHES_ENTRY = "notification_switches.csv";
     public static final String ADVANCES_ENTRY = "advances.csv";
     public static final String ADVANCE_SETTLEMENTS_ENTRY = "advance_settlements.csv";
+    public static final String OWN_IBANS_ENTRY = "own_ibans.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -120,7 +123,7 @@ public class DataExport {
             FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
-            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY);
+            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY, OWN_IBANS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -176,6 +179,7 @@ public class DataExport {
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
+    public static final List<String> OWN_IBAN_COLUMNS = List.of("id", "iban", "name", "scope", "created_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -217,7 +221,8 @@ public class DataExport {
             Map.entry(NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SETTINGS_COLUMNS),
             Map.entry(NOTIFICATION_SWITCHES_ENTRY, NOTIFICATION_SWITCHES_COLUMNS),
             Map.entry(ADVANCES_ENTRY, ADVANCE_COLUMNS),
-            Map.entry(ADVANCE_SETTLEMENTS_ENTRY, ADVANCE_SETTLEMENT_COLUMNS));
+            Map.entry(ADVANCE_SETTLEMENTS_ENTRY, ADVANCE_SETTLEMENT_COLUMNS),
+            Map.entry(OWN_IBANS_ENTRY, OWN_IBAN_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -245,13 +250,14 @@ public class DataExport {
     private final IncomeService income;
     private final BudgetService budgets;
     private final TransferService transfers;
+    private final OwnIbanService ownIbans;
     private final TransactionExport transactions;
     private final Clock clock;
     private final TransactionTemplate snapshot;
 
     public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
-            TransferService transfers, TransactionExport transactions, Clock clock, PlatformTransactionManager manager) {
+            TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, Clock clock, PlatformTransactionManager manager) {
         this.accounts = accounts;
         this.investments = investments;
         this.savingsGoals = savingsGoals;
@@ -267,6 +273,7 @@ public class DataExport {
         this.income = income;
         this.budgets = budgets;
         this.transfers = transfers;
+        this.ownIbans = ownIbans;
         this.transactions = transactions;
         this.clock = clock;
         this.snapshot = new TransactionTemplate(manager);
@@ -575,6 +582,12 @@ public class DataExport {
             for (StoredAdvanceSettlement s : categories.storedSettlements()) {
                 csv.row(List.of(Long.toString(s.advanceId()), Long.toString(s.transactionId()), s.amount().plain(), Long.toString(s.amount().cents()),
                         s.amount().currency(), moment(s.setAt())));
+            }
+        });
+        // Own IBANs without an account (issue #234): the IBAN and the name are text, so the formula guard applies.
+        table(zip, OWN_IBANS_ENTRY, now, csv -> {
+            for (StoredOwnIban o : ownIbans.storedEntries()) {
+                csv.row(List.of(Long.toString(o.id()), o.iban(), o.name(), o.scope().code(), moment(o.createdAt())));
             }
         });
 

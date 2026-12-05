@@ -49,6 +49,15 @@ ran "$root/missing.json" && fail "a missing file must not count"
 printf 'not json' > "$root/garbage.json"
 ran "$root/garbage.json" && fail "a file that is not JSON must not count"
 
+# A call started in the background is answered at once with "launched", not with the review: it must
+# not count, with or without an explicit false (#595).
+printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{"subagent_type":"risk-checker","prompt":"check","run_in_background":true}}]}},%s]' "$(answer t1 false)" > "$root/background.json"
+ran "$root/background.json" && fail "a background call of the risk-checker must not count"
+printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{"subagent_type":"risk-checker","prompt":"check","run_in_background":true}}]}},%s]' "$(answer t1 false)" > "$root/background-agent.json"
+ran "$root/background-agent.json" && fail "a background Agent call of the risk-checker must not count"
+printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{"subagent_type":"risk-checker","prompt":"check","run_in_background":false}}]}},%s]' "$(answer t1 false)" > "$root/foreground.json"
+ran "$root/foreground.json" || fail "a call with run_in_background false must count"
+
 # A call and an answer that both lack an id are not a pair.
 printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Task","input":{"subagent_type":"risk-checker"}}]}},{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}]' > "$root/noid.json"
 ran "$root/noid.json" && fail "a call and an answer without ids must not count"

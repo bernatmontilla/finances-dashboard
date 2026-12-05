@@ -5,8 +5,9 @@
 # line that the model writes itself (docs/decisions/394-risk-checker-in-the-log.md).
 #   usage: risk-checker-ran.sh <execution_file>
 # The log is a JSON array of the SDK's messages (or one JSON value per line). A call is a tool_use
-# block of the tool Task or Agent whose input.subagent_type is risk-checker; its answer is a
-# tool_result block with the same id that is not an error.
+# block of the tool Task or Agent whose input.subagent_type is risk-checker and that does not set
+# input.run_in_background (a background call is answered at once with "launched", not with the
+# review: #595); its answer is a tool_result block with the same id that is not an error.
 set -euo pipefail
 
 file=${1:?usage: risk-checker-ran.sh <execution_file>}
@@ -17,7 +18,8 @@ jq -s -e '
     | (.message.content? // empty) | if type == "array" then .[] else empty end ] as $blocks
   | [ $blocks[]
       | select(.type? == "tool_use" and (.name == "Task" or .name == "Agent")
-               and (.input.subagent_type? == "risk-checker")) | .id | select(. != null) ] as $calls
+               and (.input.subagent_type? == "risk-checker")
+               and ((.input.run_in_background? // false) | not)) | .id | select(. != null) ] as $calls
   | any($blocks[]; .type? == "tool_result" and ((.is_error? // false) | not)
                    and (.tool_use_id as $id | $calls | index($id) != null))
 ' "$file" > /dev/null

@@ -15,6 +15,7 @@ import finances.money.BalanceSeries;
 import finances.money.Freshness;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
+import finances.sync.BusinessAvailableHistory;
 import finances.sync.BusinessFixedCostsService;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
@@ -63,13 +64,15 @@ class OverviewController {
     private final CategoryService categories;
     private final PrivateExpensesService privateExpenses;
     private final Clock clock;
+    private final BusinessAvailableHistory availableHistory;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
-            Clock clock) {
+            Clock clock, BusinessAvailableHistory availableHistory) {
+        this.availableHistory = availableHistory;
         this.categories = categories;
         this.privateExpenses = privateExpenses;
         this.businessFixedCosts = businessFixedCosts;
@@ -229,7 +232,28 @@ class OverviewController {
                         afterTax.grossSeries(accounts.zone(), afterTax.standing().isEmpty() ? accounts.today() : gross.getLast().day()), held)
                         .orElse(null));
             }
+            availableHistory(model);
         }
         return "build-up";
+    }
+
+    /**
+     * Business available over time (issue #276): only what is stored, a GET records nothing. A stale day is left out of the line, so it is a break,
+     * and the line ends on the newest day that was not stale; a day without a record is a break too (limit of one day). The caption names the day
+     * the recording started.
+     */
+    private void availableHistory(Model model) {
+        var days = availableHistory.days();
+        model.addAttribute("availableHistoryNone", days.isEmpty());
+        if (days.isEmpty()) {
+            return;
+        }
+        model.addAttribute("availableHistoryStart", days.getFirst().day().toString());
+        var usable = BusinessAvailableHistory.series(days);
+        model.addAttribute("availableHistoryNotEnough", usable.size() < 2);
+        if (usable.size() >= 2) {
+            model.addAttribute("availableHistoryChart",
+                    LineChart.of(BalanceSeries.of(usable, usable.getLast().day(), 1), false).orElse(null));
+        }
     }
 }

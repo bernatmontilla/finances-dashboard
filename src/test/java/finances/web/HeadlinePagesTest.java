@@ -119,7 +119,7 @@ class HeadlinePagesTest {
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account",
-                "bank_consent", "transactions", "balance", "account"}) {
+                "bank_consent", "transactions", "balance", "account", "reservation", "business_available_day"}) {
             jdbc.sql("delete from " + table).update();
         }
         now = Instant.now(clock);
@@ -673,5 +673,140 @@ class HeadlinePagesTest {
         receiveGross(0, 1_200_000, 1_700_000, 300_000);
         String page = get("/build-up/business");
         assertThat(page).contains("Gross balance and reserved over time").contains("A chart needs a gross balance from two different days.");
+    }
+
+    // ----- Business available over time (issue #276)
+
+    private void day(int daysAgo, long cents, boolean stale) {
+        jdbc.sql("insert into business_available_day values (?, ?, 0, ?, ?)")
+                .params(LocalDate.now(clock).minusDays(daysAgo).toString(), cents, stale ? 1 : 0, now.toString()).update();
+    }
+
+    private String availableHistory(String buildUp) {
+        int at = buildUp.indexOf("id=\"buildup-available-history\"");
+        assertThat(at).as("the section").isGreaterThanOrEqualTo(0);
+        return buildUp.substring(at, buildUp.indexOf("</div>", at));
+    }
+
+    private int storedDays() {
+        return jdbc.sql("select count(*) from business_available_day").query(Integer.class).single();
+    }
+
+    @Test
+    void withoutARecordedDayTheBusinessBuildUpSaysRecordingStartsWithTheNextDailyRunAndDrawsNoChart() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(section).contains("Business available over time").contains("recorded once a day from the next daily run").doesNotContain("<svg");
+    }
+
+    @Test
+    void oneRecordedDayGivesTheNotEnoughSentenceWithItsStartDate() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        day(1, 1_200_000, false);
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(section).contains("A chart needs Business available from two different days.")
+                .contains("started on " + LocalDate.now(clock).minusDays(1)).doesNotContain("<svg");
+    }
+
+    @Test
+    void severalRecordedDaysAreChartedWithABreakWhereADayIsMissingAndTheStartDateNamed() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        day(6, 1_000_000, false);
+        day(5, 1_100_000, false);
+        day(3, 1_200_000, false);
+        int before = storedDays();
+
+        String buildUp = get("/build-up/business");
+        String section = availableHistory(buildUp);
+
+        assertThat(section).contains("<svg").contains("Recording started on " + LocalDate.now(clock).minusDays(6))
+                .contains("not guessed from the reservations of today").contains("lowest €10,000.00, highest €12,000.00").doesNotContain("chart-zero");
+        assertThat(section.split("<path ", -1).length - 1).as("two separate lines: a break where a day has no record").isEqualTo(2);
+        assertThat(storedDays()).as("a GET records nothing").isEqualTo(before);
+    }
+
+    @Test
+    void aStaleDayIsABreakAndTheLineEndsOnTheNewestDayThatWasNotStale() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        day(4, 1_000_000, false);
+        day(3, 1_050_000, false);
+        day(2, 9_900_000, true);
+        day(1, 1_100_000, false);
+        day(0, 8_800_000, true);
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €10,000.00, highest €11,000.00");
+        assertThat(section).contains("to " + LocalDate.now(clock).minusDays(1) + ":");
+        assertThat(section.split("<path ", -1).length - 1).isEqualTo(2);
+    }
+
+    @Test
+    void theSectionIsAbsentWithoutAnAfterTaxValueAndOnThePrivateBuildUp() throws Exception {
+        theUsualAccounts();
+        day(2, 1_000_000, false);
+        day(1, 1_100_000, false);
+
+        assertThat(get("/build-up/business")).doesNotContain("Business available over time");
+        fetchAfterTax();
+        assertThat(get("/build-up/private")).doesNotContain("Business available over time");
+    }
+
+    @Test
+    void aSuccessfulReservationChangeRecordsTodayAndARefusedOneRecordsNothing() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+
+        HttpResponse<String> refused = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/reservations"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("name=&scope=business&amount=300.00&due=" + due)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(storedDays()).isZero();
+
+        HttpResponse<String> created = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/reservations"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due))
+                .build(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(created.statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select available_cents, reserved_cents, stale from business_available_day where day = ?")
+                .param(LocalDate.now(clock).toString()).query().singleRow())
+                .containsEntry("available_cents", 1_224_500).containsEntry("reserved_cents", 10_000).containsEntry("stale", 0);
+    }
+
+    @Test
+    void everyOtherSuccessfulReservationChangeRecordsTodayToo() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        String[][] changes = {
+            {"/reservations/" + id, "name=Example+Telecom+bundle&scope=business&amount=400.00&due=" + due},
+            {"/reservations/" + id + "/reserved", "reserved=150.00"},
+            {"/reservations/" + id + "/close", ""},
+            {"/reservations/" + id + "/reopen", ""},
+            {"/reservations/" + id + "/remove", ""}};
+        for (String[] change : changes) {
+            jdbc.sql("delete from business_available_day").update();
+            assertThat(formPost(change[0], change[1])).as(change[0]).isEqualTo(302);
+            assertThat(storedDays()).as("a row of today after " + change[0]).isEqualTo(1);
+        }
+        assertThat(jdbc.sql("select reserved_cents from business_available_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
+    }
+
+    private int formPost(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode();
     }
 }

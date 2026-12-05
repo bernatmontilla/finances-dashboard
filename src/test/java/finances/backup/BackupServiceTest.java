@@ -279,6 +279,27 @@ class BackupServiceTest {
         assertThat(restored.count("transaction_split_part")).isEqualTo(2);
     }
 
+    /** A backup made before the daily Business available history existed (database version 50) still restores, with an empty table (issue #276). */
+    @Test
+    void aBackupFromBeforeTheBusinessAvailableHistoryRestoresWithAnEmptyTable() throws Exception {
+        Path old = folder("old50");
+        BackupFixtures older = BackupFixtures.openOlder(old, "50");
+        older.fill();
+        Path file = backup(old, temp.resolve("v50.zip"));
+
+        Path fresh = folder("fresh50");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("50");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("business_available_day")).isZero();
+        assertThat(restored.count("account")).isEqualTo(4);
+    }
+
     /** A backup made before parts without a category existed (database version 42) still restores and gets an empty table (issue #258). */
     @Test
     void aBackupFromBeforeNoCategoryPartsRestoresWithAnEmptyTable() throws Exception {

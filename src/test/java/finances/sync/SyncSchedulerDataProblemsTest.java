@@ -270,4 +270,47 @@ class SyncSchedulerDataProblemsTest {
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(2000));
         assertThat(events).isEmpty();
     }
+
+    /** A history whose record only notes that it ran (and fails when asked to, with a message that must never reach a log). */
+    private BusinessAvailableHistory history(boolean failing) {
+        return new BusinessAvailableHistory(null, null, null, null) {
+            @Override
+            public boolean record() {
+                events.add("record");
+                if (failing) {
+                    throw new IllegalStateException("Everyday NL51XMPL0000000001 EUR 12.34");
+                }
+                return true;
+            }
+        };
+    }
+
+    @Test
+    void theDailyRunRecordsBusinessAvailableAfterTheFetchesAndBeforeTheChecksAndARecordThatThrowsStopsNothing() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        source.hang();
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
+                Duration.ofSeconds(20), Duration.ofMillis(20)));
+        scheduler.setHistory(history(true));
+
+        scheduler.runOnce();
+
+        assertThat(events).containsExactly("record", "check, after-tax idle: true, private expenses idle: true");
+    }
+
+    @Test
+    void startUpRecordsOnlyWhenTheDailyRunIsOn() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncScheduler on = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, true, "04:30"));
+        on.setHistory(history(true));
+        on.start();
+        assertThat(events).as("a record that throws does not stop the start").containsExactly("record");
+        assertThat(on.queuedRuns()).isEqualTo(1);
+
+        events.clear();
+        SyncScheduler off = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, false, "04:30"));
+        off.setHistory(history(false));
+        off.start();
+        assertThat(events).isEmpty();
+    }
 }

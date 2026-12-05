@@ -33,7 +33,9 @@ ignores a private expense (no charge, no match, no proposal, `FixedCostService.p
 - **Nothing is logged**; no migration, contract or dependency changes.
 - **The headline numbers do not change**: closing a reservation, with or without a payment, already frees what it reserved.
 
-## Existing tests adapted (the spec changes that behaviour)
+## Tests of this bundle adapted (the spec changes that behaviour)
+
+These tests were added by the earlier parts of the same pull request (#53, #54, #55), so no assertion that is on `main` changed.
 
 - `ReservationServiceTest.aPaymentThatCannotSettleItIsRefusedWithItsOwnReasonAndTheOldLinkStays`: the line that expected
   `TRANSACTION_OUT_OF_SCOPE` for a bookkeeping expense on a private reservation is removed; the same case is now tested as accepted in

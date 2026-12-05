@@ -155,7 +155,7 @@
           <tr>
             <th scope="col" th:text="#{chart.details.date}"></th>
             <th scope="col" th:text="${chart.owed} ? #{chart.details.owed} : #{chart.details.value}"></th>
-            <th scope="col" th:if="${chart.hasPutIn()}" th:text="#{chart.details.putIn}"></th>
+            <th scope="col" th:if="${chart.hasPutIn()}" th:text="${chart.secondIsReserved()} ? #{chart.details.reserved} : #{chart.details.putIn}"></th>
           </tr>
         </thead>
         <tbody>
@@ -163,7 +163,7 @@
               th:data-x="${point.x}"
               th:data-label="${point.value == null} ? #{chart.point.none(${point.date})}
                   : (${chart.owed} ? #{chart.point.owed(${point.date}, ${point.value})}
-                  : (${point.putIn != null} ? #{chart.point.putIn(${point.date}, ${point.value}, ${point.putIn})}
+                  : (${point.putIn != null} ? (${chart.secondIsReserved()} ? #{chart.point.reserved(${point.date}, ${point.value}, ${point.putIn})} : #{chart.point.putIn(${point.date}, ${point.value}, ${point.putIn})})
                   : #{chart.point(${point.date}, ${point.value})}))">
             <th scope="row" th:text="${point.date}"></th>
             <td class="amount" th:text="${point.value != null} ? ${point.value} : #{chart.details.none}"></td>
@@ -176,7 +176,7 @@
       <th:block th:if="${chart.hasMark()}" th:text="#{chart.caption.forecast(${chart.first}, ${chart.last}, ${chart.mark.amount}, ${chart.mark.date}, ${chart.highest})}"></th:block>
       <th:block th:if="${!chart.owed and !chart.hasMark()}" th:text="#{chart.caption(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
       <th:block th:if="${chart.owed}" th:text="#{chart.caption.owed(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
-      <th:block th:if="${chart.hasPutIn()}" th:text="#{chart.putInNote}"></th:block>
+      <th:block th:if="${chart.hasPutIn()}" th:text="${chart.secondIsReserved()} ? #{chart.reservedNote} : #{chart.putInNote}"></th:block>
       <th:block th:if="${!chart.hasMark()}" th:text="#{chart.gapNote}"></th:block>
     </figcaption>
   </figure>

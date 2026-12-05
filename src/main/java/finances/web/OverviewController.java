@@ -202,6 +202,19 @@ class OverviewController {
             var end = days.isEmpty() || afterTax.standing().isEmpty() ? accounts.today() : days.getLast().day();
             model.addAttribute("afterTaxChart", days.size() < 2 ? null
                     : LineChart.of(BalanceSeries.of(days, end, afterTax.limitDays()), false).orElse(null));
+            // The gross balance and what was held back (issue #277), from the same stored values and with the same ends and breaks. Shown only
+            // when some value had a gross balance; the reserved line only where the source sent reserved lines.
+            var gross = afterTax.dailyGross(accounts.zone());
+            var reserved = afterTax.dailyReserved(accounts.zone());
+            model.addAttribute("hasGross", !gross.isEmpty());
+            model.addAttribute("grossChartNotEnough", gross.size() == 1);
+            if (gross.size() >= 2) {
+                var held = reserved.isEmpty() ? List.<BalanceSeries.Segment>of()
+                        : BalanceSeries.of(reserved, afterTax.standing().isEmpty() ? accounts.today() : reserved.getLast().day(), afterTax.limitDays());
+                model.addAttribute("grossChart", LineChart.ofGrossAndReserved(
+                        BalanceSeries.of(gross, afterTax.standing().isEmpty() ? accounts.today() : gross.getLast().day(), afterTax.limitDays()), held)
+                        .orElse(null));
+            }
         }
         return "build-up";
     }

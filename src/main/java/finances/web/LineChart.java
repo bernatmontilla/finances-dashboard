@@ -28,9 +28,14 @@ import java.util.function.LongFunction;
  *        on hover and focus; oldest first
  * @param mark one marked day (issue #312: the lowest day of the forecast), or null
  * @param thinnedBefore the day before which the table has one row per month instead of one per change (issue #374), or null when every row is there
+ * @param second what the second line is, for the words of the caption and the table: {@value #PUT_IN} (the default) or {@value #RESERVED}
+ *        (issue #277: the gross balance as the line and what was held back as the second one)
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
-        String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore) {
+        String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore, String second) {
+
+    public static final String PUT_IN = "putIn";
+    public static final String RESERVED = "reserved";
 
     /**
      * A marked day on the same scale as the line: {@code x} is the day counted from the first day and {@code y} the height of its value
@@ -59,6 +64,11 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         paths = List.copyOf(paths);
         putInPaths = List.copyOf(putInPaths);
         points = List.copyOf(points);
+    }
+
+    /** Whether the second line is what was held back (issue #277) and not the amount put in. */
+    public boolean secondIsReserved() {
+        return RESERVED.equals(second);
     }
 
     public boolean hasPutIn() {
@@ -106,16 +116,24 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      * Draws one line of plain numbers (issue #294: months of runway in tenths): the same chart, with {@code format} turning a value into its
      * text for the caption and the table instead of an amount of money. The unit is said by the page, never by this class.
      */
+    /**
+     * Draws the gross balance as the line and what was held back on the same scale (issue #277); the second line alone is never drawn. The
+     * words of the caption and the table say "reserved", not "put in".
+     */
+    public static Optional<LineChart> ofGrossAndReserved(List<Segment> gross, List<Segment> reserved) {
+        return of(gross, reserved, false, null, 0L, cents -> Money.eur(cents).format(), RESERVED);
+    }
+
     public static Optional<LineChart> ofNumbers(List<Segment> segments, LongFunction<String> format) {
-        return of(segments, List.of(), false, null, 0L, format);
+        return of(segments, List.of(), false, null, 0L, format, PUT_IN);
     }
 
     private static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed, LocalDate markDay, long markCents) {
-        return of(segments, putIn, owed, markDay, markCents, cents -> Money.eur(cents).format());
+        return of(segments, putIn, owed, markDay, markCents, cents -> Money.eur(cents).format(), PUT_IN);
     }
 
     private static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed, LocalDate markDay, long markCents,
-            LongFunction<String> format) {
+            LongFunction<String> format, String second) {
         if (segments.isEmpty()) {
             return Optional.empty();
         }
@@ -144,7 +162,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
                 markDay.toString(), format.apply(markCents), markCents < 0);
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
                 first.toString(), last.toString(), format.apply(lowest), format.apply(highest), owed,
-                rows.points(), mark, rows.thinnedBefore()));
+                rows.points(), mark, rows.thinnedBefore(), second));
     }
 
     /** The last year keeps a row for every change; before it the table is cut to one row per month (issue #374). One day more than a year, so a leap year is whole. */

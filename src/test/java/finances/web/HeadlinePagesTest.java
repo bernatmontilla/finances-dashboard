@@ -531,4 +531,64 @@ class HeadlinePagesTest {
             assertThat(get(path)).as(path).doesNotContain(SOURCE.url()).doesNotContain(FakeAfterTaxSource.PATH).doesNotContain("127.0.0.1");
         }
     }
+
+    // ----- gross balance and reserved over time (issue #277)
+
+    private void receiveGross(int daysAgo, long available, long gross, long... reservedLines) throws Exception {
+        StringBuilder reserved = new StringBuilder();
+        for (int i = 0; i < reservedLines.length; i++) {
+            reserved.append(i == 0 ? "" : ",").append("{\"label\": \"Line ").append(i + 1).append("\", \"amount_cents\": ").append(reservedLines[i]).append('}');
+        }
+        Instant asOf = now.minus(java.time.Duration.ofDays(daysAgo)).minusSeconds(60);
+        SOURCE.answer("{\"contract_version\": 1, \"as_of\": \"" + asOf + "\", \"currency\": \"EUR\", \"available_cents\": " + available
+                + ", \"gross_balance_cents\": " + gross + (reservedLines.length == 0 ? "" : ", \"reserved\": [" + reserved + "]") + "}");
+        fetchAfterTax();
+    }
+
+    private static String grossSection(String page) {
+        int start = page.indexOf("id=\"buildup-gross-history\"");
+        assertThat(start).as("the gross balance section").isPositive();
+        return page.substring(start, page.indexOf("</div>", page.indexOf("</figure>", start)));
+    }
+
+    @Test
+    void theBusinessBuildUpChartsTheGrossBalanceAndWhatWasHeldBackOverTime() throws Exception {
+        theUsualAccounts();
+        receiveGross(3, 1_000_000, 1_500_000, 300_000, 200_000);
+        receiveGross(2, 1_050_000, 1_600_000, 300_000, 250_000);
+        receiveGross(0, 1_100_000, 1_700_000, 350_000, 250_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(section).contains("Gross balance and reserved over time").contains("class=\"line-chart\"").contains("class=\"put-in\"")
+                .contains("lowest €5,000.00, highest €17,000.00").contains("Solid line: gross balance. Dashed line: reserved.")
+                .contains("<th scope=\"col\">Reserved</th>").contains("€6,000.00").contains("reserved €5,000.00")
+                .doesNotContain("put in").doesNotContain("style=");
+    }
+
+    @Test
+    void aDayWithoutReservedLinesIsABreakInTheReservedLineNeverZero() throws Exception {
+        theUsualAccounts();
+        receiveGross(6, 1_000_000, 1_500_000, 300_000, 200_000);
+        receiveGross(5, 1_000_000, 1_500_000);
+        receiveGross(4, 1_000_000, 1_500_000);
+        receiveGross(3, 1_000_000, 1_500_000, 400_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(section).contains("class=\"put-in\"").contains("no current balance").doesNotContain("chart-zero");
+        assertThat(section.split("class=\"put-in\"", -1).length - 1).as("the reserved line is broken in two").isEqualTo(2);
+    }
+
+    @Test
+    void withoutAGrossBalanceThereIsNoGrossChartAndOneDayIsSaidToBeTooFew() throws Exception {
+        theUsualAccounts();
+        receive(2, 1_000_000);
+        receive(0, 1_100_000);
+        assertThat(get("/build-up/business")).doesNotContain("buildup-gross-history").doesNotContain("Gross balance and reserved over time");
+
+        receiveGross(0, 1_200_000, 1_700_000, 300_000);
+        String page = get("/build-up/business");
+        assertThat(page).contains("Gross balance and reserved over time").contains("A chart needs a gross balance from two different days.");
+    }
 }

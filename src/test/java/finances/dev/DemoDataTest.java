@@ -10,6 +10,8 @@ import finances.sync.BusinessFixedCostsService;
 import finances.sync.FakeBusinessFixedCostsSource;
 import finances.sync.FakeAfterTaxSource;
 import finances.sync.FakeNtfy;
+import finances.sync.FakePrivateExpensesSource;
+import finances.sync.PrivateExpensesService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,6 +47,7 @@ class DemoDataTest {
     private static FakeAfterTaxSource source;
     private static FakeNtfy ntfy;
     private static FakeBusinessFixedCostsSource costs;
+    private static FakePrivateExpensesSource expenses;
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
@@ -56,12 +59,15 @@ class DemoDataTest {
         ntfy = new FakeNtfy();
         costs = new FakeBusinessFixedCostsSource();
         costs.answerCosts(java.time.Instant.now(), DemoApplication.demoCosts());
+        expenses = new FakePrivateExpensesSource();
+        expenses.answerExpenses(java.time.Instant.now(), DemoApplication.demoExpenses());
         registry.add("finances.data-dir", DATA::toString);
         registry.add("finances.sync.enabled", () -> "false");
         registry.add("finances.outbound.enable-banking.base-url", () -> "http://127.0.0.1:9");
         registry.add("finances.outbound.after-tax.url", source::url);
         registry.add("finances.outbound.ntfy.url", ntfy::url);
         registry.add("finances.outbound.business-fixed-costs.url", costs::url);
+        registry.add("finances.outbound.private-expenses.url", expenses::url);
     }
 
     private static Path createTempDataFolder() {
@@ -77,6 +83,7 @@ class DemoDataTest {
         source.close();
         ntfy.close();
         costs.close();
+        expenses.close();
         delete(DATA);
     }
 
@@ -109,11 +116,15 @@ class DemoDataTest {
     @Autowired
     BusinessFixedCostsService businessFixedCosts;
 
+    @Autowired
+    PrivateExpensesService privateExpenses;
+
     private void fillOnce() {
         if (!filled) {
             DemoData.fill(context);
             afterTax.test();
             businessFixedCosts.test();
+            privateExpenses.test();
             filled = true;
         }
     }
@@ -289,6 +300,23 @@ class DemoDataTest {
         assertThat(page("/yearly-review")).contains("Year before:").doesNotContain("There is no full year before").doesNotContain("the year before has data from");
     }
 
+    /** Issue #188: the demo has a fake bookkeeping tool; its fetch is in the source status and changes nothing that was stored (nothing is stored twice). */
+    @Test
+    void theFakePrivateExpensesSourceWasFetchedAndNothingWasStoredTwice() throws Exception {
+        fillOnce();
+        assertThat(expenses.requests(FakePrivateExpensesSource.PATH)).isNotEmpty();
+        assertThat(expenses.requests(FakePrivateExpensesSource.PATH).getFirst().query()).startsWith("from=");
+        long bookkeeping = jdbc.sql("select id from account where source = 'bookkeeping'").query(Long.class).single();
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ?").param(bookkeeping).query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ? and no_longer_reported_at is not null").param(bookkeeping)
+                .query(Long.class).single()).isZero();
+        assertThat(privateExpenses.appliedAsOf()).isPresent();
+        assertThat(privateExpenses.lastFailure()).isNull();
+        assertThat(jdbc.sql("select count(*) from private_expenses_fetch where outcome = 'ok'").query(Long.class).single()).isGreaterThanOrEqualTo(1);
+        assertThat(page("/settings")).contains("A source is configured (plain http).").contains("The list is as of").contains("Last fetch")
+                .doesNotContain("No private-expenses source is configured").doesNotContain("Nothing stored yet.");
+    }
+
     @Test
     void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
         fillOnce();
@@ -336,10 +364,11 @@ class DemoDataTest {
     @Test
     void theApplicationIsOnlyToldAddressesOnThisMachine() {
         List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json",
-                "http://127.0.0.1:12346/topic", "http://127.0.0.1:12347/business-fixed-costs.json");
+                "http://127.0.0.1:12346/topic", "http://127.0.0.1:12347/business-fixed-costs.json", "http://127.0.0.1:12348/private-expenses.json");
         assertThat(arguments).contains("--finances.sync.enabled=false", "--server.address=127.0.0.1");
         assertThat(arguments).contains("--finances.outbound.ntfy.url=http://127.0.0.1:12346/topic",
-                "--finances.outbound.business-fixed-costs.url=http://127.0.0.1:12347/business-fixed-costs.json");
+                "--finances.outbound.business-fixed-costs.url=http://127.0.0.1:12347/business-fixed-costs.json",
+                "--finances.outbound.private-expenses.url=http://127.0.0.1:12348/private-expenses.json");
         assertThat(arguments).filteredOn(argument -> argument.contains("http")).isNotEmpty()
                 .allMatch(argument -> argument.contains("=http://127.0.0.1:"));
     }
@@ -386,7 +415,7 @@ class DemoDataTest {
     @Test
     void theDemoStartsWithoutTheStartUpCatchUp() {
         assertThat(DemoApplication.arguments(Path.of("demo"), "8080", "http://127.0.0.1:1", "http://127.0.0.1:2",
-                "http://127.0.0.1:3")).contains("--finances.start-up-catch-up.enabled=false");
+                "http://127.0.0.1:3", "http://127.0.0.1:4")).contains("--finances.start-up-catch-up.enabled=false");
     }
 
     @Test

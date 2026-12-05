@@ -116,6 +116,13 @@ charged; once it is paid, the payment counts as spent instead. Committed money c
 months show no committed amount. The figures say how old the transactions behind them are, and are marked stale when an
 account is.
 
+### A part of a split with no category
+
+On the split form a part can be given **No category** instead of a category (or a name it is advanced for). It is your own spending, it stays without a
+category by hand, and no rule changes it: it counts under *No category* in the spending, the budgets and the reviews, and the *No category* filter of
+the transactions page lists the transaction and adds up only that part. A split can be made only of such parts. The parts are in the backup and in the
+CSV export (`split_no_category_parts.csv`, and the `no_category_parts` column of the transactions file).
+
 ### Advances
 
 When you pay for someone else, mark that part of the split as **advanced for** a name (on the split form, in place of a category). An advanced part is not

@@ -778,8 +778,9 @@ public class CategoryService {
         }
         checkNotSettled(transactionId);
         List<SplitParts.Part> all = SplitParts.build(target.amountCents(), rows);
-        List<SplitParts.Part> parts = all.stream().filter(p -> !p.isAdvance()).toList();
+        List<SplitParts.Part> parts = all.stream().filter(p -> !p.isAdvance() && !p.isNoCategory()).toList();
         List<SplitParts.Part> advances = all.stream().filter(SplitParts.Part::isAdvance).toList();
+        List<SplitParts.Part> nones = all.stream().filter(SplitParts.Part::isNoCategory).toList();
         Scope scope = Scope.parse(target.scope());
         List<Long> held = jdbc.sql("select category_id from transaction_split_part where transaction_id = ?").param(transactionId).query(Long.class).list();
         Map<Long, Category> byId = new HashMap<>();
@@ -842,6 +843,19 @@ public class CategoryService {
                 }
             }
             jdbc.sql("delete from split_advance where transaction_id = ? and position > ?").params(transactionId, advances.size()).update();
+            // The parts without a category too (issue #258), by their own positions.
+            for (int i = 0; i < nones.size(); i++) {
+                SplitParts.Part part = nones.get(i);
+                int changed = jdbc.sql("update split_no_category_part set amount_cents = ?, note = ? where transaction_id = ? and position = ?")
+                        .params(part.amountCents(), part.note(), transactionId, i + 1)
+                        .update();
+                if (changed == 0) {
+                    jdbc.sql("insert into split_no_category_part (transaction_id, position, amount_cents, note) values (?, ?, ?, ?)")
+                            .params(transactionId, i + 1, part.amountCents(), part.note())
+                            .update();
+                }
+            }
+            jdbc.sql("delete from split_no_category_part where transaction_id = ? and position > ?").params(transactionId, nones.size()).update();
         });
         LOG.info("Saved a split of {} parts", all.size());
     }
@@ -871,6 +885,7 @@ public class CategoryService {
         inTransaction.executeWithoutResult(status -> {
             jdbc.sql("delete from transaction_split_part where transaction_id = ?").param(transactionId).update();
             jdbc.sql("delete from split_advance where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from split_no_category_part where transaction_id = ?").param(transactionId).update();
             jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
         });
         LOG.info("Removed a split");
@@ -905,6 +920,14 @@ public class CategoryService {
                 + "order by transaction_id, position")
                 .query((rs, row) -> new StoredSplitPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
                         rs.getLong("category_id"), Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                .list();
+    }
+
+    /** Every part without a category, by transaction then position, the owner's order (the CSV export, issue #258). */
+    public List<StoredNoCategoryPart> storedNoCategoryParts() {
+        return jdbc.sql("select id, transaction_id, position, amount_cents, note from split_no_category_part order by transaction_id, position")
+                .query((rs, row) -> new StoredNoCategoryPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
+                        Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
                 .list();
     }
 
@@ -954,12 +977,16 @@ public class CategoryService {
                 .query((rs, row) -> new Split.AdvancePart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("person"),
                         rs.getString("note")))
                 .list();
-        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts, advances));
+        List<Split.NoCategoryPart> nones = jdbc.sql("select id, position, amount_cents, note from split_no_category_part where transaction_id = ? order by position")
+                .param(transactionId)
+                .query((rs, row) -> new Split.NoCategoryPart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("note")))
+                .list();
+        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts, advances, nones));
     }
 
     /**
-     * The splits of these transactions that have one, parts in order (three queries for a whole batch: the headers, the parts and the
-     * advanced parts; pass a batch's ids, not thousands). A transaction without a split is not in the result.
+     * The splits of these transactions that have one, parts in order (four queries for a whole batch: the headers, the parts, the
+     * advanced parts and the parts without a category; pass a batch's ids, not thousands). A transaction without a split is not in the result.
      */
     public Map<Long, Split> splits(Collection<Long> transactionIds) {
         Map<Long, Split> found = new HashMap<>();
@@ -1000,8 +1027,17 @@ public class CategoryService {
                         .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
                         .add(new Split.AdvancePart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("person"),
                                 rs.getString("note"))));
+        Map<Long, List<Split.NoCategoryPart>> nones = new HashMap<>();
+        jdbc.sql("""
+                        select transaction_id, id, position, amount_cents, note from split_no_category_part
+                        where transaction_id in (:ids) order by transaction_id, position
+                        """)
+                .param("ids", headers.keySet())
+                .query((RowCallbackHandler) rs -> nones
+                        .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
+                        .add(new Split.NoCategoryPart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("note"))));
         headers.forEach((id, h) -> found.put(id, new Split(id, h.madeFor(), h.current(), parts.getOrDefault(id, List.of()),
-                advances.getOrDefault(id, List.of()))));
+                advances.getOrDefault(id, List.of()), nones.getOrDefault(id, List.of()))));
         return found;
     }
 

@@ -406,4 +406,50 @@ class SpendingServiceTest {
         assertThat(spending.spent(NOVEMBER)).isEmpty();
         assertThat(jdbc.sql("select count(*) from split_advance").query(Long.class).single()).isZero();
     }
+
+    // ----- a part of a split without a category (issue #258)
+
+    private static SplitParts.Row noCategory(String amount) {
+        return new SplitParts.Row(SplitParts.NO_CATEGORY, "", amount, "");
+    }
+
+    @Test
+    void aNoCategoryPartOfASplitCountsInNoCategoryAndTheOtherPartsInTheirCategories() {
+        long id = book(everyday, "2026-11-10", -9000, null);
+        categories.setSplit(id, List.of(new SplitParts.Row(String.valueOf(groceries), "50.00", ""), noCategory("30.00"),
+                new SplitParts.Row(String.valueOf(shopping), "", "")));
+
+        assertThat(spending.spent(NOVEMBER)).containsOnlyKeys(groceries, null, shopping).containsEntry(groceries, 5000L).containsEntry(null, 3000L)
+                .containsEntry(shopping, 1000L);
+    }
+
+    @Test
+    void aSplitMadeOnlyOfNoCategoryPartsCountsTheWholeAmountInNoCategory() {
+        long id = book(everyday, "2026-11-10", -6000, null);
+        categories.setSplit(id, List.of(noCategory("20.00"), noCategory("")));
+
+        assertThat(spending.spent(NOVEMBER)).containsOnlyKeys((Long) null).containsEntry(null, 6000L);
+    }
+
+    @Test
+    void aNoCategoryPartOnIncomingMoneyLowersNoCategoryLikeARefund() {
+        long expense = book(everyday, "2026-11-05", -4000, null);
+        long refund = deliver(everyday, "2026-11-12", 1500, TransactionStatus.BOOKED, "Corner Grocery", "NL10SHOP0000000101");
+        categories.setSplit(refund, List.of(noCategory("5.00"), new SplitParts.Row(String.valueOf(groceries), "", "")));
+
+        assertThat(spending.spent(NOVEMBER)).containsEntry(null, 3500L).containsEntry(groceries, -1000L);
+        assertThat(expense).isPositive();
+    }
+
+    @Test
+    void aNoCategoryPartAddsNothingWhenTheRowIsNotCountedAndRemovingTheSplitTakesItAway() {
+        long id = book(everyday, "2026-11-10", -9000, groceries);
+        categories.setSplit(id, List.of(noCategory("30.00"), new SplitParts.Row(String.valueOf(shopping), "", "")));
+        assertThat(spending.spent(NOVEMBER)).containsEntry(null, 3000L).containsEntry(shopping, 6000L).doesNotContainKey(groceries);
+
+        categories.removeSplit(id);
+
+        assertThat(spending.spent(NOVEMBER)).containsOnlyKeys(groceries).containsEntry(groceries, 9000L);
+        assertThat(jdbc.sql("select count(*) from split_no_category_part").query(Long.class).single()).isZero();
+    }
 }

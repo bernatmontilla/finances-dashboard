@@ -3638,4 +3638,85 @@ class CategoryServiceTest {
 
         assertThat(transactions.reviewInbox(0).items()).extracting(t -> t.reference()).containsExactly("R1");
     }
+
+    // ----- a part of a split without a category (issue #258)
+
+    private static SplitParts.Row noCategory(String amount, String note) {
+        return new SplitParts.Row(SplitParts.NO_CATEGORY, "", amount, note);
+    }
+
+    @Test
+    void aSplitWithCategoryNoCategoryAndAdvancedPartsStoresEachKindApartAndReturnsAllThreeLists() {
+        deliver(everyday, booked(-9000, "Corner Grocery", "Dinner", "N1"));
+        long id = txId("N1");
+
+        categories.setSplit(id, List.of(part(eatingOut, "30.00"), noCategory("20.00", "cash"), advanced("Robin Example", "30.00"), noCategory("", "")));
+
+        Split split = categories.split(id).orElseThrow();
+        assertThat(split.parts()).extracting(Split.Part::categoryName).containsExactly("Eating out");
+        assertThat(split.noCategory()).extracting(Split.NoCategoryPart::amountCents).containsExactly(-2000L, -1000L);
+        assertThat(split.noCategory()).extracting(Split.NoCategoryPart::position).containsExactly(1, 2);
+        assertThat(split.noCategory().getFirst().note()).isEqualTo("cash");
+        assertThat(split.noCategory().get(1).hasNote()).isFalse();
+        assertThat(split.advances()).hasSize(1);
+        assertThat(categories.splits(List.of(id)).get(id).noCategory()).hasSize(2);
+        assertThat(categories.storedNoCategoryParts()).extracting(StoredNoCategoryPart::position).containsExactly(1, 2);
+        assertThat(categories.storedNoCategoryParts()).extracting(p -> p.amount().cents()).containsExactly(-2000L, -1000L);
+        assertThat(jdbc.sql("select count(*) from transaction_split_part").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void aSplitOfOnlyNoCategoryPartsIsStoredAndEditingKeepsAPartsIdWhileItsPositionStaysAndDroppingOneRemovesIt() {
+        deliver(everyday, booked(-6000, "Corner Grocery", "Shopping", "N2"));
+        long id = txId("N2");
+        categories.setSplit(id, List.of(noCategory("20.00", ""), noCategory("", "")));
+        long first = categories.split(id).orElseThrow().noCategory().getFirst().id();
+
+        categories.setSplit(id, List.of(noCategory("40.00", ""), part(eatingOut, "")));
+
+        Split edited = categories.split(id).orElseThrow();
+        assertThat(edited.noCategory()).hasSize(1);
+        assertThat(edited.noCategory().getFirst().id()).isEqualTo(first);
+        assertThat(edited.noCategory().getFirst().amountCents()).isEqualTo(-4000);
+        assertThat(jdbc.sql("select count(*) from split_no_category_part").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void removingASplitClearsItsNoCategoryPartsAndTheHandChoiceUnderItComesBack() {
+        deliver(everyday, booked(-6000, "Corner Grocery", "Shopping", "N3"));
+        long id = txId("N3");
+        categories.setHand(id, eatingOut);
+        categories.setSplit(id, List.of(noCategory("20.00", ""), part(eatingOut, "")));
+
+        categories.removeSplit(id);
+
+        assertThat(jdbc.sql("select count(*) from split_no_category_part").query(Long.class).single()).isZero();
+        assertThat(categories.split(id)).isEmpty();
+        assertThat(jdbc.sql("select category_id from transaction_category where transaction_id = ?").param(id).query(Long.class).single()).isEqualTo(eatingOut);
+    }
+
+    @Test
+    void aNoCategoryPartIsRefusedOnATransferAndTogetherWithAPersonAndNothingIsStored() {
+        deliver(everyday, booked(-6000, "Corner Grocery", "Shopping", "N4"));
+        long id = txId("N4");
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(new SplitParts.Row(SplitParts.NO_CATEGORY, "Robin Example", "20.00", ""), part(eatingOut, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.SPLIT_PART_BOTH));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(id).update();
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(noCategory("20.00", ""), part(eatingOut, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.TRANSFER));
+        assertThat(jdbc.sql("select count(*) from split_no_category_part").query(Long.class).single()).isZero();
+        assertThat(categories.split(id)).isEmpty();
+    }
+
+    @Test
+    void aNoCategoryPartAnyScopeAndEitherSignIsAllowed() {
+        Account company = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "");
+        deliver(company, booked(5000, "Example Client BV", "Incoming", "N5"));
+        long id = txId("N5");
+
+        categories.setSplit(id, List.of(noCategory("20.00", ""), noCategory("", "")));
+
+        assertThat(categories.split(id).orElseThrow().noCategory()).extracting(Split.NoCategoryPart::amountCents).containsExactly(2000L, 3000L);
+    }
 }

@@ -147,6 +147,11 @@
             <span class="amount" th:classappend="${part.incoming} ? 'incoming'" th:text="${part.amount}"></span>
             <span th:if="${part.hasNote()}" class="note" th:text="${part.note}"></span>
           </li>
+          <li th:each="part : ${split.noCategory}">
+            <a th:href="@{/transactions(category=${noCategoryValue})}" th:text="#{category.none}"></a>
+            <span class="amount" th:classappend="${part.incoming} ? 'incoming'" th:text="${part.amount}"></span>
+            <span th:if="${part.hasNote()}" class="note" th:text="${part.note}"></span>
+          </li>
         </ul>
         <th:block th:if="${split.hasAdvances()}">
           <p class="muted" th:text="#{transaction.split.advances.intro}"></p>

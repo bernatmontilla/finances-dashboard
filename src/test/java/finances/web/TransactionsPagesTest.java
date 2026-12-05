@@ -1161,6 +1161,32 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void theSplitFormOffersNoCategoryInEveryRowAndAPartWithoutACategoryIsSavedShownAndFilteredUnderNoCategory() throws Exception {
+        long id = groceryPayment("SP-NC");
+
+        String form = get("/transactions/" + id + "/split").body();
+        assertThat(form.split("<option value=\"none\"", -1)).as("one No category choice per row").hasSize(4);
+        assertThat(form).contains("A part can also be No category");
+
+        HttpResponse<String> saved = postPairs("/transactions/" + id + "/split",
+                "category", String.valueOf(categoryByName("Groceries")), "amount", "60.00", "note", "food",
+                "category", "none", "amount", "25.00", "note", "cash",
+                "category", "none", "amount", "", "note", "",
+                "category", "", "amount", "", "note", "");
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        String page = get("/transactions/" + id).body();
+        assertThat(page).contains("-€60.00").contains("-€25.00").contains("-€15.00").contains("cash").contains("No category");
+        String edit = get("/transactions/" + id + "/split").body();
+        assertThat(edit.split("<option value=\"none\" selected", -1)).as("the two parts come back selected").hasSize(3);
+        String none = get("/transactions?category=none&account=" + splitAccount).body();
+        assertThat(none).contains("Big shop SP-NC").contains("Out: -€40.00");
+        assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Groceries")).body()).contains("Out: -€60.00");
+        assertThat(postPairs("/transactions/" + id + "/split/remove").statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + id).body()).doesNotContain("-€25.00");
+    }
+
+    @Test
     void theSplitFormHasAnAdvancedForFieldPerRowAndSaysWhatItIsFor() throws Exception {
         long id = dinnerOf("AD-1");
 

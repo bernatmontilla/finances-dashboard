@@ -279,6 +279,46 @@ class BackupServiceTest {
         assertThat(restored.count("transaction_split_part")).isEqualTo(2);
     }
 
+    /** A backup made before parts without a category existed (database version 39) still restores and gets an empty table (issue #258). */
+    @Test
+    void aBackupFromBeforeNoCategoryPartsRestoresWithAnEmptyTable() throws Exception {
+        Path old = folder("old39");
+        BackupFixtures older = BackupFixtures.openOlder(old, "39");
+        older.fill();
+        Path file = backup(old, temp.resolve("v39.zip"));
+
+        Path fresh = folder("fresh39");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("39");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+        assertThat(restored.count("split_no_category_part")).isZero();
+        assertThat(restored.count("split_advance")).isEqualTo(2);
+    }
+
+    /** Parts of a split without a category are owner-entered data: a restore brings them back exactly, over a later change (issue #258). */
+    @Test
+    void noCategoryPartsTravelInABackupByteForByte() throws Exception {
+        Path folder = folder("nocategory");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        String before = live.content();
+        assertThat(before).contains("split_no_category_part: ", "Cash");
+        assertThat(live.count("split_no_category_part")).isEqualTo(2);
+        Path file = backup(folder, temp.resolve("nocategory.zip"));
+        live.jdbc.sql("delete from split_no_category_part").update();
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.content()).isEqualTo(before);
+        assertThat(restored.count("split_no_category_part")).isEqualTo(2);
+    }
+
     /** Advances and what was paid back of them are owner-entered data: a restore brings them back exactly, over a later change (issue #156). */
     @Test
     void advancesAndTheirSettlementsTravelInABackupByteForByte() throws Exception {

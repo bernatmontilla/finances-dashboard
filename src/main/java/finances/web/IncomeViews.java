@@ -83,10 +83,15 @@ final class IncomeViews {
     }
 
     record MonthView(String month, String previous, String next, String current, List<SourceRow> sources, List<ReceivedRow> other,
-            List<SourceOption> options, Totals totals, Basis basis, boolean hasSources) {
+            List<ReceivedRow> categorised, List<SourceOption> options, Totals totals, Basis basis, boolean hasSources) {
 
         public boolean hasOther() {
             return !other.isEmpty();
+        }
+
+        /** Some incoming money of the month has a category and counts as a refund of it (issue #244). */
+        public boolean hasCategorised() {
+            return !categorised.isEmpty();
         }
 
         /** Whether any source can be picked in the link form: the built-in source (issue #296) takes no link. */
@@ -137,7 +142,8 @@ final class IncomeViews {
         List<SourceOption> options = income.sources().stream().filter(s -> !s.source().builtIn())
                 .map(s -> new SourceOption(s.source().id(), s.source().name())).toList();
         return new MonthView(income.month().toString(), income.month().minusMonths(1).toString(), income.month().plusMonths(1).toString(),
-                current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(), options,
+                current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(),
+                income.categorised().stream().map(IncomeViews::received).toList(), options,
                 new Totals(income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),
                         income.allIncome().format()),
                 basis(income.basis(), zone, today, stale), !sources.isEmpty());

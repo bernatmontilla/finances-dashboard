@@ -112,6 +112,7 @@ public class IncomeService {
         Map<Long, List<IncomeMonth.Received>> bySource = new HashMap<>();
         Set<Long> shownAccounts = new TreeSet<>();
         List<IncomeMonth.Received> other = new ArrayList<>();
+        List<IncomeMonth.Received> categorised = new ArrayList<>();
         jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,"
                         + " t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month,"
                         + " " + CATEGORISED + " as categorised " + INCOMING_ROWS
@@ -124,14 +125,17 @@ public class IncomeService {
                     if (!result.month().equals(month)) {
                         return;
                     }
-                    if (result.isOther() && rs.getInt("categorised") == 1) {
-                        return; // rule 1 (issue #120): incoming money with a split or a category that counts for no source is a refund, not income
-                    }
                     boolean derived = rs.getString("clean_description") != null;
                     IncomeMonth.Received received = new IncomeMonth.Received(row.id(), booked,
                             derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
                             rs.getString("account_name"), Money.of(rs.getLong("amount_cents"), rs.getString("currency")), result.month(),
                             result.byHand());
+                    if (result.isOther() && rs.getInt("categorised") == 1) {
+                        // Rule 1 (issue #120): incoming money with a split or a category that counts for no source is a refund, not income. It is
+                        // in no figure (so no account is added to the basis either), but it is listed (issue #244) so it can be linked to a source.
+                        categorised.add(received);
+                        return;
+                    }
                     shownAccounts.add(received.accountId());
                     if (result.isOther()) {
                         other.add(received);
@@ -162,7 +166,7 @@ public class IncomeService {
         }
         Money receivedFromSources = Money.sum(receivedAll);
         Money otherTotal = Money.sum(other.stream().map(IncomeMonth.Received::amount).toList());
-        return new IncomeMonth(month, rows, other, Money.sum(expectedAll), receivedFromSources, otherTotal,
+        return new IncomeMonth(month, rows, other, categorised, Money.sum(expectedAll), receivedFromSources, otherTotal,
                 receivedFromSources.plus(otherTotal), basis(shownAccounts));
     }
 

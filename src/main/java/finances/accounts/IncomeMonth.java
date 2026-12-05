@@ -13,11 +13,15 @@ import java.util.OptionalInt;
  * that belongs to no source ("other income") and the totals. Worked out when read from booked incoming transactions; only the owner's
  * choices and expected amounts are stored. All sums are whole cents through {@link Money}; no page adds anything.
  *
+ * <p>{@code categorised} (issue #244) are the incoming rows of the month that rule 1 counts as a refund of their category (they have a
+ * category or a split and no source claims them): they are in no figure of the month, listed so that the owner can still link one to a
+ * source, which makes it income and takes it out of its category's spending.
+ *
  * <p>{@code basis} is what the received figures rest on (hard rule 9): the private accounts in use and the oldest of their latest
  * deliveries, empty when there is no such account.
  */
-public record IncomeMonth(YearMonth month, List<SourceMonth> sources, List<Received> other, Money expectedTotal, Money receivedFromSources,
-        Money otherTotal, Money allIncome, Optional<FixedCostBasis> basis) {
+public record IncomeMonth(YearMonth month, List<SourceMonth> sources, List<Received> other, List<Received> categorised, Money expectedTotal,
+        Money receivedFromSources, Money otherTotal, Money allIncome, Optional<FixedCostBasis> basis) {
 
     /**
      * One incoming transaction as the income page lists it: {@code counterparty} is the shown one (may be null), {@code counted} the month it

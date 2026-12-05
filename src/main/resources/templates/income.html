@@ -187,6 +187,35 @@
           </li>
         </ul>
       </details>
+      <details id="categorised-income" class="details" th:if="${view.hasCategorised()}">
+        <summary th:text="#{income.categorised.summary(${view.categorised.size()})}"></summary>
+        <p class="muted" th:text="#{income.categorised.intro}"></p>
+        <ul class="list received">
+          <li th:each="received : ${view.categorised}">
+            <span class="meta muted">
+              <span th:text="${received.date}"></span>
+              <a th:href="@{/accounts/{id}(id=${received.accountId})}" th:text="${received.accountName}"></a>
+            </span>
+            <a th:href="@{/transactions/{id}(id=${received.id})}">
+              <strong th:if="${received.hasCounterparty()}" th:text="${received.counterparty}"></strong>
+              <strong th:unless="${received.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+            </a>
+            <span class="amount incoming" th:text="${received.amount}"></span>
+            <form method="post" th:if="${view.hasOptions()}" th:action="@{/income/transactions/{id}/link(id=${received.id})}" class="link-form">
+              <input type="hidden" name="view" th:value="${view.month}">
+              <label th:for="${'cat-link-source-' + received.id}" th:text="#{income.link.source}"></label>
+              <select th:id="${'cat-link-source-' + received.id}" name="source">
+                <option th:each="option : ${view.options}" th:value="${option.id}" th:text="${option.name}"></option>
+              </select>
+              <label th:for="${'cat-link-month-' + received.id}" th:text="#{income.link.month}"></label>
+              <select th:id="${'cat-link-month-' + received.id}" name="month">
+                <option th:each="linkMonth : ${received.linkMonths}" th:value="${linkMonth}" th:text="${linkMonth}"></option>
+              </select>
+              <button type="submit" class="secondary" th:text="#{income.link}"></button>
+            </form>
+          </li>
+        </ul>
+      </details>
     </th:block>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

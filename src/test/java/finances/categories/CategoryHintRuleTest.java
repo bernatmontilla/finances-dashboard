@@ -256,4 +256,17 @@ class CategoryHintRuleTest {
         assertThat(categories.categoriseNew()).isEqualTo(1);
         assertThat(shown("K1")).isEqualTo("-|NONE");
     }
+
+    @Test
+    void aDamagedRawOfABookkeepingRowGivesNoHintAndStopsNothing() {
+        categories.addRule(rule("Corner Grocery", null, "groceries", groceries));
+        expense("K1", "Corner Grocery", "groceries");
+        expense("K2", "Corner Grocery", "groceries");
+        jdbc.sql("update transactions set raw = '{damaged' where reference = 'K2'").update();
+
+        assertThat(categories.categoriseNew()).isEqualTo(2);
+
+        assertThat(shown("K1")).isEqualTo("Groceries|RULE");
+        assertThat(shown("K2")).isEqualTo("-|NONE");
+    }
 }

@@ -508,17 +508,17 @@ class BackupServiceTest {
     }
 
     @Test
-    void aBackupOfVersion45RestoresToTheNewestSchemaWithItsRulesIntactAndTheHintEmpty() throws Exception {
-        Path old = folder("v45");
-        BackupFixtures older = BackupFixtures.openOlder(old, "45");
+    void aBackupOfVersion46RestoresToTheNewestSchemaWithItsRulesIntactAndTheHintEmpty() throws Exception {
+        Path old = folder("v46");
+        BackupFixtures older = BackupFixtures.openOlder(old, "46");
         older.jdbc.sql("insert into category_rule (position, counterparty, category_id, updated_at) values (1, 'corner grocery', "
                 + "(select id from category where name = 'Groceries'), '2026-06-06T10:00:00Z')").update();
-        Path file = backup(old, temp.resolve("v45.zip"));
+        Path file = backup(old, temp.resolve("v46.zip"));
 
-        Path fresh = folder("fresh45");
+        Path fresh = folder("fresh46");
         BackupService service = service(fresh);
         RestorePlan plan = service.stage(file);
-        assertThat(plan.manifest().schemaVersion()).isEqualTo("45");
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("46");
         service.restore(plan.token(), "RESTORE");
 
         BackupFixtures restored = BackupFixtures.open(fresh);

@@ -355,8 +355,8 @@ public class TransactionService {
                         + " and (" + SHOWN_NOW + " is not ? or coalesce(t.clean_description, t.description) is not ?"
                         + " or coalesce(t.clean_counterparty_iban, t.counterparty_iban) is not ? or " + DIRECTION_NOW + " <> ?"
                         // The bookkeeping hint (issue #171) is read from the new raw, the same way HINT_NOW reads the stored one.
-                        + " or " + HINT_NOW + " is not (case when ? = 'bookkeeping' then json_extract(?, '$.category_hint') end))")
-                .params(stored.id(), newShown, newDescription, newIban, Long.signum(wanted.amountCents()), wanted.source(), wanted.raw())
+                        + " or " + HINT_NOW + " is not (case when ? = 'bookkeeping' and json_valid(?) then json_extract(?, '$.category_hint') end))")
+                .params(stored.id(), newShown, newDescription, newIban, Long.signum(wanted.amountCents()), wanted.source(), wanted.raw(), wanted.raw())
                 .update();
         jdbc.sql("""
                         update transactions set booking_date = ?, value_date = ?, amount_cents = ?, counterparty_name = ?,
@@ -553,10 +553,10 @@ public class TransactionService {
 
     /**
      * The {@code category_hint} the category rules read (issue #171): only a row from the bookkeeping tool has one, in its stored {@code raw}
-     * (an expense object as JSON). The {@code case} keeps {@code json_extract} off the {@code raw} of every other row, which need not be JSON.
+     * (an expense object as JSON). The {@code case} keeps {@code json_extract} off the {@code raw} of every other row, which need not be JSON, and {@code json_valid} off a damaged one.
      * On the alias {@code t}.
      */
-    public static final String HINT_NOW = "(case when t.source = 'bookkeeping' then json_extract(t.raw, '$.category_hint') end)";
+    public static final String HINT_NOW = "(case when t.source = 'bookkeeping' and json_valid(t.raw) then json_extract(t.raw, '$.category_hint') end)";
 
     /** The direction the category rules read: below zero, zero, above zero; on the alias {@code t}. */
     public static final String DIRECTION_NOW = "(case when t.amount_cents < 0 then -1 when t.amount_cents > 0 then 1 else 0 end)";

@@ -19,7 +19,7 @@ is "groceries" → Groceries*. The hint never sets a category by itself.
   without a hint (bank, CSV, manual, or a bookkeeping row without one) never matches a rule with a hint.
 - **The hint is read from `transactions.raw`, not from a new column.** Decision 117 already keeps the
   expense object there as JSON. `TransactionService.HINT_NOW` is
-  `case when t.source = 'bookkeeping' then json_extract(t.raw, '$.category_hint') end`: the `case` keeps
+  `case when t.source = 'bookkeeping' and json_valid(t.raw) then json_extract(t.raw, '$.category_hint') end`: the `case` keeps
   `json_extract` off the `raw` of CSV and bank rows, which need not be JSON. One source of truth, no
   back-fill. (The earlier intake note proposed a `transactions.category_hint` column; it was not needed.)
 - **A changed hint re-runs the rules** (#143): `storeOne` also compares the hint of the new `raw` with the
@@ -32,8 +32,8 @@ is "groceries" → Groceries*. The hint never sets a category by itself.
 
 ## Backwards compatibility (hard rule 4)
 
-- Migration `V46__rule_category_hint.sql` only adds a nullable column; V45 and older backups restore and
-  are brought up to V46. The newest migration is still an SQL one (`BackupService.newestKnownMigration`).
+- Migration `V47__rule_category_hint.sql` only adds a nullable column; V45 and older backups restore and
+  are brought up to V47. The newest migration is still an SQL one (`BackupService.newestKnownMigration`).
 - `rules.csv` of the data export gets `category_hint` as its **last** column; all earlier columns are
   unchanged (`docs/contracts/data-export-csv.md`).
 - The transactions CSV, the source contracts, the health endpoint and the data folder are untouched.

@@ -2,7 +2,7 @@
 
 ## What and why
 
-The own IBANs the owner entered by hand (#149, `own_iban`) are now `own_ibans.csv`, the 38th entry of the data export zip, after
+The own IBANs the owner entered by hand (#149, `own_iban`) are now `own_ibans.csv`, the 44th entry of the data export zip, after
 `advance_settlements.csv`. Without them the zip could not tell why a move is a transfer when the other side is not an account.
 
 ## Decisions

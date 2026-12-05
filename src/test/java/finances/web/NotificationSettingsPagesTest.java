@@ -236,7 +236,7 @@ class NotificationSettingsPagesTest {
 
     @Test
     @Order(7)
-    void theExportHasThe43EntriesWithTheTwoNotificationFilesAfterThe33TheAdvanceFilesAfterThemAndTheOwnIbansAndNoCategoryMarksLast() throws Exception {
+    void theExportHasThe45EntriesWithTheTwoNotificationFilesAfterThe33TheAdvanceFilesAfterThemAndTheOwnIbansAndNoCategoryMarksLast() throws Exception {
         HttpResponse<byte[]> response = CLIENT.send(HttpRequest.newBuilder(uri("/settings/export")).POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         List<String> names = new ArrayList<>();
@@ -254,7 +254,7 @@ class NotificationSettingsPagesTest {
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(names.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
         assertThat(names.get(37)).isEqualTo("fixed_cost_proposal_exclusions.csv");
-        assertThat(names.subList(41, 44)).containsExactly("split_no_category_parts.csv", "own_ibans.csv", "no_category_marks.csv");
+        assertThat(names.subList(41, 45)).containsExactly("split_no_category_parts.csv", "debt_fixed_costs.csv", "own_ibans.csv", "no_category_marks.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")
                 .contains(",business_available_below_cents").containsPattern("no,[^,\\r\\n]*,0,7,19:00,0\r\n");
     }

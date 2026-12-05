@@ -2,7 +2,7 @@
 
 ## What and why
 
-The by-hand "No category (rules leave it alone)" marks of #144 (`transaction_no_category`) are now `no_category_marks.csv`, the 39th and last entry of
+The by-hand "No category (rules leave it alone)" marks of #144 (`transaction_no_category`) are now `no_category_marks.csv`, the 45th and last entry of
 the zip. In `transactions.csv` a marked transaction has an empty `category`, the same as one no rule matched; the file says the owner chose it.
 
 ## Decisions

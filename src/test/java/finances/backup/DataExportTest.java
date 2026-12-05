@@ -950,7 +950,8 @@ class DataExportTest {
 
         assertThat(names.subList(names.size() - 9, names.size() - 5)).containsExactly("notification_switches.csv", "advances.csv", "advance_settlements.csv",
                 "fixed_cost_proposal_exclusions.csv");
-        assertThat(names.getLast()).isEqualTo("split_no_category_parts.csv");
+        assertThat(names.get(names.size() - 2)).isEqualTo("split_no_category_parts.csv");
+        assertThat(names.getLast()).isEqualTo("debt_fixed_costs.csv");
         assertThat(names).hasSize(DataExport.ENTRIES.size()).startsWith("transactions.csv", "accounts.csv");
         assertThat(DataExport.COLUMNS.get("advances.csv")).containsExactly("id", "transaction_id", "position", "person", "amount", "amount_cents",
                 "currency", "note");

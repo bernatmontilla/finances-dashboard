@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{fixedcosts.categories.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
+  <main id="content">
+    <h1 th:text="#{fixedcosts.categories.title}"></h1>
+    <p class="muted" th:text="#{fixedcosts.categories.intro(${#lists.size(rows)})}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+    <form method="post" th:action="@{/fixed-costs/categories}" class="accept-form">
+      <ul class="list fixed-costs rows">
+        <li th:each="row : ${rows}" th:id="${'proposal-' + row.id}">
+          <input type="hidden" name="pick" th:value="${row.pick}">
+          <span class="row-name" th:text="${row.name}"></span>
+          <span class="row-amount">
+            <span class="amount" th:text="${row.amount}"></span>
+            <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+          </span>
+          <span class="row-detail">
+            <span th:text="#{${row.scopeKey}}"></span>
+            <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+            <strong th:text="#{fixedcosts.categories.proposed(${row.category})}"></strong>
+          </span>
+        </li>
+      </ul>
+      <div class="pick">
+        <button type="submit" th:text="#{fixedcosts.categories.confirm(${#lists.size(rows)})}"></button>
+        <a class="button secondary" th:href="@{/fixed-costs}" th:text="#{fixedcosts.categories.cancel}"></a>
+      </div>
+    </form>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

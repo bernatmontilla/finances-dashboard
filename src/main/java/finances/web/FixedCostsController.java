@@ -73,7 +73,9 @@ class FixedCostsController {
     // ----- the list
 
     @GetMapping("/fixed-costs")
-    String list(@RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order, Model model) {
+    String list(@RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
+            @RequestParam(required = false) Integer categorised, Model model) {
+        model.addAttribute("categorised", categorised);
         return listPage(model, FixedCostSort.parse(sort, order));
     }
 
@@ -103,6 +105,7 @@ class FixedCostsController {
         }
         model.addAttribute("fromTool", fromTool);
         model.addAttribute("groups", groups);
+        model.addAttribute("categoryProposalCount", fixedCosts.categoryProposals().size());
         Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
         Map<Long, Long> proposedAccounts = proposals.proposedAccounts();
         model.addAttribute("proposals", proposals.proposals().stream()
@@ -224,6 +227,51 @@ class FixedCostsController {
     @PostMapping("/fixed-costs/{id}/untick-next")
     String untickNext(@PathVariable long id, Model model, HttpServletResponse response) {
         return act(id, model, response, () -> fixedCosts.untickNext(id));
+    }
+
+    // ----- a category for every uncategorised fixed cost in bulk (issue #387)
+
+    /** The categories proposed for the fixed costs that have none; the owner confirms them on this page, and only then are they stored. */
+    @GetMapping("/fixed-costs/categories")
+    String categoriesPage(Model model) {
+        List<FixedCostViews.CategoryProposalRow> rows = categoryProposalRows();
+        if (rows.isEmpty()) {
+            return "redirect:/fixed-costs";
+        }
+        model.addAttribute("rows", rows);
+        return "fixed-cost-categories";
+    }
+
+    /** Stores what was shown ({@code pick=<fixedCost>:<category>}); refused as a whole when a proposal changed since. */
+    @PostMapping("/fixed-costs/categories")
+    String acceptCategories(@RequestParam(name = "pick", required = false) List<String> pick, Model model, HttpServletResponse response) {
+        java.util.Map<Long, Long> picks = new java.util.LinkedHashMap<>();
+        try {
+            if (pick != null) {
+                for (String text : pick) {
+                    String[] parts = text.split(":", -1);
+                    try {
+                        picks.put(Long.parseLong(parts[0].strip()), Long.parseLong(parts[1].strip()));
+                    } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+                        throw new FixedCostException(FixedCostException.Reason.CATEGORY_NOT_OFFERED);
+                    }
+                }
+            }
+            int stored = fixedCosts.acceptCategoryProposals(picks);
+            return "redirect:/fixed-costs?categorised=" + stored + "#categorised";
+        } catch (FixedCostException e) {
+            List<FixedCostViews.CategoryProposalRow> rows = categoryProposalRows();
+            if (rows.isEmpty()) {
+                return refused(response, model, e, listPage(model));
+            }
+            model.addAttribute("rows", rows);
+            return refused(response, model, e, "fixed-cost-categories");
+        }
+    }
+
+    private List<FixedCostViews.CategoryProposalRow> categoryProposalRows() {
+        return fixedCosts.categoryProposals().stream()
+                .map(proposal -> FixedCostViews.categoryProposalRow(proposal, categoryName(proposal.categoryId()))).toList();
     }
 
     // ----- choosing the payment by hand (issue #68)

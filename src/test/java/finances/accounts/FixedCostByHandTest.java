@@ -528,6 +528,95 @@ class FixedCostByHandTest {
         assertThat(entries.getLast().month()).isEqualTo(YearMonth.of(2025, 6));
     }
 
+    // ----- #387: a category for every uncategorised fixed cost in bulk
+
+    private void categoryRows() {
+        jdbc.sql("insert into category (id, name, scope, created_at) values (900, 'Test energy', 'private', '2026-01-01T10:00:00Z'), "
+                + "(901, 'Test phone', 'private', '2026-01-01T10:00:00Z'), (902, 'Test office', 'business', '2026-01-01T10:00:00Z')").update();
+    }
+
+    /** A fixed cost whose matched payment was categorised by hand; the payment is booked on {@code day} with the given IBAN. */
+    private FixedCost costWithCategorisedPayment(String name, String iban, String day, long category, String reference) {
+        FixedCost cost = fixedCosts.create(name, Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, date("2026-01-15"), null, iban, null);
+        long payment = pay(everyday, day, -10000, TransactionStatus.BOOKED, name, iban, reference);
+        fixedCosts.matchPayments();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-06-16T10:00:00Z')")
+                .params(payment, category).update();
+        return cost;
+    }
+
+    private Long storedCategory(FixedCost cost) {
+        return jdbc.sql("select category_id from fixed_cost where id = ?").param(cost.id()).query(Long.class).optional().orElse(null);
+    }
+
+    @Test
+    void everyUncategorisedFixedCostWithACategorisedMatchedPaymentIsProposedThatCategory() {
+        categoryRows();
+        FixedCost energy = costWithCategorisedPayment("Example Energy", ENERGY_IBAN, "2026-06-15", 900, "REF-E");
+        FixedCost telecom = costWithCategorisedPayment("Example Telecom", "NL80SHOP0000000102", "2026-06-14", 901, "REF-T");
+        FixedCost plain = fixedCosts.create("Example Gym", Scope.PRIVATE, Money.parse("10.00"), Rhythm.MONTHLY, date("2026-01-15"), null, null, null);
+
+        assertThat(fixedCosts.categoryProposals()).extracting(p -> p.cost().id() + ":" + p.categoryId())
+                .containsExactly(energy.id() + ":900", telecom.id() + ":901");
+        assertThat(fixedCosts.categoryProposals()).as("nothing to propose for " + plain.name()).noneMatch(p -> p.cost().id() == plain.id());
+        assertThat(storedCategory(energy)).as("a proposal stores nothing").isNull();
+    }
+
+    @Test
+    void aFixedCostThatHasACategoryOrEndedOrWhoseOfferDoesNotFitIsNotProposed() {
+        categoryRows();
+        FixedCost has = costWithCategorisedPayment("Example Energy", ENERGY_IBAN, "2026-06-15", 900, "REF-E");
+        jdbc.sql("update fixed_cost set category_id = 901 where id = ?").param(has.id()).update();
+        FixedCost ended = costWithCategorisedPayment("Example Telecom", "NL80SHOP0000000102", "2026-06-14", 901, "REF-T");
+        fixedCosts.end(ended.id(), date("2026-06-13"));
+        clock.set(date("2026-06-14"));
+        FixedCost wrongScope = costWithCategorisedPayment("Example Insurance", "NL53SHOP0000000103", "2026-06-14", 902, "REF-I");
+
+        assertThat(wrongScope.id()).isPositive();
+        assertThat(fixedCosts.categoryProposals()).isEmpty();
+    }
+
+    @Test
+    void confirmingStoresTheCategoriesAndNothingElseChanges() {
+        categoryRows();
+        FixedCost energy = costWithCategorisedPayment("Example Energy", ENERGY_IBAN, "2026-06-15", 900, "REF-E");
+        FixedCost telecom = costWithCategorisedPayment("Example Telecom", "NL80SHOP0000000102", "2026-06-14", 901, "REF-T");
+        int links = fixedCosts.links().size();
+
+        int stored = fixedCosts.acceptCategoryProposals(java.util.Map.of(energy.id(), 900L, telecom.id(), 901L));
+
+        assertThat(stored).isEqualTo(2);
+        assertThat(storedCategory(energy)).isEqualTo(900L);
+        assertThat(storedCategory(telecom)).isEqualTo(901L);
+        assertThat(fixedCosts.find(energy.id()).orElseThrow().changedAt()).isNotNull();
+        assertThat(fixedCosts.links()).hasSize(links);
+        assertThat(fixedCosts.categoryProposals()).isEmpty();
+        assertThat(fixedCosts.acceptCategoryProposals(java.util.Map.of())).isZero();
+    }
+
+    @Test
+    void aPickThatChangedSinceItWasShownRefusesTheWholeConfirmation() {
+        categoryRows();
+        FixedCost energy = costWithCategorisedPayment("Example Energy", ENERGY_IBAN, "2026-06-15", 900, "REF-E");
+        FixedCost telecom = costWithCategorisedPayment("Example Telecom", "NL80SHOP0000000102", "2026-06-14", 901, "REF-T");
+        // the owner gave telecom a category in the meantime
+        jdbc.sql("update fixed_cost set category_id = 900 where id = ?").param(telecom.id()).update();
+
+        refuse(Reason.CATEGORY_NOT_OFFERED, () -> fixedCosts.acceptCategoryProposals(java.util.Map.of(energy.id(), 900L, telecom.id(), 901L)));
+        assertThat(storedCategory(energy)).as("nothing of the confirmation is stored").isNull();
+        assertThat(storedCategory(telecom)).as("the owner's category is never replaced").isEqualTo(900L);
+    }
+
+    @Test
+    void aCategoryThatIsNotTheOneOfferedOrAnUnknownFixedCostIsRefused() {
+        categoryRows();
+        FixedCost energy = costWithCategorisedPayment("Example Energy", ENERGY_IBAN, "2026-06-15", 900, "REF-E");
+
+        refuse(Reason.CATEGORY_NOT_OFFERED, () -> fixedCosts.acceptCategoryProposals(java.util.Map.of(energy.id(), 901L)));
+        refuse(Reason.CATEGORY_NOT_OFFERED, () -> fixedCosts.acceptCategoryProposals(java.util.Map.of(99999L, 900L)));
+        assertThat(storedCategory(energy)).isNull();
+    }
+
     /** A clock the test can move, one day at a time. */
     private static final class TestClock extends Clock {
         private volatile Instant now;

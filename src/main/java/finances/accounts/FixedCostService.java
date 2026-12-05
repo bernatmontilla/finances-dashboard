@@ -239,6 +239,48 @@ public class FixedCostService {
                 .params(transactionId, scope.code()).query(Long.class).optional();
     }
 
+    /**
+     * The category to propose for every fixed cost that has none (issue #387): what {@link #offeredCategory} offers for each, by scope
+     * then name. A fixed cost that has a category (the owner's choice is never replaced), one that ended and one with nothing to offer
+     * is not listed. Read only: the category is stored by {@link #acceptCategoryProposals} when the owner confirms, never before.
+     */
+    public List<FixedCostCategoryProposal> categoryProposals() {
+        List<FixedCostCategoryProposal> proposals = new ArrayList<>();
+        LocalDate today = accounts.today();
+        for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where category_id is null order by scope, name collate nocase, id")
+                .query(FixedCostService::map).list()) {
+            if (!cost.isEnded(today)) {
+                offeredCategory(cost.id()).ifPresent(category -> proposals.add(new FixedCostCategoryProposal(cost, category)));
+            }
+        }
+        return proposals;
+    }
+
+    /**
+     * Stores the categories the owner confirmed, as {@code fixedCostId -> categoryId} (issue #387): the same words as the owner's save of
+     * one fixed cost, in one transaction. Every pick must still be what {@link #categoryProposals} proposes (the fixed cost has no
+     * category yet, has not ended, and the category is still the one offered), otherwise nothing is stored and
+     * {@code CATEGORY_NOT_OFFERED} says the proposals changed since they were shown. Only {@code category_id} (and the change moment)
+     * is written: nothing about matching changes.
+     *
+     * @return how many fixed costs got a category
+     */
+    @Transactional
+    public int acceptCategoryProposals(Map<Long, Long> picks) {
+        LocalDate today = accounts.today();
+        for (Map.Entry<Long, Long> pick : picks.entrySet()) {
+            FixedCost cost = find(pick.getKey()).orElseThrow(() -> new FixedCostException(Reason.CATEGORY_NOT_OFFERED));
+            if (cost.categoryId() != null || cost.isEnded(today) || !offeredCategory(cost.id()).equals(Optional.of(pick.getValue()))) {
+                throw new FixedCostException(Reason.CATEGORY_NOT_OFFERED);
+            }
+            checkCategory(pick.getValue(), cost.scope());
+        }
+        for (Map.Entry<Long, Long> pick : picks.entrySet()) {
+            jdbc.sql("update fixed_cost set category_id = ?, changed_at = ? where id = ?").params(pick.getValue(), now(), pick.getKey()).update();
+        }
+        return picks.size();
+    }
+
     /** One fixed cost as it stands this month. */
     public FixedCostMonth month(long id) {
         FixedCost cost = get(id);

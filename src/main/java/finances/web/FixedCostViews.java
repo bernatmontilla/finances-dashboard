@@ -237,6 +237,25 @@ final class FixedCostViews {
                 paid(t), choice.likely(), choice.current(), choice.marksOther());
     }
 
+    /** One fixed cost and the category proposed for it (issue #387); {@code pick} is what is posted back as {@code fixedCost:category}. */
+    record CategoryProposalRow(long id, String name, String scopeKey, String amount, String rhythmKey, String counterparty, String category,
+            long categoryId) {
+
+        public String pick() {
+            return id + ":" + categoryId;
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null;
+        }
+    }
+
+    static CategoryProposalRow categoryProposalRow(finances.accounts.FixedCostCategoryProposal proposal, String categoryName) {
+        FixedCost cost = proposal.cost();
+        return new CategoryProposalRow(cost.id(), cost.name(), "scope." + cost.scope().code(), cost.amount().format(), "rhythm." + cost.rhythm().code(),
+                cost.counterpartyName(), categoryName, proposal.categoryId());
+    }
+
     /** A rejected proposal, kept until the owner undoes it. */
     record RejectionRow(long id, String name, String amount, String scopeKey) {
     }

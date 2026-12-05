@@ -260,4 +260,52 @@ class FixedCostsByHandPagesTest {
 
         assertThat(get("/fixed-costs").body()).doesNotContain("fixed-cost-history");
     }
+
+    // ----- #387: a category for every uncategorised fixed cost in bulk
+
+    private void categoriseEnergyPayment(long account, String reference) {
+        jdbc.sql("insert into category (id, name, scope, created_at) values (900, 'Test energy', 'private', '2026-01-01T10:00:00Z') "
+                + "on conflict(id) do nothing").update();
+        long payment = deliver(account, today(), -10000, "Example Energy", reference);
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, 900, '2026-06-16T10:00:00Z')")
+                .param(payment).update();
+    }
+
+    @Test
+    void theOwnerConfirmsTheProposedCategoriesInBulkAndTheyAreStoredOnlyThen() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        categoriseEnergyPayment(account, "REF-E");
+        long id = addEnergy();
+        assertThat(jdbc.sql("select category_id from fixed_cost where id = ?").param(id).query(Long.class).optional().orElse(null)).isNull();
+
+        String list = get("/fixed-costs").body();
+        assertThat(list).contains("1 fixed cost can get a category").contains("href=\"/fixed-costs/categories\"");
+        String page = get("/fixed-costs/categories").body();
+        assertThat(page).contains("Categories for fixed costs").contains("Example Energy").contains("Category: Test energy")
+                .contains("name=\"pick\" value=\"" + id + ":900\"").contains("Give it this category");
+        assertThat(jdbc.sql("select category_id from fixed_cost where id = ?").param(id).query(Long.class).optional().orElse(null))
+                .as("viewing the proposals stores nothing").isNull();
+
+        HttpResponse<String> done = post("/fixed-costs/categories", Map.of("pick", id + ":900"));
+        assertThat(done.statusCode()).isEqualTo(302);
+        assertThat(done.headers().firstValue("Location").orElseThrow()).contains("/fixed-costs?categorised=1");
+        assertThat(jdbc.sql("select category_id from fixed_cost where id = ?").param(id).query(Long.class).single()).isEqualTo(900L);
+        String after = get("/fixed-costs?categorised=1").body();
+        assertThat(after).contains("One fixed cost got a category").doesNotContain("can get a category");
+        assertThat(get("/fixed-costs/categories").statusCode()).as("nothing left to propose: back to the list").isEqualTo(302);
+    }
+
+    @Test
+    void aChangedProposalIsRefusedAndShownAgain() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        categoriseEnergyPayment(account, "REF-E");
+        long id = addEnergy();
+
+        HttpResponse<String> refused = post("/fixed-costs/categories", Map.of("pick", id + ":777"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("The proposals changed since they were shown.").contains("Category: Test energy");
+        assertThat(post("/fixed-costs/categories", Map.of("pick", "garbage")).statusCode()).isEqualTo(400);
+        assertThat(jdbc.sql("select category_id from fixed_cost where id = ?").param(id).query(Long.class).optional().orElse(null)).isNull();
+    }
 }

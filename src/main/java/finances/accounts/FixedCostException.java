@@ -35,7 +35,8 @@ public class FixedCostException extends RuntimeException {
         REJECTION_NOT_FOUND,
         TRANSACTION_NOT_FOUND,
         TRANSACTION_NOT_A_PAYMENT,
-        TRANSACTION_TAKEN
+        TRANSACTION_TAKEN,
+        CATEGORY_NOT_OFFERED
     }
 
     private final Reason reason;

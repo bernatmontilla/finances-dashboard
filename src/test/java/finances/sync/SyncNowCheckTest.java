@@ -461,4 +461,23 @@ class SyncNowCheckTest {
             check.stop();
         }
     }
+
+    @Test
+    void itRecordsBusinessAvailableAfterTheFetchesAndBeforeTheCheckAndARecordThatThrowsStopsNothing() throws Exception {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20)));
+        check.setHistory(new BusinessAvailableHistory(null, null, null, null) {
+            @Override
+            public boolean record() {
+                events.add("record");
+                throw new IllegalStateException("Everyday NL51XMPL0000000001 EUR 12.34");
+            }
+        });
+
+        check.afterSyncNow();
+        awaitEvents(2);
+
+        assertThat(events).containsExactly("record", "check, after-tax idle: true, private expenses idle: true");
+        check.stop();
+    }
 }

@@ -9,6 +9,7 @@ import finances.accounts.ReservationSummary;
 import finances.accounts.Scope;
 import finances.money.AmountFormatException;
 import finances.money.Money;
+import finances.sync.BusinessAvailableHistory;
 import finances.sync.HeadlineService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDate;
@@ -16,6 +17,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -33,16 +36,32 @@ import org.springframework.web.server.ResponseStatusException;
 @Controller
 class ReservationsController {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ReservationsController.class);
     private static final List<String> SCOPE_CODES = List.of("private", "business");
 
     private final ReservationService reservations;
     private final AccountService accounts;
     private final HeadlineService headlines;
+    private final BusinessAvailableHistory history;
 
-    ReservationsController(ReservationService reservations, AccountService accounts, HeadlineService headlines) {
+    ReservationsController(ReservationService reservations, AccountService accounts, HeadlineService headlines,
+            BusinessAvailableHistory history) {
         this.reservations = reservations;
         this.accounts = accounts;
         this.headlines = headlines;
+        this.history = history;
+    }
+
+    /**
+     * Records today's Business available after a change that went through (issue #276). A failure never changes the answer: only the class of
+     * the exception is logged (hard rule 11), and the daily run records the day anyway.
+     */
+    private void record() {
+        try {
+            history.record();
+        } catch (RuntimeException e) {
+            LOG.warn("Recording Business available after a reservation change failed ({}).", e.getClass().getSimpleName());
+        }
     }
 
     // ----- the list
@@ -81,6 +100,7 @@ class ReservationsController {
         try {
             reservations.create(name, Scope.parse(scope), Money.parse(amount), parseDate(due), !yearly.isBlank(),
                     reserved.isBlank() ? null : Money.parse(reserved));
+            record();
             return "redirect:/reservations";
         } catch (ReservationException | AccountException | AmountFormatException e) {
             return refused(response, model, e, form(model, null, name, scope, amount, due, !yearly.isBlank(), reserved));
@@ -101,6 +121,7 @@ class ReservationsController {
         Reservation reservation = openOne(id);
         try {
             reservations.update(id, name, Scope.parse(scope), Money.parse(amount), parseDate(due), !yearly.isBlank());
+            record();
             return "redirect:/reservations";
         } catch (ReservationException | AccountException | AmountFormatException e) {
             return refused(response, model, e, form(model, reservation, name, scope, amount, due, !yearly.isBlank(), ""));
@@ -112,6 +133,7 @@ class ReservationsController {
         Reservation reservation = openOne(id);
         try {
             reservations.setReserved(id, Money.parse(reserved));
+            record();
             return "redirect:/reservations";
         } catch (ReservationException | AmountFormatException e) {
             return refused(response, model, e, form(model, reservation, reservation.name(), reservation.scope().code(),
@@ -145,6 +167,7 @@ class ReservationsController {
                 usePaidAmount = !(reservations.closesAnother(id, payment) ? usePaidShared : usePaid).isBlank();
             }
             reservations.close(id, payment, usePaidAmount);
+            record();
             return "redirect:/reservations";
         } catch (ReservationException e) {
             return refused(response, model, e, reservation.isOpen() ? closePage(model, reservation) : listPage(model));
@@ -156,6 +179,7 @@ class ReservationsController {
         found(id);
         try {
             reservations.reopen(id);
+            record();
             return "redirect:/reservations";
         } catch (ReservationException e) {
             return refused(response, model, e, listPage(model));
@@ -167,6 +191,7 @@ class ReservationsController {
         found(id);
         try {
             reservations.remove(id);
+            record();
             return "redirect:/reservations";
         } catch (ReservationException e) {
             return refused(response, model, e, listPage(model));

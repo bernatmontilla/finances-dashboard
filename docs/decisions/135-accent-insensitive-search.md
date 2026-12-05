@@ -3,7 +3,7 @@
 **Problem.** SQLite `LIKE` folds the case of ASCII letters only, so "cafe" did not find "Café" and "MÜLLER"
 was not found by "müller" (`docs/decisions/84-transactions-search.md`).
 
-**Decision.** A derived column `transactions.search_text` (migration V44, nullable, additive): the delivered
+**Decision.** A derived column `transactions.search_text` (migration V47, nullable, additive): the delivered
 and the clean counterparty and description, folded by `SearchText.fold` (NFKD, marks removed, lower case,
 and `ß æ œ ø đ ł ı þ` spelled out), one per line, a repeated text once. The search compares the folded phrase
 with it. The phrase and the stored text are folded by the same method, so the two sides always agree. A
@@ -15,7 +15,9 @@ out. The texts are written in several places (delivery, the clean layer's derive
 `clean_version`); a trigger `after update of` the four texts sets `search_text` back to null, so no write
 path, present or future, can leave it out of date. `TransactionService.deriveSearchText` fills the nulls in
 batches of 500, each a short write transaction bound to the texts it read (a row that changed meanwhile
-stays null and is read again), before every search that has a phrase. When nothing is missing that is one
+stays null and is read again), before every search that has a phrase. The next batch continues after the last id
+read, so a row that cannot be written never blocks the ones after it. If the derivation fails (a busy database
+while a sync writes), the search logs one line without data and finds the rows by their delivered texts. When nothing is missing that is one
 read of the partial index `transactions_search_text_todo`. An insert leaves the column null (no insert
 statement changed). A row that is still null when the query runs (written in that moment) is found by
 the delivered texts in ASCII case, as before.
@@ -29,3 +31,6 @@ it; the data export and the transactions CSV do not list the column.
 (that is the request); an ASCII phrase finds what it found, plus accented texts. Letters of other scripts
 (Greek, Cyrillic) now match in any case. Not done: matching "ae" with "ä" (a German spelling) or any
 transliteration beyond removing marks and the spelled-out letters above.
+
+**Migration number.** V47: V44 to V46 were taken by the pull requests merged before this one (Flyway refuses a
+migration numbered below the newest applied one). `MigrationV47Test` starts from a version-46 database.

@@ -251,7 +251,10 @@
     form.addEventListener("submit", function () {
       sent = true;
       window.clearTimeout(timer);
+      window.setTimeout(function () { sent = false; }, 1500);
     });
+    // A page that comes back from the back-forward cache keeps this state: free the form again.
+    window.addEventListener("pageshow", function () { sent = false; });
     form.addEventListener("change", function (event) {
       var field = event.target;
       if (!field || field.form !== form || !field.name) {

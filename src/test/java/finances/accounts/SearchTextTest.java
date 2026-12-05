@@ -11,7 +11,7 @@ class SearchTextTest {
     void foldsCaseAndAccentsOfLettersOutsideAscii() {
         assertThat(SearchText.fold("Café CAFÉ cafe")).isEqualTo("cafe cafe cafe");
         assertThat(SearchText.fold("Müller")).isEqualTo("muller");
-        assertThat(SearchText.fold("Zürich Ångström Ñandú")).isEqualTo("zurich angstrom nandu");
+        assertThat(SearchText.fold("Zürbek Ångström Ñandú")).isEqualTo("zurbek angstrom nandu");
         assertThat(SearchText.fold("ÉCOLE")).as("a capital with an accent").isEqualTo("ecole");
     }
 
@@ -24,13 +24,13 @@ class SearchTextTest {
     void spellsOutLettersThatAreNotABaseLetterWithAMark() {
         assertThat(SearchText.fold("Straße")).isEqualTo("strasse");
         assertThat(SearchText.fold("STRAẞE")).isEqualTo("strasse");
-        assertThat(SearchText.fold("Øre Æble Łódź")).isEqualTo("ore aeble lodz");
+        assertThat(SearchText.fold("Øre Æble Łódźek")).isEqualTo("ore aeble lodzek");
     }
 
     @Test
     void keepsLettersOfOtherScriptsInTheirLowerCase() {
-        assertThat(SearchText.fold("Αθήνα")).as("Greek, its tonos is a mark").isEqualTo("αθηνα");
-        assertThat(SearchText.fold("Москва")).isEqualTo("москва");
+        assertThat(SearchText.fold("Άλφα")).as("Greek, its tonos is a mark").isEqualTo("αλφα");
+        assertThat(SearchText.fold("Привет")).isEqualTo("привет");
     }
 
     @Test

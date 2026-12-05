@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -663,38 +664,35 @@ public class TransactionService {
     }
 
     /**
-     * Fills {@code transactions.search_text} (issue #135, migration V44) for every row that has none: new rows, rows whose text was written
+     * Fills {@code transactions.search_text} (issue #135, migration V47) for every row that has none: new rows, rows whose text was written
      * again (a trigger sets it back to null) and everything after an upgrade or a restore of an older backup. In batches, each its own short write
      * transaction; the write is bound to the texts the row was read with, so a row that changed in between stays null and is read again. Nothing
      * the owner entered is touched, and it is safe to run again and again. The check when there is nothing to do reads one entry of a small index.
      */
     void deriveSearchText() {
+        long lastId = 0;
         while (true) {
             List<ToDerive> batch = jdbc.sql("select id, counterparty_name, description, clean_counterparty, clean_description from transactions"
-                            + " where search_text is null order by id limit ?")
-                    .param(SEARCH_TEXT_BATCH)
+                            + " where search_text is null and id > ? order by id limit ?")
+                    .params(lastId, SEARCH_TEXT_BATCH)
                     .query((rs, row) -> new ToDerive(rs.getLong("id"), rs.getString("counterparty_name"), rs.getString("description"),
                             rs.getString("clean_counterparty"), rs.getString("clean_description")))
                     .list();
             if (batch.isEmpty()) {
                 return;
             }
-            int written = inTransaction.execute(status -> {
-                int count = 0;
+            lastId = batch.get(batch.size() - 1).id();
+            // A row that cannot be written back as read (a text the driver does not give back as stored) stays null and is searched by its
+            // delivered texts, as before; the next batch goes on after the last id read, so such rows never block the ones after them.
+            inTransaction.executeWithoutResult(status -> {
                 for (ToDerive row : batch) {
-                    count += jdbc.sql("update transactions set search_text = ? where id = ? and search_text is null and counterparty_name is ?"
+                    jdbc.sql("update transactions set search_text = ? where id = ? and search_text is null and counterparty_name is ?"
                                     + " and description is ? and clean_counterparty is ? and clean_description is ?")
                             .params(SearchText.forRow(row.counterpartyName(), row.description(), row.cleanCounterparty(), row.cleanDescription()),
                                     row.id(), row.counterpartyName(), row.description(), row.cleanCounterparty(), row.cleanDescription())
                             .update();
                 }
-                return count;
             });
-            if (written == 0) {
-                // Nothing in the batch could be written back as read (a text the driver does not give back as stored): never loop on it. Those
-                // rows stay null and are searched by their delivered texts, as before.
-                return;
-            }
         }
     }
 
@@ -711,7 +709,12 @@ public class TransactionService {
     /** The one {@code where} of the page and of the totals: every part of the filter bound as a parameter, never joined into the text. */
     private Where where(TransactionFilter filter) {
         if (filter.text() != null) {
-            deriveSearchText();
+            try {
+                deriveSearchText();
+            } catch (DataAccessException e) {
+                // The database is busy (a long write, such as a sync): the rows not derived yet are found by their delivered texts below.
+                LOG.warn("The search text could not be derived now ({}); searching the delivered texts", e.getClass().getSimpleName());
+            }
         }
         List<String> conditions = new ArrayList<>();
         List<Object> params = new ArrayList<>();

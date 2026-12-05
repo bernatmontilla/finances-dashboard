@@ -135,6 +135,17 @@ class TransactionSearchTest {
     }
 
     @Test
+    void aSearchStillWorksWhenTheDerivationCannotWrite() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Example Gym", "Day pass", "W1"));
+        jdbc.sql("update transactions set search_text = null").update();
+        // What a long write of a sync does to the derivation: it fails (a busy database); the page must still show the rows.
+        jdbc.sql("create trigger refuse_search_text before update of search_text on transactions begin select raise(abort, 'busy'); end").update();
+
+        assertThat(found(text("pass"))).containsExactly("Day pass");
+        assertThat(transactions.totals(text("pass")).count()).isEqualTo(1);
+    }
+
+    @Test
     void derivingTouchesNothingTheOwnerEnteredAndStoresNothingTwice() {
         deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Caf\u00e9 Voorbeeld", "one", "D1"));
         long id = jdbc.sql("select id from transactions where reference = 'D1'").query(Long.class).single();

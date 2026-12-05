@@ -182,7 +182,7 @@ mention the test here.
   `t.is_transfer = 0`, and a new place that shows a category must show a transfer's label instead (`docs/decisions/96-transfers.md`). A pair the owner made by hand
   (#148) is two `transfer_choice` rows of choice `transfer` that point at each other, and `transfer_rejection` is the owner's too: no delivery, sync, import or
   recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`). A row of a *recognised* pair can be paired by hand in one step (#227): the pair ends, the old partner is freed and recognised again; a hand pair is
-  never taken apart in passing (`TransferService.pair`, `docs/decisions/227-re-pair-in-one-step.md`). The "possible transfer" mark of a list row (#228) is
+  never taken apart in passing, also when only the partner row carries the choice (`TransferService.pair`, `partnerHasChoice`, `docs/decisions/227-re-pair-in-one-step.md`, `608-transfers-follow-ups.md`); recognition after a commit uses `recogniseAfterChange()`. The "possible transfer" mark of a list row (#228) is
   `TransferService.inProposals(ids)`, which shares `proposable` with `proposals()`: a change to the proposal rule goes there, once (`docs/decisions/228-possible-transfer-mark.md`).
   The list of own IBANs without an account (#149) is `own_iban`, written only by `OwnIbanService`; recognition reads it, an account's IBAN wins over an
   entry, and a row naming an entry is never paired (`docs/decisions/149-own-ibans.md`). The account form (add and edit, not a bank link) refuses an

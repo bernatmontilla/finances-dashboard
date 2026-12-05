@@ -240,6 +240,13 @@ git -C "$repo" diff -z --no-renames --name-only "$first" HEAD | tr '\0' '\n' > "
 
 # The real labeler.yml still has globs (the test above would pass vacuously on a broken parser).
 [ -n "$(printf 'pom.xml\n' | risky .github/labeler.yml)" ] || fail "the real labeler.yml marks pom.xml risky"
+# Every package under src/main/java/finances (except the application class) is risky (#366): a new one
+# is a decision for the lead, so the test names the ones that are not and fails on a new one.
+for dir in src/main/java/finances/*/; do
+  pkg=$(basename "$dir")
+  [ -n "$(printf 'src/main/java/finances/%s/X.java\nsrc/test/java/finances/%s/XTest.java\n' "$pkg" "$pkg" | risky .github/labeler.yml)" ] \
+    || fail "finances/$pkg matches no risk: glob in labeler.yml (a new package: add it, or say here why not)"
+done
 
 if [ "$failures" -ne 0 ]; then
   printf '%s check(s) of risky-files.sh failed\n' "$failures"

@@ -2,7 +2,7 @@
 
 Follow-up of #125. Nothing in the issue said how the two are tied, so this is what was decided (and may be changed in a planning round).
 
-- **A link, stored.** New table `debt_fixed_cost (account_id, fixed_cost_id, linked_at)` (migration V47): at most one fixed cost per debt and one
+- **A link, stored.** New table `debt_fixed_cost (account_id, fixed_cost_id, linked_at)` (migration V49): at most one fixed cost per debt and one
   debt per fixed cost. It is written only from the owner's form. When the owner removes the fixed cost the row goes with it (`on delete
   cascade`): a link to nothing is no use, and it is the owner's own removal. An ended or paused fixed cost keeps its link.
 - **The debt's page offers it.** When the terms have a monthly payment in force today (not a pause, not a rate that starts later) and no

@@ -3,7 +3,7 @@
 Owner decision (planning round 5, item 12): from now on an archive date is stored; past net worth counts the account as it was until
 then; accounts archived before keep today's behaviour and no date is guessed.
 
-- Migration `V44__account_archived_on.sql` adds `account.archived_on` (a plain ISO date). `AccountService.archive` stores today, keeps the
+- Migration `V48__account_archived_on.sql` adds `account.archived_on` (a plain ISO date). `AccountService.archive` stores today, keeps the
   date of an account that is archived already, and `unarchive` clears it. An account archived before the migration has none.
 - Past days: the archived account counts on the days **before** its archive date and not on or after it, so the last point of the line is
   never different from today's figure (today does not count archived accounts). `NetWorth.Line` got `until`; an archived line is no

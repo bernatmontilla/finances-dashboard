@@ -831,13 +831,24 @@ public class TransactionService {
 
     /**
      * The booked spending (negative amounts) of the accounts of a scope, archived ones included, booked from {@code from} to
-     * {@code to} (both days included), newest first, at most {@code limit} of them. What a reservation can be closed against
-     * (issue #51): pending rows are left out, because a bank sync may remove one, and so are transfers between own accounts (issue #96), a
-     * private expense of the bookkeeping tool (issue #117: no private balance paid it) and a row its source no longer reports.
+     * {@code to} (both days included), newest first, at most {@code limit} of them. What a fixed cost's payment is looked for among
+     * (issue #51): pending rows are left out, because a bank sync may remove one, and so are transfers between own accounts (issue #96),
+     * a private expense of the bookkeeping tool (issue #117: no private balance paid it) and a row its source no longer reports. A
+     * reservation can be closed against a private expense too (issue #173):
+     * {@link #bookedSpending(Scope, LocalDate, LocalDate, int, boolean)}.
      */
     public List<Transaction> bookedSpending(Scope scope, LocalDate from, LocalDate to, int limit) {
-        return jdbc.sql(SELECT + """
-                 where a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+        return bookedSpending(scope, from, to, limit, false);
+    }
+
+    /**
+     * As {@link #bookedSpending(Scope, LocalDate, LocalDate, int)}; with {@code withPrivateExpenses} the private expenses of the
+     * bookkeeping tool that it still reports are listed too (issue #173: what a reservation can be closed against). They are of the
+     * private scope, so a business scope lists none. A refund (positive) and an expense to an own IBAN (a transfer) are never listed.
+     */
+    public List<Transaction> bookedSpending(Scope scope, LocalDate from, LocalDate to, int limit, boolean withPrivateExpenses) {
+        return jdbc.sql(SELECT + " where a.scope = ? " + (withPrivateExpenses ? "" : "and a.source <> 'bookkeeping' ") + """
+                 and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
                    and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
                  order by t.booking_date desc, t.id desc limit ?""")
                 .params(scope.code(), from.toString(), to.toString(), limit)
@@ -852,9 +863,14 @@ public class TransactionService {
      * closed against (booked, spending, no transfer, no bookkeeping row, still reported) is fixed here.
      */
     public TransactionPage bookedSpending(Scope scope, TransactionFilter filter, int page) {
+        return bookedSpending(scope, filter, page, false);
+    }
+
+    /** As {@link #bookedSpending(Scope, TransactionFilter, int)}; with {@code withPrivateExpenses} the bookkeeping tool's expenses are found too (issue #173). */
+    public TransactionPage bookedSpending(Scope scope, TransactionFilter filter, int page, boolean withPrivateExpenses) {
         Where where = where(new TransactionFilter(filter.text(), null, scope, filter.from(), filter.to(), TransactionFilter.Direction.OUT, null, null));
-        return page(where.sql() + " and a.source <> 'bookkeeping' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null",
-                where.params(), page);
+        return page(where.sql() + (withPrivateExpenses ? "" : " and a.source <> 'bookkeeping'")
+                + " and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null", where.params(), page);
     }
 
     public Transaction get(long id) {

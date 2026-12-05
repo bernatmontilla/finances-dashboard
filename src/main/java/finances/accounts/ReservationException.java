@@ -24,6 +24,7 @@ public class ReservationException extends RuntimeException {
         TRANSACTION_NOT_FOUND,
         TRANSACTION_NOT_BOOKED,
         TRANSACTION_NOT_SPENDING,
+        TRANSACTION_REMOVED,
         TRANSACTION_OUT_OF_SCOPE
     }
 

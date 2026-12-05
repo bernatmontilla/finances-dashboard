@@ -148,7 +148,8 @@ public class ReservationService {
     }
 
     /**
-     * The recent booked payments of the reservation's scope that it can be closed against: booked spending from 60 days before the
+     * The recent booked payments of the reservation's scope that it can be closed against, a private expense of the bookkeeping tool
+     * among them (issue #173): booked spending from 60 days before the
      * earlier of today and the due date up to today, at most 100. The likely ones come first: an amount within one tenth of the
      * reserved amount and a date within 14 days of the due date, the closest amount first, then the closest date, then the earliest
      * stored. The rest follow, newest first.
@@ -162,7 +163,7 @@ public class ReservationService {
         LocalDate today = accounts.today();
         LocalDate earliest = reservation.dueDate().isBefore(today) ? reservation.dueDate() : today;
         List<Transaction> recent = transactions.bookedSpending(reservation.scope(), earliest.minusDays(CANDIDATE_DAYS_BEFORE), today,
-                MAX_CANDIDATES);
+                MAX_CANDIDATES, true);
         Set<Long> taken = takenPayments(id);
         List<PaymentCandidate> likely = new ArrayList<>();
         List<PaymentCandidate> others = new ArrayList<>();
@@ -217,7 +218,7 @@ public class ReservationService {
         LocalDate today = accounts.today();
         LocalDate end = to == null || to.isAfter(today) ? today : to;
         TransactionPage found = transactions.bookedSpending(reservation.scope(),
-                new TransactionFilter(text, null, null, from, end, null, null, null), page);
+                new TransactionFilter(text, null, null, from, end, null, null, null), page, true);
         Set<Long> taken = takenPayments(id);
         List<PaymentCandidate> items = found.items().stream()
                 .map(transaction -> new PaymentCandidate(transaction, isLikely(reservation, transaction), taken.contains(transaction.id())))
@@ -370,8 +371,10 @@ public class ReservationService {
 
     /**
      * Closes a reservation against the payment that settled it (issue #51), or without one when {@code transactionId} is null. The
-     * payment must exist, be booked (a bank sync may remove a pending row, which would break the link), be spending, and belong to
-     * an account of the reservation's scope; archived accounts count.  The difference is only shown unless asked for next year's round. Several
+     * payment must exist, be booked (a bank sync may remove a pending row, which would break the link), be spending, still be reported
+     * by its source (a private expense the bookkeeping tool removed is refused, issue #173), and belong to an account of the
+     * reservation's scope, the bookkeeping tool's private expenses included; archived accounts count. The difference is only shown unless
+     * asked for next year's round. Several
      * reservations may be closed against one payment.
      */
     @Transactional
@@ -476,9 +479,12 @@ public class ReservationService {
         if (payment.amount().cents() >= 0) {
             throw new ReservationException(Reason.TRANSACTION_NOT_SPENDING);
         }
-        Account paidFrom = accounts.get(payment.accountId());
-        // A private expense of the bookkeeping tool (issue #117) left no private balance: nothing is reserved for it.
-        if (paidFrom.source() == Source.BOOKKEEPING || paidFrom.scope() != reservation.scope()) {
+        if (payment.noLongerReported()) {
+            throw new ReservationException(Reason.TRANSACTION_REMOVED);
+        }
+        // A private expense of the bookkeeping tool (issue #173) is a payment like a bank row: it is of the private scope, so only a
+        // private reservation can be closed against it.
+        if (accounts.get(payment.accountId()).scope() != reservation.scope()) {
             throw new ReservationException(Reason.TRANSACTION_OUT_OF_SCOPE);
         }
     }

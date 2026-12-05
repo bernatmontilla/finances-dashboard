@@ -1048,4 +1048,78 @@ class ReservationsPagesTest {
 
         assertThat(reservations.get(id).transactionId()).isEqualTo(paid);
     }
+
+    // ----- closing against a private expense of the bookkeeping tool (issue #173)
+
+    private long expense(long cents, int daysAgo, String reference) {
+        return payment(accounts.ensureBookkeepingAccount(), today().minusDays(daysAgo), cents, TransactionStatus.BOOKED, reference);
+    }
+
+    private void removedByTheTool(long expense) {
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-12-01T00:00:00Z' where id = ?").param(expense).update();
+    }
+
+    @Test
+    void thePickerOffersAPrivateExpenseWithTheNameOfTheBookkeepingAccountAndClosingAgainstItShowsThePaymentAndTheDifference() throws Exception {
+        long id = premiumId();
+        long paid = expense(-123_456, 1, "REF-K1");
+
+        String picker = get("/reservations/" + id + "/close").body();
+        assertThat(picker).contains("value=\"" + paid + "\"").contains("Private expenses (bookkeeping)");
+
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
+
+        assertThat(reservations.get(id).transactionId()).isEqualTo(paid);
+        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + today().minusDays(1) + " from Private expenses (bookkeeping)")
+                .contains("€34.56 more than reserved");
+        assertThat(get("/transactions/" + paid).body()).contains("Closed reservation: Example Insurance premium");
+    }
+
+    @Test
+    void aRemovedExpenseIsNotOfferedAndPostingItsIdAnswers400WithTheMessageAndNothingChanges() throws Exception {
+        long id = premiumId();
+        long gone = expense(-123_456, 1, "REF-K1");
+        removedByTheTool(gone);
+
+        assertThat(get("/reservations/" + id + "/close").body()).doesNotContain("value=\"" + gone + "\"");
+        HttpResponse<String> refused = post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(gone)));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("The bookkeeping tool no longer reports this expense.");
+        assertThat(reservations.get(id).isOpen()).isTrue();
+        assertThat(reservations.get(id).transactionId()).isNull();
+    }
+
+    @Test
+    void aBusinessReservationIsOfferedNoExpenseAndRefusesOne() throws Exception {
+        long business = reservations.create("Example Client costs", Scope.BUSINESS, Money.eur(10_000), today().plusDays(2), false, null).id();
+        long paid = expense(-10_000, 1, "REF-K1");
+
+        assertThat(get("/reservations/" + business + "/close").body()).doesNotContain("value=\"" + paid + "\"");
+        assertThat(post("/reservations/" + business + "/close", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(400);
+        assertThat(reservations.get(business).isOpen()).isTrue();
+    }
+
+    @Test
+    void theLinkOfAClosedReservationStaysWhenTheToolLaterRemovesTheExpenseAndTheChangePageTreatsExpensesLikeBankRows() throws Exception {
+        long bank = payment(everyday(), today().minusDays(1), -120_000, TransactionStatus.BOOKED, "REF-1");
+        long paid = expense(-123_456, 2, "REF-K1");
+        long gone = expense(-5_000, 3, "REF-K2");
+        removedByTheTool(gone);
+        long id = closedPremium(bank);
+
+        String change = get("/reservations/" + id + "/link").body();
+        assertThat(change).contains("value=\"" + paid + "\"").doesNotContain("value=\"" + gone + "\"");
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(gone))).statusCode()).isEqualTo(400);
+        assertThat(reservations.get(id).transactionId()).isEqualTo(bank);
+        assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
+
+        removedByTheTool(paid);
+
+        assertThat(reservations.get(id).transactionId()).isEqualTo(paid);
+        assertThat(reservations.get(id).isOpen()).isFalse();
+        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + today().minusDays(2) + " from Private expenses (bookkeeping)")
+                .contains("€34.56 more than reserved");
+        assertThat(get("/transactions/" + paid).body()).contains("Closed reservation: Example Insurance premium");
+    }
 }

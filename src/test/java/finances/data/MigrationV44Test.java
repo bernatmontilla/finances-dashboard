@@ -11,8 +11,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
-/** A database at version 42 (an older backup) migrates to 43 with the three income proposal tables empty and nothing else changed (issue #167). */
-class MigrationV43Test {
+/** A database at version 42 (an older backup) migrates to 44 with the three income proposal tables empty and nothing else changed (issue #167). */
+class MigrationV44Test {
 
     private static SQLiteDataSource source(Path folder) {
         SQLiteConfig config = new SQLiteConfig();

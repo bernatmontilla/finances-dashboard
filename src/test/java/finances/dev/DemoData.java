@@ -2,9 +2,11 @@ package finances.dev;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DebtKind;
 import finances.accounts.DebtService;
+import finances.accounts.FixedCost;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
@@ -14,6 +16,8 @@ import finances.accounts.InvestmentService;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Kind;
 import finances.accounts.ReservationService;
+import finances.accounts.OwnIbanService;
+import finances.accounts.Removal;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionFilter;
@@ -27,7 +31,9 @@ import finances.categories.CategoryService;
 import finances.categories.SplitParts;
 import finances.money.Money;
 import finances.money.Rhythm;
+import finances.sync.FixedCostGoalNotifier;
 import finances.sync.NotificationService;
+import finances.sync.WeeklyDigestNotifier;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -37,8 +43,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * The fictional set the demo data folder is filled with (issue #111): four own accounts, about a hundred transactions over the
- * last three months, categories with rules, reservations, fixed costs and an income source. Test scope only: nothing of this is in
+ * The fictional set the demo data folder is filled with (issue #111): six own accounts, the transactions of the last {@value #HISTORY_MONTHS} months (issue #249), categories with rules, reservations, fixed costs and an income source. Test scope only: nothing of this is in
  * the jar. Every name, IBAN and amount is from the fictional table of AGENTS.md or obviously invented, every date is counted from
  * the clock, and everything goes in through the services that own each table (docs/gotchas.md), never through SQL or the web layer.
  */
@@ -49,20 +54,36 @@ public final class DemoData {
     public static final String PRIVATE_SAVINGS_IBAN = "NL24XMPL0000000002";
     public static final String BUSINESS_CURRENT_IBAN = "NL94XMPL0000000003";
     public static final String LOAN_IBAN = "NL67XMPL0000000004";
+    /** An own IBAN of the owner that is not an account here (issue #235): a savings account never linked. The same pattern as the own IBANs of the table. */
+    public static final String OTHER_OWN_IBAN = "NL12XMPL0000000005";
+    /** The IBAN of the gym, so that its proposal carries one (issue #567); the same pattern as the counterparty IBANs of the table, no fixed cost owns it. */
+    public static final String GYM_IBAN = "NL25SHOP0000000104";
     public static final String LANDLORD_IBAN = "NL10SHOP0000000101";
     public static final String ENERGY_IBAN = "NL80SHOP0000000102";
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
 
+    /**
+     * A name cut off by a bank (issue #204): the start of "Example Telecom", on a payment with the IBAN of that counterparty. The page repairs it from the
+     * longer name on the other rows of the same IBAN ({@code docs/decisions/113-truncated-counterparty-names.md}), and "As delivered" still shows this.
+     */
+    static final String CUT_OFF_NAME = "Example Telec";
+
     /** Every counterparty name the demo may use: the fictional table of AGENTS.md (a fictional bank too: the lender of the demo loan, issue #287). */
     public static final Set<String> NAMES = Set.of(OWNER, "Robin Example", "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
-            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank");
+            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank", CUT_OFF_NAME);
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
-            LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
+            OTHER_OWN_IBAN, GYM_IBAN, LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
 
     /** A counterparty with more than eighty characters in its name, for the pages that must cope with it. */
     static final String LONG_NAME = "Example Insurance " + "Example Insurance Policy Premium ".repeat(4).strip();
+
+    /**
+     * Months of transactions, this one included (issue #249): the yearly review compares a year with the year before only when the history starts in January of
+     * that year, which is 24 months back at the latest (in January the latest reviewable year is the one that just ended), so 25 months hold it on any day.
+     */
+    static final int HISTORY_MONTHS = 25;
 
     private static final long[] GROCERY_CENTS = {1234, 2345, 4560, 6789, 1000, 3250, 890, 5500, 2000, 7815, 1550, 4210};
 
@@ -80,11 +101,16 @@ public final class DemoData {
     private final IncomeService income;
     private final BudgetService budgets;
     private final TransferService transfers;
+    private final OwnIbanService ownIbans;
+    private final CleaningService cleaning;
     private final NotificationService notifications;
+    private final FixedCostGoalNotifier fixedCostGoalNotifier;
+    private final WeeklyDigestNotifier digest;
     private final LocalDate today;
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
     private final List<DeliveredTransaction> savings = new ArrayList<>();
     private final List<DeliveredTransaction> business = new ArrayList<>();
+    private final List<DeliveredTransaction> bookkeeping = new ArrayList<>();
     private int counter;
 
     DemoData(ApplicationContext context) {
@@ -102,7 +128,11 @@ public final class DemoData {
         this.income = context.getBean(IncomeService.class);
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
+        this.ownIbans = context.getBean(OwnIbanService.class);
+        this.cleaning = context.getBean(CleaningService.class);
         this.notifications = context.getBean(NotificationService.class);
+        this.fixedCostGoalNotifier = context.getBean(FixedCostGoalNotifier.class);
+        this.digest = context.getBean(WeeklyDigestNotifier.class);
         this.today = LocalDate.now(context.getBean(Clock.class));
     }
 
@@ -118,6 +148,7 @@ public final class DemoData {
         List<DeliveredTransaction> all = new ArrayList<>(data.everyday);
         all.addAll(data.savings);
         all.addAll(data.business);
+        all.addAll(data.bookkeeping);
         return all;
     }
 
@@ -134,6 +165,13 @@ public final class DemoData {
         transactions.deliver(current.id(), Source.CSV, everyday);
         transactions.deliver(saving.id(), Source.CSV, savings);
         transactions.deliver(company.id(), Source.CSV, business);
+        // Issue #299: what the bookkeeping tool booked as private expenses of the business account, on the read-only account of that source.
+        transactions.deliverFromBookkeeping(accounts.ensureBookkeepingAccount().id(), bookkeeping, today.minusDays(90), Removal.GUARDED);
+        income.ensureBusinessPaidSource();
+        // Issue #235: an own IBAN that is not an account, named by one transfer of the everyday account (see build()). Adding it recognises at once.
+        ownIbans.add(OTHER_OWN_IBAN, "Pocket savings (Example Bank)", Scope.PRIVATE);
+        // Issue #204: what every sync and import does after storing: the clean fields, and with them the repair of a cut-off counterparty name.
+        cleaning.rederive();
         transfers.recognise();
         advance();
 
@@ -158,6 +196,8 @@ public final class DemoData {
         // Issue #194: in a budgeted category, so early in a month, before its charge, the budgets page shows it as committed.
         fixedCosts.create("Telecom", Scope.PRIVATE, Money.eur(2_500), Rhythm.MONTHLY, back(8, 2), "Example Telecom", TELECOM_IBAN, null,
                 categoryId("Subscriptions"));
+        missingCharge(current);
+        overdueCommittedCost();
         fixedCosts.matchPayments();
         proposals.detect();
 
@@ -168,10 +208,37 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         suggestionHistory();
+        refundCategory();
         budget();
         // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
         // message has no facts in it. Without a channel configured nothing is sent and nothing is stored.
         notifications.sendTest();
+        // Issue #461: what the daily run of the scheduler would send about a fixed cost and a goal: a price change (Energy), a charge that did not
+        // arrive (Contents insurance) and an account that is under water (Car repairs; the message is sent for each goal the account holds), and, by the data that was there already, a goal past its date.
+        fixedCostGoalNotifier.check();
+        // Issue #467: the weekly to-do digest, at the end, when the inbox and the proposals hold what they hold: the scheduler is off in the demo, so
+        // the check is made here, through the notifier itself (it sends once per week, and nothing without a channel).
+        digest.check();
+    }
+
+    /**
+     * A fixed cost in a budgeted category whose charge date this month has passed with no payment (issue #567), so the budgets page counts it as committed
+     * and overdue: a meal box of 24.00 a month in Eating out, first due on the first of this month. No counterparty, so no payment can be matched to it. (On the
+     * first day of a month its date is today, which is not overdue yet.)
+     */
+    private void overdueCommittedCost() {
+        fixedCosts.create("Meal box", Scope.PRIVATE, Money.eur(2_400), Rhythm.MONTHLY, today.withDayOfMonth(1), null, null, null, categoryId("Eating out"));
+    }
+
+    /**
+     * A confirmed fixed cost whose charge did not arrive (issue #461): 15.00 a month to Example Insurance, due ten days ago, on the everyday account (only an account with deliveries can say a charge did not arrive), with no such charge in the
+     * rows (the premiums of the demo fall twenty-two days back, outside its window). The fixed cost is entered "two months ago" (written straight to the
+     * table of this demo database, like the date of a goal): what closed before it was entered is not flagged as missing.
+     */
+    private void missingCharge(Account current) {
+        FixedCost cost = fixedCosts.create("Contents insurance", Scope.PRIVATE, Money.eur(1_500), Rhythm.MONTHLY, back(10, 2), "Example Insurance", null, current.id());
+        jdbc.sql("update fixed_cost set created_at = ? where id = ?")
+                .params(today.minusMonths(2).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toString(), cost.id()).update();
     }
 
     /**
@@ -185,6 +252,15 @@ public final class DemoData {
         long back = jdbc.sql("select id from transactions where description = 'Dinner, my part'").query(Long.class).single();
         long robin = categories.split(dinner).orElseThrow().advances().getFirst().id();
         advances.link(back, List.of(new AdvanceService.Entry(String.valueOf(robin), "20.00")));
+    }
+
+    /**
+     * The refund of the company-card purchase (issue #299) has its category by hand, Groceries like the purchase: the rules of the demo are for money out, so
+     * a refund would otherwise show "No category" and lower the spending of no category.
+     */
+    private void refundCategory() {
+        long refund = jdbc.sql("select id from transactions where reference = 'demo-exp-2'").query(Long.class).single();
+        categories.setHand(refund, categoryId("Groceries"));
     }
 
     /**
@@ -236,6 +312,10 @@ public final class DemoData {
         goals.add(saving.id(), "Holiday fund", Money.eur(120_000), null, Money.eur(60_000));
         var reached = goals.add(saving.id(), "Winter tyres", Money.eur(40_000), today.plusDays(30), Money.eur(0));
         goals.markReached(reached.id());
+        // Issue #461: a goal whose share is above what the account holds now (a balance that fell since the share was set; the service refuses such a
+        // share, so it is set low and raised straight in the table of this demo database): the account is under water.
+        var repairs = goals.add(saving.id(), "Car repairs", Money.eur(1_500_000), null, Money.eur(1_100_000));
+        jdbc.sql("update savings_goal set share_cents = ? where id = ?").params(1_200_000, repairs.id()).update();
         var late = goals.add(investments.id(), "Pension top-up", Money.eur(500_000), today.plusDays(30), null);
         jdbc.sql("update savings_goal set target_date = ? where id = ?").params(today.minusDays(20).toString(), late.id()).update();
     }
@@ -323,17 +403,27 @@ public final class DemoData {
     }
 
     private void build() {
-        for (int month = 0; month < 3; month++) {
+        for (int month = 0; month < HISTORY_MONTHS; month++) {
             everyday.add(row(back(20, month), -95_000, "Example Landlord", LANDLORD_IBAN, "Rent"));
-            everyday.add(row(back(12, month), -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
+            // Issue #461: the newest advance payment is 99.00 where the fixed cost says 85.00, so the fixed costs page flags a price change.
+            everyday.add(row(back(12, month), month == 0 ? -9_900 : month >= 12 ? -7_500 : -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
             everyday.add(row(back(8, month), -2_500, "Example Telecom", TELECOM_IBAN, "Phone and internet"));
-            everyday.add(row(back(4, month), -3_000, "Example Gym", null, "Gym membership"));
+            everyday.add(row(back(4, month), -3_000, "Example Gym", GYM_IBAN, "Gym membership"));
             everyday.add(row(back(18, month), 250_000, "Example Client BV", null, "Salary"));
             everyday.add(row(back(22, month), -12_345, "Example Insurance", null, "Insurance premium"));
             everyday.add(row(back(15, month), -20_000, OWNER, PRIVATE_SAVINGS_IBAN, "Monthly saving"));
             savings.add(row(back(15, month), 20_000, OWNER, PRIVATE_CURRENT_IBAN, "Monthly saving"));
             business.add(row(back(25, month), 500_000, "Example Client BV", null, "Invoice"));
             business.add(row(back(9, month), -4_500, "Example Insurance", null, "Business insurance"));
+        }
+        // Issue #235: 40.00 to an own IBAN that has no account here (the own IBANs page); one side only, so it is a transfer with no partner row.
+        everyday.add(row(today.minusDays(7), -4_000, OWNER, OTHER_OWN_IBAN, "To my pocket savings"));
+        // Issue #249: groceries of the months before the three of the loop below, a tenth cheaper in the year before, so that the yearly review has a change to show.
+        for (int month = 3; month < HISTORY_MONTHS; month++) {
+            for (int i = 0; i < 4; i++) {
+                long cents = GROCERY_CENTS[(month + i) % GROCERY_CENTS.length];
+                everyday.add(row(today.minusMonths(month).minusDays(1 + 7L * i), -(month >= 12 ? cents * 9 / 10 : cents), "Corner Grocery", null, "Groceries"));
+            }
         }
         // A move between two own accounts that neither bank labelled with an IBAN: no pair is recognised, so the demo shows a proposed transfer (#148).
         everyday.add(row(today.minusDays(6), -7_500, OWNER, null, "Move to the holiday pot"));
@@ -357,6 +447,31 @@ public final class DemoData {
                 "Policy premium " + "for a fictional insurance with a very long description that must be cut by the page and not by the data "
                         .repeat(3).strip()));
         business.add(row(today.minusDays(40), 12_345_678, "Example Client BV", null, "Large fictional invoice"));
+        // Issue #204: the business pays the same telecom company, and its bank cut the name short.
+        business.add(row(today.minusDays(11), -2_500, CUT_OFF_NAME, TELECOM_IBAN, "Business phone"));
+        for (Expense expense : bookkeepingExpenses(today)) {
+            bookkeeping.add(new DeliveredTransaction(expense.date(), null, -expense.cents(), Money.EUR, expense.counterparty(), expense.iban(),
+                    expense.description(), TransactionStatus.BOOKED, expense.id(), "fictional demo expense " + expense.id()));
+        }
+    }
+
+    /**
+     * One private expense as the bookkeeping tool lists it (issue #299, {@code docs/contracts/private-expenses-source.md}): the amount is positive for
+     * money spent and negative for a refund, as the contract says. The dashboard stores it with the sign of a bank row.
+     */
+    record Expense(String id, LocalDate date, long cents, String counterparty, String iban, String description) {
+    }
+
+    /**
+     * The expenses of the demo's bookkeeping tool, all this month or last: a purchase paid with the company card (counted as spending and as income
+     * from the business), a refund of part of a purchase, and money the business paid to the owner's own private account (an own IBAN: a transfer,
+     * counted as neither). Names and IBANs are the fictional table of AGENTS.md. The same list is what the demo's fake source answers (issue #188).
+     */
+    static List<Expense> bookkeepingExpenses(LocalDate today) {
+        return List.of(
+                new Expense("demo-exp-1", today.minusDays(8), 3_850, "Corner Grocery", null, "Groceries paid with the company card"),
+                new Expense("demo-exp-2", today.minusDays(3), -1_000, "Corner Grocery", null, "Refund of the groceries paid with the company card"),
+                new Expense("demo-exp-3", today.minusDays(12), 25_000, OWNER, PRIVATE_CURRENT_IBAN, "Paid by the business to my private account"));
     }
 
     private DeliveredTransaction row(LocalDate booked, long cents, String name, String iban, String description) {

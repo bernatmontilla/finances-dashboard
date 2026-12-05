@@ -10,6 +10,8 @@ import finances.sync.BusinessFixedCostsService;
 import finances.sync.FakeBusinessFixedCostsSource;
 import finances.sync.FakeAfterTaxSource;
 import finances.sync.FakeNtfy;
+import finances.sync.FakePrivateExpensesSource;
+import finances.sync.PrivateExpensesService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,6 +47,7 @@ class DemoDataTest {
     private static FakeAfterTaxSource source;
     private static FakeNtfy ntfy;
     private static FakeBusinessFixedCostsSource costs;
+    private static FakePrivateExpensesSource expenses;
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
@@ -56,12 +59,15 @@ class DemoDataTest {
         ntfy = new FakeNtfy();
         costs = new FakeBusinessFixedCostsSource();
         costs.answerCosts(java.time.Instant.now(), DemoApplication.demoCosts());
+        expenses = new FakePrivateExpensesSource();
+        expenses.answerExpenses(java.time.Instant.now(), DemoApplication.demoExpenses());
         registry.add("finances.data-dir", DATA::toString);
         registry.add("finances.sync.enabled", () -> "false");
         registry.add("finances.outbound.enable-banking.base-url", () -> "http://127.0.0.1:9");
         registry.add("finances.outbound.after-tax.url", source::url);
         registry.add("finances.outbound.ntfy.url", ntfy::url);
         registry.add("finances.outbound.business-fixed-costs.url", costs::url);
+        registry.add("finances.outbound.private-expenses.url", expenses::url);
     }
 
     private static Path createTempDataFolder() {
@@ -77,6 +83,7 @@ class DemoDataTest {
         source.close();
         ntfy.close();
         costs.close();
+        expenses.close();
         delete(DATA);
     }
 
@@ -109,11 +116,15 @@ class DemoDataTest {
     @Autowired
     BusinessFixedCostsService businessFixedCosts;
 
+    @Autowired
+    PrivateExpensesService privateExpenses;
+
     private void fillOnce() {
         if (!filled) {
             DemoData.fill(context);
             afterTax.test();
             businessFixedCosts.test();
+            privateExpenses.test();
             filled = true;
         }
     }
@@ -175,7 +186,7 @@ class DemoDataTest {
         long account = jdbc.sql("select min(id) from account").query(Long.class).single();
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
         long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
-        long incomeSource = jdbc.sql("select min(id) from income_source").query(Long.class).single();
+        long incomeSource = jdbc.sql("select min(id) from income_source where builtin is null").query(Long.class).single();
         long reservation = jdbc.sql("select min(id) from reservation").query(Long.class).single();
         long goal = jdbc.sql("select min(id) from savings_goal").query(Long.class).single();
         long category = jdbc.sql("select min(id) from category").query(Long.class).single();
@@ -202,7 +213,7 @@ class DemoDataTest {
     @Test
     void theSetHasTheWorstCasesAProposalAndATransfer() throws Exception {
         fillOnce();
-        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isBetween(90L, 120L);
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isBetween(350L, 500L);
         assertThat(jdbc.sql("select count(*) from transactions where length(counterparty_name) > 80").query(Long.class).single())
                 .isGreaterThanOrEqualTo(1);
         assertThat(jdbc.sql("select count(*) from transactions where amount_cents >= 10000000").query(Long.class).single())
@@ -216,13 +227,113 @@ class DemoDataTest {
     }
 
     @Test
-    void theDemoHasOneSentNotificationAndTheFakeReceivedExactlyOne() throws Exception {
+    void theDemoHasItsSentNotificationsAndTheFakeReceivedExactlyThose() throws Exception {
         fillOnce();
-        assertThat(ntfy.requests()).hasSize(1);
-        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(1);
+        // Issue #467: the weekly digest is sent once, through the service, so the list of what was sent shows it (the test message is the other).
+        assertThat(jdbc.sql("select kind from notification_attempts order by id").query(String.class).list()).containsExactly("test", "fixed_cost_price_changed", "fixed_cost_missing", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date", "weekly_digest");
+        assertThat(jdbc.sql("select count(*) from notification_sent where kind = 'weekly_digest'").query(Long.class).single()).isEqualTo(1);
+        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(ntfy.requests().size()).hasSize(8);
         String settings = page("/settings");
         assertThat(settings).contains("A notification channel is configured (plain http).").contains("Last message sent").contains("Last ten sent")
                 .contains(">Test<").doesNotContain("No message has been sent yet.").doesNotContain("Last try failed");
+    }
+
+    /** Issue #461: the events of #321 and #458 are in the data, so the demo sends them and the pages show what the messages are about. */
+    @Test
+    void theDemoHasAPriceChangeAMissingChargeAndAGoalUnderWater() throws Exception {
+        fillOnce();
+        assertThat(jdbc.sql("select kind from notification_sent where kind like 'fixed_cost_%' or kind like 'goal_%' order by id")
+                .query(String.class).list()).containsExactly("fixed_cost_price_changed", "fixed_cost_missing", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date");
+        assertThat(page("/fixed-costs")).contains("The latest charge, booked").contains("€99.00, not €85.00").contains("No payment arrived for the charge expected")
+                .contains("Contents insurance");
+        assertThat(page("/goals")).contains("Car repairs").contains("Under water by €600.00");
+    }
+
+    /**
+     * Issue #299: the bookkeeping account holds a purchase paid with the company card, a refund of part of it and an expense to an own IBAN. The last is a
+     * transfer; the other two are counted as spending, and as income "Paid by the business" (38.50 less 10.00).
+     */
+    @Test
+    void theBookkeepingAccountHasACardPurchaseARefundAndAnOwnIbanExpense() throws Exception {
+        fillOnce();
+        long bookkeeping = jdbc.sql("select id from account where source = 'bookkeeping'").query(Long.class).single();
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ?").param(bookkeeping).query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select amount_cents from transactions where account_id = ? and is_transfer = 0 order by booking_date").param(bookkeeping)
+                .query(Long.class).list()).containsExactly(-3_850L, 1_000L);
+        assertThat(jdbc.sql("select c.name from transaction_category h join category c on c.id = h.category_id join transactions t on t.id = h.transaction_id "
+                + "where t.reference = 'demo-exp-2'").query(String.class).list()).containsExactly("Groceries");
+        assertThat(jdbc.sql("select counterparty_iban from transactions where account_id = ? and is_transfer = 1").param(bookkeeping)
+                .query(String.class).list()).containsExactly(DemoData.PRIVATE_CURRENT_IBAN);
+        assertThat(jdbc.sql("select count(*) from income_source where builtin = 'business_paid'").query(Long.class).single()).isEqualTo(1);
+        assertThat(page("/income")).contains("Paid by the business");
+        assertThat(page("/transactions")).contains("Groceries paid with the company card").contains("Refund of the groceries paid with the company card");
+    }
+
+    /** Issue #235: an own IBAN without an account, and the one-sided transfer that names it. */
+    @Test
+    void theDemoHasAnOwnIbanWithoutAnAccountAndATransferNamingIt() throws Exception {
+        fillOnce();
+        assertThat(jdbc.sql("select iban from own_iban").query(String.class).list()).containsExactly(DemoData.OTHER_OWN_IBAN);
+        assertThat(jdbc.sql("select iban from account where iban = ?").param(DemoData.OTHER_OWN_IBAN).query(String.class).list()).isEmpty();
+        assertThat(jdbc.sql("select count(*) from transactions where counterparty_iban = ? and is_transfer = 1 and transfer_with is null")
+                .param(DemoData.OTHER_OWN_IBAN).query(Long.class).single()).isEqualTo(1);
+        assertThat(page("/transfers/own-ibans")).contains("Pocket savings (Example Bank)").contains(DemoData.OTHER_OWN_IBAN);
+        assertThat(page("/transactions")).contains("Transfer to Pocket savings (Example Bank)");
+    }
+
+    /** Issue #204: a payment delivered with a cut-off name is shown with the longer name of the same IBAN, and its delivered text keeps the cut-off one. */
+    @Test
+    void aCutOffCounterpartyNameIsRepairedAndStillShownAsDelivered() throws Exception {
+        fillOnce();
+        long cutOff = jdbc.sql("select id from transactions where counterparty_name = ?").param(DemoData.CUT_OFF_NAME).query(Long.class).single();
+        assertThat(jdbc.sql("select clean_counterparty from transactions where id = ?").param(cutOff).query(String.class).single())
+                .isEqualTo("Example Telecom");
+        assertThat(page("/transactions/" + cutOff)).contains("Example Telecom").contains("As delivered").contains(DemoData.CUT_OFF_NAME);
+    }
+
+    /** Issue #249: the history reaches back to the January of the year before the latest reviewable year, so the yearly review has its comparison to show. */
+    @Test
+    void theYearlyReviewComparesWithTheYearBefore() throws Exception {
+        fillOnce();
+        String oldest = jdbc.sql("select min(booking_date) from transactions").query(String.class).single();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate januaryOfTheYearBefore = java.time.LocalDate.of((today.getMonthValue() == 1 ? today.getYear() - 2 : today.getYear() - 1), 1, 1);
+        assertThat(java.time.LocalDate.parse(oldest)).isBefore(januaryOfTheYearBefore.plusMonths(1));
+        // In January nothing of the current year is over, so the latest reviewable year is asked for by name.
+        int reviewed = today.getMonthValue() == 1 ? today.getYear() - 1 : today.getYear();
+        assertThat(page("/yearly-review?year=" + reviewed)).contains("Year before:").doesNotContain("There is no full year before").doesNotContain("the year before has data from");
+    }
+
+    /** Issue #188: the demo has a fake bookkeeping tool; its fetch is in the source status and changes nothing that was stored (nothing is stored twice). */
+    @Test
+    void theFakePrivateExpensesSourceWasFetchedAndNothingWasStoredTwice() throws Exception {
+        fillOnce();
+        assertThat(expenses.requests(FakePrivateExpensesSource.PATH)).isNotEmpty();
+        assertThat(expenses.requests(FakePrivateExpensesSource.PATH).getFirst().query()).startsWith("from=");
+        long bookkeeping = jdbc.sql("select id from account where source = 'bookkeeping'").query(Long.class).single();
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ?").param(bookkeeping).query(Long.class).single()).isEqualTo(3);
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ? and no_longer_reported_at is not null").param(bookkeeping)
+                .query(Long.class).single()).isZero();
+        assertThat(privateExpenses.appliedAsOf()).isPresent();
+        assertThat(privateExpenses.lastFailure()).isNull();
+        assertThat(jdbc.sql("select count(*) from private_expenses_fetch where outcome = 'ok'").query(Long.class).single()).isGreaterThanOrEqualTo(1);
+        assertThat(page("/settings")).contains("A source is configured (plain http).").contains("The list is as of").contains("Last fetch")
+                .doesNotContain("No private-expenses source is configured").doesNotContain("Nothing stored yet.");
+    }
+
+    /** Issue #567: a proposal with a counterparty IBAN, and a budget with a committed fixed cost whose date has passed. */
+    @Test
+    void aProposalHasACounterpartyIbanAndABudgetHasAnOverdueCommittedFixedCost() throws Exception {
+        fillOnce();
+        assertThat(proposals.proposals()).anySatisfy(proposal -> {
+            assertThat(proposal.name()).isEqualTo("Example Gym");
+            assertThat(proposal.counterpartyIban()).isEqualTo(DemoData.GYM_IBAN);
+        });
+        assertThat(jdbc.sql("select count(*) from fixed_cost where counterparty_iban = ?").param(DemoData.GYM_IBAN).query(Long.class).single()).isZero();
+        assertThat(page("/budgets")).contains("Meal box");
+        // On the first of a month the date of the cost is today: due, not overdue. Every other day the budget counts it as overdue.
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.time.LocalDate.now().getDayOfMonth() > 1, "the first day of a month has nothing overdue yet");
+        assertThat(page("/budgets")).contains("is overdue");
     }
 
     @Test
@@ -256,7 +367,7 @@ class DemoDataTest {
         assertThat(jdbc.sql("select distinct counterparty_iban from transactions where counterparty_iban is not null").query(String.class)
                 .list()).isNotEmpty().allMatch(DemoData.IBANS::contains);
         assertThat(jdbc.sql("select iban from account where iban is not null").query(String.class).list()).allMatch(DemoData.IBANS::contains);
-        assertThat(jdbc.sql("select counterparty_name from fixed_cost").query(String.class).list()).allMatch(DemoData.NAMES::contains);
+        assertThat(jdbc.sql("select counterparty_name from fixed_cost where counterparty_name is not null").query(String.class).list()).allMatch(DemoData.NAMES::contains);
         assertThat(jdbc.sql("select counterparty from business_fixed_cost").query(String.class).list()).isNotEmpty().allMatch(DemoData.NAMES::contains);
 
         List<DeliveredTransaction> delivered = DemoData.everything(context);
@@ -272,10 +383,11 @@ class DemoDataTest {
     @Test
     void theApplicationIsOnlyToldAddressesOnThisMachine() {
         List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json",
-                "http://127.0.0.1:12346/topic", "http://127.0.0.1:12347/business-fixed-costs.json");
+                "http://127.0.0.1:12346/topic", "http://127.0.0.1:12347/business-fixed-costs.json", "http://127.0.0.1:12348/private-expenses.json");
         assertThat(arguments).contains("--finances.sync.enabled=false", "--server.address=127.0.0.1");
         assertThat(arguments).contains("--finances.outbound.ntfy.url=http://127.0.0.1:12346/topic",
-                "--finances.outbound.business-fixed-costs.url=http://127.0.0.1:12347/business-fixed-costs.json");
+                "--finances.outbound.business-fixed-costs.url=http://127.0.0.1:12347/business-fixed-costs.json",
+                "--finances.outbound.private-expenses.url=http://127.0.0.1:12348/private-expenses.json");
         assertThat(arguments).filteredOn(argument -> argument.contains("http")).isNotEmpty()
                 .allMatch(argument -> argument.contains("=http://127.0.0.1:"));
     }
@@ -322,7 +434,7 @@ class DemoDataTest {
     @Test
     void theDemoStartsWithoutTheStartUpCatchUp() {
         assertThat(DemoApplication.arguments(Path.of("demo"), "8080", "http://127.0.0.1:1", "http://127.0.0.1:2",
-                "http://127.0.0.1:3")).contains("--finances.start-up-catch-up.enabled=false");
+                "http://127.0.0.1:3", "http://127.0.0.1:4")).contains("--finances.start-up-catch-up.enabled=false");
     }
 
     @Test

@@ -35,7 +35,7 @@ final class SearchText {
                 out.append(spelled != null ? spelled : String.valueOf(folded.charAt(i)));
             }
         }
-        return out == null ? folded : out.toString();
+        return (out == null ? folded : out.toString()).replace('\u03c2', '\u03c3'); // a final sigma is a sigma
     }
 
     private static String spell(char c) {
@@ -70,6 +70,7 @@ final class SearchText {
 
     /** The phrase as it is compared: folded, and a line break inside it (which a stored text has only between its parts) read as a space. */
     static String phrase(String text) {
-        return fold(text).replaceAll("\\R", " ");
+        String folded = fold(text).replaceAll("\\R", " ");
+        return folded.isEmpty() ? text : folded; // a phrase of marks only is searched as it is, not as "everything"
     }
 }

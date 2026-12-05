@@ -163,6 +163,19 @@
               <span class="row-amount"><strong class="amount" th:text="${page.investments.percent}"></strong></span>
             </li>
           </ul>
+          <div th:if="${page.investments.gain.shown() and page.investments.hasScopes()}" id="wealth-investments-scopes">
+            <h3 th:text="#{wealth.investments.byScope}"></h3>
+            <ul class="list rows">
+              <li th:each="part : ${page.investments.scopes}">
+                <span class="row-name" th:text="#{${part.labelKey}}"></span>
+                <span class="row-amount">
+                  <strong th:if="${part.gain.shown()}" class="amount" th:classappend="${part.gain.negative} ? 'negative'" th:text="${part.gain.amount}"></strong>
+                  <span th:unless="${part.gain.shown()}" class="pending" th:text="#{${part.gain.hiddenKey}}"></span>
+                </span>
+                <span th:if="${part.partial()}" class="row-detail muted" th:text="#{wealth.investments.partial(${part.counted}, ${part.accounts})}"></span>
+              </li>
+            </ul>
+          </div>
           <div th:if="${page.investments.hasLeftOut()}" class="wealth-investments-left-out">
             <p class="muted" th:text="#{wealth.investments.leftOut}"></p>
             <ul class="list rows">

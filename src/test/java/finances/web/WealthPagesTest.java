@@ -588,4 +588,25 @@ class WealthPagesTest {
     private static String investmentsSection(String page) {
         return page.substring(page.indexOf("id=\"wealth-investments\""), page.indexOf("id=\"wealth-scopes\""));
     }
+
+    @Test
+    void theGainIsSplitPerScopeWhenBothScopesHaveAnInvestmentAccountAndOnlyThen() throws Exception {
+        long a = account("Investments A", Scope.PRIVATE, Kind.INVESTMENT, null, 123_456, 40);
+        deposit(a, 100_000, 60);
+        assertThat(get("/wealth").body()).as("one scope: the split would be the total").doesNotContain("id=\"wealth-investments-scopes\"");
+
+        long b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null, 90_000, 10);
+        deposit(b, 100_000, 60);
+        String split = get("/wealth").body();
+        String scopes = split.substring(split.indexOf("id=\"wealth-investments-scopes\""), split.indexOf("id=\"wealth-scopes\""));
+
+        assertThat(scopes).contains("Per scope").contains("Private").contains("€234.56").contains("Business").contains("class=\"amount negative\">-€100.00")
+                .doesNotContain("Over ");
+
+        long c = account("Investments C", Scope.BUSINESS, Kind.INVESTMENT, null);
+        deposit(c, 100, 60);
+        String partial = get("/wealth").body();
+        assertThat(partial.substring(partial.indexOf("id=\"wealth-investments-scopes\""), partial.indexOf("id=\"wealth-scopes\"")))
+                .contains("Over 1 of 2 investment accounts");
+    }
 }

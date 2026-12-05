@@ -58,7 +58,12 @@ final class WealthViews {
      * {@code staleRows} the counted accounts that are stale; accounts left out add neither.
      */
     record Investments(Figure gain, String putIn, String putInSince, String percent, int counted, int accounts, List<LeftOut> leftOut,
-            AccountViews.BalanceView oldest, List<Row> staleRows) {
+            AccountViews.BalanceView oldest, List<Row> staleRows, List<ScopeGain> scopes) {
+
+        /** Whether the gain is split per scope: only when both scopes have an investment account (otherwise the split is the total). */
+        public boolean hasScopes() {
+            return scopes.size() > 1;
+        }
 
         public boolean partial() {
             return counted > 0 && counted < accounts;
@@ -86,6 +91,14 @@ final class WealthViews {
 
         public boolean hasStale() {
             return !staleRows.isEmpty();
+        }
+    }
+
+    /** The gain or loss of the investment accounts of one scope (issue #332), with how many of the scope's accounts it covers. */
+    record ScopeGain(String labelKey, Figure gain, int counted, int accounts) {
+
+        public boolean partial() {
+            return counted > 0 && counted < accounts;
         }
     }
 
@@ -277,7 +290,18 @@ final class WealthViews {
                 known && outcome.tenthsOfPercent().isPresent() ? InvestmentResult.percent(outcome.tenthsOfPercent().getAsLong()) : null,
                 outcome.counted().size(), outcome.accounts(),
                 outcome.leftOut().stream().map(left -> new LeftOut(left.name(), keys.get(left.reason()))).toList(),
-                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows);
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
+                wealth.investmentsByScope().stream().map(WealthViews::scopeGain).toList());
+    }
+
+    private static ScopeGain scopeGain(NetWorthService.ScopeInvestments scope) {
+        InvestmentTotal.Outcome outcome = scope.outcome();
+        Figure gain = switch (outcome.status()) {
+            case KNOWN -> new Figure(Money.eur(outcome.gain()).format(), null, outcome.gain() < 0, false);
+            case NONE -> new Figure(null, "wealth.investments.scope.none", false, false);
+            case TOO_LARGE -> new Figure(null, "wealth.investments.scope.tooLarge", false, false);
+        };
+        return new ScopeGain("scope." + scope.scope().code(), gain, outcome.counted().size(), outcome.accounts());
     }
 
     /** Null when there is no debt account. The age and the stale marks are those of the debt accounts that have a balance. */

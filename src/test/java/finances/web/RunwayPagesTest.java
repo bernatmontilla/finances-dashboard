@@ -358,4 +358,22 @@ class RunwayPagesTest {
         String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
         assertThat(everything).doesNotContain("SecretSavings", "12345.67", "1234567", "987.65", "98765", "NL24XMPL0000000002");
     }
+
+    @Test
+    void theRunwayInMonthsIsFirstAndTheHistoryTheInputsAndTheAssumptionsAreFolded() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+
+        String page = get("/runway").body();
+
+        int months = page.indexOf("8.1 months");
+        assertThat(months).isPositive();
+        assertThat(page).contains("id=\"runway-savings\" class=\"card\"").contains("amount wealth-amount");
+        assertThat(page.indexOf("class=\"details runway-inputs\"")).isGreaterThan(months);
+        assertThat(page).contains("<details id=\"runway-history-details\" class=\"details\">")
+                .contains("<details id=\"runway-assumed\" class=\"details\">");
+        assertThat(page.indexOf("id=\"runway-history-details\"")).isGreaterThan(months);
+        assertThat(page.indexOf("id=\"runway-assumed\"")).isGreaterThan(page.indexOf("id=\"runway-history-details\""));
+    }
 }

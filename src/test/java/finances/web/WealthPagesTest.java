@@ -507,4 +507,24 @@ class WealthPagesTest {
         assertThat(withGoals.substring(withGoals.indexOf("id=\"wealth-accounts\"")))
                 .isEqualTo(without.substring(without.indexOf("id=\"wealth-accounts\"")));
     }
+
+    @Test
+    void theKeyFigureAndTheChartComeFirstAndTheRestIsInCards() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001", 123_456, 20, 123_456, 10, 123_456, 0);
+        account("Example loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004", 10_000, 20, 10_000, 0);
+
+        String page = get("/wealth").body();
+
+        int total = page.indexOf("id=\"wealth-total\"");
+        int history = page.indexOf("id=\"wealth-history\"");
+        int cards = page.indexOf("class=\"cards\"");
+        assertThat(total).isPositive().isLessThan(history);
+        assertThat(history).isLessThan(cards);
+        for (String section : new String[] {"wealth-debts", "wealth-kinds", "wealth-scopes", "wealth-goals", "wealth-accounts"}) {
+            assertThat(page.indexOf("id=\"" + section + "\"")).as(section).isGreaterThan(cards);
+            assertThat(page).contains("<section class=\"card\" id=\"" + section + "\"");
+        }
+        // The explanation is folded behind a ? and the key figure is the big one.
+        assertThat(page).contains("class=\"page-help\"").contains("amount wealth-amount");
+    }
 }

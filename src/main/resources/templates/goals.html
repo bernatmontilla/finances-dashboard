@@ -7,9 +7,10 @@
   <nav th:replace="~{fragments :: nav('goals')}"></nav>
   <main id="content">
     <h1 th:text="#{goals.title}"></h1>
-    <p class="muted" th:text="#{goals.intro}"></p>
+    <div class="page-help"><th:block th:replace="~{fragments :: help('goals.title', 'goals.intro')}"></th:block></div>
 
-    <h2 th:text="#{goals.new.title}"></h2>
+    <details id="goal-add" class="details" th:open="${error != null}">
+    <summary th:text="#{goals.new.title}"></summary>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${accountsToChoose.empty}" class="muted" th:text="#{goals.noAccounts}"></p>
     <form th:unless="${accountsToChoose.empty}" method="post" th:action="@{/goals}">
@@ -39,6 +40,7 @@
       </p>
       <p><button type="submit" th:text="#{goals.add}"></button></p>
     </form>
+    </details>
 
     <p th:if="${blocks.empty}" th:text="#{goals.none}"></p>
     <th:block th:each="block : ${blocks}">

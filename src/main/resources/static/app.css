@@ -1012,3 +1012,8 @@ button.link { display: inline-flex; align-items: center; min-height: 2.75rem; }
 /* A link that is the whole line (a heading, a paragraph, a list item) gets its 44 px from padding, which grows the target without moving the text; a link
    in the middle of a sentence is exempt and the padding only reaches into the line gaps. */
 main p > a, main h2 > a, main h3 > a, main li > a { padding-block: var(--space-3); }
+
+/* The wealth, goals and runway pages as cards (issue #452): the key figure and the chart first and full width, the rest in the card grid. */
+#wealth-total, #wealth-runway, #wealth-history, #runway-figures > .card { margin: var(--space-3) 0; }
+.cards > #wealth-accounts { grid-column: 1 / -1; }
+@media (min-width: 90rem) { .cards > #wealth-accounts { grid-column: span 2; } }

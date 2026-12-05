@@ -253,6 +253,19 @@ class AfterTaxSourceChangeTest {
     }
 
     @Test
+    void sameSourceNeverChangesTheValueShownWhenTheSetApartValuesHoldTwoAnswersForTheMomentOfTheNewOne() {
+        fetch(before, "2026-01-04T12:00:00Z", 100_000);
+        fetch(before, "2026-01-04T12:00:00Z", 200_000);
+        fetch(after, "2026-01-04T12:00:00Z", 100_000);
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(100_000));
+        assertThat(count("select count(*) from after_tax_value")).isEqualTo(3);
+
+        after.keepOldHistory();
+
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(100_000));
+    }
+
+    @Test
     void removingDeletesOnlyWhatIsSetApartWithItsLinesAndLeavesTheCurrentSourceAndTheFetchesAlone() {
         source.answer(FakeAfterTaxSource.valid(Instant.parse("2026-01-02T12:00:00Z")));
         assertThat(before.test()).isEqualTo(AfterTaxService.TestResult.OK);

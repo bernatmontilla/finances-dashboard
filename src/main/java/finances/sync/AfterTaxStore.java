@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -116,10 +117,13 @@ class AfterTaxStore {
                 .query(AfterTaxStore::bare).list().stream().map(this::withLines).toList();
         List<AfterTaxValue> held = history(fingerprint);
         for (AfterTaxValue row : held) {
-            // Two different answers for one moment: the one received last is the one shown ({@link #current}), so a row that is not
-            // alone at its moment stays, even when it repeats a set-apart answer; deleting it could change the figure shown.
-            boolean aloneAtItsMoment = held.stream().noneMatch(other -> other.id() != row.id() && other.asOf().equals(row.asOf()));
-            if (aloneAtItsMoment && setApart.stream().anyMatch(old -> old.sameAnswerAs(row))) {
+            // Two different answers for one moment: the one received last is the one shown ({@link #current}), so a row is deleted only
+            // when every other value at its moment, of the current source and of the set-apart ones, is the same answer; otherwise
+            // deleting it could change the figure shown.
+            boolean othersAgree = Stream.concat(held.stream(), setApart.stream())
+                    .filter(other -> other.id() != row.id() && other.asOf().equals(row.asOf()))
+                    .allMatch(other -> other.sameAnswerAs(row));
+            if (othersAgree && setApart.stream().anyMatch(old -> old.sameAnswerAs(row))) {
                 jdbc.sql("delete from after_tax_reserved where value_id = ?").param(row.id()).update();
                 jdbc.sql("delete from after_tax_value where id = ?").param(row.id()).update();
             }

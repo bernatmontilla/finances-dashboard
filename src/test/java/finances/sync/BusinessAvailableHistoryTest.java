@@ -162,6 +162,20 @@ class BusinessAvailableHistoryTest {
     }
 
     @Test
+    void aStaleReadingLaterTheSameDayNeverReplacesTheGoodRow() {
+        afterTax.test();
+        history.record();
+        BusinessAvailableHistory.Day good = history.days().getFirst();
+        assertThat(good.stale()).isFalse();
+
+        h.clock.set(h.clock.instant().plus(Duration.ofHours(60)));
+        history.record();
+
+        assertThat(rows()).isEqualTo(1);
+        assertThat(history.days().getFirst()).as("the good value of the day stays").isEqualTo(good);
+    }
+
+    @Test
     void privateReservationsNeverChangeTheReservedAmount() {
         afterTax.test();
         reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), DAY_ONE.plusDays(30), false, Money.eur(50_000));

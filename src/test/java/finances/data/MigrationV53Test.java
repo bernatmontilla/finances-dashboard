@@ -10,8 +10,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.sqlite.SQLiteDataSource;
 
-/** A database at version 50 migrates to 51: the daily Business available table is added empty and nothing that was there changes (issue #276). */
-class MigrationV51Test {
+/** A database at version 50 migrates to 53: the daily Business available table is added empty and nothing that was there changes (issue #276). */
+class MigrationV53Test {
 
     private static SQLiteDataSource source(Path folder) {
         SQLiteDataSource dataSource = new SQLiteDataSource();

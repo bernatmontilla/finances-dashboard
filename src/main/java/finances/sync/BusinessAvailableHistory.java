@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 /**
  * The history of Business available (issue #276): one row per day, kept from the day it was first recorded. The figure is the headline's
  * ({@link HeadlineService}) and is never calculated again here. {@link #record()} writes only the row of today and replaces it while the day
- * lasts; a row of another day is never touched, and nothing is rebuilt for a past day, because what a reservation held then is not known.
+ * lasts, except that a stale reading never replaces a good one (the last good value stays, hard rule 9); a row of another day is never touched, and nothing is rebuilt for a past day, because what a reservation held then is not known.
  * A hidden figure (no source, no value yet, too large) stores nothing: unknown is not zero. Not exported (derived), but in a backup (the
  * database file). Nothing here logs and no GET calls {@link #record()}.
  */
@@ -36,7 +36,7 @@ public class BusinessAvailableHistory {
     public record Day(LocalDate day, long availableCents, long reservedCents, boolean stale) {
     }
 
-    /** Stores today's row from the headline; keeps an earlier row of today when the figure is hidden. Returns whether a row was written. */
+    /** Stores today's row from the headline; keeps an earlier row of today when the figure is hidden, or stale while the row is good. Returns whether a row was written. */
     public boolean record() {
         BuildUp.Result result = headlines.headlines().business().result();
         if (!result.shown()) {
@@ -48,7 +48,7 @@ public class BusinessAvailableHistory {
                 values (:day, :available, :reserved, :stale, :at)
                 on conflict (day) do update set available_cents = excluded.available_cents, reserved_cents = excluded.reserved_cents,
                     stale = excluded.stale, recorded_at = excluded.recorded_at
-                where business_available_day.day = :today""")
+                where business_available_day.day = :today and (business_available_day.stale = 1 or excluded.stale = 0)""")
                 .param("day", today).param("available", result.total().cents()).param("reserved", result.reserved().cents())
                 .param("stale", result.isStale() ? 1 : 0).param("at", Instant.now(clock).toString()).param("today", today)
                 .update();

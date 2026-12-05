@@ -405,13 +405,15 @@ public class IncomeService {
 
     /**
      * Makes sure the built-in source "Paid by the business" exists (issue #296); does nothing when it does. The private-expenses service
-     * calls it when an expense is stored, and the migration V30 adds it for an installation that already holds some.
+     * calls it when an expense is stored, and the migration V30 adds it for an installation that already holds some. A source made again
+     * takes the name the owner last chose for it (issue #623, {@code business_paid_name}), else {@link #BUSINESS_PAID_NAME}.
      */
     @Transactional
     public void ensureBusinessPaidSource() {
         jdbc.sql("""
                 insert into income_source (name, kind, builtin, created_at)
-                select ?, 'irregular', ?, ? where not exists (select 1 from income_source where builtin = ?)""")
+                select ifnull((select name from business_paid_name where id = 1), ?), 'irregular', ?, ?
+                where not exists (select 1 from income_source where builtin = ?)""")
                 .params(BUSINESS_PAID_NAME, BUSINESS_PAID, now(), BUSINESS_PAID).update();
     }
 
@@ -436,7 +438,8 @@ public class IncomeService {
     }
 
     /**
-     * The one thing that can be changed of the built-in source is its name (issue #300, as #174 does for the private-expenses account). Nothing
+     * The one thing that can be changed of the built-in source is its name (issue #300, as #174 does for the private-expenses account); the chosen name is also kept in
+     * {@code business_paid_name} for a source made again (issue #623). Nothing
      * else is written: the expected amounts, {@code created_at} and the built-in marker stay, and the source is found by that marker, never by its name.
      *
      * @throws IncomeException {@code NOT_FOUND}, {@code NOT_BUILT_IN} for an ordinary source (it is edited with {@code update}),
@@ -448,8 +451,12 @@ public class IncomeService {
         if (!current.builtIn()) {
             throw new IncomeException(Reason.NOT_BUILT_IN);
         }
-        jdbc.sql("update income_source set name = ?, changed_at = ? where id = ? and builtin is not null")
-                .params(cleanName(name), now(), id).update();
+        String clean = cleanName(name);
+        String changedAt = now();
+        jdbc.sql("update income_source set name = ?, changed_at = ? where id = ? and builtin is not null").params(clean, changedAt, id).update();
+        jdbc.sql("""
+                insert into business_paid_name (id, name, changed_at) values (1, ?, ?)
+                on conflict (id) do update set name = excluded.name, changed_at = excluded.changed_at""").params(clean, changedAt).update();
         return get(id);
     }
 

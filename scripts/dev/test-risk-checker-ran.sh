@@ -50,7 +50,7 @@ printf 'not json' > "$root/garbage.json"
 ran "$root/garbage.json" && fail "a file that is not JSON must not count"
 
 # A call started in the background is answered at once with "launched", not with the review: it must
-# not count, with or without an explicit false (#595).
+# not count; one with run_in_background false still does (#595).
 printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{"subagent_type":"risk-checker","prompt":"check","run_in_background":true}}]}},%s]' "$(answer t1 false)" > "$root/background.json"
 ran "$root/background.json" && fail "a background call of the risk-checker must not count"
 printf '[{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{"subagent_type":"risk-checker","prompt":"check","run_in_background":true}}]}},%s]' "$(answer t1 false)" > "$root/background-agent.json"

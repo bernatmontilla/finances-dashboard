@@ -282,6 +282,107 @@ class FixedCostByHandTest {
         assertThat(month(cost).status()).isEqualTo(Status.PAID);
     }
 
+    // ----- #67: tick next month's occurrence early
+
+    @Test
+    void nextMonthCanBeTickedEarlyAndStaysTickedWhenItBecomesThisMonth() {
+        FixedCost cost = energy();
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id())).isEqualTo(
+                new FixedCostNext(date("2026-07-15"), FixedCostNext.State.OPEN));
+
+        fixedCosts.tickNext(cost.id());
+
+        assertThat(month(cost).status()).as("this month is untouched").isEqualTo(Status.STILL_TO_COME);
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id()).state()).isEqualTo(FixedCostNext.State.TICKED);
+        assertThat(fixedCosts.ticks()).extracting(FixedCostTick::month).containsExactly(YearMonth.of(2026, 7));
+        clock.set(date("2026-07-01"));
+        assertThat(month(cost).status()).isEqualTo(Status.PAID);
+        assertThat(month(cost).byHand()).isTrue();
+    }
+
+    @Test
+    void aChargeTickedEarlyIsNotStillToComeInTheForecastRange() {
+        FixedCost cost = energy();
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-12"), date("2026-07-31"))).extracting(m -> m.expected().orElseThrow())
+                .containsExactly(date("2026-06-15"), date("2026-07-15"));
+
+        fixedCosts.tickNext(cost.id());
+
+        assertThat(fixedCosts.chargesToCome(Scope.PRIVATE, date("2026-06-12"), date("2026-07-31"))).extracting(m -> m.expected().orElseThrow())
+                .containsExactly(date("2026-06-15"));
+    }
+
+    @Test
+    void unTickingNextMonthTakesTheTickAwayAndKeepsNothingWhenNothingWasMatched() {
+        FixedCost cost = energy();
+        fixedCosts.tickNext(cost.id());
+        fixedCosts.untickNext(cost.id());
+
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id()).state()).isEqualTo(FixedCostNext.State.OPEN);
+        assertThat(fixedCosts.ticks()).isEmpty();
+        assertThat(jdbc.sql("select count(*) from fixed_cost_unpaid").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void aMatchedNextMonthShowsAsMatchedAnUntickOfItIsKeptAndATickBeatsIt() {
+        clock.set(date("2026-06-28"));
+        FixedCost cost = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, date("2026-01-03"),
+                "Example Energy", ENERGY_IBAN, null);
+        booked("2026-06-27", -10000, "REF-EARLY"); // inside the window of the charge expected 3 July
+        fixedCosts.matchPayments();
+        assertThat(fixedCosts.links()).extracting(StoredFixedCostMatch::month).containsExactly(YearMonth.of(2026, 7));
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id()).state()).isEqualTo(FixedCostNext.State.MATCHED);
+
+        fixedCosts.untickNext(cost.id());
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id()).state()).as("not paid after all, the link is kept").isEqualTo(FixedCostNext.State.OPEN);
+        assertThat(fixedCosts.links()).hasSize(1);
+        fixedCosts.matchPayments();
+        assertThat(fixedCosts.links()).hasSize(1);
+
+        fixedCosts.tickNext(cost.id());
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id()).state()).isEqualTo(FixedCostNext.State.TICKED);
+        assertThat(jdbc.sql("select count(*) from fixed_cost_unpaid").query(Integer.class).single()).as("a tick is the last word").isZero();
+    }
+
+    @Test
+    void tickingNextMonthIsRefusedWhenPausedEndedOrNotChargedNextMonth() {
+        FixedCost paused = energy();
+        fixedCosts.pause(paused.id());
+        refuse(Reason.PAUSED, () -> fixedCosts.tickNext(paused.id()));
+        FixedCost ended = fixedCosts.create("Ended", Scope.PRIVATE, Money.parse("10.00"), Rhythm.MONTHLY, date("2026-01-15"), null, null, null);
+        fixedCosts.end(ended.id(), date("2026-05-31"));
+        refuse(Reason.ENDED, () -> fixedCosts.tickNext(ended.id()));
+        FixedCost yearly = fixedCosts.create("Yearly", Scope.PRIVATE, Money.parse("120.00"), Rhythm.YEARLY, date("2026-03-10"), null, null, null);
+        refuse(Reason.NO_CHARGE_NEXT_MONTH, () -> fixedCosts.tickNext(yearly.id()));
+        refuse(Reason.NO_CHARGE_NEXT_MONTH, () -> fixedCosts.untickNext(yearly.id()));
+        FixedCost endsThisMonth = fixedCosts.create("Ends soon", Scope.PRIVATE, Money.parse("10.00"), Rhythm.MONTHLY, date("2026-01-15"), null, null, null);
+        fixedCosts.end(endsThisMonth.id(), date("2026-06-30"));
+        refuse(Reason.NO_CHARGE_NEXT_MONTH, () -> fixedCosts.tickNext(endsThisMonth.id()));
+
+        assertThat(fixedCosts.ticks()).isEmpty();
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE)).as("only a running cost with a charge next month is listed").isEmpty();
+    }
+
+    @Test
+    void aYearlyCostIsOfferedNextMonthOnlyInTheMonthBeforeItsCharge() {
+        FixedCost yearly = fixedCosts.create("Yearly", Scope.PRIVATE, Money.parse("120.00"), Rhythm.YEARLY, date("2025-07-10"), null, null, null);
+
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(yearly.id())).isEqualTo(new FixedCostNext(date("2026-07-10"), FixedCostNext.State.OPEN));
+        fixedCosts.tickNext(yearly.id());
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(yearly.id()).state()).isEqualTo(FixedCostNext.State.TICKED);
+    }
+
+    @Test
+    void anEarlyTickSurvivesAnEditOfTheFixedCost() {
+        FixedCost cost = energy();
+        fixedCosts.tickNext(cost.id());
+
+        fixedCosts.update(cost.id(), "Example Energy", Scope.PRIVATE, Money.parse("120.00"), Rhythm.MONTHLY, date("2026-01-20"), "Example Energy",
+                ENERGY_IBAN, null);
+
+        assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id())).isEqualTo(new FixedCostNext(date("2026-07-20"), FixedCostNext.State.TICKED));
+    }
+
     /** A clock the test can move, one day at a time. */
     private static final class TestClock extends Clock {
         private volatile Instant now;

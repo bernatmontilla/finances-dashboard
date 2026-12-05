@@ -190,4 +190,44 @@ class FixedCostsByHandPagesTest {
         assertThat(get("/fixed-costs/" + id + "/payment").statusCode()).isEqualTo(400);
         assertThat(get("/fixed-costs").body()).doesNotContain("/payment\"");
     }
+
+    // ----- #67: tick next month early
+
+    @Test
+    void theOwnerTicksNextMonthEarlyAndTakesItBack() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        long id = addEnergy();
+        String row = tableRow(get("/fixed-costs").body(), id);
+        assertThat(row).contains("action=\"/fixed-costs/" + id + "/tick-next\"").contains("Mark next month as paid")
+                .doesNotContain("marked as paid already");
+
+        assertThat(post("/fixed-costs/" + id + "/tick-next", Map.of()).statusCode()).isEqualTo(302);
+        row = tableRow(get("/fixed-costs").body(), id);
+        assertThat(row).contains("next month marked as paid already").contains("action=\"/fixed-costs/" + id + "/untick-next\"")
+                .contains("Next month not paid after all").doesNotContain("/tick-next\"");
+        assertThat(row).as("this month is untouched").contains("Still to come this month");
+
+        assertThat(post("/fixed-costs/" + id + "/untick-next", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(tableRow(get("/fixed-costs").body(), id)).doesNotContain("marked as paid already").contains("/tick-next\"");
+    }
+
+    @Test
+    void aYearlyFixedCostHasNoNextMonthButtonAndAPostIsRefused() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        assertThat(post("/fixed-costs", form("Example Insurance", "private", "120,00", "yearly", today().minusMonths(2).toString())).statusCode())
+                .isEqualTo(302);
+        long id = idOf("Example Insurance");
+
+        assertThat(get("/fixed-costs").body()).doesNotContain("/tick-next");
+        HttpResponse<String> refused = post("/fixed-costs/" + id + "/tick-next", Map.of());
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("This fixed cost is not charged next month.");
+        assertThat(jdbc.sql("select count(*) from fixed_cost_paid").query(Integer.class).single()).isZero();
+    }
+
+    private static String tableRow(String page, long id) {
+        int start = page.indexOf("<tr role=\"row\" id=\"fixed-cost-" + id + "\"");
+        assertThat(start).as("a table row of fixed cost " + id).isGreaterThanOrEqualTo(0);
+        return page.substring(start, page.indexOf("</tr>", start));
+    }
 }

@@ -35,7 +35,30 @@ final class FixedCostViews {
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags, String category) {
+            List<FlagRow> flags, String category, String nextState) {
+
+        /** A row without next month's state (the overview, a paused or an ended one). */
+        Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account, String status,
+                String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount, List<FlagRow> flags,
+                String category) {
+            this(id, name, amount, rhythmKey, firstDue, counterparty, account, status, expected, nextDue, endedOn, overdue, paidOn,
+                    paidAmount, flags, category, null);
+        }
+
+        /** Next month has a charge that is still open: it can be ticked early (issue #67). */
+        public boolean nextOpen() {
+            return "open".equals(nextState);
+        }
+
+        /** The owner ticked next month's charge early (issue #67). */
+        public boolean nextTicked() {
+            return "ticked".equals(nextState);
+        }
+
+        /** A transaction is already matched to next month's charge (issue #67). */
+        public boolean nextMatched() {
+            return "matched".equals(nextState);
+        }
 
         /** The category the owner gave it (issue #194); null for none. */
         public boolean hasCategory() {
@@ -245,6 +268,12 @@ final class FixedCostViews {
     }
 
     static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags) {
+        return row(month, accountName, categoryName, flags, null);
+    }
+
+    /** {@code next} is where next month's charge stands (issue #67); null for none. */
+    static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
+            finances.accounts.FixedCostNext next) {
         FixedCost cost = month.cost();
         return new Row(cost.id(), cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.firstDue().toString(),
                 cost.counterpartyName(), cost.accountId() == null ? null : accountName.apply(cost.accountId()),
@@ -252,7 +281,8 @@ final class FixedCostViews {
                 month.nextDue().map(Object::toString).orElse(null), cost.endedOn() == null ? null : cost.endedOn().toString(), month.overdue(),
                 month.payment().map(t -> t.bookingDate().toString()).orElse(null), month.payment().map(FixedCostViews::paid).orElse(null),
                 flags.stream().map(FixedCostViews::flagRow).toList(),
-                cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()));
+                cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()),
+                next == null ? null : next.state().name().toLowerCase(Locale.ROOT));
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {
@@ -287,8 +317,16 @@ final class FixedCostViews {
     /** The same with the running costs in the order of {@code sort} (issue #431); the paused and the ended ones keep their order. */
     static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
             LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort) {
+        return group(scope, summary, months, accountName, categoryName, basis, flags, sort, Map.of());
+    }
+
+    /** {@code next} is where next month's charge stands for each fixed cost (issue #67). */
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
+            Map<Long, finances.accounts.FixedCostNext> next) {
         List<Row> running = sort.apply(months).stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
-                && m.status() != FixedCostMonth.Status.ENDED).map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()))).toList();
+                && m.status() != FixedCostMonth.Status.ENDED)
+                .map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()), next.get(m.cost().id()))).toList();
         List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED)
                 .map(m -> row(m, accountName, categoryName, List.of())).toList();
         List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)

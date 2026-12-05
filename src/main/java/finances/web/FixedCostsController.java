@@ -89,7 +89,7 @@ class FixedCostsController {
         for (Scope scope : Scope.values()) {
             FixedCostSummary summary = fixedCosts.summary(scope);
             FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
-                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort);
+                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope));
             if (!group.isEmpty()) {
                 groups.add(group);
             }
@@ -212,6 +212,17 @@ class FixedCostsController {
     @PostMapping("/fixed-costs/{id}/untick")
     String untick(@PathVariable long id, Model model, HttpServletResponse response) {
         return act(id, model, response, () -> fixedCosts.untick(id));
+    }
+
+    /** Next month's charge was paid already (issue #67). */
+    @PostMapping("/fixed-costs/{id}/tick-next")
+    String tickNext(@PathVariable long id, Model model, HttpServletResponse response) {
+        return act(id, model, response, () -> fixedCosts.tickNext(id));
+    }
+
+    @PostMapping("/fixed-costs/{id}/untick-next")
+    String untickNext(@PathVariable long id, Model model, HttpServletResponse response) {
+        return act(id, model, response, () -> fixedCosts.untickNext(id));
     }
 
     // ----- choosing the payment by hand (issue #68)

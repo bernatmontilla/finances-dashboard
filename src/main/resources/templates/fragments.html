@@ -506,6 +506,12 @@
       <form method="post" th:if="${row.paid()}" th:action="@{/fixed-costs/{id}/untick(id=${row.id})}" class="inline">
         <button type="submit" class="secondary" th:text="#{fixedcosts.untick}"></button>
       </form>
+      <form method="post" th:if="${row.nextOpen()}" th:action="@{/fixed-costs/{id}/tick-next(id=${row.id})}" class="inline">
+        <button type="submit" class="secondary" th:text="#{fixedcosts.tickNext}"></button>
+      </form>
+      <form method="post" th:if="${row.nextTicked()}" th:action="@{/fixed-costs/{id}/untick-next(id=${row.id})}" class="inline">
+        <button type="submit" class="secondary" th:text="#{fixedcosts.untickNext}"></button>
+      </form>
       <a th:if="${row.tickable()}" th:href="@{/fixed-costs/{id}/payment(id=${row.id})}" th:text="#{fixedcosts.choosePayment}"></a>
       <a th:unless="${row.ended()}" th:href="@{/fixed-costs/{id}/edit(id=${row.id})}" th:text="#{fixedcosts.edit}"></a>
       <a th:if="${row.hasCategory()}" th:href="@{/rules/new(fixedCost=${row.id})}" th:text="#{fixedcosts.makeRule}"></a>
@@ -564,6 +570,8 @@
       <span class="nowrap" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
       <span th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOn}, ${row.paidAmount})}"></span>
       <span class="nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
+      <span class="muted" th:if="${row.nextTicked()}" th:text="#{fixedcosts.nextMonth.ticked}"></span>
+      <span class="muted" th:if="${row.nextMatched()}" th:text="#{fixedcosts.nextMonth.matched}"></span>
     </td>
     <td role="cell" class="col-actions">
       <details class="details fixed-cost-menu" th:open="${row.hasFlags()}">

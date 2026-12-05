@@ -663,7 +663,10 @@ public class FixedCostService {
      */
     @Transactional
     public void untick(long id) {
-        YearMonth month = requireTickable(id);
+        untickMonth(id, requireTickable(id));
+    }
+
+    private void untickMonth(long id, YearMonth month) {
         jdbc.sql("delete from fixed_cost_paid where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
         FixedCost cost = get(id);
         boolean arrived = cost.schedule().chargeIn(month).flatMap(expected -> arrivedCharge(cost, expected, accounts.today())).isPresent();
@@ -671,6 +674,63 @@ public class FixedCostService {
             jdbc.sql("insert or ignore into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, ?, ?)")
                     .params(id, month.toString(), now()).update();
         }
+    }
+
+    /**
+     * Says next month's charge was paid already (issue #67), for the owner who pays ahead: only while it runs and has a charge next
+     * month. The same tick as this month's, kept per month, so it holds when next month becomes this month, and a forecast leaves that
+     * charge out. A tick beats a match, as for this month.
+     */
+    @Transactional
+    public void tickNext(long id) {
+        tickMonth(id, requireNextMonth(id));
+    }
+
+    /** Takes next month's tick away; as {@link #untick}, a match or an arrived charge of that month is then not counted either. */
+    @Transactional
+    public void untickNext(long id) {
+        untickMonth(id, requireNextMonth(id));
+    }
+
+    private YearMonth requireNextMonth(long id) {
+        FixedCost cost = get(id);
+        LocalDate today = accounts.today();
+        if (cost.isEnded(today)) {
+            throw new FixedCostException(Reason.ENDED);
+        }
+        if (cost.isPaused()) {
+            throw new FixedCostException(Reason.PAUSED);
+        }
+        YearMonth next = YearMonth.from(today).plusMonths(1);
+        if (cost.schedule().chargeIn(next).isEmpty()) {
+            throw new FixedCostException(Reason.NO_CHARGE_NEXT_MONTH);
+        }
+        return next;
+    }
+
+    /**
+     * Where next month's charge stands for every running fixed cost of a scope that has one next month (issue #67), by fixed cost: its
+     * expected date and whether the owner ticked it early, a transaction is matched to it, or it is still open. A paused or ended fixed
+     * cost, and one with no charge next month, is not in it. Read only.
+     */
+    public Map<Long, FixedCostNext> nextMonths(Scope scope) {
+        LocalDate today = accounts.today();
+        YearMonth next = YearMonth.from(today).plusMonths(1);
+        Set<Long> ticked = idsOfMonth("fixed_cost_paid", next);
+        Set<Long> unticked = idsOfMonth("fixed_cost_unpaid", next);
+        Map<Long, Long> links = linksOfMonth(next);
+        Map<Long, FixedCostNext> result = new HashMap<>();
+        for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where scope = ? and paused_at is null").param(scope.code())
+                .query(FixedCostService::map).list()) {
+            Optional<LocalDate> expected = cost.isEnded(today) ? Optional.empty() : cost.schedule().chargeIn(next);
+            if (expected.isEmpty()) {
+                continue;
+            }
+            FixedCostNext.State state = ticked.contains(cost.id()) ? FixedCostNext.State.TICKED
+                    : !unticked.contains(cost.id()) && links.containsKey(cost.id()) ? FixedCostNext.State.MATCHED : FixedCostNext.State.OPEN;
+            result.put(cost.id(), new FixedCostNext(expected.get(), state));
+        }
+        return result;
     }
 
     private YearMonth requireTickable(long id) {

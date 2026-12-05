@@ -28,6 +28,7 @@ public class FixedCostException extends RuntimeException {
         ALREADY_PAUSED,
         NOT_PAUSED_OR_ENDED,
         NO_CHARGE_THIS_MONTH,
+        NO_CHARGE_NEXT_MONTH,
         NOT_FLAGGED,
         NOT_SKIPPED,
         PROPOSAL_NOT_OPEN,

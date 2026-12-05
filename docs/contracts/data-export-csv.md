@@ -330,6 +330,7 @@ worked out from the booked incoming transactions and belongs with its age on the
 | `counterparty_iban` | the IBAN of who pays it; may be empty |
 | `created_at` | when it was created (UTC) |
 | `changed_at` | when the owner last edited it (UTC); empty until then |
+| `builtin` | `yes` for the one source the dashboard keeps itself, "Paid by the business" (issue #296, #298), `no` for every source the owner entered. Added at the end later: a reader of version 1 files without it reads every source as `no` |
 
 ## income_expected.csv
 

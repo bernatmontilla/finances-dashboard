@@ -158,7 +158,7 @@ public class DataExport {
     public static final List<String> FIXED_COST_REJECTION_COLUMNS = List.of("id", "scope", "name", "counterparty_iban", "amount",
             "amount_cents", "currency", "rejected_at");
     public static final List<String> INCOME_SOURCE_COLUMNS = List.of("id", "name", "kind", "amount", "amount_cents", "currency", "rhythm",
-            "first_due", "ended_on", "counterparty", "counterparty_iban", "created_at", "changed_at");
+            "first_due", "ended_on", "counterparty", "counterparty_iban", "created_at", "changed_at", "builtin");
     public static final List<String> INCOME_EXPECTED_COLUMNS = List.of("source_id", "source", "month", "amount", "amount_cents", "currency",
             "set_at");
     public static final List<String> INCOME_CHOICE_COLUMNS = List.of("transaction_id", "source_id", "source", "month", "chosen_at");
@@ -439,7 +439,8 @@ public class DataExport {
                 boolean amount = s.amount() != null;
                 csv.row(List.of(Long.toString(s.id()), s.name(), s.kind().code(), amount ? s.amount().plain() : "",
                         amount ? Long.toString(s.amount().cents()) : "", EUR, s.rhythm() == null ? "" : s.rhythm().code(), date(s.firstDue()),
-                        date(s.endedOn()), text(s.counterpartyName()), text(s.counterpartyIban()), moment(s.createdAt()), moment(s.changedAt())));
+                        date(s.endedOn()), text(s.counterpartyName()), text(s.counterpartyIban()), moment(s.createdAt()), moment(s.changedAt()),
+                        yesNo(s.builtIn())));
             }
         });
         table(zip, INCOME_EXPECTED_ENTRY, now, csv -> {

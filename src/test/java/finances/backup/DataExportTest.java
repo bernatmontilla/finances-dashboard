@@ -730,10 +730,21 @@ class DataExportTest {
         assertThat(rows).extracting(r -> r.get("name")).containsExactly("Zeta Irregular", "Example Client BV");
         assertThat(rows.get(0)).containsEntry("kind", "irregular").containsEntry("amount", "").containsEntry("amount_cents", "")
                 .containsEntry("rhythm", "").containsEntry("first_due", "").containsEntry("ended_on", "").containsEntry("currency", "EUR")
-                .containsEntry("changed_at", "");
+                .containsEntry("changed_at", "").containsEntry("builtin", "no");
         assertThat(rows.get(1)).containsEntry("kind", "repeating").containsEntry("amount", "100.00").containsEntry("amount_cents", "10000")
                 .containsEntry("rhythm", "monthly").containsEntry("first_due", "2026-10-28").containsEntry("counterparty", "Example Client BV")
                 .containsEntry("counterparty_iban", "NL10SHOP0000000101").containsEntry("created_at", "2026-11-15T10:00:00Z");
+    }
+
+    @Test
+    void theBuiltInPaidByTheBusinessSourceIsMarkedBuiltinYesAndTheOwnersAreNo() throws IOException {
+        income.create("Example Client BV", IncomeKind.IRREGULAR, null, null, null, null, null, null);
+        income.ensureBusinessPaidSource();
+
+        List<Map<String, String>> rows = rows("income_sources.csv");
+
+        assertThat(rows).extracting(r -> r.get("name") + "/" + r.get("builtin")).containsExactly("Example Client BV/no", IncomeService.BUSINESS_PAID_NAME + "/yes");
+        assertThat(DataExport.INCOME_SOURCE_COLUMNS.getLast()).isEqualTo("builtin");
     }
 
     @Test

@@ -124,4 +124,41 @@ class RuleMatcherTest {
         assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, PRIVATE_ACCOUNT, null, null, 10, null), Scope.BUSINESS)).isFalse();
         assertThat(RuleMatcher.contradicts(rule(1, 1, "x", null, null, PRIVATE_ACCOUNT, Scope.BUSINESS, null, 10, Scope.BUSINESS), Scope.BUSINESS)).isFalse();
     }
+
+    // ----- the bookkeeping category_hint (issue #171)
+
+    private static RuleMatcher.Subject withHint(String counterparty, String hint) {
+        return new RuleMatcher.Subject(PRIVATE_ACCOUNT, Scope.PRIVATE, -100, counterparty, "x", null, hint);
+    }
+
+    private static CategoryRule hintRule(String counterparty, String hint) {
+        return new CategoryRule(1, 1, counterparty, null, null, null, null, null, 10, null, hint);
+    }
+
+    @Test
+    void aHintMustEqualTheRulesHintIgnoringCaseAndSpacing() {
+        CategoryRule rule = hintRule("Corner Grocery", "groceries");
+
+        assertThat(matches(rule, withHint("Corner Grocery", "Groceries "))).isTrue();
+        assertThat(matches(rule, withHint("Corner Grocery", "  GROCERIES"))).isTrue();
+    }
+
+    @Test
+    void aHintDoesNotMatchPartiallyWhenTheSubjectHasNoneOrAnotherCounterpartyApplies() {
+        CategoryRule rule = hintRule("Corner Grocery", "groceries");
+
+        assertThat(matches(rule, withHint("Corner Grocery", "grocery"))).isFalse();
+        assertThat(matches(rule, withHint("Corner Grocery", "groceries and more"))).isFalse();
+        assertThat(matches(rule, withHint("Corner Grocery", null))).isFalse();
+        assertThat(matches(rule, subject(-100, "Corner Grocery", "x", null))).isFalse();
+        assertThat(matches(rule, withHint("Example Gym", "groceries"))).isFalse();
+    }
+
+    @Test
+    void aRuleWithoutAHintMatchesWhateverTheSubjectsHint() {
+        CategoryRule rule = byCounterparty(1, 1, "corner grocery", 10);
+
+        assertThat(matches(rule, withHint("Corner Grocery", "household"))).isTrue();
+        assertThat(matches(rule, withHint("Corner Grocery", null))).isTrue();
+    }
 }

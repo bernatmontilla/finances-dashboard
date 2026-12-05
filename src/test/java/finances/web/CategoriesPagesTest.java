@@ -239,6 +239,29 @@ class CategoriesPagesTest {
     }
 
     @Test
+    void theRuleFormShowsTheHintFieldKeepsItOnSaveAndEditAndShowsATypedHintAgainWhenRefused() throws Exception {
+        long groceries = categoryId("Groceries");
+        assertThat(get("/rules/new").body()).contains("name=\"hint\"").contains("Category hint of the bookkeeping tool is");
+
+        HttpResponse<String> hintOnly = post("/rules", Map.of("counterparty", "", "iban", "", "words", "", "hint", "Fresh Food",
+                "category", String.valueOf(groceries)));
+        assertThat(hintOnly.statusCode()).isEqualTo(200);
+        assertThat(hintOnly.body()).contains("Fill in at least one").contains("value=\"Fresh Food\"");
+
+        HttpResponse<String> added = post("/rules", Map.of("counterparty", "hintrule shop", "iban", "", "words", "", "hint", "Fresh Food",
+                "category", String.valueOf(groceries)));
+        assertThat(added.statusCode()).isEqualTo(302);
+        long id = categories.rules().getLast().id();
+        assertThat(categories.rule(id).categoryHint()).isEqualTo("fresh food");
+        assertThat(get("/rules").body()).contains("category hint of the bookkeeping tool is &quot;fresh food&quot;");
+        assertThat(get("/rules/" + id + "/edit").body()).contains("value=\"fresh food\"");
+
+        assertThat(post("/rules/" + id, Map.of("counterparty", "hintrule shop", "iban", "", "words", "", "hint", "",
+                "category", String.valueOf(groceries))).statusCode()).isEqualTo(302);
+        assertThat(categories.rule(id).categoryHint()).isNull();
+    }
+
+    @Test
     void theRuleDeletePageLeavesATransferOutOfTheCountOfWhatTheRuleSet() throws Exception {
         long account = accounts.addManual("Rule Count Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         long rule = categories.addRule(new CategoryService.RuleInput("rulecount shop", null, null, null, null, null, categoryId("Groceries"))).id();

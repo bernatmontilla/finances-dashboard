@@ -514,6 +514,22 @@ class DataExportTest {
     }
 
     @Test
+    void theCategoryHintOfARuleIsTheLastColumnAndEmptyForARuleWithoutOne() throws IOException {
+        long groceries = categories.add("Groceries Hint Target", Scope.PRIVATE).id();
+        var plain = categories.addRule(new RuleInput("Corner Grocery", null, null, null, null, null, groceries));
+        var hinted = categories.addRule(new RuleInput("Example Energy", null, null, null, null, null, groceries, "Fresh Food"));
+
+        List<Map<String, String>> rows = rows("rules.csv");
+
+        assertThat(rows).extracting(r -> r.get("id")).containsExactly(Long.toString(plain.id()), Long.toString(hinted.id()));
+        assertThat(rows.get(0)).containsEntry("category_hint", "").containsEntry("counterparty", "Corner Grocery");
+        assertThat(rows.get(1)).containsEntry("category_hint", "fresh food").containsEntry("counterparty", "Example Energy");
+        assertThat(DataExport.RULE_COLUMNS.getLast()).isEqualTo("category_hint");
+        assertThat(DataExport.RULE_COLUMNS.subList(0, 11)).containsExactly("id", "position", "category_id", "category", "counterparty",
+                "counterparty_iban", "description_words", "account_id", "account", "scope", "direction");
+    }
+
+    @Test
     void reservationsShowOpenAndClosedYearlyAndTheAnchor() throws IOException {
         var open = reservations.create("Insurance", Scope.PRIVATE, Money.eur(60000), LocalDate.of(2027, 3, 1), true, Money.eur(10000));
         var closed = reservations.create("Holiday", Scope.PRIVATE, Money.eur(20000), LocalDate.of(2027, 2, 1), false, Money.eur(0));

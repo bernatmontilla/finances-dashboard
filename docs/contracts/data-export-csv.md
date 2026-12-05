@@ -125,6 +125,7 @@ that is empty is not part of the rule.
 | `account` | that account's name |
 | `scope` | limited to accounts of this scope |
 | `direction` | `in` or `out`; empty for both |
+| `category_hint` | the bookkeeping tool's `category_hint` a private expense must have (whole, ignoring case); empty for none. Added last (issue #171); never the only part of a rule |
 
 ## reservations.csv
 

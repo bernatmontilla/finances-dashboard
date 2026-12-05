@@ -508,6 +508,25 @@ class BackupServiceTest {
     }
 
     @Test
+    void aBackupOfVersion49RestoresToTheNewestSchemaWithItsRulesIntactAndTheHintEmpty() throws Exception {
+        Path old = folder("v49");
+        BackupFixtures older = BackupFixtures.openOlder(old, "49");
+        older.jdbc.sql("insert into category_rule (position, counterparty, category_id, updated_at) values (1, 'corner grocery', "
+                + "(select id from category where name = 'Groceries'), '2026-06-06T10:00:00Z')").update();
+        Path file = backup(old, temp.resolve("v49.zip"));
+
+        Path fresh = folder("fresh49");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("49");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select counterparty || '|' || coalesce(category_hint, '-') from category_rule").query(String.class).list())
+                .containsExactly("corner grocery|-");
+    }
+
+    @Test
     void aBackupWhileSomethingIsWritingIsConsistent() throws Exception {
         Path folder = folder("data");
         BackupFixtures live = BackupFixtures.open(folder).fill();

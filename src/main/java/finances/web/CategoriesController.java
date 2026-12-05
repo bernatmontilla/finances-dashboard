@@ -322,10 +322,11 @@ class CategoriesController {
     // ----- helpers
 
     /** What the rule form posts: one field for each part of a rule. */
-    record RuleParams(String counterparty, String iban, String words, String account, String scope, String direction, String category) {
+    record RuleParams(String counterparty, String iban, String words, String account, String scope, String direction, String category,
+            String hint) {
 
         CategoryViews.RuleForm form() {
-            return new CategoryViews.RuleForm(counterparty, iban, words, account, scope, direction, category);
+            return new CategoryViews.RuleForm(counterparty, iban, words, account, scope, direction, category, hint);
         }
     }
 

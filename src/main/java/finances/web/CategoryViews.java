@@ -48,7 +48,7 @@ final class CategoryViews {
             case SCOPE_CONFLICT -> "error.category.scope_conflict" + (field.equals(".account") || field.equals(".scope") ? field : "");
             case SAME_CATEGORY -> "error.category.same_category";
             case NO_MATCH_FIELD -> "error.rule.no_match_field";
-            case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : ".counterparty");
+            case TEXT_TOO_LONG -> "error.rule.text_too_long" + (field.equals(".words") ? ".words" : field.equals(".hint") ? ".hint" : ".counterparty");
             case TRANSFER -> "error.category.transfer";
             case BUDGET_CURRENT -> "error.category.budget_current";
             case BUDGET_HISTORY -> "error.category.budget_history";
@@ -147,6 +147,9 @@ final class CategoryViews {
         }
         if (rule.descriptionWords() != null) {
             parts.add(new Part("rule.part.words", rule.descriptionWords()));
+        }
+        if (rule.categoryHint() != null) {
+            parts.add(new Part("rule.part.hint", rule.categoryHint()));
         }
         if (rule.accountId() != null) {
             parts.add(new Part("rule.part.account", accountName.apply(rule.accountId())));
@@ -260,9 +263,15 @@ final class CategoryViews {
     // ----- the form of a rule
 
     /** What the rule form posted, as typed (stripped, never null): it goes back into the form when something is refused. */
-    record RuleForm(String counterparty, String iban, String words, String account, String scope, String direction, String category) {
+    record RuleForm(String counterparty, String iban, String words, String account, String scope, String direction, String category,
+            String hint) {
 
-        static final RuleForm EMPTY = new RuleForm("", "", "", "", "", "", "");
+        static final RuleForm EMPTY = new RuleForm("", "", "", "", "", "", "", "");
+
+        /** A form without the bookkeeping hint (issue #171). */
+        RuleForm(String counterparty, String iban, String words, String account, String scope, String direction, String category) {
+            this(counterparty, iban, words, account, scope, direction, category, "");
+        }
 
         RuleForm {
             counterparty = tidy(counterparty);
@@ -272,6 +281,7 @@ final class CategoryViews {
             scope = tidy(scope);
             direction = tidy(direction);
             category = tidy(category);
+            hint = tidy(hint);
         }
 
         static RuleForm of(CategoryRule rule) {
@@ -279,7 +289,7 @@ final class CategoryViews {
                     rule.descriptionWords() == null ? "" : rule.descriptionWords(), rule.accountId() == null ? "" : String.valueOf(rule.accountId()),
                     rule.scope() == null ? "" : rule.scope().code(),
                     rule.direction() == null ? "" : rule.direction() == TransactionFilter.Direction.IN ? "in" : "out",
-                    String.valueOf(rule.categoryId()));
+                    String.valueOf(rule.categoryId()), rule.categoryHint() == null ? "" : rule.categoryHint());
         }
 
         private static String tidy(String text) {
@@ -326,7 +336,7 @@ final class CategoryViews {
         } catch (NumberFormatException e) {
             return new ParsedRule(null, "error.rule.unknown_category");
         }
-        return new ParsedRule(new CategoryService.RuleInput(form.counterparty(), form.iban(), form.words(), account, scope, direction, category), null);
+        return new ParsedRule(new CategoryService.RuleInput(form.counterparty(), form.iban(), form.words(), account, scope, direction, category, form.hint()), null);
     }
 
     // ----- the review inbox and the rule offered after a correction (issue #92)

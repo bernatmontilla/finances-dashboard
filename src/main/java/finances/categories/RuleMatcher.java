@@ -21,8 +21,15 @@ public final class RuleMatcher {
      * @param counterparty the counterparty as shown (clean, or delivered while the row is not derived); may be null
      * @param description the description as shown
      * @param iban the clean IBAN of the counterparty, or the delivered one when there is no clean one; may be null
+     * @param categoryHint the {@code category_hint} of a private expense from the bookkeeping tool; null for every other row (issue #171)
      */
-    public record Subject(long accountId, Scope accountScope, long amountCents, String counterparty, String description, String iban) {
+    public record Subject(long accountId, Scope accountScope, long amountCents, String counterparty, String description, String iban,
+            String categoryHint) {
+
+        /** A subject that has no hint (a bank, CSV or manual row). */
+        public Subject(long accountId, Scope accountScope, long amountCents, String counterparty, String description, String iban) {
+            this(accountId, accountScope, amountCents, counterparty, description, iban, null);
+        }
     }
 
     /** The first of the rules (already in position order) that matches, if any. */
@@ -30,8 +37,9 @@ public final class RuleMatcher {
         String counterparty = fold(subject.counterparty());
         String description = fold(subject.description());
         String iban = compact(subject.iban());
+        String hint = fold(subject.categoryHint());
         for (CategoryRule rule : rules) {
-            if (matches(rule, subject, counterparty, description, iban)) {
+            if (matches(rule, subject, counterparty, description, iban, hint)) {
                 return Optional.of(rule);
             }
         }
@@ -39,10 +47,10 @@ public final class RuleMatcher {
     }
 
     public static boolean matches(CategoryRule rule, Subject subject) {
-        return matches(rule, subject, fold(subject.counterparty()), fold(subject.description()), compact(subject.iban()));
+        return matches(rule, subject, fold(subject.counterparty()), fold(subject.description()), compact(subject.iban()), fold(subject.categoryHint()));
     }
 
-    private static boolean matches(CategoryRule rule, Subject subject, String counterparty, String description, String iban) {
+    private static boolean matches(CategoryRule rule, Subject subject, String counterparty, String description, String iban, String hint) {
         if (rule.categoryScope() != null && rule.categoryScope() != subject.accountScope()) {
             return false;
         }
@@ -62,6 +70,10 @@ public final class RuleMatcher {
             return false;
         }
         if (rule.counterpartyIban() != null && !compact(rule.counterpartyIban()).equals(iban)) {
+            return false;
+        }
+        // The hint is a label of the bookkeeping tool: it must be equal (not contained), and a row without one never matches (issue #171).
+        if (rule.categoryHint() != null && !fold(rule.categoryHint()).equals(hint)) {
             return false;
         }
         if (rule.descriptionWords() != null) {

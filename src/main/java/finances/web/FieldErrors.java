@@ -14,6 +14,7 @@ final class FieldErrors {
     private static final Map<String, String> FIELDS = Map.ofEntries(
             Map.entry("error.rule.text_too_long.counterparty", "counterparty"),
             Map.entry("error.rule.text_too_long.words", "words"),
+            Map.entry("error.rule.text_too_long.hint", "hint"),
             Map.entry("error.rule.iban_invalid", "iban"),
             Map.entry("error.rule.unknown_account", "account"),
             Map.entry("error.rule.unknown_category", "category"),

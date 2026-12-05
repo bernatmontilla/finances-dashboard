@@ -207,6 +207,65 @@ class AfterTaxSourceChangeTest {
     }
 
     @Test
+    void sameSourceListsAnAnswerOnceWhenTheNewSourceReceivedItAgainAndKeepsTheOlderRowWithItsLines() {
+        source.answer(FakeAfterTaxSource.valid(Instant.parse("2026-01-02T12:00:00Z")));
+        assertThat(before.test()).isEqualTo(AfterTaxService.TestResult.OK);
+        long olderId = before.history().get(0).id();
+        fetch(before, "2026-01-03T12:00:00Z", 110_000);
+        // The address changes and the new source gives the same answer as the first one again, lines included.
+        source.answer(FakeAfterTaxSource.valid(Instant.parse("2026-01-02T12:00:00Z")));
+        assertThat(after.test()).isEqualTo(AfterTaxService.TestResult.OK);
+        assertThat(count("select count(*) from after_tax_value")).isEqualTo(3);
+        assertThat(count("select count(*) from after_tax_reserved")).isEqualTo(4);
+
+        assertThat(after.keepOldHistory()).isEqualTo(2);
+
+        assertThat(after.history()).hasSize(2);
+        assertThat(after.history().get(0).id()).isEqualTo(olderId);
+        assertThat(after.history().get(0).reserved()).hasSize(2);
+        assertThat(after.everyValue()).hasSize(2).extracting(AfterTaxService.StoredValue::setApart).containsOnly(false);
+        assertThat(count("select count(*) from after_tax_value")).isEqualTo(2);
+        assertThat(count("select count(*) from after_tax_reserved")).isEqualTo(2);
+        assertThat(count("select count(*) from after_tax_reserved where value_id not in (select id from after_tax_value)")).isZero();
+    }
+
+    @Test
+    void sameSourceKeepsAnswerOfTheNewSourceThatNoSetApartValueMatches() {
+        threeValuesBefore();
+        fetch(after, "2026-01-05T12:00:00Z", 99_000);
+        fetch(after, "2026-01-04T12:00:00Z", 123_457);
+
+        assertThat(after.keepOldHistory()).isEqualTo(3);
+
+        assertThat(after.history()).extracting(AfterTaxValue::availableCents).containsExactly(100_000L, 110_000L, 123_456L, 99_000L, 123_457L);
+    }
+
+    @Test
+    void sameSourceNeverChangesTheValueShownWhenTwoAnswersShareAMoment() {
+        threeValuesBefore();
+        fetch(after, "2026-01-04T12:00:00Z", 123_457);
+        fetch(after, "2026-01-04T12:00:00Z", 123_456);
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(123_456));
+
+        after.keepOldHistory();
+
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(123_456));
+    }
+
+    @Test
+    void sameSourceNeverChangesTheValueShownWhenTheSetApartValuesHoldTwoAnswersForTheMomentOfTheNewOne() {
+        fetch(before, "2026-01-04T12:00:00Z", 100_000);
+        fetch(before, "2026-01-04T12:00:00Z", 200_000);
+        fetch(after, "2026-01-04T12:00:00Z", 100_000);
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(100_000));
+        assertThat(count("select count(*) from after_tax_value")).isEqualTo(3);
+
+        after.keepOldHistory();
+
+        assertThat(after.current()).hasValueSatisfying(v -> assertThat(v.availableCents()).isEqualTo(100_000));
+    }
+
+    @Test
     void removingDeletesOnlyWhatIsSetApartWithItsLinesAndLeavesTheCurrentSourceAndTheFetchesAlone() {
         source.answer(FakeAfterTaxSource.valid(Instant.parse("2026-01-02T12:00:00Z")));
         assertThat(before.test()).isEqualTo(AfterTaxService.TestResult.OK);

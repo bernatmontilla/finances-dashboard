@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -102,10 +103,30 @@ class AfterTaxStore {
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
     }
 
-    /** "Same source": the set-apart values become the current source's; returns how many. */
+    /**
+     * "Same source": the set-apart values become the current source's; returns how many. The caller holds the transaction. A value of the
+     * current source that is the same answer as a set-apart one (the new address answered what the old one had said, issue #629) is deleted
+     * with its lines first, so the older row stays and nothing is listed twice (hard rule 10); "the same answer" is the rule of
+     * {@link AfterTaxValue#sameAnswerAs}, as {@code AfterTaxService.record} uses it.
+     */
     int keepOldHistory(String fingerprint) {
         if (fingerprint == null) {
             return 0;
+        }
+        List<AfterTaxValue> setApart = jdbc.sql(VALUE + " where " + SET_APART + " order by id").param(fingerprint)
+                .query(AfterTaxStore::bare).list().stream().map(this::withLines).toList();
+        List<AfterTaxValue> held = history(fingerprint);
+        for (AfterTaxValue row : held) {
+            // Two different answers for one moment: the one received last is the one shown ({@link #current}), so a row is deleted only
+            // when every other value at its moment, of the current source and of the set-apart ones, is the same answer; otherwise
+            // deleting it could change the figure shown.
+            boolean othersAgree = Stream.concat(held.stream(), setApart.stream())
+                    .filter(other -> other.id() != row.id() && other.asOf().equals(row.asOf()))
+                    .allMatch(other -> other.sameAnswerAs(row));
+            if (othersAgree && setApart.stream().anyMatch(old -> old.sameAnswerAs(row))) {
+                jdbc.sql("delete from after_tax_reserved where value_id = ?").param(row.id()).update();
+                jdbc.sql("delete from after_tax_value where id = ?").param(row.id()).update();
+            }
         }
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
     }

@@ -300,8 +300,7 @@ public class AfterTaxService {
      * A day whose value came without a gross balance is not in the list: it is a break in the chart, never zero.
      */
     public List<BalanceSeries.DayValue> dailyGross(ZoneId zone) {
-        return dayValues(zone, value -> value.hasGross() ? OptionalLong.of(value.grossBalanceCents()) : OptionalLong.empty()).stream()
-                .flatMap(List::stream).toList();
+        return runsOf(zone, AfterTaxService::grossCents).runs().stream().flatMap(List::stream).toList();
     }
 
     /**
@@ -310,7 +309,7 @@ public class AfterTaxService {
      * neither is a day whose sum does not fit a {@code long}.
      */
     public List<BalanceSeries.DayValue> dailyReserved(ZoneId zone) {
-        return dayValues(zone, AfterTaxService::reservedTotal).stream().flatMap(List::stream).toList();
+        return runsOf(zone, AfterTaxService::reservedTotal).runs().stream().flatMap(List::stream).toList();
     }
 
     /**
@@ -319,44 +318,59 @@ public class AfterTaxService {
      * gap is a break and never the day before carried over it. A stretch with no stored value at all is carried for {@link #limitDays()}.
      */
     public List<BalanceSeries.Segment> grossSeries(ZoneId zone, LocalDate end) {
-        return series(dayValues(zone, value -> value.hasGross() ? OptionalLong.of(value.grossBalanceCents()) : OptionalLong.empty()), end);
+        return series(runsOf(zone, AfterTaxService::grossCents), end);
     }
 
     /** What was held back as a line: the rule of {@link #grossSeries} applied to {@link #dailyReserved}. */
     public List<BalanceSeries.Segment> reservedSeries(ZoneId zone, LocalDate end) {
-        return series(dayValues(zone, AfterTaxService::reservedTotal), end);
+        return series(runsOf(zone, AfterTaxService::reservedTotal), end);
     }
 
-    private List<BalanceSeries.Segment> series(List<List<BalanceSeries.DayValue>> runs, LocalDate end) {
+    private List<BalanceSeries.Segment> series(Runs found, LocalDate end) {
+        List<List<BalanceSeries.DayValue>> runs = found.runs();
         List<BalanceSeries.Segment> segments = new java.util.ArrayList<>();
         for (int i = 0; i < runs.size(); i++) {
             List<BalanceSeries.DayValue> run = runs.get(i);
-            boolean last = i == runs.size() - 1;
-            segments.addAll(BalanceSeries.of(run, last ? end : run.getLast().day(), limitDays()));
+            // The last run is carried to the end, unless a stored day without the figure follows it: that day is a break too.
+            boolean carried = i == runs.size() - 1 && !found.trailingGap();
+            segments.addAll(BalanceSeries.of(run, carried ? end : run.getLast().day(), limitDays()));
         }
         return segments;
+    }
+
+    /** The days with an amount in runs, and whether a stored day without it comes after the last run. */
+    private record Runs(List<List<BalanceSeries.DayValue>> runs, boolean trailingGap) {
     }
 
     /**
      * One amount per local day that has one, in runs: a day whose value has no such amount ends the run, so two days either side of it are never
      * in the same run.
      */
-    private List<List<BalanceSeries.DayValue>> dayValues(ZoneId zone, Function<AfterTaxValue, OptionalLong> amount) {
+    private Runs runsOf(ZoneId zone, Function<AfterTaxValue, OptionalLong> amount) {
         List<List<BalanceSeries.DayValue>> runs = new java.util.ArrayList<>();
         List<BalanceSeries.DayValue> open = new java.util.ArrayList<>();
+        boolean trailingGap = false;
         for (var entry : perDay(store.history(), zone).entrySet()) {
             OptionalLong cents = amount.apply(entry.getValue());
             if (cents.isPresent()) {
                 open.add(new BalanceSeries.DayValue(entry.getKey(), cents.getAsLong()));
-            } else if (!open.isEmpty()) {
-                runs.add(open);
-                open = new java.util.ArrayList<>();
+                trailingGap = false;
+            } else {
+                if (!open.isEmpty()) {
+                    runs.add(open);
+                    open = new java.util.ArrayList<>();
+                }
+                trailingGap = !runs.isEmpty();
             }
         }
         if (!open.isEmpty()) {
             runs.add(open);
         }
-        return runs;
+        return new Runs(runs, trailingGap);
+    }
+
+    private static OptionalLong grossCents(AfterTaxValue value) {
+        return value.hasGross() ? OptionalLong.of(value.grossBalanceCents()) : OptionalLong.empty();
     }
 
     private static OptionalLong reservedTotal(AfterTaxValue value) {

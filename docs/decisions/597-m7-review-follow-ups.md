@@ -11,7 +11,8 @@ Four non-blocking findings from the reviews of #587 and #570, one commit each.
 3. **Gross/reserved chart.** A local day with a stored value but without a gross balance (or without reserved lines)
    ends a run. `AfterTaxService.grossSeries` / `reservedSeries` draw each run on its own; a run before such a day stops on
    its own last day instead of being carried over the gap by `limitDays`. A stretch with no stored value at all keeps the
-   old rule (carried for `limitDays`, then a break), as the chart of the available amount does. `dailyGross` and
+   old rule (carried for `limitDays`, then a break), as the chart of the available amount does.
+   A stored day without the figure *after* the last run also ends it there (the line is not carried to today over it). `dailyGross` and
    `dailyReserved` still return the flat lists (used for "is there anything" and "is it enough").
    `BalanceSeries` is unchanged.
 4. **Fixed cost and link.** `DebtService.createFixedCostAndLink` runs the create and the link in one `@Transactional`

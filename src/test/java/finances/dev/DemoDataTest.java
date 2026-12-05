@@ -8,6 +8,7 @@ import finances.accounts.TransferService;
 import finances.sync.AfterTaxService;
 import finances.sync.BusinessFixedCostsService;
 import finances.sync.FakeBusinessFixedCostsSource;
+import finances.sync.FakeEnableBanking;
 import finances.sync.FakeAfterTaxSource;
 import finances.sync.FakeNtfy;
 import finances.sync.FakePrivateExpensesSource;
@@ -45,15 +46,18 @@ class DemoDataTest {
 
     private static final Path DATA = createTempDataFolder();
     private static FakeAfterTaxSource source;
+    private static FakeEnableBanking bank;
     private static FakeNtfy ntfy;
     private static FakeBusinessFixedCostsSource costs;
     private static FakePrivateExpensesSource expenses;
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) throws IOException {
+    static void properties(DynamicPropertyRegistry registry) throws Exception {
         Files.createDirectories(DATA.resolve("secrets"));
         Files.writeString(DATA.resolve("secrets").resolve("after-tax-token"), DemoApplication.TOKEN + "\n");
+        bank = new FakeEnableBanking();
+        bank.install(DATA, false);
         source = new FakeAfterTaxSource();
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
         ntfy = new FakeNtfy();
@@ -63,7 +67,8 @@ class DemoDataTest {
         expenses.answerExpenses(java.time.Instant.now(), DemoApplication.demoExpenses());
         registry.add("finances.data-dir", DATA::toString);
         registry.add("finances.sync.enabled", () -> "false");
-        registry.add("finances.outbound.enable-banking.base-url", () -> "http://127.0.0.1:9");
+        registry.add("finances.outbound.enable-banking.base-url", bank::baseUrl);
+        registry.add("finances.sync.redirect-url", () -> "http://127.0.0.1:8080/settings/bank/callback");
         registry.add("finances.outbound.after-tax.url", source::url);
         registry.add("finances.outbound.ntfy.url", ntfy::url);
         registry.add("finances.outbound.business-fixed-costs.url", costs::url);
@@ -80,6 +85,7 @@ class DemoDataTest {
 
     @AfterAll
     static void cleanUp() throws IOException {
+        bank.close();
         source.close();
         ntfy.close();
         costs.close();
@@ -94,6 +100,8 @@ class DemoDataTest {
     }
 
     private static boolean filled;
+    private static finances.sync.LinkOutcome linked;
+    private static long everydayTransactionsBeforeLink;
 
     @LocalServerPort
     int port;
@@ -125,6 +133,9 @@ class DemoDataTest {
             afterTax.test();
             businessFixedCosts.test();
             privateExpenses.test();
+            everydayTransactionsBeforeLink = jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.iban = ?")
+                    .param(DemoData.PRIVATE_CURRENT_IBAN).query(Long.class).single();
+            linked = DemoBank.link(context, bank);
             filled = true;
         }
     }
@@ -187,6 +198,8 @@ class DemoDataTest {
     void everyPageHasOneHeadingTheLandmarksInOrderAndNoSkippedHeadingLevel() throws Exception {
         fillOnce();
         long account = jdbc.sql("select min(id) from account").query(Long.class).single();
+        // Issue #187: the first account is the one the demo bank feeds, and a bank account takes no file; the import page is another account's.
+        long importAccount = jdbc.sql("select min(id) from account where source = 'csv'").query(Long.class).single();
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
         long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
         long incomeSource = jdbc.sql("select min(id) from income_source where builtin is null").query(Long.class).single();
@@ -195,13 +208,13 @@ class DemoDataTest {
         long category = jdbc.sql("select min(id) from category").query(Long.class).single();
         long rule = jdbc.sql("select min(id) from category_rule").query(Long.class).single();
         List<String> paths = List.of("/", "/build-up/private", "/build-up/business", "/accounts", "/accounts/new", "/accounts/" + account,
-                "/accounts/" + account + "/edit", "/accounts/" + account + "/import", "/transactions", "/transactions/" + transaction,
+                "/accounts/" + account + "/edit", "/accounts/" + importAccount + "/import", "/transactions", "/transactions/" + transaction,
                 "/transactions/" + transaction + "/split", "/transactions/" + transaction + "/payback", "/review", "/review/accept-all", "/reservations", "/reservations/new",
                 "/reservations/" + reservation + "/edit", "/reservations/" + reservation + "/close", "/fixed-costs", "/fixed-costs/new",
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets",
                 "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
-                "/transfers/proposals", "/transfers/own-ibans", "/settings");
+                "/transfers/proposals", "/transfers/own-ibans", "/settings", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.consentId());
         List<String> found = new ArrayList<>();
         for (String path : paths) {
             found.addAll(PageStructure.problems(path, page(path)));
@@ -211,6 +224,32 @@ class DemoDataTest {
                 HttpResponse.BodyHandlers.ofString());
         found.addAll(PageStructure.problems("the error page", missing.body()));
         assertThat(found).as("pages that break the landmarks, the headings or a text alternative").isEmpty();
+    }
+
+    /** Issue #187: the demo has a fake Enable Banking: one consent that ends soon, an account linked, one offered and one not supported. */
+    @Test
+    void theDemoHasABankConsentThatEndsSoonWithALinkedAnOfferedAndAnUnsupportedAccount() throws Exception {
+        fillOnce();
+        assertThat(page("/settings/bank/link")).contains("Netherlands").doesNotContain("not set up")
+                .doesNotContain("The address the bank sends you back to is not set");
+        assertThat(page("/settings/bank/link?country=NL")).contains("Example Bank").contains("Sample Savings Bank");
+        String consent = page("/settings/bank/consents/" + linked.consentId());
+        assertThat(consent).contains("Example Bank").contains("Multi-currency account").contains("NL24XMPL0000000002");
+        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is not null").param(linked.consentId())
+                .query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is null and currency = 'EUR'")
+                .param(linked.consentId()).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and currency = 'XXX'").param(linked.consentId())
+                .query(Long.class).single()).isEqualTo(1);
+        assertThat(page("/")).containsPattern("The consent for Example Bank ends on .* \\(in (9|10) days\\)");
+        assertThat(jdbc.sql("select source from account where name = 'Everyday (Example Bank)'").query(String.class).single()).isEqualTo("bank");
+        assertThat(jdbc.sql("select b.amount_cents || ' ' || b.balance_date from balance b join account a on a.id = b.account_id "
+                + "where a.name = 'Everyday (Example Bank)' order by b.balance_date desc, b.id desc limit 1").query(String.class).single())
+                .isEqualTo("245067 " + java.time.LocalDate.now());
+        assertThat(jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.iban = ?")
+                .param(DemoData.PRIVATE_CURRENT_IBAN).query(Long.class).single()).isEqualTo(everydayTransactionsBeforeLink);
+        assertThat(bank.requests()).isNotEmpty().allMatch(FakeEnableBanking.Request::tokenValid)
+                .noneMatch(request -> request.path().contains("payments"));
     }
 
     @Test
@@ -385,12 +424,15 @@ class DemoDataTest {
 
     @Test
     void theApplicationIsOnlyToldAddressesOnThisMachine() {
-        List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12345/after-tax.json",
+        List<String> arguments = DemoApplication.arguments(DATA, "8090", "http://127.0.0.1:12340", "http://127.0.0.1:12345/after-tax.json",
                 "http://127.0.0.1:12346/topic", "http://127.0.0.1:12347/business-fixed-costs.json", "http://127.0.0.1:12348/private-expenses.json");
         assertThat(arguments).contains("--finances.sync.enabled=false", "--server.address=127.0.0.1");
         assertThat(arguments).contains("--finances.outbound.ntfy.url=http://127.0.0.1:12346/topic",
                 "--finances.outbound.business-fixed-costs.url=http://127.0.0.1:12347/business-fixed-costs.json",
                 "--finances.outbound.private-expenses.url=http://127.0.0.1:12348/private-expenses.json");
+        assertThat(arguments).contains("--finances.outbound.enable-banking.base-url=http://127.0.0.1:12340",
+                "--finances.sync.redirect-url=http://127.0.0.1:8090/settings/bank/callback")
+                .doesNotContain("--finances.outbound.enable-banking.base-url=http://127.0.0.1:9");
         assertThat(arguments).filteredOn(argument -> argument.contains("http")).isNotEmpty()
                 .allMatch(argument -> argument.contains("=http://127.0.0.1:"));
     }
@@ -436,8 +478,8 @@ class DemoDataTest {
      */
     @Test
     void theDemoStartsWithoutTheStartUpCatchUp() {
-        assertThat(DemoApplication.arguments(Path.of("demo"), "8080", "http://127.0.0.1:1", "http://127.0.0.1:2",
-                "http://127.0.0.1:3", "http://127.0.0.1:4")).contains("--finances.start-up-catch-up.enabled=false");
+        assertThat(DemoApplication.arguments(Path.of("demo"), "8080", "http://127.0.0.1:5", "http://127.0.0.1:1",
+                "http://127.0.0.1:2", "http://127.0.0.1:3", "http://127.0.0.1:4")).contains("--finances.start-up-catch-up.enabled=false");
     }
 
     @Test

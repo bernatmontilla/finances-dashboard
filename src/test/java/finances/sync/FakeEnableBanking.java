@@ -12,6 +12,9 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -36,6 +39,8 @@ public final class FakeEnableBanking implements AutoCloseable {
     public static final String RENEWED_SAVINGS_UID = "bbbbbbbb-0000-4000-8000-000000000002";
     public static final String SESSION_ID = "11111111-1111-4111-8111-111111111111";
     public static final String RENEWED_SESSION_ID = "22222222-2222-4222-8222-222222222222";
+
+    private static final DateTimeFormatter VALID_UNTIL_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'+00:00'").withZone(ZoneOffset.UTC);
 
     /** What a request looked like. */
     public record Request(String method, String path, Map<String, String> query, Map<String, String> headers, String body, boolean tokenValid) {
@@ -63,6 +68,9 @@ public final class FakeEnableBanking implements AutoCloseable {
     private final Map<String, String> balanceTypesOverride = Collections.synchronizedMap(new HashMap<>());
     private volatile Transactions transactions = Transactions.FIRST;
     private volatile String transactionsBody;
+    private volatile Instant sessionValidUntil;
+    private volatile String authorisationUrl;
+    private final Map<String, String> balancesBodies = Collections.synchronizedMap(new HashMap<>());
     private volatile boolean failSecondPage;
     private volatile boolean renewedSession;
     private volatile boolean emptySession;
@@ -128,8 +136,31 @@ public final class FakeEnableBanking implements AutoCloseable {
     }
 
     /** Answers the current account's transactions with exactly this JSON (one page, no continuation) until {@link #transactions} is called. */
-    void transactionsBody(String json) {
+    public void transactionsBody(String json) {
         this.transactionsBody = json;
+    }
+
+    /** The next {@code POST /sessions} answers this instant as {@code access.valid_until}, instead of the fixture's (issue #187, the demo). */
+    public void sessionValidUntil(Instant validUntil) {
+        this.sessionValidUntil = validUntil;
+    }
+
+    /** {@code POST /auth} answers this address as the bank's page, instead of the fixture's (issue #187, the demo). */
+    public void authorisationUrl(String url) {
+        this.authorisationUrl = url;
+    }
+
+    /** Answers the balances of this account with exactly this JSON; it wins over {@link #balancesFixture} (issue #187, the demo). */
+    public void balancesBody(String uid, String json) {
+        balancesBodies.put(uid, json);
+    }
+
+    /** The {@code state} the last authorisation was started with, as this server saw it. */
+    public String lastState() {
+        var auths = requests("POST", "/auth");
+        String body = auths.getLast().body();
+        int at = body.indexOf("\"state\":\"") + "\"state\":\"".length();
+        return body.substring(at, body.indexOf('"', at));
     }
 
     void failSecondPageOfTransactions(boolean fail) {
@@ -230,13 +261,18 @@ public final class FakeEnableBanking implements AutoCloseable {
             String all = fixture("aspsps-nl");
             respond(exchange, 200, country != null && !country.equals("NL") ? "{\"aspsps\":[]}" : all);
         } else if (method.equals("POST") && path.equals("/auth")) {
-            respond(exchange, 200, fixture("auth-response"));
+            String auth = fixture("auth-response");
+            String url = authorisationUrl;
+            respond(exchange, 200, url == null ? auth : auth.replaceFirst("\"url\": \"[^\"]*\"", java.util.regex.Matcher.quoteReplacement("\"url\": \"" + url + "\"")));
         } else if (method.equals("POST") && path.equals("/sessions")) {
             sessionsCreated.incrementAndGet();
             if (emptySession) {
                 respond(exchange, 200, "{\"session_id\":\"" + SESSION_ID + "\",\"access\":{\"valid_until\":\"2027-05-24T10:00:00.000000+00:00\"},\"accounts\":[]}");
             } else {
-                respond(exchange, 200, fixture(renewedSession ? "session-renewed" : "session-authorized"));
+                String session = fixture(renewedSession ? "session-renewed" : "session-authorized");
+                Instant validUntil = sessionValidUntil;
+                respond(exchange, 200, validUntil == null ? session
+                        : session.replace("2027-05-24T10:00:00.000000+00:00", VALID_UNTIL_FORMAT.format(validUntil)));
             }
         } else if (method.equals("GET") && path.startsWith("/sessions/")) {
             String id = path.substring("/sessions/".length());
@@ -252,7 +288,8 @@ public final class FakeEnableBanking implements AutoCloseable {
             if (failure(exchange, uid)) {
                 return;
             }
-            respond(exchange, 200, fixture(balanceTypesOverride.getOrDefault(uid, uid.endsWith("1") ? "balances-current" : "balances-savings")));
+            String body = balancesBodies.get(uid);
+            respond(exchange, 200, body != null ? body : fixture(balanceTypesOverride.getOrDefault(uid, uid.endsWith("1") ? "balances-current" : "balances-savings")));
         } else if (method.equals("GET") && path.matches("/accounts/[^/]+/transactions")) {
             String uid = path.split("/")[2];
             if (failure(exchange, uid)) {

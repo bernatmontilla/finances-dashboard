@@ -56,8 +56,8 @@ class SyncNowCheckTest {
     }
 
     private AfterTaxService afterTax(Duration timeout) {
-        return new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), timeout), new AfterTaxStore(h.jdbc),
-                Freshness.Limits.defaults(), h.clock, h.manager);
+        return h.own(new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), timeout), new AfterTaxStore(h.jdbc),
+                Freshness.Limits.defaults(), h.clock, h.manager));
     }
 
     /** A notifier whose check only records that it ran and whether the after-tax fetch had ended by then. */
@@ -81,7 +81,7 @@ class SyncNowCheckTest {
     void itReturnsAtOnceAndChecksOnlyAfterBothFetchesHaveEnded() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
         source.hang();
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         long started = System.nanoTime();
@@ -99,7 +99,7 @@ class SyncNowCheckTest {
     void aFetchStillRunningWhenTheWaitIsOverDoesNotStopTheCheck() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(5));
         source.hang();
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofMillis(200), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofMillis(200), Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         check.afterSyncNow();
@@ -113,7 +113,7 @@ class SyncNowCheckTest {
     void aSecondCallWhileOneCheckIsWaitingQueuesNothing() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
         source.hang();
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         check.afterSyncNow();
@@ -128,7 +128,7 @@ class SyncNowCheckTest {
     @Test
     void aCallAfterTheEarlierCheckHasFinishedChecksAgain() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20)));
 
         check.afterSyncNow();
         awaitEvents(1);
@@ -156,7 +156,7 @@ class SyncNowCheckTest {
                 }
             }
         };
-        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, slow, Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, slow, Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         check.afterSyncNow();
         assertThat(inCheck.await(10, TimeUnit.SECONDS)).isTrue();
@@ -186,7 +186,7 @@ class SyncNowCheckTest {
                 throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
             }
         };
-        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, throwing, Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, throwing, Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         LogCapture logs = LogCapture.open();
         try (logs) {
@@ -207,7 +207,7 @@ class SyncNowCheckTest {
     @Test
     void afterStopItDoesNothingAndDoesNotThrow() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(5), Duration.ofMillis(20)));
         check.stop();
 
         check.afterSyncNow();
@@ -220,7 +220,7 @@ class SyncNowCheckTest {
     void anInterruptWhileWaitingSkipsTheCheck() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(5));
         source.hang();
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recording(service), Duration.ofSeconds(20), Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         check.afterSyncNow();
@@ -244,7 +244,7 @@ class SyncNowCheckTest {
                     new DataProblemNotifier.Attempt(Instant.parse("2026-11-25T04:30:00Z"), false));
             facts.consents = List.of(new DataProblemNotifier.ConsentFact(7, LocalDate.parse("2026-12-01"), 5, List.of("Everyday current account")));
             DataProblemNotifier notifier = new DataProblemNotifier(notifications, facts, clock);
-            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, notifier, Duration.ofSeconds(5), Duration.ofMillis(20));
+            SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, notifier, Duration.ofSeconds(5), Duration.ofMillis(20)));
 
             check.afterSyncNow();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -266,8 +266,8 @@ class SyncNowCheckTest {
                     clock, h.manager);
             DataProblemNotifierTest.FakeFacts facts = new DataProblemNotifierTest.FakeFacts();
             facts.consents = List.of(new DataProblemNotifier.ConsentFact(7, LocalDate.parse("2026-12-01"), 5, List.of("Everyday current account")));
-            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, new DataProblemNotifier(notifications, facts, clock),
-                    Duration.ofSeconds(5), Duration.ofMillis(20));
+            SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, new DataProblemNotifier(notifications, facts, clock),
+                    Duration.ofSeconds(5), Duration.ofMillis(20)));
 
             check.afterSyncNow();
             Thread.sleep(300);
@@ -307,8 +307,8 @@ class SyncNowCheckTest {
                 events.add("fixed-cost and goal check on " + Thread.currentThread().getName() + ", after-tax idle: " + service.idle());
             }
         };
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), fixedCostGoal, Duration.ofSeconds(20),
-                Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), fixedCostGoal, Duration.ofSeconds(20),
+                Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         long started = System.nanoTime();
@@ -331,8 +331,8 @@ class SyncNowCheckTest {
                 throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
             }
         };
-        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, throwing, recordingFixedCostGoal(),
-                Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, throwing, recordingFixedCostGoal(),
+                Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         check.afterSyncNow();
         awaitEvents(2);
@@ -350,8 +350,8 @@ class SyncNowCheckTest {
                 throw new IllegalStateException("Holiday goal NL24XMPL0000000002");
             }
         };
-        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), throwing,
-                Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), throwing,
+                Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         LogCapture logs = LogCapture.open();
         try (logs) {
@@ -373,8 +373,8 @@ class SyncNowCheckTest {
     void anInterruptWhileWaitingSkipsBothChecks() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(5));
         source.hang();
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), recordingFixedCostGoal(), Duration.ofSeconds(20),
-                Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), recordingFixedCostGoal(), Duration.ofSeconds(20),
+                Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         check.afterSyncNow();
@@ -389,8 +389,8 @@ class SyncNowCheckTest {
     void twoCallsWhileOneCheckIsWaitingRunEachCheckOnce() throws Exception {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
         source.hang();
-        SyncNowCheck check = new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), recordingFixedCostGoal(), Duration.ofSeconds(20),
-                Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(service, h.privateExpenses, recordingDataProblems(), recordingFixedCostGoal(), Duration.ofSeconds(20),
+                Duration.ofMillis(20)));
         service.start(AfterTaxService.Trigger.USER);
 
         check.afterSyncNow();
@@ -404,8 +404,8 @@ class SyncNowCheckTest {
 
     @Test
     void withoutAFixedCostAndGoalNotifierOnlyTheDataProblemCheckRuns() throws Exception {
-        SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), Duration.ofSeconds(5),
-                Duration.ofMillis(20));
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), Duration.ofSeconds(5),
+                Duration.ofMillis(20)));
 
         check.afterSyncNow();
         awaitEvents(1);
@@ -427,8 +427,8 @@ class SyncNowCheckTest {
                     Money.eur(1000)));
             facts.goals = List.of(new FixedCostGoalNotifier.Goal(5, "Holiday goal", "Example Bank savings", FixedCostGoalNotifier.GoalState.UNDER_WATER, Money.eur(5000)));
             FixedCostGoalNotifier notifier = new FixedCostGoalNotifier(notifications, facts);
-            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), notifier,
-                    Duration.ofSeconds(5), Duration.ofMillis(20));
+            SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), notifier,
+                    Duration.ofSeconds(5), Duration.ofMillis(20)));
 
             check.afterSyncNow();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -450,8 +450,8 @@ class SyncNowCheckTest {
                     clock, h.manager);
             FixedCostGoalNotifierTest.FakeFacts facts = new FixedCostGoalNotifierTest.FakeFacts();
             facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", null, Money.eur(123456), Money.eur(1000)));
-            SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(),
-                    new FixedCostGoalNotifier(notifications, facts), Duration.ofSeconds(5), Duration.ofMillis(20));
+            SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(),
+                    new FixedCostGoalNotifier(notifications, facts), Duration.ofSeconds(5), Duration.ofMillis(20)));
 
             check.afterSyncNow();
             awaitEvents(1);

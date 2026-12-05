@@ -92,11 +92,23 @@ public final class NetWorth {
         return new Figure(Status.KNOWN, total);
     }
 
-    /** One account's line over time ({@link BalanceSeries#of}) and whether it is a debt. */
-    public record Line(boolean debt, List<Segment> segments) {
+    /**
+     * One account's line over time ({@link BalanceSeries#of}) and whether it is a debt. {@code until} is the day an archived account was
+     * archived (issue #328): it counts on the days before it and not on or after it, as today's figure does not count it. Null for an
+     * account in use.
+     */
+    public record Line(boolean debt, List<Segment> segments, LocalDate until) {
 
         public Line {
             segments = List.copyOf(segments);
+        }
+
+        public Line(boolean debt, List<Segment> segments) {
+            this(debt, segments, null);
+        }
+
+        private boolean countsOn(LocalDate day) {
+            return until == null || day.isBefore(until);
         }
     }
 
@@ -113,13 +125,19 @@ public final class NetWorth {
      * {@link BalanceSeries#valueOn} says); otherwise the day is a break in the line, never zero, and so is a day whose sum does not fit in
      * a {@code long}. One pass over the days, each line walked with a cursor over its steps, so a long daily history stays cheap.
      */
-    public static History overTime(List<Line> lines) {
+    public static History overTime(List<Line> given) {
+        // An archived account that never had a balance was never part of any day's figure: it is left out. An account in use without one makes
+        // every day unknown, as before.
+        List<Line> lines = given.stream().filter(line -> line.until() == null || line.segments().stream().anyMatch(segment -> !segment.steps().isEmpty()))
+                .toList();
         List<List<Step>> steps = lines.stream().map(line -> line.segments().stream().flatMap(segment -> segment.steps().stream()).toList()).toList();
-        if (lines.isEmpty() || steps.stream().anyMatch(List::isEmpty)) {
+        if (lines.isEmpty() || steps.stream().anyMatch(List::isEmpty) || lines.stream().allMatch(line -> line.until() != null)) {
             return new History(List.of(), 0);
         }
         LocalDate from = steps.stream().map(List::getFirst).map(Step::from).max(LocalDate::compareTo).orElseThrow();
-        LocalDate to = steps.stream().map(List::getLast).map(Step::to).min(LocalDate::compareTo).orElseThrow();
+        // The last day is the earliest end of an account in use: an archived account stops counting, it does not end the line.
+        LocalDate to = java.util.stream.IntStream.range(0, lines.size()).filter(i -> lines.get(i).until() == null)
+                .mapToObj(i -> steps.get(i).getLast().to()).min(LocalDate::compareTo).orElseThrow();
         int[] cursor = new int[lines.size()];
         List<Segment> segments = new ArrayList<>();
         List<Step> open = new ArrayList<>();
@@ -165,6 +183,9 @@ public final class NetWorth {
             List<Step> own = steps.get(i);
             while (cursor[i] + 1 < own.size() && !own.get(cursor[i] + 1).from().isAfter(day)) {
                 cursor[i]++; // of the steps that have started, the one that starts last
+            }
+            if (!lines.get(i).countsOn(day)) {
+                continue;
             }
             Step step = own.get(cursor[i]);
             if (day.isBefore(step.from()) || day.isAfter(step.to())) {

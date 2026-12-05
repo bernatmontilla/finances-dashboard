@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -111,5 +112,11 @@ public class SyncNowCheck {
     @PreDestroy
     void stop() {
         executor.shutdownNow();
+    }
+
+    /** For tests: stops the thread and waits for it to end, so that nothing writes to the data folder once it is removed (#327). */
+    boolean stopAndAwait(Duration timeout) throws InterruptedException {
+        executor.shutdownNow();
+        return executor.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
     }
 }

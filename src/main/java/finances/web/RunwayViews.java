@@ -2,9 +2,11 @@ package finances.web;
 
 import finances.accounts.AccountService;
 import finances.accounts.BalanceEntry;
+import finances.money.BalanceSeries;
 import finances.money.Money;
 import finances.money.MonthlyReview;
 import finances.money.Runway;
+import finances.sync.BusinessRunwayService;
 import finances.sync.FreshnessService;
 import finances.sync.RunwayService;
 import java.time.LocalDate;
@@ -66,7 +68,11 @@ final class RunwayViews {
     record Page(boolean hasSavings, boolean hasInvestments, Figure savings, Figure withInvestments, String savingsAmount,
             String investmentsAmount, String average, int averageMonths, String assigned, String assignedInvestments,
             List<AccountRow> accounts, AccountViews.BalanceView oldest, List<AccountRow> staleRows, IncomeViews.Basis basis,
-            List<HistoryRow> history, List<MonthlyReviewViews.GapView> gaps) {
+            List<HistoryRow> history, List<MonthlyReviewViews.GapView> gaps, LineChart historyChart) {
+
+        public boolean hasHistoryChart() {
+            return historyChart != null;
+        }
 
         public boolean hasAssigned() {
             return assigned != null;
@@ -109,6 +115,32 @@ final class RunwayViews {
         }
     }
 
+    /**
+     * The business runway (issue #292): the figure with its months, Business available as the headline shows it (its age and stale parts stay
+     * visible, hard rule 9), the average payment from the business and what that rests on. {@code stale} covers both inputs.
+     */
+    record BusinessPage(Figure figure, HeadlineViews.Headline available, String average, int averageMonths, IncomeViews.Basis basis) {
+
+        public boolean hasAverage() {
+            return average != null;
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+    }
+
+    static BusinessPage business(BusinessRunwayService.Estimate estimate, AccountService accounts, FreshnessService freshness) {
+        Runway.Result result = estimate.result();
+        HeadlineViews.Headline available = HeadlineViews.businessHeadline(estimate.business(), accounts.today(), accounts.zone());
+        IncomeViews.Basis basis = IncomeViews.basis(estimate.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness));
+        boolean stale = available.hasStale() || (basis != null && basis.stale() != null);
+        Figure figure = result.shown() ? new Figure(result.monthsText(), null, null, "", stale)
+                : new Figure(null, "runway.business.hidden." + result.status().name().toLowerCase(Locale.ROOT), null, "", stale);
+        boolean known = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE;
+        return new BusinessPage(figure, available, known ? Money.eur(result.averageCents()).format() : null, result.months(), basis);
+    }
+
     static Page page(RunwayService.Estimate estimate, IncomeViews.Basis basis, LocalDate today, ZoneId zone) {
         boolean basisStale = basis != null && basis.stale() != null;
         List<String> unknownBoth = new ArrayList<>(estimate.unknownSavings());
@@ -125,7 +157,36 @@ final class RunwayViews {
                 goalsOnInvestments ? assignedText(estimate.assignedToInvestmentGoals()) : null, rows,
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows, basis,
                 estimate.history().stream().map(RunwayViews::historyRow).toList(),
-                estimate.gaps().stream().map(gap -> gap(gap, zone)).toList());
+                estimate.gaps().stream().map(gap -> gap(gap, zone)).toList(), historyChart(estimate.history()));
+    }
+
+    /**
+     * The runway at the last month-ends as one line (issue #294), oldest first, in months with one decimal like the figure itself. A month-end
+     * with no figure (the savings not known then, no spending to divide by, too large) breaks the line: it is never drawn as zero. Null while
+     * fewer than two month-ends have a figure.
+     */
+    static LineChart historyChart(List<RunwayService.HistoryRow> history) {
+        List<RunwayService.HistoryRow> oldestFirst = history.reversed();
+        List<BalanceSeries.Segment> segments = new ArrayList<>();
+        List<BalanceSeries.Step> open = new ArrayList<>();
+        int known = 0;
+        for (int i = 0; i < oldestFirst.size(); i++) {
+            RunwayService.HistoryRow row = oldestFirst.get(i);
+            if (!row.result().shown()) {
+                if (!open.isEmpty()) {
+                    segments.add(new BalanceSeries.Segment(open));
+                    open = new ArrayList<>();
+                }
+                continue;
+            }
+            known++;
+            LocalDate next = i + 1 < oldestFirst.size() && oldestFirst.get(i + 1).result().shown() ? oldestFirst.get(i + 1).end() : row.end();
+            open.add(new BalanceSeries.Step(row.end(), next, row.result().tenths()));
+        }
+        if (!open.isEmpty()) {
+            segments.add(new BalanceSeries.Segment(open));
+        }
+        return known < 2 ? null : LineChart.ofNumbers(segments, tenths -> tenths / 10 + "." + tenths % 10).orElse(null);
     }
 
     /** The average spending, shown whenever there is one to show (also while a balance is unknown), also when it is zero or below. */

@@ -9,6 +9,7 @@ import finances.accounts.DebtTerms;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
+import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.money.BalanceSeries;
 import finances.money.DebtSchedule;
@@ -18,11 +19,13 @@ import finances.money.InvestmentResult;
 import finances.money.InvestmentTotal;
 import finances.money.Money;
 import finances.money.NetWorth;
+import finances.money.PutInSeries;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.springframework.stereotype.Service;
@@ -62,12 +65,25 @@ public class NetWorthService {
     }
 
     /**
+     * The value of all investment accounts together over time and the amount put in (issue #333): the value is {@link NetWorth#overTime}
+     * over those accounts (a day without a current value for every one is a break, never zero), the put in is the flows of all of them
+     * added up as {@link PutInSeries} draws one account's. The gap between the two lines is the gain; no figure is worked out here.
+     * {@code putIn} is empty when there are no flows or the running total does not fit.
+     */
+    public record InvestmentsOverTime(NetWorth.History value, Optional<BalanceSeries.Segment> putIn) {
+    }
+
+    /** The total gain or loss of the investment accounts of one scope (issue #332), worked out by the same {@link InvestmentTotal}. */
+    public record ScopeInvestments(Scope scope, InvestmentTotal.Outcome outcome) {
+    }
+
+    /**
      * What the wealth page shows: the counted accounts, today's figures, the history, the total gain or loss of the investment accounts and
      * the debt figures ({@code debts} has no debt in it when there is no debt account). {@code debtsLinked} says a payment is linked to
      * some debt (issue #287): its interest figures follow the linked payments, and the page says so.
      */
     public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments,
-            DebtTotal.Outcome debts, boolean debtsLinked) {
+            List<ScopeInvestments> investmentsByScope, InvestmentsOverTime investmentsOverTime, DebtTotal.Outcome debts, boolean debtsLinked) {
 
         /** The oldest balance date of the counted accounts, empty when none has a balance. */
         public Optional<LocalDate> oldest() {
@@ -105,20 +121,49 @@ public class NetWorthService {
         List<Line> lines = countedLines();
         List<NetWorth.Item> items = items(lines);
         List<NetWorth.Line> series = new ArrayList<>();
+        List<NetWorth.Line> investmentSeries = new ArrayList<>();
+        List<InvestmentResult.Flow> allFlows = new ArrayList<>();
         List<DebtTotal.Item> debtItems = new ArrayList<>();
         boolean linked = false;
         for (Line line : lines) {
             List<BalanceEntry> days = accounts.dailyHistory(line.account().id());
             List<BalanceSeries.DayValue> values = days.stream().map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
-            series.add(new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account()))));
+            NetWorth.Line netLine = new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account())));
+            series.add(netLine);
+            if (line.account().kind() == Kind.INVESTMENT) {
+                investmentSeries.add(netLine);
+                investments.flows(line.account().id()).forEach(flow -> allFlows.add(new InvestmentResult.Flow(flow.date(), flow.amount().cents())));
+            }
             if (line.debt()) {
                 List<DebtSchedule.Paid> paid = debts.paid(line.account().id());
                 linked |= !paid.isEmpty();
                 debtItems.add(debtItem(line, days, today, paid));
             }
         }
-        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines), DebtTotal.of(debtItems),
-                linked);
+        series.addAll(archivedSeries(today));
+        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines, null),
+                investmentsByScope(lines), investmentsOverTime(investmentSeries, allFlows, today), DebtTotal.of(debtItems), linked);
+    }
+
+    /**
+     * The archived accounts that have an archive date (issue #328), each as the line it was: counted on the days before that date, so a past day
+     * of the chart is the net worth of that day and not the one of the accounts in use now. An account archived before the date was stored has
+     * none and stays out of the past, as it was. Today's figures never count them.
+     */
+    private List<NetWorth.Line> archivedSeries(LocalDate today) {
+        Map<Long, LocalDate> archivedOn = accounts.archiveDates();
+        List<NetWorth.Line> series = new ArrayList<>();
+        for (AccountSummary summary : accounts.list(true)) {
+            LocalDate until = archivedOn.get(summary.account().id());
+            if (until == null) {
+                continue;
+            }
+            List<BalanceSeries.DayValue> values = accounts.dailyHistory(summary.account().id()).stream()
+                    .map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
+            series.add(new NetWorth.Line(summary.account().kind() == Kind.DEBT, BalanceSeries.of(values, today, freshness.limitDays(summary.account())),
+                    until));
+        }
+        return series;
     }
 
     /** The counted accounts with their newest balance and standing, sorted by name. */
@@ -162,11 +207,30 @@ public class NetWorthService {
                 DebtSchedule.project(balances.getLast(), plainTerms, today));
     }
 
-    /** The total gain or loss (issue #281): each counted investment account's own {@link InvestmentResult}, added up by {@link InvestmentTotal}. */
-    private InvestmentTotal.Outcome investmentTotal(List<Line> lines) {
+    private static InvestmentsOverTime investmentsOverTime(List<NetWorth.Line> series, List<InvestmentResult.Flow> flows, LocalDate today) {
+        List<InvestmentResult.Flow> ordered = flows.stream().sorted(Comparator.comparing(InvestmentResult.Flow::day)).toList();
+        return new InvestmentsOverTime(NetWorth.overTime(series), PutInSeries.of(ordered, today));
+    }
+
+    /** The same total for each scope that has an investment account (issue #332), private first. */
+    private List<ScopeInvestments> investmentsByScope(List<Line> lines) {
+        List<ScopeInvestments> result = new ArrayList<>();
+        for (Scope scope : Scope.values()) {
+            if (lines.stream().anyMatch(line -> line.account().kind() == Kind.INVESTMENT && line.account().scope() == scope)) {
+                result.add(new ScopeInvestments(scope, investmentTotal(lines, scope)));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * The total gain or loss (issue #281): each counted investment account's own {@link InvestmentResult}, added up by {@link InvestmentTotal};
+     * of one scope only when {@code scope} is given (issue #332), else of all.
+     */
+    private InvestmentTotal.Outcome investmentTotal(List<Line> lines, Scope scope) {
         List<InvestmentTotal.Item> items = new ArrayList<>();
         for (Line line : lines) {
-            if (line.account().kind() != Kind.INVESTMENT) {
+            if (line.account().kind() != Kind.INVESTMENT || (scope != null && line.account().scope() != scope)) {
                 continue;
             }
             List<InvestmentResult.Flow> flows = investments.flows(line.account().id()).stream()

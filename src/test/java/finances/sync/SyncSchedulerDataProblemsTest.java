@@ -42,8 +42,8 @@ class SyncSchedulerDataProblemsTest {
     }
 
     private AfterTaxService afterTax(Duration timeout) {
-        return new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), timeout), new AfterTaxStore(h.jdbc),
-                Freshness.Limits.defaults(), h.clock, h.manager);
+        return h.own(new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), timeout), new AfterTaxStore(h.jdbc),
+                Freshness.Limits.defaults(), h.clock, h.manager));
     }
 
     /** A notifier whose check only records that it ran and whether the after-tax fetch had ended by then. */
@@ -60,8 +60,8 @@ class SyncSchedulerDataProblemsTest {
     void theCheckComesAfterTheBankSyncAndAfterBothFetchesHaveEnded() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
         source.hang();
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
-                Duration.ofSeconds(20), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
+                Duration.ofSeconds(20), Duration.ofMillis(20)));
 
         long started = System.nanoTime();
         scheduler.runOnce();
@@ -76,8 +76,8 @@ class SyncSchedulerDataProblemsTest {
     void aFetchThatIsStillRunningWhenTheWaitIsOverIsJudgedTheNextDay() {
         AfterTaxService service = afterTax(Duration.ofSeconds(5));
         source.hang();
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
-                Duration.ofMillis(200), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, true, "04:30",
+                Duration.ofMillis(200), Duration.ofMillis(20)));
 
         scheduler.runOnce();
 
@@ -94,8 +94,8 @@ class SyncSchedulerDataProblemsTest {
                 throw new IllegalStateException("Everyday current account NL51XMPL0000000001");
             }
         };
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, exploding, h.clock, true, "04:30", Duration.ofSeconds(5),
-                Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, exploding, h.clock, true, "04:30", Duration.ofSeconds(5),
+                Duration.ofMillis(20)));
 
         scheduler.runOnce();
 
@@ -103,8 +103,8 @@ class SyncSchedulerDataProblemsTest {
     }
 
     private SyncScheduler started(BankSyncService bank, AfterTaxService service, DataProblemNotifier notifier) {
-        SyncScheduler scheduler = new SyncScheduler(bank, service, h.privateExpenses, notifier, h.clock, true, "04:30", Duration.ofSeconds(5),
-                Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(bank, service, h.privateExpenses, notifier, h.clock, true, "04:30", Duration.ofSeconds(5),
+                Duration.ofMillis(20)));
         scheduler.start();
         return scheduler;
     }
@@ -180,8 +180,8 @@ class SyncSchedulerDataProblemsTest {
     @Test
     void theMoneyCheckRunsAfterTheDataProblemCheck() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(false), h.clock, true, "04:30",
-                Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(false), h.clock, true, "04:30",
+                Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         scheduler.runOnce();
 
@@ -191,8 +191,8 @@ class SyncSchedulerDataProblemsTest {
     @Test
     void aMoneyCheckThatThrowsStillQueuesTheNextRunAndTheDataProblemCheckStillRan() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(true), h.clock, true, "04:30",
-                Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(true), h.clock, true, "04:30",
+                Duration.ofSeconds(5), Duration.ofMillis(20)));
         scheduler.start();
         try {
             assertThat(scheduler.queuedRuns()).isEqualTo(1);
@@ -209,8 +209,8 @@ class SyncSchedulerDataProblemsTest {
     @Test
     void aDataProblemCheckThatThrowsDoesNotStopTheMoneyCheck() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(true), moneyCheck(false), h.clock, true, "04:30",
-                Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(true), moneyCheck(false), h.clock, true, "04:30",
+                Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         scheduler.runOnce();
 
@@ -234,8 +234,8 @@ class SyncSchedulerDataProblemsTest {
     @Test
     void theFixedCostAndGoalCheckRunsLastAndAThrowingOneStillQueuesTheNextRun() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(false), goalCheck(true), h.clock, true,
-                "04:30", Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(false), goalCheck(true), h.clock, true,
+                "04:30", Duration.ofSeconds(5), Duration.ofMillis(20)));
         scheduler.start();
         try {
             scheduler.runOnce();
@@ -250,8 +250,8 @@ class SyncSchedulerDataProblemsTest {
     @Test
     void aMoneyCheckThatThrowsDoesNotStopTheFixedCostAndGoalCheck() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(true), goalCheck(false), h.clock, true,
-                "04:30", Duration.ofSeconds(5), Duration.ofMillis(20));
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, dataCheck(false), moneyCheck(true), goalCheck(false), h.clock, true,
+                "04:30", Duration.ofSeconds(5), Duration.ofMillis(20)));
 
         scheduler.runOnce();
 
@@ -262,7 +262,7 @@ class SyncSchedulerDataProblemsTest {
     void aSchedulerWithoutANotifierChecksNothingAndDoesNotWait() {
         AfterTaxService service = afterTax(Duration.ofSeconds(3));
         source.hang();
-        SyncScheduler scheduler = new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, true, "04:30");
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, h.clock, true, "04:30"));
 
         long started = System.nanoTime();
         scheduler.runOnce();

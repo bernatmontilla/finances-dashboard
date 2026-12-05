@@ -16,8 +16,10 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
@@ -95,6 +97,25 @@ class HeadlinePagesTest {
 
     private Instant now;
 
+    /**
+     * The moment {@code back} before {@code now}, but never before the start of today in {@code zone}: a value "a few minutes ago" stays on
+     * today's date when the test runs just after midnight (#581). Without it two values meant for different days fall on the same one.
+     */
+    static Instant onToday(Instant now, ZoneId zone, Duration back) {
+        Instant startOfToday = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant();
+        Instant moment = now.minus(back);
+        return moment.isBefore(startOfToday) ? startOfToday : moment;
+    }
+
+    /** The calendar day {@code daysAgo} before {@code onToday(now, back)}: always a different date for a different {@code daysAgo}. */
+    static Instant onDay(Instant now, ZoneId zone, int daysAgo, Duration back) {
+        return onToday(now, zone, back).atZone(zone).minusDays(daysAgo).toInstant();
+    }
+
+    private Instant justNow() {
+        return onToday(now, clock.getZone(), Duration.ofSeconds(600));
+    }
+
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account",
@@ -102,7 +123,7 @@ class HeadlinePagesTest {
             jdbc.sql("delete from " + table).update();
         }
         now = Instant.now(clock);
-        SOURCE.answer(FakeAfterTaxSource.valid(now.minusSeconds(600)));
+        SOURCE.answer(FakeAfterTaxSource.valid(justNow()));
     }
 
     // ----- helpers
@@ -287,7 +308,7 @@ class HeadlinePagesTest {
 
     @Test
     void aNegativeAfterTaxAmountIsShownAsNegative() throws Exception {
-        SOURCE.answer(FakeAfterTaxSource.valid(now.minusSeconds(600)).replace("1234500", "-10000").replace("2000000", "400000"));
+        SOURCE.answer(FakeAfterTaxSource.valid(justNow()).replace("1234500", "-10000").replace("2000000", "400000"));
         fetchAfterTax();
 
         String business = headline(get("/"), BUSINESS);
@@ -354,7 +375,7 @@ class HeadlinePagesTest {
     }
 
     private void receive(int daysAgo, long cents) throws Exception {
-        SOURCE.answer(FakeAfterTaxSource.available(now.minus(java.time.Duration.ofDays(daysAgo)).minusSeconds(60), cents));
+        SOURCE.answer(FakeAfterTaxSource.available(onDay(now, clock.getZone(), daysAgo, Duration.ofSeconds(60)), cents));
         fetchAfterTax();
     }
 
@@ -418,13 +439,31 @@ class HeadlinePagesTest {
     void aMismatchedAfterTaxValueIsChartedAtItsAvailableAmount() throws Exception {
         theUsualAccounts();
         receive(1, 100_000);
-        SOURCE.answer(FakeAfterTaxSource.valid(now.minusSeconds(600)).replace("1234500", "1234501"));
+        SOURCE.answer(FakeAfterTaxSource.valid(justNow()).replace("1234500", "1234501"));
         fetchAfterTax();
 
         String buildUp = get("/build-up/business");
 
         assertThat(buildUp).contains("The gross balance minus what is reserved is not the available amount.")
                 .contains("lowest €1,000.00, highest €12,345.01");
+    }
+
+    @Test
+    void valuesMeantForDifferentDaysStayOnDifferentDaysAtAnyTimeOfDay() {
+        // #581: "ten minutes ago" crossed midnight in the first ten minutes of the day and met "yesterday". Every minute of two
+        // days, in UTC and in a zone with an offset: today's value is on today's date and yesterday's on the day before.
+        for (ZoneId zone : new ZoneId[] {ZoneId.of("UTC"), ZoneId.of("Europe/Amsterdam")}) {
+            Instant moment = Instant.parse("2026-12-04T00:00:00Z");
+            for (int minute = 0; minute < 2 * 24 * 60; minute++, moment = moment.plusSeconds(60)) {
+                LocalDate today = moment.atZone(zone).toLocalDate();
+                assertThat(onToday(moment, zone, Duration.ofSeconds(600)).atZone(zone).toLocalDate()).as("today's value at %s in %s", moment, zone).isEqualTo(today);
+                assertThat(onDay(moment, zone, 0, Duration.ofSeconds(60)).atZone(zone).toLocalDate()).as("today at %s in %s", moment, zone).isEqualTo(today);
+                assertThat(onDay(moment, zone, 1, Duration.ofSeconds(60)).atZone(zone).toLocalDate()).as("yesterday at %s in %s", moment, zone).isEqualTo(today.minusDays(1));
+                assertThat(onToday(moment, zone, Duration.ofSeconds(600))).as("never in the future").isBeforeOrEqualTo(moment);
+            }
+        }
+        Instant justAfterMidnight = Instant.parse("2026-12-05T00:03:00Z");
+        assertThat(onToday(justAfterMidnight, ZoneId.of("UTC"), Duration.ofSeconds(600))).isEqualTo(Instant.parse("2026-12-05T00:00:00Z"));
     }
 
     @Test
@@ -461,7 +500,7 @@ class HeadlinePagesTest {
 
     @Test
     void aGrossThatDoesNotAddUpShowsTheWarningInTheBuildUp() throws Exception {
-        SOURCE.answer(FakeAfterTaxSource.valid(now.minusSeconds(600)).replace("1234500", "1234501"));
+        SOURCE.answer(FakeAfterTaxSource.valid(justNow()).replace("1234500", "1234501"));
         fetchAfterTax();
 
         String buildUp = get("/build-up/business");
@@ -530,5 +569,65 @@ class HeadlinePagesTest {
         for (String path : List.of("/", "/build-up/business")) {
             assertThat(get(path)).as(path).doesNotContain(SOURCE.url()).doesNotContain(FakeAfterTaxSource.PATH).doesNotContain("127.0.0.1");
         }
+    }
+
+    // ----- gross balance and reserved over time (issue #277)
+
+    private void receiveGross(int daysAgo, long available, long gross, long... reservedLines) throws Exception {
+        StringBuilder reserved = new StringBuilder();
+        for (int i = 0; i < reservedLines.length; i++) {
+            reserved.append(i == 0 ? "" : ",").append("{\"label\": \"Line ").append(i + 1).append("\", \"amount_cents\": ").append(reservedLines[i]).append('}');
+        }
+        Instant asOf = now.minus(java.time.Duration.ofDays(daysAgo)).minusSeconds(60);
+        SOURCE.answer("{\"contract_version\": 1, \"as_of\": \"" + asOf + "\", \"currency\": \"EUR\", \"available_cents\": " + available
+                + ", \"gross_balance_cents\": " + gross + (reservedLines.length == 0 ? "" : ", \"reserved\": [" + reserved + "]") + "}");
+        fetchAfterTax();
+    }
+
+    private static String grossSection(String page) {
+        int start = page.indexOf("id=\"buildup-gross-history\"");
+        assertThat(start).as("the gross balance section").isPositive();
+        return page.substring(start, page.indexOf("</div>", page.indexOf("</figure>", start)));
+    }
+
+    @Test
+    void theBusinessBuildUpChartsTheGrossBalanceAndWhatWasHeldBackOverTime() throws Exception {
+        theUsualAccounts();
+        receiveGross(3, 1_000_000, 1_500_000, 300_000, 200_000);
+        receiveGross(2, 1_050_000, 1_600_000, 300_000, 250_000);
+        receiveGross(0, 1_100_000, 1_700_000, 350_000, 250_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(section).contains("Gross balance and reserved over time").contains("class=\"line-chart\"").contains("class=\"put-in\"")
+                .contains("lowest €5,000.00, highest €17,000.00").contains("Solid line: gross balance. Dashed line: reserved.")
+                .contains("<th scope=\"col\">Reserved</th>").contains("€6,000.00").contains("reserved €5,000.00")
+                .doesNotContain("put in").doesNotContain("style=");
+    }
+
+    @Test
+    void aDayWithoutReservedLinesIsABreakInTheReservedLineNeverZero() throws Exception {
+        theUsualAccounts();
+        receiveGross(6, 1_000_000, 1_500_000, 300_000, 200_000);
+        receiveGross(5, 1_000_000, 1_500_000);
+        receiveGross(4, 1_000_000, 1_500_000);
+        receiveGross(3, 1_000_000, 1_500_000, 400_000);
+
+        String section = grossSection(get("/build-up/business"));
+
+        assertThat(section).contains("class=\"put-in\"").contains("no current balance").doesNotContain("chart-zero");
+        assertThat(section.split("class=\"put-in\"", -1).length - 1).as("the reserved line is broken in two").isEqualTo(2);
+    }
+
+    @Test
+    void withoutAGrossBalanceThereIsNoGrossChartAndOneDayIsSaidToBeTooFew() throws Exception {
+        theUsualAccounts();
+        receive(2, 1_000_000);
+        receive(0, 1_100_000);
+        assertThat(get("/build-up/business")).doesNotContain("buildup-gross-history").doesNotContain("Gross balance and reserved over time");
+
+        receiveGross(0, 1_200_000, 1_700_000, 300_000);
+        String page = get("/build-up/business");
+        assertThat(page).contains("Gross balance and reserved over time").contains("A chart needs a gross balance from two different days.");
     }
 }

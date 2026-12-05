@@ -456,4 +456,29 @@ class AccountServiceTest {
         assertThat(accounts.history(csv.id())).isEmpty();
         assertThat(accounts.history(debt.id())).isEmpty();
     }
+
+    @Test
+    void archivingStoresTheDayAndUnarchivingClearsItAndArchivingAgainKeepsTheFirstDay() {
+        Account account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        Account other = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, null);
+        assertThat(accounts.archiveDates()).isEmpty();
+
+        accounts.archive(account.id());
+        accounts.archive(account.id());
+
+        assertThat(accounts.archiveDates()).containsOnlyKeys(account.id()).containsEntry(account.id(), LocalDate.now(NOW));
+        accounts.unarchive(account.id());
+        assertThat(accounts.archiveDates()).isEmpty();
+        assertThat(other.id()).isNotEqualTo(account.id());
+    }
+
+    @Test
+    void anAccountArchivedBeforeTheDateWasStoredHasNoDateAndNoneIsGuessed() {
+        Account old = accounts.addManual("Old", Scope.PRIVATE, Kind.CURRENT, null);
+        jdbc.sql("update account set archived = 1 where id = ?").param(old.id()).update();
+
+        accounts.archive(old.id());
+
+        assertThat(accounts.archiveDates()).as("it was archived already: its date stays none").isEmpty();
+    }
 }

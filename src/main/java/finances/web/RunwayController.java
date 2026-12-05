@@ -1,6 +1,7 @@
 package finances.web;
 
 import finances.accounts.AccountService;
+import finances.sync.BusinessRunwayService;
 import finances.sync.FreshnessService;
 import finances.sync.RunwayService;
 import org.springframework.stereotype.Controller;
@@ -17,11 +18,13 @@ class RunwayController {
     private final RunwayService runway;
     private final AccountService accounts;
     private final FreshnessService freshness;
+    private final BusinessRunwayService businessRunway;
 
-    RunwayController(RunwayService runway, AccountService accounts, FreshnessService freshness) {
+    RunwayController(RunwayService runway, AccountService accounts, FreshnessService freshness, BusinessRunwayService businessRunway) {
         this.runway = runway;
         this.accounts = accounts;
         this.freshness = freshness;
+        this.businessRunway = businessRunway;
     }
 
     @GetMapping("/runway")
@@ -29,6 +32,8 @@ class RunwayController {
         RunwayService.Estimate estimate = runway.estimate();
         model.addAttribute("page", RunwayViews.page(estimate, RunwayViews.basis(estimate, accounts, freshness), accounts.today(),
                 accounts.zone()));
+        // The business runway (issue #292): only with an after-tax source, which is what Business available is.
+        model.addAttribute("business", businessRunway.estimate().map(business -> RunwayViews.business(business, accounts, freshness)).orElse(null));
         return "runway";
     }
 }

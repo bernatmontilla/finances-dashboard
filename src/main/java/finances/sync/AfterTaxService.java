@@ -6,6 +6,7 @@ import finances.outbound.AfterTaxClient;
 import finances.outbound.AfterTaxException;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -91,6 +92,12 @@ public class AfterTaxService {
     @PreDestroy
     void stop() {
         executor.shutdownNow();
+    }
+
+    /** For tests: stops the thread and waits for it to end, so that nothing writes to the data folder once it is removed (#327). */
+    boolean stopAndAwait(Duration timeout) throws InterruptedException {
+        executor.shutdownNow();
+        return executor.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     // ----- fetching
@@ -271,14 +278,52 @@ public class AfterTaxService {
      * in does not matter, and the amount is the one the source sent, mismatch or not.
      */
     static List<BalanceSeries.DayValue> days(List<AfterTaxValue> values, ZoneId zone) {
+        return perDay(values, zone).entrySet().stream()
+                .map(e -> new BalanceSeries.DayValue(e.getKey(), e.getValue().availableCents()))
+                .toList();
+    }
+
+    /** The value that stands for each local day: the one of {@link #days}. */
+    private static TreeMap<LocalDate, AfterTaxValue> perDay(List<AfterTaxValue> values, ZoneId zone) {
         Comparator<AfterTaxValue> newest = Comparator.comparing(AfterTaxValue::asOf).thenComparingLong(AfterTaxValue::id);
         TreeMap<LocalDate, AfterTaxValue> perDay = new TreeMap<>();
         for (AfterTaxValue value : values) {
             perDay.merge(value.asOf().atZone(zone).toLocalDate(), value, (a, b) -> newest.compare(a, b) >= 0 ? a : b);
         }
-        return perDay.entrySet().stream()
-                .map(e -> new BalanceSeries.DayValue(e.getKey(), e.getValue().availableCents()))
-                .toList();
+        return perDay;
+    }
+
+    /**
+     * The gross balance of each local day that has one (issue #277), from the value that stands for the day (the rule of {@link #dailyHistory}).
+     * A day whose value came without a gross balance is not in the list: it is a break in the chart, never zero.
+     */
+    public List<BalanceSeries.DayValue> dailyGross(ZoneId zone) {
+        return perDay(store.history(), zone).entrySet().stream().filter(e -> e.getValue().hasGross())
+                .map(e -> new BalanceSeries.DayValue(e.getKey(), e.getValue().grossBalanceCents())).toList();
+    }
+
+    /**
+     * What was held back on each local day that has reserved lines (issue #277): the sum of the lines of the value that stands for the day. A
+     * day whose value came without any reserved line is not in the list (the source does not say "nothing reserved", it sends no lines), and
+     * neither is a day whose sum does not fit a {@code long}.
+     */
+    public List<BalanceSeries.DayValue> dailyReserved(ZoneId zone) {
+        List<BalanceSeries.DayValue> days = new java.util.ArrayList<>();
+        perDay(store.history(), zone).forEach((day, value) -> {
+            if (value.reserved().isEmpty()) {
+                return;
+            }
+            try {
+                long total = 0;
+                for (AfterTaxValue.Reserved line : value.reserved()) {
+                    total = Math.addExact(total, line.amountCents());
+                }
+                days.add(new BalanceSeries.DayValue(day, total));
+            } catch (ArithmeticException e) {
+                // not drawn: a break, never a wrapped figure
+            }
+        });
+        return days;
     }
 
     /** The newest fetches, newest first. */

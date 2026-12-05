@@ -113,4 +113,42 @@ class InvestmentTotalTest {
         assertThat(outcome.status()).isEqualTo(Status.KNOWN);
         assertThat(outcome.tenthsOfPercent()).isEmpty();
     }
+
+    @Test
+    void whatWasPutInAfterTheValuesIsAddedUpOverTheAccountsCounted() {
+        Item a = new Item(1, "A", true, InvestmentResult.of(
+                List.of(new InvestmentResult.Flow(DAY.minusDays(10), 100_000), new InvestmentResult.Flow(DAY.plusDays(5), 50_000)),
+                new InvestmentResult.Value(DAY, 110_000)));
+        Item b = new Item(2, "B", true, InvestmentResult.of(
+                List.of(new InvestmentResult.Flow(DAY.minusDays(10), 100_000), new InvestmentResult.Flow(DAY.plusDays(1), 20_000),
+                        new InvestmentResult.Flow(DAY.plusDays(2), -5_000)),
+                new InvestmentResult.Value(DAY, 90_000)));
+        Item noValue = new Item(3, "C", false, InvestmentResult.of(List.of(new InvestmentResult.Flow(DAY.plusDays(1), 70_000)), null));
+
+        InvestmentTotal.Outcome outcome = InvestmentTotal.of(List.of(a, b, noValue));
+
+        assertThat(outcome.putInSince()).as("50.00 + (20.00 - 5.00); the account without a value adds nothing").hasValue(65_000);
+        assertThat(outcome.counted()).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void nothingPutInAfterTheValuesIsZeroAndAnEmptyOutcomeHasNoFigure() {
+        assertThat(InvestmentTotal.of(List.of(item(1, "A", 110_000, 100_000))).putInSince()).hasValue(0);
+        assertThat(InvestmentTotal.of(List.of()).putInSince()).isEmpty();
+    }
+
+    @Test
+    void putInAfterTheValuesThatDoesNotFitALongIsEmptyNotWrapped() {
+        Item a = new Item(1, "A", true, InvestmentResult.of(
+                List.of(new InvestmentResult.Flow(DAY.minusDays(10), 100), new InvestmentResult.Flow(DAY.plusDays(1), Long.MAX_VALUE)),
+                new InvestmentResult.Value(DAY, 110)));
+        Item b = new Item(2, "B", true, InvestmentResult.of(
+                List.of(new InvestmentResult.Flow(DAY.minusDays(10), 100), new InvestmentResult.Flow(DAY.plusDays(1), 1)),
+                new InvestmentResult.Value(DAY, 110)));
+
+        InvestmentTotal.Outcome outcome = InvestmentTotal.of(List.of(a, b));
+
+        assertThat(outcome.status()).isEqualTo(Status.KNOWN);
+        assertThat(outcome.putInSince()).isEmpty();
+    }
 }

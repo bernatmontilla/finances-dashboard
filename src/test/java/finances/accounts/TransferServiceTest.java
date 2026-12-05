@@ -722,6 +722,73 @@ class TransferServiceTest {
         assertThat(isTransfer(1)).as("a proposal marks nothing").isFalse();
     }
 
+    // ----- which rows of a list are proposed (issue #228)
+
+    private java.util.Set<Long> proposedIds() {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (TransferProposal p : transfers.proposals()) {
+            ids.add(p.outId());
+            ids.add(p.inId());
+        }
+        return ids;
+    }
+
+    private List<Long> allIds() {
+        return jdbc.sql("select id from transactions order by id").query(Long.class).list();
+    }
+
+    @Test
+    void theRowsOfAListThatAreProposedAreExactlyTheRowsOfTheProposals() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        tx(3, 2, "2026-03-13", 10000, null);         // a second match of row 1
+        tx(11, 1, "2026-03-10", -20000, null);
+        tx(12, 2, "2026-03-12", 20000, SHOP);        // an IBAN on one side
+        tx(21, 1, "2026-03-10", -30000, S);
+        tx(22, 2, "2026-03-12", 30000, null);        // recognised already
+        tx(31, 3, "2026-03-10", -40000, null);
+        tx(32, 1, "2026-03-12", 40000, null);        // business to private is income
+        tx(41, 1, "2026-03-10", -50000, null);
+        tx(42, 2, "2026-03-15", 50000, null);        // five days
+        tx(51, 1, "2026-03-10", -60000, null);
+        tx(52, 2, "2026-03-12", 60000, null);
+        transfers.markNotTransfer(52);               // a choice
+        tx(61, 1, "2026-03-10", -70000, null);
+        tx(62, 1, "2026-03-12", 70000, null);        // one account
+        tx(71, 1, "2026-03-10", -80000, null);
+        tx(72, 2, "2026-03-12", 80000, null, "pending");
+        tx(81, 3, "2026-03-10", -90000, null);
+        tx(82, 2, "2026-03-12", 90000, null);        // business to private: income, and a rejected pair next
+        tx(91, 2, "2026-03-10", -95000, null);
+        tx(92, 3, "2026-03-12", 95000, null);        // private to business: proposed
+        tx(93, 1, "2026-03-10", -96000, null);
+        tx(94, 2, "2026-03-12", 96000, null);        // proposed, then rejected
+        transfers.recognise();
+        transfers.rejectProposal(93, 94);
+
+        assertThat(proposedIds()).containsExactlyInAnyOrder(1L, 2L, 3L, 91L, 92L);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds());
+        assertThat(transfers.inProposals(List.of(2L, 11L, 93L, 94L, 99999L))).containsExactly(2L);
+        assertThat(transfers.inProposals(List.of())).isEmpty();
+        assertThat(transfers.inProposals(List.of(1L, 1L))).containsExactly(1L);
+
+        transfers.undoRejection(93, 94);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds()).contains(93L, 94L);
+        transfers.pairByHand(1, 3);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds()).doesNotContain(1L, 2L, 3L);
+    }
+
+    @Test
+    void aLargeListIsAnsweredInChunksAndStaysTheSameAsTheProposals() {
+        for (int i = 0; i < 600; i++) {
+            tx(1000 + i, 1, "2026-03-10", -(100 + i), null);
+            tx(2000 + i, 2, "2026-03-11", 100 + i, null);
+        }
+        tx(3000, 1, "2026-03-10", -9, null);
+
+        assertThat(transfers.inProposals(allIds())).hasSize(1200).isEqualTo(proposedIds()).doesNotContain(3000L);
+    }
+
     @Test
     void oneOutgoingRowWithTwoMatchesIsProposedTwiceAndConfirmingOneRemovesTheOther() {
         tx(1, 1, "2026-03-10", -10000, null);

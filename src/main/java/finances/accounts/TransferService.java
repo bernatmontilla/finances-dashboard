@@ -726,13 +726,65 @@ public class TransferService {
                 return;
             }
             for (Side in : matches) {
-                if (in.account() != out.account() && near(out, in) && !(out.business() && !in.business()) && !rejected.contains(out.id() + ":" + in.id())) {
+                if (proposable(out, in, rejected)) {
                     found.add(new TransferProposal(out.id(), in.id(), out.accountName(), in.accountName(), out.day(), in.day(), Money.eur(-out.cents())));
                 }
             }
         });
         found.sort(Comparator.comparing(TransferProposal::outDate).reversed().thenComparingLong(TransferProposal::outId)
                 .thenComparingLong(TransferProposal::inId));
+        return found;
+    }
+
+    /** The rule every proposal follows once both rows qualify alone: two accounts, close in time, not business to private, not rejected. */
+    private static boolean proposable(Side out, Side in, Set<String> rejected) {
+        return in.account() != out.account() && near(out, in) && !(out.business() && !in.business()) && !rejected.contains(out.id() + ":" + in.id());
+    }
+
+    /**
+     * Which of these transactions are one side of a current proposal (issue #228): the same answer as {@link #proposals()} for those rows,
+     * worked out from the rows asked for and the few rows near each one in time, never from all transactions, so a page of a list can ask
+     * for its own ids. Rows that are not proposed are not in the result.
+     */
+    public Set<Long> inProposals(Collection<Long> ids) {
+        Set<Long> found = new HashSet<>();
+        List<Long> wanted = ids.stream().distinct().toList();
+        if (wanted.isEmpty()) {
+            return found;
+        }
+        Set<String> rejected = new HashSet<>();
+        jdbc.sql("select out_transaction_id, in_transaction_id from transfer_rejection")
+                .query((RowCallbackHandler) rs -> rejected.add(rs.getLong(1) + ":" + rs.getLong(2)));
+        for (int from = 0; from < wanted.size(); from += 500) {
+            List<Long> chunk = wanted.subList(from, Math.min(wanted.size(), from + 500));
+            List<Side> mine = new ArrayList<>();
+            jdbc.sql(NO_EVIDENCE + " and t.id in (:ids)").param("ids", chunk).query((RowCallbackHandler) rs -> {
+                if (noIban(rs)) {
+                    mine.add(side(rs));
+                }
+            });
+            for (Side row : mine) {
+                if (row.cents() == 0 || row.cents() == Long.MIN_VALUE) {
+                    continue;
+                }
+                List<Side> others = new ArrayList<>();
+                jdbc.sql(NO_EVIDENCE + " and t.amount_cents = :cents and t.account_id <> :account and t.booking_date between :from and :to")
+                        .param("cents", -row.cents()).param("account", row.account())
+                        .param("from", row.day().minusDays(PAIR_DAYS).toString()).param("to", row.day().plusDays(PAIR_DAYS).toString())
+                        .query((RowCallbackHandler) rs -> {
+                            if (noIban(rs)) {
+                                others.add(side(rs));
+                            }
+                        });
+                boolean outgoing = row.cents() < 0;
+                for (Side other : others) {
+                    if (outgoing ? proposable(row, other, rejected) : proposable(other, row, rejected)) {
+                        found.add(row.id());
+                        break;
+                    }
+                }
+            }
+        }
         return found;
     }
 

@@ -178,6 +178,37 @@ class TransfersPagesTest {
     }
 
     @Test
+    void theTransactionsListMarksTheRowsOfAProposedTransferWithAWordAndALinkAndNothingElse() throws Exception {
+        deliver(current, -10000, "M-OUT", DAY);
+        deliver(savings, 10000, "M-IN", DAY.plusDays(1));
+        deliver(current, -777, "M-LONE", DAY);
+        long out = idOf("M-OUT");
+        long in = idOf("M-IN");
+
+        String page = get("/transactions").body();
+
+        assertThat(page).contains("class=\"pending possible-transfer\" href=\"/transfers/proposals\">Possible transfer</a>");
+        long marks = count(page, "class=\"pending possible-transfer\"");
+        assertThat(get("/accounts/" + current).body()).doesNotContain("possible-transfer");
+        assertThat(marks).as("one mark for each side of the proposal, and none for the lone row").isEqualTo(2);
+
+        // Rejecting the pair removes the marks; a row that is no proposal never had one.
+        assertThat(post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
+        String after = get("/transactions").body();
+        assertThat(after).doesNotContain("possible-transfer");
+
+        // Undoing it brings them back; pairing makes the rows transfers and the mark goes for good.
+        assertThat(post("/transfers/rejections/undo", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions").body()).contains("possible-transfer");
+        assertThat(post("/transactions/" + out + "/transfer/pair", Map.of("with", Long.toString(in))).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions").body()).doesNotContain("possible-transfer").contains("Transfer to Pair Savings");
+    }
+
+    private static long count(String text, String part) {
+        return java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(part)).matcher(text).results().count();
+    }
+
+    @Test
     void aPairByHandThatIsRefusedShowsWhyAndSavesNothing() throws Exception {
         deliver(current, -10000, "R-OUT", DAY);
         deliver(current, 10000, "R-SAME", DAY);

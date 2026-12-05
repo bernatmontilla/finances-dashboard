@@ -120,6 +120,21 @@ class TransactionsPagesTest {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
     }
 
+    /** Issue #373: the filter applies on change through the local script; the form itself still has its buttons and sends with GET without it. */
+    @Test
+    void theFilterFormKeepsItsButtonsAndTheScriptSubmitsItOnChange() throws Exception {
+        String page = get("/transactions").body();
+        String form = page.substring(page.indexOf("<form method=\"get\""), page.indexOf("</form>", page.indexOf("<form method=\"get\"")));
+        assertThat(form).contains("class=\"filter-form\"").contains("action=\"/transactions\"");
+        assertThat(form.split("type=\"submit\"", -1).length - 1).as("submit buttons the form has without the script").isEqualTo(2);
+        assertThat(page).as("no inline script, no handler: the one tag").doesNotContain(" onchange=").contains("<script src=\"/app.js\" defer></script>");
+
+        String script = get("/app.js").body();
+        assertThat(script).contains("form.filter-form").contains("addEventListener(\"change\"").contains("requestSubmit")
+                .contains("button[type=submit]").contains("button.hidden = true");
+        assertThat(script).as("a reload, not a request of its own").doesNotContain("fetch(");
+    }
+
     @Test
     void aNewAccountShowsThatNothingWasDeliveredAndHasNoTransactions() throws Exception {
         long id = accounts.addManual("Quiet Account", Scope.PRIVATE, Kind.CURRENT, "").id();

@@ -386,6 +386,36 @@ class GuardTest {
     }
 
     @Test
+    void aPullRequestWithManyChangedFilesCountsAsRisky() throws IOException {
+        // Issue #473: the files API lists at most 3000 files, so auto-merge and the review's skip step
+        // must not trust the list of a PR that changes that many or more.
+        for (String name : List.of("auto-merge.yml", "claude-review.yml")) {
+            String workflow = Files.readString(Path.of(".github/workflows/" + name))
+                    .lines().filter(line -> !line.strip().startsWith("#")).reduce("", (a, b) -> a + b + "\n");
+            assertThat(workflow).as(name).contains(".changed_files").contains("changed >= 3000");
+        }
+    }
+
+    @Test
+    void theReviewWorkflowKeepsTheRiskCheckerGate() throws IOException {
+        // Issue #395 (decisions 360, 401): the post step refuses a review of risky files that has no
+        // "risk-checker:" line, and decides it from the gather step's count, before it posts anything.
+        String workflow = Files.readString(Path.of(".github/workflows/claude-review.yml"))
+                .lines().filter(line -> !line.strip().startsWith("#")).reduce("", (a, b) -> a + b + "\n");
+        int post = workflow.indexOf("- name: Post the review and set the labels");
+        assertThat(post).as("the post step").isGreaterThan(0);
+        String step = workflow.substring(post);
+        int gate = step.indexOf("grep -q '^risk-checker:' \"$dir/review.md\"");
+        int posted = step.indexOf("pulls/$PR/reviews");
+        assertThat(gate).as("the risk-checker: gate in the post step").isGreaterThan(0);
+        assertThat(posted).as("the review is posted").isGreaterThan(0);
+        assertThat(gate).as("the gate comes before the post").isLessThan(posted);
+        assertThat(step.substring(Math.max(0, gate - 60), gate)).contains("RISKY_COUNT:-}\" != 0");
+        assertThat(step.substring(gate, posted)).as("a missing line stops the step").contains("exit 1");
+        assertThat(step).contains("RISKY_COUNT: ${{ steps.gather.outputs.risky_count }}");
+    }
+
+    @Test
     void deployFilesAndTheInstallGuideHoldOnlyPlaceholders() throws IOException {
         // Issue #5, hard rule 1: templates only, no real installation's home path, host or address.
         Pattern homePath = Pattern.compile("/home/|/Users/|/root\\b|[A-Za-z]:\\\\Users");

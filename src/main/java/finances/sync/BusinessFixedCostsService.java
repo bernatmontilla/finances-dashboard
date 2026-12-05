@@ -86,6 +86,12 @@ public class BusinessFixedCostsService {
         executor.shutdownNow();
     }
 
+    /** For tests: stops the thread and waits for it to end, so that nothing writes to the data folder once it is removed (#327). */
+    boolean stopAndAwait(Duration timeout) throws InterruptedException {
+        executor.shutdownNow();
+        return executor.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
     // ----- fetching
 
     /** Starts a fetch and returns at once. Does nothing without a configured source, and when one is already running. */

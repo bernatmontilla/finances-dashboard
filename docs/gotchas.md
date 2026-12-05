@@ -159,7 +159,7 @@ mention the test here.
 - Transaction search (#84): the filter is `TransactionFilter` and its `where` is `TransactionService.where` only, shared by the page and the
   totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
   booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
-  A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only (#135).
+  A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only, so the search compares the folded phrase with `transactions.search_text` (#135, `SearchText`): a text column that is written anywhere sets it back to null by a trigger and `TransactionService.deriveSearchText` fills it before a search; add a new searched text to the trigger and to `forRow`.
   The phrase also reaches the counterparty IBAN, but only when it reads as the start of one (`TransactionFilter.ibanPhrase`, #136). Several accounts are
   `account=1,2` in one parameter (`accountIds`); the rows of an income source (#248) are worked out by `IncomeService.rowsOfSource` (the attribution is Java,
   not SQL) and held in the filter as ids, bound as one JSON list. A row link on `/transactions` carries `?back=<the query of the list>` (#137): read it
@@ -304,6 +304,9 @@ mention the test here.
   time. `LogCaptureTest` refuses a test that uses the root logger.
   Library lines (outside `finances.*`) are kept only at INFO and above: at DEBUG they carry random hashes and temp-folder
   digits that a short forbidden token such as `987` matches by chance (#449, `docs/decisions/449-log-capture-library-debug.md`).
+  A page test that makes requests opens `LogCapture.open(context)` (#326): it also keeps library lines at INFO and above from the request threads of that
+  context's own Tomcat (the pool's thread-name prefix, so another cached context's threads never match), and expects a line from them, for example
+  Spring's WARN for `GET /accounts/abc` (`docs/decisions/326-log-capture-request-threads.md`).
 
 ## Pull requests and labels
 

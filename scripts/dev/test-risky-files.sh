@@ -139,6 +139,15 @@ refuses "key with inline value" 'risk:high: [x]\n  - changed-files:\n      - any
 refuses "unquoted glob with spaces" "${risk_head}          - src/a b\n"
 refuses "a line that is not a list item" "${risk_head}          pom.xml\n"
 
+# A lone carriage return inside a line is a YAML line break that `read` does not see (#477): it
+# would hide a risk: key, or turn the rest of a risk item into a comment. Both forms must fail.
+refuses "lone CR hides a risk key"  'docs:\n  - x\rrisk:high:\r  - pom.xml\n'
+refuses "lone CR after a comment key" 'docs: #\rrisk:high:\r  - changed-files:\r  - pom.xml\n'
+refuses "lone CR inside a comment"  '# c\rrisk:high:\r  - pom.xml\n'
+refuses "lone CR cuts a risk item"  "${risk_head}          - pom.xml #\r          - deploy/**\n"
+printf -- "${risk_head}          - pom.xml\n" | sed 's/$/\r/' > "$root/crlf2.yml"
+[ "$(printf 'pom.xml\n' | risky "$root/crlf2.yml")" = pom.xml ] || fail "CRLF line endings still parse"
+
 # A single-string glob under the key is the one inline form we refuse and the fix is a list item.
 # A glob with `#` not after a space is a glob, not a comment: it fails, a comment after a space is fine.
 printf -- "${risk_head}          - pom.xml #note\n" > "$root/c.yml"
@@ -231,6 +240,13 @@ git -C "$repo" diff -z --no-renames --name-only "$first" HEAD | tr '\0' '\n' > "
 
 # The real labeler.yml still has globs (the test above would pass vacuously on a broken parser).
 [ -n "$(printf 'pom.xml\n' | risky .github/labeler.yml)" ] || fail "the real labeler.yml marks pom.xml risky"
+# Every package under src/main/java/finances (except the application class) is risky (#366): a new one
+# is a decision for the lead, so the test names the ones that are not and fails on a new one.
+for dir in src/main/java/finances/*/; do
+  pkg=$(basename "$dir")
+  [ -n "$(printf 'src/main/java/finances/%s/X.java\nsrc/test/java/finances/%s/XTest.java\n' "$pkg" "$pkg" | risky .github/labeler.yml)" ] \
+    || fail "finances/$pkg matches no risk: glob in labeler.yml (a new package: add it, or say here why not)"
+done
 
 if [ "$failures" -ne 0 ]; then
   printf '%s check(s) of risky-files.sh failed\n' "$failures"

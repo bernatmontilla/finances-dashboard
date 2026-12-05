@@ -403,6 +403,8 @@ form.sync { margin: var(--space-2) 0; }
 /* Search, filters and the totals of the transactions page (issue #84). The search is always visible; the other filters fold away. */
 .filter-form .search { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: end; margin: 0; }
 .filter-form .search label { grid-column: 1 / -1; margin-top: var(--space-3); }
+/* The local script hides the buttons it makes unnecessary (issue #373); a button's own display would otherwise win over the hidden attribute. */
+.filter-form button[hidden] { display: none; }
 details.filters { margin: var(--space-2) 0; }
 details.filters > summary { cursor: pointer; padding: 0.625rem 0; font-weight: 600; }
 details.filters .quick { display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-2) 0 0; }

@@ -195,9 +195,40 @@
     });
   }
 
+  // Transactions filter (issue #373): the form is submitted when a field is changed (a select, a date, a box ticked, an amount, or the search box
+  // left), so its buttons are not needed and are hidden. The page reloads; without this script the form and its buttons work as they always did.
+  function filterForm(form) {
+    var sent = false;
+
+    function send() {
+      if (sent) {
+        return;
+      }
+      sent = true;
+      if (typeof form.requestSubmit === "function") {
+        form.requestSubmit();
+      } else {
+        form.submit();
+      }
+    }
+
+    // The change event of a text box also comes before the Enter that submits it: one submit is enough.
+    form.addEventListener("submit", function () { sent = true; });
+    // A page restored from the back/forward cache is a page again that may be sent.
+    window.addEventListener("pageshow", function () { sent = false; });
+    form.addEventListener("change", function (event) {
+      var field = event.target;
+      if (field && field.form === form && field.name) {
+        send();
+      }
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("button[type=submit]"), function (button) { button.hidden = true; });
+  }
+
   if (document.querySelector("ul.review")) {
     inbox();
   }
+  Array.prototype.forEach.call(document.querySelectorAll("form.filter-form"), filterForm);
   Array.prototype.forEach.call(document.querySelectorAll("figure.line-chart"), lineChart);
   Array.prototype.forEach.call(document.querySelectorAll("#months ol.month-chart"), bars);
 })();

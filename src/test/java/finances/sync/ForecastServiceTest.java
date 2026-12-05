@@ -76,7 +76,7 @@ class ForecastServiceTest {
     private ForecastService forecastWith(String threshold) {
         SpendingService spending = new SpendingService(h.jdbc, income);
         MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
-        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, threshold);
+        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, h.jdbc, threshold);
     }
 
     private void today(String day) {
@@ -156,6 +156,51 @@ class ForecastServiceTest {
         assertThat(headlines.headlines().privateNumber().result().total()).isEqualTo(headline);
         assertThat(headline.format()).as("the headline holds back the reservation, the forecast does not").isEqualTo("€700.00");
         assertThat(forecast.estimate().start().format()).isEqualTo("€1,000.00");
+    }
+
+    @Test
+    void theThresholdTheOwnerSetWinsOverTheConfigurationAndClearingItGoesBack() {
+        ForecastService configured = forecastWith("500");
+        assertThat(configured.warnBelow().format()).isEqualTo("€500.00");
+        assertThat(configured.stored()).isEmpty();
+
+        h.jdbc.sql("update notification_settings set forecast_warn_below_cents = 25000 where id = 1").update();
+        assertThat(configured.warnBelow().format()).as("read each time: a restore swaps the file").isEqualTo("€250.00");
+        assertThat(configured.configured().format()).isEqualTo("€500.00");
+
+        h.jdbc.sql("update notification_settings set forecast_warn_below_cents = 0 where id = 1").update();
+        assertThat(configured.warnBelow().isZero()).as("zero set by the owner beats a configured 500").isTrue();
+        h.jdbc.sql("update notification_settings set forecast_warn_below_cents = null where id = 1").update();
+        assertThat(configured.warnBelow().format()).isEqualTo("€500.00");
+    }
+
+    @Test
+    void aPausedIncomeSourceAddsNoIncomeUntilItIsResumed() {
+        IncomeSource source = allowance();
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).as("a running source is expected").isNotEmpty();
+
+        income.pause(source.id());
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).isEmpty();
+
+        income.resume(source.id());
+        assertThat(events(estimate(), Forecast.Kind.INCOME)).isNotEmpty();
+    }
+
+    @Test
+    void freeToSpendOnTheFirstDayIsTheHeadlineAndAReservationStopsHoldingWhenItIsDue() {
+        reservations.create("Holiday", Scope.PRIVATE, eur("600.00"), day("2027-04-20"), false, eur("300.00"));
+        reservations.create("Business tax", Scope.BUSINESS, eur("700.00"), day("2027-04-21"), false, Money.zero());
+
+        ForecastService.Estimate estimate = estimate();
+        Forecast.Result result = estimate.result();
+
+        assertThat(result.freeDays().getFirst().amount()).as("the headline holds back the reservation").isEqualTo(estimate.number().result().total());
+        assertThat(result.freeDays().getFirst().amount().format()).isEqualTo("€700.00");
+        assertThat(result.freeDays().getFirst().amount().format()).isNotEqualTo(result.days().getFirst().amount().format());
+        assertThat(result.freeLowest().date()).as("paying it is the lowest point: it stops holding and the money is gone").isEqualTo(day("2027-04-20"));
+        assertThat(result.freeLowest().amount().format()).isEqualTo("€400.00");
+        assertThat(result.freeDays().getLast().amount()).as("the business reservation never holds a private balance")
+                .isEqualTo(result.days().getLast().amount());
     }
 
     private List<Integer> rowCounts() {
@@ -439,6 +484,26 @@ class ForecastServiceTest {
         assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("this month, nothing spent yet").isEqualTo(-5_000);
         assertThat(points(estimate)).as("100.00 lower each month, not 150.00").containsExactly("2027-03-17 €931.82", "2027-03-24 €915.91",
                 "2027-03-31 €900.00", "2027-04-30 €800.00", "2027-05-31 €700.00", "2027-06-30 €600.00");
+    }
+
+    @Test
+    void eachBudgetSaysHowMuchItLeavesAfterTheFixedCostsOfItsCategory() {
+        long sport = sport();
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-15", null);
+        fixedIn(sport, "Example Club", "60.00", Rhythm.QUARTERLY, "2027-01-15", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(estimate.budgetTakes()).extracting(t -> t.category() + " " + t.month() + " " + t.left().format() + " " + t.fixedCosts().format())
+                .containsExactly("Sport 2027-03 €50.00 €50.00", "Sport 2027-04 €0.00 €110.00",
+                        "Sport 2027-05 €50.00 €50.00", "Sport 2027-06 €50.00 €50.00");
+    }
+
+    @Test
+    void aBudgetWithoutAFixedCostInItsCategoryHasNoTakeAndAHiddenForecastHasNone() {
+        long groceries = category("Groceries");
+        budgets.set(groceries, 10_000, "EUR");
+        assertThat(estimate().budgetTakes()).isEmpty();
     }
 
     @Test
@@ -730,6 +795,64 @@ class ForecastServiceTest {
 
         assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 3))).isZero();
         assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 4))).isEqualTo(-10_000);
+    }
+
+    @Test
+    void aLimitPlannedForALaterMonthIsTheBudgetOfThatMonthAndTheMonthsAfter() {
+        long groceries = category("Groceries");
+        budgets.set(groceries, 10_000, "EUR");
+        budgets.set(groceries, 20_000, "EUR", YearMonth.of(2027, 5));
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 3))).as("this month, nothing spent").isEqualTo(-10_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-10_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 5))).as("the planned limit from its month on").isEqualTo(-20_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 6))).isEqualTo(-20_000);
+    }
+
+    @Test
+    void aCategoryWithOnlyAPlannedLimitIsAveragedUntilItsMonthAndBudgetedFromThen() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        budgets.set(eatingOut, 6_000, "EUR", YearMonth.of(2027, 5));
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 3))).isEqualTo(-10_000);
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 4))).isEqualTo(-10_000);
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 5))).as("the budget stands in for it").isZero();
+        assertThat(averageCents(estimate, "Eating out", YearMonth.of(2027, 6))).isZero();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isZero();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 5))).isEqualTo(-6_000);
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 6))).isEqualTo(-6_000);
+    }
+
+    @Test
+    void aBudgetThatEndsInALaterMonthGivesWayToTheAverageFromThatMonth() {
+        long groceries = category("Groceries");
+        threeMonths(groceries, 12_000, 8_000, 10_000);
+        budgets.set(groceries, 15_000, "EUR");
+        h.jdbc.sql("insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, '2027-05', null, 'EUR', '2027-03-10T12:00:00Z')")
+                .param(groceries).update();
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).isEqualTo(-15_000);
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 4))).as("still a budget in April").isZero();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 5))).as("the budget has ended").isZero();
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 5))).isEqualTo(-10_000);
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 6))).isEqualTo(-10_000);
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 3))).as("this month it is still the budget's").isZero();
+    }
+
+    @Test
+    void aPlannedLimitOfACategoryArchivedSinceCountsForNothing() {
+        long eatingOut = category("Eating out");
+        budgets.set(eatingOut, 6_000, "EUR", YearMonth.of(2027, 5));
+        h.categories.archive(eatingOut);
+
+        assertThat(budgetCents(estimate(), YearMonth.of(2027, 5))).isZero();
     }
 
     @Test

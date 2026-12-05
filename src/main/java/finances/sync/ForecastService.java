@@ -22,12 +22,14 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,8 +41,9 @@ import org.springframework.stereotype.Service;
  * {@link SpendingService} (issue #207). How old the figure is, and why it is stale, is what those
  * sources already say (hard rule 9): no new rule. Read only: it stores nothing, asks nobody for anything, and logs nothing.
  *
- * <p>The threshold {@code finances.forecast.warn-below-euros} is a whole number of euros from 0 to 1,000,000; any other value stops the
- * application at start with a message that names the property.
+ * <p>The threshold is the one the owner set in Settings (issue #210, {@code NotificationService.saveForecastWarnBelow}, read each time because
+ * a restore swaps the database file), else {@code finances.forecast.warn-below-euros}: a whole number of euros from 0 to 1,000,000; any other
+ * value of the property stops the application at start with a message that names it.
  */
 @Service
 public class ForecastService {
@@ -65,11 +68,12 @@ public class ForecastService {
     private final BudgetService budgets;
     private final SpendingService spending;
     private final MonthlyReviewService reviews;
+    private final JdbcClient jdbc;
     private final long warnBelowEuros;
 
     ForecastService(HeadlineService headlines, AccountService accounts, FixedCostService fixedCosts, IncomeService income,
             ReservationService reservations, BudgetService budgets, SpendingService spending, MonthlyReviewService reviews,
-            @Value("${finances.forecast.warn-below-euros:" + DEFAULT_WARN_BELOW_EUROS + "}") String warnBelowEuros) {
+            JdbcClient jdbc, @Value("${finances.forecast.warn-below-euros:" + DEFAULT_WARN_BELOW_EUROS + "}") String warnBelowEuros) {
         this.headlines = headlines;
         this.accounts = accounts;
         this.fixedCosts = fixedCosts;
@@ -78,6 +82,7 @@ public class ForecastService {
         this.budgets = budgets;
         this.spending = spending;
         this.reviews = reviews;
+        this.jdbc = jdbc;
         this.warnBelowEuros = parseThreshold(warnBelowEuros);
     }
 
@@ -103,7 +108,17 @@ public class ForecastService {
      * 0: there is no full month of history yet and that spending is not included).
      */
     public record Estimate(LocalDate today, Money start, Forecast.Result result, BuildUp.Hidden hidden, List<String> hiddenLabels,
-            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths) {
+            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths, List<BudgetTake> budgetTakes) {
+
+        public Estimate {
+            budgetTakes = List.copyOf(budgetTakes);
+        }
+
+        /** An estimate that takes nothing out of a budget (the forecast is hidden, or no fixed cost is in a budget's category). */
+        public Estimate(LocalDate today, Money start, Forecast.Result result, BuildUp.Hidden hidden, List<String> hiddenLabels,
+                HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths) {
+            this(today, start, result, hidden, hiddenLabels, number, basis, averageMonths, List.of());
+        }
 
         /** Whether there is a forecast to show (it is hidden when the start balance is unknown or a sum does not fit). */
         public boolean shown() {
@@ -121,8 +136,30 @@ public class ForecastService {
         }
     }
 
-    /** The threshold below which the overview warns, in cents (zero: only below zero). */
+    /**
+     * What a budget leaves for everyday spending in a month once the fixed costs of its category are taken out (issue #383): {@code left}
+     * is what the forecast spreads over the days (this month: what is left of the limit after what was spent, never below zero; a later
+     * month: the limit), {@code fixedCosts} is the sum of the counted charges of that category that fall in the month. Only a budget with a
+     * charge in the month has one.
+     */
+    public record BudgetTake(String category, YearMonth month, Money left, Money fixedCosts) {
+    }
+
+    /** The threshold below which the overview warns, in cents (zero: only below zero): the owner's, else the configured one. */
     public Money warnBelow() {
+        return stored().orElseGet(this::configured);
+    }
+
+    /** The threshold the owner set in Settings, empty when there is none (issue #210). */
+    public Optional<Money> stored() {
+        return jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query((rs, row) -> {
+            long cents = rs.getLong(1);
+            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.eur(cents));
+        }).optional().orElse(Optional.empty());
+    }
+
+    /** The threshold of the configuration property, which applies while the owner has set none. */
+    public Money configured() {
         return Money.eur(Math.multiplyExact(warnBelowEuros, 100L));
     }
 
@@ -163,13 +200,17 @@ public class ForecastService {
             incomeEvents(events, today, thisMonth);
             List<FixedCostMonth> counted = fixedCostEvents(events, today, horizon, countedIds);
             reservationEvents(events, today, horizon);
-            budgetEvents(events, today, thisMonth, counted);
-            averageEvents(events, today, thisMonth, averageMonths, countedIds);
-            Forecast.Result result = Forecast.of(today, start, events, periodEnds(today));
+            Map<YearMonth, List<BudgetService.Limit>> limits = new HashMap<>();
+            for (int i = 1; i <= MONTHS_AHEAD; i++) {
+                limits.put(thisMonth.plusMonths(i), budgets.limitsIn(thisMonth.plusMonths(i)));
+            }
+            List<BudgetTake> takes = budgetEvents(events, today, thisMonth, counted, limits);
+            averageEvents(events, today, thisMonth, averageMonths, countedIds, limits);
+            Forecast.Result result = Forecast.of(today, start, events, periodEnds(today), holds());
             if (!result.shown()) {
                 return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
             }
-            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths);
+            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes);
         } catch (ArithmeticException | AmountFormatException e) {
             return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
         }
@@ -239,6 +280,18 @@ public class ForecastService {
         return kept;
     }
 
+    /**
+     * What the open private reservations hold back from the balance until they are due (issue #209), from the same open list the headline
+     * number reads, so that on the first day the free-to-spend figure of the forecast is the headline's.
+     */
+    private List<Forecast.Hold> holds() {
+        List<Forecast.Hold> holds = new ArrayList<>();
+        for (Reservation reservation : reservations.open(Scope.PRIVATE)) {
+            holds.add(new Forecast.Hold(reservation.amount(), reservation.dueDate(), reservation.anchorDate(), reservation.anchorAmount()));
+        }
+        return holds;
+    }
+
     /** An open private reservation leaves the balance in full on its due date (today when that has passed): the forecast is of balances. */
     private void reservationEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon) {
         for (Reservation reservation : reservations.open(Scope.PRIVATE)) {
@@ -251,46 +304,71 @@ public class ForecastService {
     }
 
     /**
-     * Everyday spending from the budgets: what is left of each limit this month is spread over the days from today, and the limit that
-     * applies this month is spread over every later month (a limit cannot be set for a month ahead). A fixed cost of the budget's own
-     * category that the forecast counts as an event ({@code counted}) is taken out of the budget's spread of the month it falls in, so
-     * the money leaves once (issue #208): the event itself keeps its full amount, and the spread never goes below zero.
+     * Everyday spending from the budgets: what is left of each limit this month is spread over the days from today, and in every later month
+     * the limit that applies <i>in that month</i> is spread over it (issue #199: a limit can be set for a month ahead, so a later month has
+     * the limit planned for it, or none when the budget ends then; an archived category's planned limit is not offered any more and counts
+     * for nothing). A fixed cost of the budget's own category that the forecast counts as an event ({@code counted}) is taken out of the
+     * budget's spread of the month it falls in, so the money leaves once (issue #208): the event itself keeps its full amount, and the
+     * spread never goes below zero.
      */
-    private void budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, List<FixedCostMonth> allCounted) {
+    private List<BudgetTake> budgetEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, List<FixedCostMonth> allCounted,
+            Map<YearMonth, List<BudgetService.Limit>> limits) {
+        List<BudgetTake> takes = new ArrayList<>();
         // A transfer between own accounts is not spending (issue #422): its event stays, but it takes nothing out of a budget's spread.
         Set<Long> transfers = fixedCosts.transferCosts();
         List<FixedCostMonth> counted = allCounted.stream().filter(charge -> !transfers.contains(charge.cost().id())).toList();
         for (BudgetService.BudgetRow row : budgets.month(thisMonth).rows()) {
             long id = row.category().id();
-            long left = Math.max(0, Math.subtractExact(Math.subtractExact(row.limitCents(), row.spentCents()),
-                    chargesOf(counted, id, today, thisMonth)));
+            long thisCharges = chargesOf(counted, id, today, thisMonth);
+            long left = Math.max(0, Math.subtractExact(Math.subtractExact(row.limitCents(), row.spentCents()), thisCharges));
             spread(events, Forecast.Kind.BUDGET, row.category().name(), Money.eur(left), today, thisMonth.atEndOfMonth());
-            for (int i = 1; i <= MONTHS_AHEAD; i++) {
-                YearMonth month = thisMonth.plusMonths(i);
-                long limit = Math.max(0, Math.subtractExact(row.limitCents(), chargesOf(counted, id, today, month)));
-                spread(events, Forecast.Kind.BUDGET, row.category().name(), Money.eur(limit), month.atDay(1), month.atEndOfMonth());
+            take(takes, row.category().name(), thisMonth, left, thisCharges);
+        }
+        for (int i = 1; i <= MONTHS_AHEAD; i++) {
+            YearMonth month = thisMonth.plusMonths(i);
+            for (BudgetService.Limit limit : limits.get(month)) {
+                if (limit.category().archived()) {
+                    continue;
+                }
+                long charges = chargesOf(counted, limit.category().id(), today, month);
+                long rest = Math.max(0, Math.subtractExact(limit.limitCents(), charges));
+                spread(events, Forecast.Kind.BUDGET, limit.category().name(), Money.eur(rest), month.atDay(1), month.atEndOfMonth());
+                take(takes, limit.category().name(), month, rest, charges);
             }
         }
+        takes.sort(Comparator.comparing(BudgetTake::month).thenComparing(t -> t.category().toLowerCase(java.util.Locale.ROOT)));
+        return takes;
     }
 
     /**
      * Everyday spending of the categories without a budget (issue #207), and of spending without a category: each one's average over the
      * last {@code months} full months ({@link MonthlyReview#averageMonths}, the n of the monthly review and the runway), without transfers
      * and without a row matched to a fixed cost, because that fixed cost already leaves as an event of its own. What is left of the average
-     * this month is spread over the days from today, the whole average over every later month, as a budget's limit is. A category with a
-     * budget this month is left to its budget; with no full month of history there is nothing to average. A refund larger than the
-     * spending gives an average below zero, which counts as nothing. Only the accounts the start balance rests on count ({@code countedIds}):
-     * what the business pays (the bookkeeping account) or a savings or loan account does not leave the private balance.
+     * this month is spread over the days from today, the whole average over every later month, as a budget's limit is. A category stands
+     * for itself in a month in which it has no budget (issue #199): one with a budget this month and none in a later month (a planned
+     * removal) is averaged from that month on, and one with a budget planned for a later month is averaged until then. With no full
+     * month of history there is nothing to average. A refund larger than the spending gives an average below zero, which counts as nothing.
+     * Only the accounts the start balance rests on count ({@code countedIds}): what the business pays (the bookkeeping account) or a
+     * savings or loan account does not leave the private balance.
      */
-    private void averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months, Set<Long> countedIds) {
+    private void averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months, Set<Long> countedIds,
+            Map<YearMonth, List<BudgetService.Limit>> limits) {
         if (months == 0) {
             return;
         }
         SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCosts.matchedTransactions(), countedIds);
         // The key null is spending without a category; its label is empty, which no category name is (the page says "No category").
         Map<Long, String> labels = new HashMap<>();
-        for (Category category : budgets.month(thisMonth).available()) {
+        Set<Long> budgetedNow = new HashSet<>();
+        BudgetService.BudgetMonth now = budgets.month(thisMonth);
+        for (Category category : now.available()) {
             labels.put(category.id(), category.name());
+        }
+        for (BudgetService.BudgetRow row : now.rows()) {
+            budgetedNow.add(row.category().id());
+            if (!row.category().archived()) {
+                labels.put(row.category().id(), row.category().name());
+            }
         }
         labels.put(null, "");
         for (Map.Entry<Long, String> entry : labels.entrySet()) {
@@ -302,10 +380,15 @@ public class ForecastService {
             if (average <= 0) {
                 continue;
             }
-            long left = Math.max(0, Math.subtractExact(average, spentIn(spent, thisMonth, entry.getKey())));
-            spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(left), today, thisMonth.atEndOfMonth());
+            if (!budgetedNow.contains(entry.getKey())) {
+                long left = Math.max(0, Math.subtractExact(average, spentIn(spent, thisMonth, entry.getKey())));
+                spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(left), today, thisMonth.atEndOfMonth());
+            }
             for (int i = 1; i <= MONTHS_AHEAD; i++) {
                 YearMonth month = thisMonth.plusMonths(i);
+                if (entry.getKey() != null && limits.get(month).stream().anyMatch(l -> l.category().id() == entry.getKey())) {
+                    continue; // a budget stands in for it in that month
+                }
                 spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(average), month.atDay(1), month.atEndOfMonth());
             }
         }
@@ -328,6 +411,12 @@ public class ForecastService {
             }
         }
         return sum;
+    }
+
+    private static void take(List<BudgetTake> takes, String category, YearMonth month, long left, long charges) {
+        if (charges > 0) {
+            takes.add(new BudgetTake(category, month, Money.eur(left), Money.eur(charges)));
+        }
     }
 
     private static void spread(List<Forecast.Event> events, Forecast.Kind kind, String label, Money total, LocalDate from, LocalDate to) {

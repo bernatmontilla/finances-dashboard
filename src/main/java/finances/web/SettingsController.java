@@ -14,6 +14,7 @@ import finances.settings.Theme;
 import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
+import finances.sync.ForecastService;
 import finances.sync.LinkException;
 import finances.sync.NotificationKind;
 import finances.sync.NotificationService;
@@ -66,11 +67,12 @@ class SettingsController {
     private final CategoryService categories;
     private final FixedCostCatchUp fixedCosts;
     private final ThemeService themes;
+    private final ForecastService forecast;
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
             BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
-            ThemeService themes) {
+            ThemeService themes, ForecastService forecast) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -83,6 +85,7 @@ class SettingsController {
         this.categories = categories;
         this.fixedCosts = fixedCosts;
         this.themes = themes;
+        this.forecast = forecast;
     }
 
     @GetMapping("/settings")
@@ -90,8 +93,9 @@ class SettingsController {
             @RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
             @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String businessFixedCosts,
             @RequestParam(required = false) String notification,
-            @RequestParam(required = false) String theme, Model model) {
+            @RequestParam(required = false) String theme, @RequestParam(name = "forecast", required = false) String forecastResult, Model model) {
         model.addAttribute("themeSaved", "saved".equals(theme));
+        model.addAttribute("forecastSaved", "saved".equals(forecastResult));
         String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
         if (bank != null) {
             notice = switch (bank) {
@@ -141,6 +145,7 @@ class SettingsController {
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
         model.addAttribute("businessFixedCosts", BusinessFixedCostsViews.section(businessFixedCosts, clock, businessFixedCostsNotice));
         model.addAttribute("notification", NotificationViews.section(notifications, clock, notificationNotice));
+        model.addAttribute("forecastWarning", ForecastViews.warning(forecast));
         model.addAttribute("themeChoice", themes.current().value());
         model.addAttribute("themeOptions", Theme.values());
         model.addAttribute("hasPrevious", backups.hasPrevious());
@@ -315,6 +320,27 @@ class SettingsController {
         } catch (AmountFormatException e) {
             return -1L;
         }
+    }
+
+    // ----- forecast warning (issue #210)
+
+    /**
+     * Stores the threshold below which the overview and the notification warn about the lowest expected balance. An empty field goes back to the
+     * configuration ({@code finances.forecast.warn-below-euros}); anything that is not an amount in euro from 0 to 1,000,000.00 stores nothing and
+     * answers 400 with the settings page, the field keeping what was typed.
+     */
+    @PostMapping("/settings/forecast")
+    String saveForecastWarning(@RequestParam(name = "warnBelow", required = false) String warnBelow, Model model, HttpServletResponse response) {
+        String typed = warnBelow == null ? "" : warnBelow;
+        Long cents = typed.isBlank() ? null : threshold(typed);
+        if (cents != null && (cents < 0 || cents > NotificationService.MAX_THRESHOLD_CENTS)) {
+            model.addAttribute("forecastThresholdError", true);
+            model.addAttribute("typedForecastThreshold", typed);
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return settingsPage(model, null, null);
+        }
+        notifications.saveForecastWarnBelow(cents);
+        return "redirect:/settings?forecast=saved#forecast";
     }
 
     // ----- download

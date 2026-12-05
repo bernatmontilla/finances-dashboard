@@ -554,6 +554,26 @@ class NotificationServiceTest {
     }
 
     @Test
+    void theForecastThresholdIsNotSetUntilSavedCanBeClearedAndIsRefusedOutsideItsRange() {
+        NotificationService service = service();
+        assertThat(service.forecastWarnBelow()).as("none set: the configuration applies").isEmpty();
+
+        service.saveForecastWarnBelow(25_000L);
+        assertThat(service.forecastWarnBelow()).hasValueSatisfying(m -> assertThat(m.cents()).isEqualTo(25_000));
+        service.saveForecastWarnBelow(0L);
+        assertThat(service.forecastWarnBelow()).as("zero is a value, not 'none'").hasValueSatisfying(m -> assertThat(m.cents()).isZero());
+
+        assertThatThrownBy(() -> service.saveForecastWarnBelow(-1L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.saveForecastWarnBelow(100_000_001L)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.forecastWarnBelow()).hasValueSatisfying(m -> assertThat(m.cents()).isZero());
+
+        service.save(true, 100L, 200L, null, null, Map.of());
+        assertThat(service.forecastWarnBelow()).as("the other settings never touch it").isPresent();
+        service.saveForecastWarnBelow(null);
+        assertThat(service.forecastWarnBelow()).isEmpty();
+    }
+
+    @Test
     void aBusinessThresholdBelowZeroOrAboveOneMillionEuroIsRefusedAndNothingIsStored() {
         NotificationService service = service();
         service.save(true, null, 2500L, null, null, Map.of());

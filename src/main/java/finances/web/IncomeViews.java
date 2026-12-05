@@ -36,7 +36,20 @@ final class IncomeViews {
      * {@code above}, {@code below} or {@code even}.
      */
     record SourceRow(long id, String name, boolean repeating, String amount, String rhythmKey, String payer, String expected,
-            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows, boolean builtIn, Integer percent) {
+            String expectedPlain, String received, String difference, String differenceCode, List<ReceivedRow> rows, boolean builtIn, Integer percent,
+            boolean pausedThisMonth, boolean pausedNow) {
+
+        /** A source that is not paused. */
+        SourceRow(long id, String name, boolean repeating, String amount, String rhythmKey, String payer, String expected, String expectedPlain,
+                String received, String difference, String differenceCode, List<ReceivedRow> rows, boolean builtIn, Integer percent) {
+            this(id, name, repeating, amount, rhythmKey, payer, expected, expectedPlain, received, difference, differenceCode, rows, builtIn, percent,
+                    false, false);
+        }
+
+        /** A repeating source of the owner's can be paused (issue #168): not the built-in one, not one that is paused already. */
+        public boolean canPause() {
+            return repeating && !builtIn && !pausedNow;
+        }
 
         public boolean hasExpected() {
             return expected != null;
@@ -83,10 +96,15 @@ final class IncomeViews {
     }
 
     record MonthView(String month, String previous, String next, String current, List<SourceRow> sources, List<ReceivedRow> other,
-            List<SourceOption> options, Totals totals, Basis basis, boolean hasSources) {
+            List<ReceivedRow> categorised, List<SourceOption> options, Totals totals, Basis basis, boolean hasSources) {
 
         public boolean hasOther() {
             return !other.isEmpty();
+        }
+
+        /** Some incoming money of the month has a category and counts as a refund of it (issue #244). */
+        public boolean hasCategorised() {
+            return !categorised.isEmpty();
         }
 
         /** Whether any source can be picked in the link form: the built-in source (issue #296) takes no link. */
@@ -132,18 +150,20 @@ final class IncomeViews {
         return new RejectionRow(rejection.id(), rejection.name(), rejection.amount().format());
     }
 
-    static MonthView month(IncomeMonth income, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
-        List<SourceRow> sources = income.sources().stream().map(IncomeViews::sourceRow).toList();
+    static MonthView month(IncomeMonth income, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale,
+            java.util.Set<Long> pausedNow) {
+        List<SourceRow> sources = income.sources().stream().map(row -> sourceRow(row, pausedNow.contains(row.source().id()))).toList();
         List<SourceOption> options = income.sources().stream().filter(s -> !s.source().builtIn())
                 .map(s -> new SourceOption(s.source().id(), s.source().name())).toList();
         return new MonthView(income.month().toString(), income.month().minusMonths(1).toString(), income.month().plusMonths(1).toString(),
-                current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(), options,
+                current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(),
+                income.categorised().stream().map(IncomeViews::received).toList(), options,
                 new Totals(income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),
                         income.allIncome().format()),
                 basis(income.basis(), zone, today, stale), !sources.isEmpty());
     }
 
-    private static SourceRow sourceRow(IncomeMonth.SourceMonth month) {
+    private static SourceRow sourceRow(IncomeMonth.SourceMonth month, boolean pausedNow) {
         IncomeSource source = month.source();
         String payer = source.counterpartyName() != null ? source.counterpartyName() : source.counterpartyIban();
         long difference = month.difference().cents();
@@ -151,7 +171,8 @@ final class IncomeViews {
                 source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
                 month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
                 month.received().format(), month.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
-                month.rows().stream().map(IncomeViews::received).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null);
+                month.rows().stream().map(IncomeViews::received).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null,
+                month.paused(), pausedNow);
     }
 
     private static ReceivedRow received(IncomeMonth.Received received) {

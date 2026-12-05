@@ -100,7 +100,7 @@ class IncomePagesTest {
     void emptyDatabase() {
         for (String table : new String[] {"private_expenses_state", "income_choice", "income_expected", "income_source", "fixed_cost_paid", "fixed_cost", "reservation",
                 "after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account", "bank_consent", "fixed_cost_proposal",
-                "fixed_cost_rejection", "income_proposal", "income_rejection", "transactions", "balance", "account"}) {
+                "fixed_cost_rejection", "income_proposal", "income_rejection", "transaction_category", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
     }
@@ -236,6 +236,56 @@ class IncomePagesTest {
                 .contains("id=\"payer\"");
         assertThat(post("/income/" + pay, source("Pay renamed", "irregular", "", "", "")).statusCode()).isEqualTo(302);
         assertThat(income.get(pay).name()).isEqualTo("Pay renamed");
+    }
+
+    @Test
+    void aCategorisedIncomingRowIsListedWithALinkFormAndLinkingItMakesItIncomeOfTheSource() throws Exception {
+        long account = account();
+        LocalDate booked = thisMonth().atDay(1);
+        income.create("Monthly subsidy", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null);
+        long refund = pay(account, booked, 1_234, "Corner Grocery", "NL10SHOP0000000103", "ref-cat-1");
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, (select id from category where name = 'Groceries'), "
+                + "'2026-12-01T00:00:00Z')").param(refund).update();
+        long source = income.sources().get(0).id();
+
+        String before = get("/income").body();
+        assertThat(before).contains("id=\"categorised-income\"").contains("Money in with a category (1)").contains("Corner Grocery")
+                .contains("action=\"/income/transactions/" + refund + "/link\"").contains("€12.34").contains("they lower the spending of that category");
+        assertThat(before).as("it is in no income figure: there is no other income").contains("No other income this month.");
+
+        HttpResponse<String> linked = post("/income/transactions/" + refund + "/link", Map.of("view", thisMonth().toString(), "source", Long.toString(source),
+                "month", thisMonth().toString()));
+
+        assertThat(linked.statusCode()).isEqualTo(302);
+        String after = get("/income").body();
+        assertThat(after).doesNotContain("id=\"categorised-income\"").contains("received €12.34");
+    }
+
+    @Test
+    void theOwnerPausesARepeatingSourceSeesItPausedAndResumesIt() throws Exception {
+        LocalDate first = thisMonth().atDay(1);
+        post("/income", source("Monthly allowance", "repeating", "100,00", "monthly", first.toString()));
+        post("/income", source("Gifts", "irregular", "", "", ""));
+        long allowance = idOf("Monthly allowance");
+        long gifts = idOf("Gifts");
+        String running = get("/income").body();
+        assertThat(running).contains("expected €100.00").contains("action=\"/income/" + allowance + "/pause\"")
+                .doesNotContain("action=\"/income/" + gifts + "/pause\"").doesNotContain("action=\"/income/" + allowance + "/resume\"");
+
+        HttpResponse<String> paused = post("/income/" + allowance + "/pause", Map.of("view", thisMonth().toString()));
+
+        assertThat(paused.statusCode()).isEqualTo(302);
+        assertThat(paused.headers().firstValue("Location").orElseThrow()).endsWith("/income?month=" + thisMonth());
+        String page = get("/income").body();
+        assertThat(page).contains("Paused").contains("nothing is expected until you resume it").contains("action=\"/income/" + allowance + "/resume\"")
+                .doesNotContain("action=\"/income/" + allowance + "/pause\"").doesNotContain("expected €100.00");
+        assertThat(post("/income/" + allowance + "/pause", Map.of("view", thisMonth().toString())).body()).contains("already paused");
+        assertThat(post("/income/" + gifts + "/pause", Map.of()).statusCode()).isEqualTo(400);
+
+        assertThat(post("/income/" + allowance + "/resume", Map.of("view", thisMonth().toString())).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).contains("expected €100.00").doesNotContain("nothing is expected until you resume it");
+        assertThat(post("/income/" + allowance + "/resume", Map.of()).body()).contains("is not paused");
+        assertThat(post("/income/999999/pause", Map.of()).statusCode()).isEqualTo(404);
     }
 
     @Test

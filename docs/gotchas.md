@@ -237,6 +237,8 @@ mention the test here.
   `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update` and `link` refuse it (`BUILT_IN`), and `remove` does
   while expenses are stored (`HAS_EXPENSES`); the view reads `IncomeSource.builtIn()`, never the name. The income page uses `BudgetViews.staleOf`, so the private-expenses
   source's age marks it.
+- Pausing an income source (#168): `income_pause` stretches are written only by `IncomeService.pause/resume`; a paused month expects nothing (`SourceMonth.paused`) but a payment from the
+  payer still counts for the source, so never decide "expected" from the schedule alone: read `IncomeService.month` (`docs/decisions/168-pause-income-source.md`).
 - Budgets (#119): `budget` is written only by `BudgetService` (its SQL is `BudgetRows`; `CategoryService.merge` calls `BudgetRows.merge` inside its own transaction), and
   a row means "from this month on", written for the current month only, so an earlier month never changes. What was spent is never stored but worked out on read by
   `BudgetService.spent` (booked, private, `is_transfer = 0`, `no_longer_reported_at is null`, a split row by its parts); a new sum of spending per category must not use

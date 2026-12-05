@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -563,6 +563,7 @@ unchanged and the contract stays at version 1.
 | `digest_day` | the day of the week the weekly to-do digest is sent (issue #322), `1` (Monday) to `7` (Sunday); `7` (the default) for a database from before it |
 | `digest_time` | the time of day it is sent, `HH:mm` in the application's time zone; `19:00` (the default) for a database from before it |
 | `business_available_below_cents` | the threshold (issue #439), in whole cents, below which a notification says Business available is low; `0` (the default) means only below zero. Added at the end of the file; a database from before it exports `0` |
+| `forecast_warn_below_cents` | the forecast warning threshold the owner set in Settings (issue #210), in whole cents: the overview and a notification warn when the lowest expected balance is below it or below zero. Added at the end of the file; empty when the owner has not set one (the setting of the installation applies), which is what a database from before it exports |
 
 ## notification_switches.csv
 
@@ -717,3 +718,19 @@ after `own_ibans.csv`. Ordered by `transaction_id`. A file with no rows is still
 |---|---|
 | `transaction_id` | the transaction, in `transactions.csv` |
 | `set_at` | when the owner marked it (UTC) |
+
+## income_pauses.csv
+
+The stretches of months in which the owner paused a repeating income source (issue #168): in them the source expects nothing, while what arrives from
+its payer still counts for it. One row per stretch, ordered by `source_id` then `from_month`. Added at the end of the zip, after
+`no_category_marks.csv`, so the first 45 entries are unchanged and the contract stays at version 1. A file with no rows is still there, holding the
+header line only.
+
+| Column | Content |
+|---|---|
+| `id` | the stretch's number |
+| `source_id` | the income source, in `income_sources.csv` |
+| `source` | its name |
+| `from_month` | the first month it expects nothing (the month it was paused in), `yyyy-MM` |
+| `until_month` | the first month it expects again (the month it was resumed in); empty while it is still paused |
+| `created_at` | when it was paused (UTC) |

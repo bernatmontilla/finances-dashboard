@@ -650,6 +650,49 @@ class IncomeServiceTest {
     }
 
     @Test
+    void aCategorisedRowForANewPayerIsListedAndLinkingItMakesItIncomeOfTheSourceAndNoRefund() {
+        IncomeSource subsidy = subsidy();
+        long refund = pay(everyday, "2026-11-12", "12.34", "Example Landlord", "NL10SHOP0000000199");
+        categorise(refund, "Groceries");
+        long split = pay(everyday, "2026-11-14", "100.00", "Example Landlord", null);
+        split(split, 10000, "Groceries", "Shopping");
+        long plain = pay(everyday, "2026-11-13", "20.00", "Corner Grocery", "NL10SHOP0000000199");
+
+        IncomeMonth before = income.month(month("2026-11"));
+
+        assertThat(before.categorised()).extracting(IncomeMonth.Received::transactionId).containsExactly(refund, split);
+        assertThat(before.other()).extracting(IncomeMonth.Received::transactionId).containsExactly(plain);
+        assertThat(before.allIncome()).as("a refund is in no figure of the month").isEqualTo(eur("20.00"));
+        assertThat(income.countedForASource(date("2026-11-01"), date("2026-11-30"))).isEmpty();
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).containsExactly(plain);
+
+        income.link(refund, subsidy.id(), month("2026-11"));
+
+        IncomeMonth after = income.month(month("2026-11"));
+        assertThat(after.categorised()).extracting(IncomeMonth.Received::transactionId).containsExactly(split);
+        assertThat(after.sources().getFirst().rows()).extracting(IncomeMonth.Received::transactionId).containsExactly(refund);
+        assertThat(after.sources().getFirst().rows().getFirst().byHand()).isTrue();
+        assertThat(after.receivedFromSources()).isEqualTo(eur("12.34"));
+        assertThat(after.allIncome()).isEqualTo(eur("32.34"));
+        assertThat(income.countedForASource(date("2026-11-01"), date("2026-11-30"))).as("rule 1: income now, so no refund of its category")
+                .containsExactly(refund);
+
+        income.decide(refund);
+        assertThat(income.month(month("2026-11")).categorised()).extracting(IncomeMonth.Received::transactionId).containsExactly(refund, split);
+    }
+
+    @Test
+    void theListOfCategorisedRowsHoldsOnlyTheMonthsBookedRows() {
+        long october = pay(everyday, "2026-10-12", "12.34", "Corner Grocery", null);
+        categorise(october, "Groceries");
+        long pending = pay(everyday, "2026-11-12", eur("12.34").cents(), TransactionStatus.PENDING, "Corner Grocery", null);
+        categorise(pending, "Groceries");
+
+        assertThat(income.month(month("2026-11")).categorised()).isEmpty();
+        assertThat(income.month(month("2026-10")).categorised()).extracting(IncomeMonth.Received::transactionId).containsExactly(october);
+    }
+
+    @Test
     void incomingMoneyWithASplitThatCountsForNoSourceIsARefundAndNotIncome() {
         long refund = pay(everyday, "2026-11-12", "100.00", "Corner Grocery", null);
         split(refund, 10000, "Groceries", "Shopping");

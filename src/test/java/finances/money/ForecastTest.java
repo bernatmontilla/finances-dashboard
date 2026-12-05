@@ -195,4 +195,32 @@ class ForecastTest {
                         org.assertj.core.api.Assertions.tuple(Kind.AVERAGE, "-€30.00"));
         assertThat(result.periods().getFirst().balance().format()).isEqualTo("€40.00");
     }
+
+    @Test
+    void freeToSpendIsTheBalanceMinusWhatAnOpenReservationHoldsBackUntilItsDueDate() {
+        // 100.00 reserved on the 10th, building up 10.00 a day towards 200.00, which is due on the 20th.
+        Forecast.Hold holiday = new Forecast.Hold(eur("200.00"), day("2027-03-20"), day("2027-03-10"), eur("100.00"));
+        Forecast.Result result = Forecast.of(day("2027-03-10"), eur("500.00"), List.of(out("2027-03-20", Kind.RESERVATION, "Holiday", "200.00")),
+                ends("2027-03-15", "2027-03-22"), List.of(holiday));
+
+        assertThat(result.freeDays().getFirst().amount().format()).as("the first day holds back what is reserved today").isEqualTo("€400.00");
+        assertThat(result.periods().getFirst().free().format()).as("half way, 150.00 is held").isEqualTo("€350.00");
+        assertThat(result.freeDays().get(9).amount().format()).as("the day before it is due, almost all is held").isEqualTo("€310.00");
+        assertThat(result.freeLowest().amount().format()).as("paying it is the lowest point: the money is gone").isEqualTo("€300.00");
+        assertThat(result.freeLowest().date()).isEqualTo(day("2027-03-20"));
+        assertThat(result.freeDays().get(10).amount().format()).as("on its due date it is paid and holds nothing").isEqualTo("€300.00");
+        assertThat(result.periods().getLast().free()).isEqualTo(result.periods().getLast().balance());
+    }
+
+    @Test
+    void anOverdueReservationHoldsNothingAndWithoutHoldsFreeToSpendIsTheBalance() {
+        Forecast.Hold overdue = new Forecast.Hold(eur("200.00"), day("2027-03-01"), day("2027-02-01"), Money.zero());
+        Forecast.Result withHold = Forecast.of(day("2027-03-10"), eur("500.00"), List.of(out("2027-03-10", Kind.RESERVATION, "Holiday", "200.00")),
+                ends("2027-03-17"), List.of(overdue));
+        assertThat(withHold.freeDays().getFirst().amount()).isEqualTo(withHold.days().getFirst().amount());
+
+        Forecast.Result none = Forecast.of(day("2027-03-10"), eur("500.00"), List.of(), ends("2027-03-17"));
+        assertThat(none.freeDays()).isEqualTo(none.days());
+        assertThat(none.freeLowest()).isEqualTo(none.lowest());
+    }
 }

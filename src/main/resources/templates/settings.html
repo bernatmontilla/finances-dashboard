@@ -20,6 +20,7 @@
       <li><a href="#after-tax" th:text="#{settings.hub.afterTax}"></a></li>
       <li><a href="#private-expenses" th:text="#{settings.hub.privateExpenses}"></a></li>
       <li><a href="#business-fixed-costs" th:text="#{settings.hub.businessFixedCosts}"></a></li>
+      <li><a href="#forecast" th:text="#{settings.hub.forecast}"></a></li>
       <li><a href="#notifications" th:text="#{settings.hub.notifications}"></a></li>
       <li><a href="#backup" th:text="#{settings.hub.backup}"></a></li>
     </ul>
@@ -272,6 +273,30 @@
           </p>
         </form>
       </th:block>
+    </section>
+
+    <section id="forecast">
+      <h2 th:text="#{forecastwarning.title}"></h2>
+      <p class="purpose" th:text="#{forecastwarning.purpose}"></p>
+      <p th:if="${forecastSaved}" class="notice" role="status" th:text="#{forecastwarning.saved}"></p>
+      <form method="post" th:action="@{/settings/forecast}">
+        <div class="field">
+          <div class="field-head">
+            <label for="forecast-warn-below" th:text="#{forecastwarning.label}"></label>
+            <details th:replace="~{fragments :: help('forecastwarning.label', 'forecastwarning.help')}"></details>
+          </div>
+          <input id="forecast-warn-below" name="warnBelow" type="text" inputmode="decimal" autocomplete="off"
+                 th:value="${forecastThresholdError} ? ${typedForecastThreshold} : ${forecastWarning.plain}"
+                 th:attr="autofocus=${forecastThresholdError} ? 'autofocus',aria-invalid=${forecastThresholdError} ? 'true',aria-describedby=${forecastThresholdError} ? 'forecast-warn-below-error'">
+          <p th:if="${forecastThresholdError}" id="forecast-warn-below-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+            <span th:text="#{forecastwarning.invalid}"></span></p>
+        </div>
+        <p class="muted" id="forecast-warn-now" th:unless="${forecastWarning.set}" th:text="#{forecastwarning.now.configured(${forecastWarning.effective})}"></p>
+        <p class="muted" id="forecast-warn-now" th:if="${forecastWarning.set}" th:text="#{forecastwarning.now.set(${forecastWarning.effective})}"></p>
+        <p class="actions">
+          <button type="submit" th:text="#{forecastwarning.save}"></button>
+        </p>
+      </form>
     </section>
 
     <section id="notifications">

@@ -40,6 +40,24 @@ public final class Forecast {
         }
     }
 
+    /**
+     * An open reservation that holds money back from the balance until its due date (issue #209): the same four facts {@link Reserving}
+     * works from. On the due date the reservation leaves the balance as an event and stops holding, so a hold counts only on days before it.
+     */
+    public record Hold(Money amount, LocalDate due, LocalDate anchor, Money anchorAmount) {
+        public Hold {
+            Objects.requireNonNull(amount, "amount");
+            Objects.requireNonNull(due, "due");
+            Objects.requireNonNull(anchor, "anchor");
+            Objects.requireNonNull(anchorAmount, "anchorAmount");
+        }
+
+        /** What this hold keeps back at the end of {@code day}: nothing on or after the due date. */
+        Money on(LocalDate day) {
+            return day.isBefore(due) ? Reserving.reservedOn(amount, due, anchor, anchorAmount, day) : Money.zero();
+        }
+    }
+
     /** What a period shows of its events: everyday spending of one category is one line for the whole period, the rest one line each. */
     public record Line(LocalDate date, Kind kind, String label, Money amount, boolean late) {
     }
@@ -49,7 +67,7 @@ public final class Forecast {
     }
 
     /** One stretch of days: it ends on {@code end}, starts with the balance that the one before ended with, and lists what changed it. */
-    public record Period(LocalDate end, Money start, Money balance, List<Event> events, List<Line> lines) {
+    public record Period(LocalDate end, Money start, Money balance, Money free, List<Event> events, List<Line> lines) {
         public Period {
             events = List.copyOf(events);
             lines = List.copyOf(lines);
@@ -64,11 +82,14 @@ public final class Forecast {
     /**
      * The periods, and the lowest balance of any day from the start on (the start balance included); both empty on {@code TOO_LARGE}.
      * {@code days} is the end-of-day balance of every day from the start to the last period end (issue #312), empty on {@code TOO_LARGE}.
+     * {@code freeLowest} and {@code freeDays} are the same for <i>Private free to spend</i>: the balance minus what the open reservations hold
+     * back on that day (issue #209); {@code freeLowest} is null on {@code TOO_LARGE}.
      */
-    public record Result(Status status, List<Period> periods, Point lowest, List<Point> days) {
+    public record Result(Status status, List<Period> periods, Point lowest, List<Point> days, Point freeLowest, List<Point> freeDays) {
         public Result {
             periods = List.copyOf(periods);
             days = List.copyOf(days);
+            freeDays = List.copyOf(freeDays);
         }
 
         /**
@@ -111,17 +132,22 @@ public final class Forecast {
      * at the last one. A tie for the lowest balance goes to the earliest day.
      */
     public static Result of(LocalDate from, Money start, List<Event> events, List<LocalDate> ends) {
+        return of(from, start, events, ends, List.of());
+    }
+
+    /** The same with the reservations that hold money back, so that the free-to-spend figure of every day is worked out too (issue #209). */
+    public static Result of(LocalDate from, Money start, List<Event> events, List<LocalDate> ends, List<Hold> holds) {
         if (ends.isEmpty() || ends.getFirst().isBefore(from)) {
             throw new IllegalArgumentException("A forecast needs period ends that are not before its start.");
         }
         try {
-            return walk(from, start, events, ends);
+            return walk(from, start, events, ends, holds);
         } catch (ArithmeticException | AmountFormatException e) {
-            return new Result(Status.TOO_LARGE, List.of(), null, List.of());
+            return new Result(Status.TOO_LARGE, List.of(), null, List.of(), null, List.of());
         }
     }
 
-    private static Result walk(LocalDate from, Money start, List<Event> events, List<LocalDate> ends) {
+    private static Result walk(LocalDate from, Money start, List<Event> events, List<LocalDate> ends, List<Hold> holds) {
         LocalDate last = ends.getLast();
         Map<LocalDate, List<Event>> byDay = new LinkedHashMap<>();
         for (Event event : events.stream().sorted(Comparator.comparing(Event::date)).toList()) {
@@ -132,6 +158,8 @@ public final class Forecast {
         }
         long balance = start.cents();
         Point lowest = new Point(from, start);
+        Point freeLowest = null;
+        List<Point> freeDays = new ArrayList<>();
         List<Period> periods = new ArrayList<>();
         List<Point> days = new ArrayList<>();
         long periodStart = balance;
@@ -146,8 +174,17 @@ public final class Forecast {
                 lowest = new Point(day, Money.eur(balance));
             }
             days.add(new Point(day, Money.eur(balance)));
+            long held = 0;
+            for (Hold hold : holds) {
+                held = Math.addExact(held, hold.on(day).cents());
+            }
+            Point free = new Point(day, Money.eur(Math.subtractExact(balance, held)));
+            freeDays.add(free);
+            if (freeLowest == null || free.amount().cents() < freeLowest.amount().cents()) {
+                freeLowest = free;
+            }
             if (day.equals(ends.get(next))) {
-                periods.add(new Period(day, Money.eur(periodStart), Money.eur(balance), inPeriod, lines(inPeriod)));
+                periods.add(new Period(day, Money.eur(periodStart), Money.eur(balance), free.amount(), inPeriod, lines(inPeriod)));
                 periodStart = balance;
                 inPeriod = new ArrayList<>();
                 while (next < ends.size() && !ends.get(next).isAfter(day)) {
@@ -155,7 +192,7 @@ public final class Forecast {
                 }
             }
         }
-        return new Result(Status.OK, periods, lowest, days);
+        return new Result(Status.OK, periods, lowest, days, freeLowest, freeDays);
     }
 
     /**

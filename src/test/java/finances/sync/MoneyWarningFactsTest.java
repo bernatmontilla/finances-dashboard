@@ -59,7 +59,7 @@ class MoneyWarningFactsTest {
         headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
         SpendingService spending = new SpendingService(h.jdbc, income);
         MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
-        forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, "0");
+        forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, h.jdbc, "0");
         facts = new MoneyWarningFacts(budgets, headlines, forecast, freshness);
         everyday = h.accounts.addManual("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }

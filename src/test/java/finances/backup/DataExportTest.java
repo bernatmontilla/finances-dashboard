@@ -404,7 +404,8 @@ class DataExportTest {
     @Test
     void theDigestDayAndTimeAreTheLastTwoColumnsOfTheNotificationSettingsSundayEveningByDefault() throws IOException {
         assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS.subList(3, 5)).containsExactly("digest_day", "digest_time");
-        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS.getLast()).as("the Business available threshold (issue #439) is last").isEqualTo("business_available_below_cents");
+        assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS).as("the Business available threshold (issue #439) comes before the forecast threshold (issue #210), which is last")
+                .containsSequence("business_available_below_cents", "forecast_warn_below_cents").endsWith("forecast_warn_below_cents");
         assertThat(rows("notification_settings.csv").getFirst()).containsEntry("digest_day", "7").containsEntry("digest_time", "19:00");
 
         notifications.save(false, null, 3, "08:00", Map.of());
@@ -415,10 +416,22 @@ class DataExportTest {
                 .contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time");
     }
 
+    /** The forecast warning threshold (issue #210) is the last column: empty until the owner sets one, then the whole cents. */
+    @Test
+    void theForecastThresholdIsTheLastColumnOfTheNotificationSettingsEmptyUntilTheOwnerSetsOne() throws IOException {
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("forecast_warn_below_cents", "");
+
+        notifications.saveForecastWarnBelow(25_000L);
+        assertThat(rows("notification_settings.csv").getFirst()).containsEntry("forecast_warn_below_cents", "25000");
+
+        notifications.saveForecastWarnBelow(0L);
+        assertThat(rows("notification_settings.csv").getFirst()).as("zero is a value").containsEntry("forecast_warn_below_cents", "0");
+    }
+
     @Test
     void theFreeToSpendThresholdIsTheThirdColumnOfTheNotificationSettingsZeroByDefaultAndTheWholeCentsAfterSaving() throws IOException {
         assertThat(DataExport.NOTIFICATION_SETTINGS_COLUMNS).containsExactly("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day",
-                "digest_time", "business_available_below_cents");
+                "digest_time", "business_available_below_cents", "forecast_warn_below_cents");
         assertThat(rows("notification_settings.csv").getFirst()).containsEntry("free_to_spend_below_cents", "0");
 
         notifications.save(false, 2500L, Map.of());

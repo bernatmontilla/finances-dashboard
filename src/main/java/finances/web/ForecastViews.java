@@ -33,6 +33,19 @@ final class ForecastViews {
         }
     }
 
+    /**
+     * The forecast warning threshold on the settings page (issue #210): {@code plain} is what the owner set, empty when none; {@code effective}
+     * is the amount that applies now and {@code configured} the one of the configuration, which applies while none is set.
+     */
+    record Warning(String plain, String effective, String configured, boolean set) {
+    }
+
+    static Warning warning(ForecastService service) {
+        java.util.Optional<finances.money.Money> stored = service.stored();
+        return new Warning(stored.map(finances.money.Money::plain).orElse(""), service.warnBelow().format(), service.configured().format(),
+                stored.isPresent());
+    }
+
     /** What a budget leaves for everyday spending in a month after the fixed costs of its category (issue #383). */
     record TakeView(String category, String month, String left, String fixedCosts) {
     }

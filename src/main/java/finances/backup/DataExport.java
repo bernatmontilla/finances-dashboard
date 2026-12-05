@@ -192,7 +192,7 @@ public class DataExport {
     public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
     public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time",
-            "business_available_below_cents");
+            "business_available_below_cents", "forecast_warn_below_cents");
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
     public static final List<String> SPLIT_NO_CATEGORY_PART_COLUMNS = List.of("id", "transaction_id", "position", "amount", "amount_cents", "currency", "note");
@@ -595,7 +595,8 @@ public class DataExport {
             NotificationService.StoredSettings stored = notifications.storedSettings();
             NotificationService.DigestSchedule digest = notifications.digestSchedule();
             csv.row(List.of(yesNo(stored.includeAmountsAndNames()), moment(stored.changedAt()), Long.toString(stored.freeToSpendBelowCents()),
-                    Integer.toString(digest.day()), digest.time().toString(), Long.toString(notifications.businessAvailableBelow().cents())));
+                    Integer.toString(digest.day()), digest.time().toString(), Long.toString(notifications.businessAvailableBelow().cents()),
+                    notifications.forecastWarnBelow().map(m -> Long.toString(m.cents())).orElse("")));
         });
 
         table(zip, NOTIFICATION_SWITCHES_ENTRY, now, csv -> {

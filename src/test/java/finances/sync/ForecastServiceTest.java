@@ -76,7 +76,7 @@ class ForecastServiceTest {
     private ForecastService forecastWith(String threshold) {
         SpendingService spending = new SpendingService(h.jdbc, income);
         MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
-        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, threshold);
+        return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, h.jdbc, threshold);
     }
 
     private void today(String day) {
@@ -156,6 +156,22 @@ class ForecastServiceTest {
         assertThat(headlines.headlines().privateNumber().result().total()).isEqualTo(headline);
         assertThat(headline.format()).as("the headline holds back the reservation, the forecast does not").isEqualTo("€700.00");
         assertThat(forecast.estimate().start().format()).isEqualTo("€1,000.00");
+    }
+
+    @Test
+    void theThresholdTheOwnerSetWinsOverTheConfigurationAndClearingItGoesBack() {
+        ForecastService configured = forecastWith("500");
+        assertThat(configured.warnBelow().format()).isEqualTo("€500.00");
+        assertThat(configured.stored()).isEmpty();
+
+        h.jdbc.sql("update notification_settings set forecast_warn_below_cents = 25000 where id = 1").update();
+        assertThat(configured.warnBelow().format()).as("read each time: a restore swaps the file").isEqualTo("€250.00");
+        assertThat(configured.configured().format()).isEqualTo("€500.00");
+
+        h.jdbc.sql("update notification_settings set forecast_warn_below_cents = 0 where id = 1").update();
+        assertThat(configured.warnBelow().isZero()).as("zero set by the owner beats a configured 500").isTrue();
+        h.jdbc.sql("update notification_settings set forecast_warn_below_cents = null where id = 1").update();
+        assertThat(configured.warnBelow().format()).isEqualTo("€500.00");
     }
 
     @Test

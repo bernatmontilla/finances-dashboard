@@ -256,7 +256,7 @@ class NotificationSettingsPagesTest {
         assertThat(names.get(37)).isEqualTo("fixed_cost_proposal_exclusions.csv");
         assertThat(names.subList(41, 45)).containsExactly("split_no_category_parts.csv", "debt_fixed_costs.csv", "own_ibans.csv", "no_category_marks.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")
-                .contains(",business_available_below_cents").containsPattern("no,[^,\\r\\n]*,0,7,19:00,0\r\n");
+                .contains(",business_available_below_cents,forecast_warn_below_cents").containsPattern("no,[^,\\r\\n]*,0,7,19:00,0,\r\n");
     }
 
     @Test

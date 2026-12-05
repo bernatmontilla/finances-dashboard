@@ -417,6 +417,28 @@ public class NotificationService {
         return Money.eur(jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
     }
 
+    /**
+     * The forecast warning threshold the owner set in Settings (issue #210), empty when none was set and the configuration applies. It is read
+     * by {@code ForecastService}; this is the one place that writes it.
+     */
+    public Optional<Money> forecastWarnBelow() {
+        return jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query((rs, row) -> {
+            long cents = rs.getLong(1);
+            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.eur(cents));
+        }).optional().orElse(Optional.empty());
+    }
+
+    /**
+     * Stores the forecast warning threshold, or {@code null} to go back to the configuration (issue #210). Refused like the other thresholds when
+     * below zero or above {@value #MAX_THRESHOLD_CENTS} cents; nothing is stored then.
+     */
+    public void saveForecastWarnBelow(Long cents) {
+        if (cents != null && (cents < 0 || cents > MAX_THRESHOLD_CENTS)) {
+            throw new IllegalArgumentException("The threshold is from zero to one million euros.");
+        }
+        jdbc.sql("update notification_settings set forecast_warn_below_cents = :below where id = 1").param("below", cents).update();
+    }
+
     /** The threshold below which Business available is announced (issue #439); zero means only below zero. */
     public Money businessAvailableBelow() {
         return Money.eur(jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));

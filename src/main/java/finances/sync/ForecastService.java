@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,8 +40,9 @@ import org.springframework.stereotype.Service;
  * {@link SpendingService} (issue #207). How old the figure is, and why it is stale, is what those
  * sources already say (hard rule 9): no new rule. Read only: it stores nothing, asks nobody for anything, and logs nothing.
  *
- * <p>The threshold {@code finances.forecast.warn-below-euros} is a whole number of euros from 0 to 1,000,000; any other value stops the
- * application at start with a message that names the property.
+ * <p>The threshold is the one the owner set in Settings (issue #210, {@code NotificationService.saveForecastWarnBelow}, read each time because
+ * a restore swaps the database file), else {@code finances.forecast.warn-below-euros}: a whole number of euros from 0 to 1,000,000; any other
+ * value of the property stops the application at start with a message that names it.
  */
 @Service
 public class ForecastService {
@@ -65,11 +67,12 @@ public class ForecastService {
     private final BudgetService budgets;
     private final SpendingService spending;
     private final MonthlyReviewService reviews;
+    private final JdbcClient jdbc;
     private final long warnBelowEuros;
 
     ForecastService(HeadlineService headlines, AccountService accounts, FixedCostService fixedCosts, IncomeService income,
             ReservationService reservations, BudgetService budgets, SpendingService spending, MonthlyReviewService reviews,
-            @Value("${finances.forecast.warn-below-euros:" + DEFAULT_WARN_BELOW_EUROS + "}") String warnBelowEuros) {
+            JdbcClient jdbc, @Value("${finances.forecast.warn-below-euros:" + DEFAULT_WARN_BELOW_EUROS + "}") String warnBelowEuros) {
         this.headlines = headlines;
         this.accounts = accounts;
         this.fixedCosts = fixedCosts;
@@ -78,6 +81,7 @@ public class ForecastService {
         this.budgets = budgets;
         this.spending = spending;
         this.reviews = reviews;
+        this.jdbc = jdbc;
         this.warnBelowEuros = parseThreshold(warnBelowEuros);
     }
 
@@ -140,8 +144,21 @@ public class ForecastService {
     public record BudgetTake(String category, YearMonth month, Money left, Money fixedCosts) {
     }
 
-    /** The threshold below which the overview warns, in cents (zero: only below zero). */
+    /** The threshold below which the overview warns, in cents (zero: only below zero): the owner's, else the configured one. */
     public Money warnBelow() {
+        return stored().orElseGet(this::configured);
+    }
+
+    /** The threshold the owner set in Settings, empty when there is none (issue #210). */
+    public Optional<Money> stored() {
+        return jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query((rs, row) -> {
+            long cents = rs.getLong(1);
+            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.eur(cents));
+        }).optional().orElse(Optional.empty());
+    }
+
+    /** The threshold of the configuration property, which applies while the owner has set none. */
+    public Money configured() {
         return Money.eur(Math.multiplyExact(warnBelowEuros, 100L));
     }
 

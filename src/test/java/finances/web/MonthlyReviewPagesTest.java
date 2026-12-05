@@ -242,6 +242,7 @@ class MonthlyReviewPagesTest {
         assertThat(housing).containsPattern("<rect class=\"fill\"[^>]*width=\"20%\"").doesNotContain("average-mark");
         assertThat(none).as("grey, no category colour").doesNotContain("cat-").contains("Spent €5.00").containsPattern("<rect class=\"fill\"[^>]*width=\"5%\"")
                 .doesNotContain("average-mark");
+        assertThat(none).as("the word the product uses (issue #444)").contains("Not categorised").doesNotContain("No category");
         assertThat(page).contains("Average of 2 months: €30.00").contains("€70.00 above the average");
     }
 

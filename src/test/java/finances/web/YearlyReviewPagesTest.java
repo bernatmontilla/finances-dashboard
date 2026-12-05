@@ -299,7 +299,8 @@ class YearlyReviewPagesTest {
         assertThat(groceries).contains("Spent €600.00").contains("<svg class=\"month-bars\"").contains("aria-hidden=\"true\"");
         assertThat(groceries.split("<rect", -1)).as("January and the last full month have spending").hasSize(3);
         assertThat(groceries).as("the tallest month is 100 high").containsPattern("y=\"0\" height=\"100\"").containsPattern("height=\"50\"");
-        assertThat(none).contains("class=\"no-category\"").doesNotContain("cat-").contains("Spent €5.00").contains("<rect");
+        assertThat(none).contains("class=\"no-category\"").doesNotContain("cat-").contains("Spent €5.00").contains("<rect")
+                .contains("Not categorised").doesNotContain("No category");
     }
 
     @Test

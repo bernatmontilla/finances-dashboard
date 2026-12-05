@@ -1387,7 +1387,10 @@ class DataExportTest {
     void anOwnIbanThatIsAnAccountNowIsStillExportedAsStored() throws IOException {
         finances.accounts.OwnIbanService ownIbans = new finances.accounts.OwnIbanService(jdbc, CLOCK, manager, transfers);
         ownIbans.add("NL94XMPL0000000003", "Business Current", Scope.BUSINESS);
-        accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        // The account form refuses an IBAN that is on the list since #236; a bank link or data stored before #236 can still give an
+        // account that IBAN, so the account gets it here directly.
+        long business = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, null).id();
+        jdbc.sql("update account set iban = ? where id = ?").params("NL94XMPL0000000003", business).update();
 
         assertThat(rows("own_ibans.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("iban", "NL94XMPL0000000003"));
     }

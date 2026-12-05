@@ -42,7 +42,7 @@ final class TransactionViews {
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
             String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back,
-            boolean nameCompleted) {
+            boolean nameCompleted, boolean possibleTransfer) {
 
         /**
          * Where the row leads: the page of the transaction, which remembers the list it was opened from (issue #137) in {@code back}, the query
@@ -192,10 +192,15 @@ final class TransactionViews {
     }
 
     static Row row(Transaction t, Assignment assignment, Transfer transfer, String back) {
+        return row(t, assignment, transfer, back, false);
+    }
+
+    /** {@code possibleTransfer}: the row is one side of a pair the dashboard proposes (issue #228); it shows a mark that leads to the proposals. */
+    static Row row(Transaction t, Assignment assignment, Transfer transfer, String back, boolean possibleTransfer) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
-                transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted());
+                transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted(), possibleTransfer);
     }
 
     /** A page of transactions with the category of each and how it was set (issue #88). */
@@ -211,9 +216,15 @@ final class TransactionViews {
     /** The same in the order of {@code sort}, with the pager links keeping it; {@code sortable} gives the table headers that choose the order (issue #397). */
     static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
             Map<Long, Transfer> transfers, boolean sortable) {
+        return page(page, path, form, sort, assignments, transfers, java.util.Set.of(), sortable);
+    }
+
+    /** The same, with the ids of the rows that are one side of a proposed transfer (issue #228). */
+    static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
+            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable) {
         // The rows of the transactions page remember the list they are in (issue #137); the page of an account has no list to go back to.
         String back = sortable ? backQuery(form, sort, page.page()) : null;
-        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back)).toList(), page.page(), page.hasPrevious(),
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back, proposed.contains(t.id()))).toList(), page.page(), page.hasPrevious(),
                 page.hasNext(), href(path, form, sort, page.page() - 1), href(path, form, sort, page.page() + 1), !form.equals(FilterForm.EMPTY),
                 sortable ? sortView(path, form, sort) : null);
     }

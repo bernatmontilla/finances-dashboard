@@ -125,6 +125,64 @@ class OwnIbanServiceTest {
         assertReason(OwnIbanException.Reason.NOT_FOUND, () -> ownIbans.remove(added.id()));
     }
 
+    @Test
+    void anEntryIsEditedInPlaceTheIbanAndTheIdStayAndNothingStoredTwice() {
+        OwnIban added = ownIbans.add(L, "Old savings", Scope.PRIVATE);
+
+        OwnIban changed = ownIbans.update(added.id(), "  Rainy day  ", Scope.PRIVATE);
+
+        assertThat(changed.id()).isEqualTo(added.id());
+        assertThat(changed.iban()).isEqualTo(L);
+        assertThat(changed.name()).isEqualTo("Rainy day");
+        assertThat(entries()).isEqualTo(1);
+        assertThat(jdbc.sql("select created_at from own_iban").query(String.class).single()).isEqualTo(CLOCK.instant().toString());
+        assertThat(ownIbans.update(added.id(), "Rainy day", Scope.PRIVATE)).isEqualTo(changed);
+    }
+
+    @Test
+    void anEditThatIsRefusedStoresNothingAndAnUnknownEntryIsNotFound() {
+        OwnIban added = ownIbans.add(L, "Old savings", Scope.PRIVATE);
+
+        assertReason(OwnIbanException.Reason.NAME_EMPTY, () -> ownIbans.update(added.id(), "  ", Scope.BUSINESS));
+        assertReason(OwnIbanException.Reason.NAME_TOO_LONG, () -> ownIbans.update(added.id(), "x".repeat(101), Scope.BUSINESS));
+        assertReason(OwnIbanException.Reason.SCOPE_INVALID, () -> ownIbans.update(added.id(), "Rainy day", null));
+        assertReason(OwnIbanException.Reason.NOT_FOUND, () -> ownIbans.update(added.id() + 1, "Rainy day", Scope.PRIVATE));
+
+        OwnIban same = ownIbans.list().getFirst();
+        assertThat(same.name()).isEqualTo("Old savings");
+        assertThat(same.scope()).isEqualTo(Scope.PRIVATE);
+    }
+
+    @Test
+    void theNewNameShowsOnTheTransferAndTheNewScopeChangesWhatIsIncomeAtOnce() {
+        tx(1, 3, "2026-03-02", -10000, L); // business account pays the entry
+        OwnIban added = ownIbans.add(L, "Old savings", Scope.BUSINESS);
+        assertThat(isTransfer(1)).isTrue();
+        assertThat(transfers.transfer(1).ownAccountName()).isEqualTo("Old savings");
+
+        ownIbans.update(added.id(), "Rainy day", Scope.BUSINESS);
+        assertThat(transfers.transfer(1).ownAccountName()).isEqualTo("Rainy day");
+        assertThat(isTransfer(1)).isTrue();
+
+        ownIbans.update(added.id(), "Rainy day", Scope.PRIVATE); // business to a private entry is income
+        assertThat(isTransfer(1)).isFalse();
+
+        ownIbans.update(added.id(), "Rainy day", Scope.BUSINESS);
+        assertThat(isTransfer(1)).isTrue();
+    }
+
+    @Test
+    void whatTheOwnerDecidedIsNeverChangedByEditingAnEntry() {
+        tx(1, 3, "2026-03-02", -10000, L);
+        OwnIban added = ownIbans.add(L, "Old savings", Scope.BUSINESS);
+        transfers.markNotTransfer(1);
+
+        ownIbans.update(added.id(), "Rainy day", Scope.PRIVATE);
+
+        assertThat(isTransfer(1)).isFalse();
+        assertThat(jdbc.sql("select choice from transfer_choice where transaction_id = 1").query(String.class).single()).isEqualTo("not_transfer");
+    }
+
     // ----- recognition
 
     @Test
@@ -274,13 +332,14 @@ class OwnIbanServiceTest {
             tx(2, 1, "2026-03-03", -777, SHOP);
             OwnIban added = ownIbans.add(L, "Old savings", Scope.PRIVATE);
             assertReason(OwnIbanException.Reason.IBAN_TAKEN, () -> ownIbans.add(L, "Old savings", Scope.PRIVATE));
+            ownIbans.update(added.id(), "Rainy day", Scope.BUSINESS);
             ownIbans.remove(added.id());
         }
 
         assertThat(log.list).isNotEmpty();
         for (ILoggingEvent event : log.list) {
             String text = event.getFormattedMessage();
-            assertThat(text).doesNotContain(L).doesNotContain("Old savings").doesNotContain("1234").doesNotContain("123456").doesNotContain(SHOP);
+            assertThat(text).doesNotContain(L).doesNotContain("Old savings").doesNotContain("Rainy day").doesNotContain("1234").doesNotContain("123456").doesNotContain(SHOP);
         }
     }
 }

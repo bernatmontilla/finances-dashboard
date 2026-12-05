@@ -147,6 +147,68 @@ class TransfersPagesTest {
     }
 
     @Test
+    void aRowInARecognisedPairIsPairedWithAnotherRowFromItsPageInOneStep() throws Exception {
+        long a = accounts.addManual("Re Current", Scope.PRIVATE, Kind.CURRENT, "NL12XMPL0000000071").id();
+        long b = accounts.addManual("Re Savings", Scope.PRIVATE, Kind.SAVINGS, "NL12XMPL0000000072").id();
+        transactions.deliver(a, Source.CSV, List.of(new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL12XMPL0000000072",
+                "Move X-OUT", TransactionStatus.BOOKED, "X-OUT", "raw")));
+        transactions.deliver(b, Source.CSV, List.of(new DeliveredTransaction(DAY.plusDays(1), null, 10000, "EUR", "Sam Voorbeeld", "NL12XMPL0000000071",
+                "Move X-IN", TransactionStatus.BOOKED, "X-IN", "raw")));
+        deliver(company, 10000, "X-OTHER", DAY.plusDays(2));
+        transfers.recognise();
+        long out = idOf("X-OUT");
+        long in = idOf("X-IN");
+        long other = idOf("X-OTHER");
+
+        String page = get("/transactions/" + out).body();
+
+        assertThat(page).contains("Transfer to Re Savings").contains("id=\"transfer-candidates\"").contains("id=\"transfer-candidates-replace\"")
+                .contains("Pairing it with another one ends that pair").contains("Pair Company").contains("name=\"with\" value=\"" + other + "\"")
+                .doesNotContain("name=\"with\" value=\"" + in + "\"");
+
+        HttpResponse<String> paired = post("/transactions/" + out + "/transfer/pair", Map.of("with", Long.toString(other)));
+
+        assertThat(paired.statusCode()).isEqualTo(302);
+        assertThat(get("/transactions/" + out).body()).contains("Transfer to Pair Company").contains("by hand").doesNotContain("transfer-candidates-replace");
+        // The old partner names an own account, so it is a transfer without a pair, and the page does not claim a pair or a hand choice for it.
+        String old = get("/transactions/" + in).body();
+        assertThat(old).doesNotContain("by hand").doesNotContain("Transfer from Re Current");
+        assertThat(jdbc.sql("select transfer_with from transactions where id = ?").param(out).query(Long.class).single()).isEqualTo(other);
+        assertThat(jdbc.sql("select count(*) from transfer_choice").query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void theTransactionsListMarksTheRowsOfAProposedTransferWithAWordAndALinkAndNothingElse() throws Exception {
+        deliver(current, -10000, "M-OUT", DAY);
+        deliver(savings, 10000, "M-IN", DAY.plusDays(1));
+        deliver(current, -777, "M-LONE", DAY);
+        long out = idOf("M-OUT");
+        long in = idOf("M-IN");
+
+        String page = get("/transactions").body();
+
+        assertThat(page).contains("class=\"pending possible-transfer\" href=\"/transfers/proposals\">Possible transfer</a>");
+        long marks = count(page, "class=\"pending possible-transfer\"");
+        assertThat(get("/accounts/" + current).body()).doesNotContain("possible-transfer");
+        assertThat(marks).as("one mark for each side of the proposal, and none for the lone row").isEqualTo(2);
+
+        // Rejecting the pair removes the marks; a row that is no proposal never had one.
+        assertThat(post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
+        String after = get("/transactions").body();
+        assertThat(after).doesNotContain("possible-transfer");
+
+        // Undoing it brings them back; pairing makes the rows transfers and the mark goes for good.
+        assertThat(post("/transfers/rejections/undo", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions").body()).contains("possible-transfer");
+        assertThat(post("/transactions/" + out + "/transfer/pair", Map.of("with", Long.toString(in))).statusCode()).isEqualTo(302);
+        assertThat(get("/transactions").body()).doesNotContain("possible-transfer").contains("Transfer to Pair Savings");
+    }
+
+    private static long count(String text, String part) {
+        return java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(part)).matcher(text).results().count();
+    }
+
+    @Test
     void aPairByHandThatIsRefusedShowsWhyAndSavesNothing() throws Exception {
         deliver(current, -10000, "R-OUT", DAY);
         deliver(current, 10000, "R-SAME", DAY);
@@ -244,6 +306,30 @@ class TransfersPagesTest {
         assertThat(get("/transfers/own-ibans").body()).contains("No own IBANs yet.");
         assertThat(get("/transactions/" + out).body()).doesNotContain("Transfer to Old savings");
         assertThat(post("/transfers/own-ibans/" + id + "/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void anEntryIsEditedOnItsOwnPageWithoutRemovingItAndARefusalKeepsWhatWasTyped() throws Exception {
+        post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", "Old savings", "scope", "private"));
+        long id = jdbc.sql("select id from own_iban").query(Long.class).single();
+
+        String list = get("/transfers/own-ibans").body();
+        assertThat(list).contains("href=\"/transfers/own-ibans/" + id + "/edit\"").contains("aria-label=\"Edit Old savings\"");
+        String form = get("/transfers/own-ibans/" + id + "/edit").body();
+        assertThat(form).contains("Edit an own IBAN").contains("NL67XMPL0000000004").contains("value=\"Old savings\"")
+                .contains("action=\"/transfers/own-ibans/" + id + "\"").contains("href=\"/transfers/own-ibans\"");
+
+        HttpResponse<String> refused = post("/transfers/own-ibans/" + id, Map.of("name", " ", "scope", "business"));
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("Give the IBAN a name. Nothing was saved.").contains("aria-invalid=\"true\"");
+        assertThat(jdbc.sql("select name from own_iban").query(String.class).single()).isEqualTo("Old savings");
+
+        HttpResponse<String> saved = post("/transfers/own-ibans/" + id, Map.of("name", "Rainy day", "scope", "business"));
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(get("/transfers/own-ibans").body()).contains("Rainy day").contains("NL67XMPL0000000004").contains("Business").doesNotContain("Old savings");
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Long.class).single()).isEqualTo(1);
+        assertThat(get("/transfers/own-ibans/" + (id + 99) + "/edit").statusCode()).isEqualTo(404);
+        assertThat(post("/transfers/own-ibans/" + (id + 99), Map.of("name", "Rainy day", "scope", "business")).statusCode()).isEqualTo(404);
     }
 
     @Test

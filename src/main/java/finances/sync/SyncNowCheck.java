@@ -36,6 +36,7 @@ public class SyncNowCheck {
     private final FixedCostGoalNotifier fixedCostGoalNotifier;
     private final Duration waitCap;
     private final Duration poll;
+    private BusinessAvailableHistory history;
     private final AtomicBoolean pending = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "sync-now-check");
@@ -65,6 +66,12 @@ public class SyncNowCheck {
         this.poll = poll;
     }
 
+    /** Set by Spring (issue #276); a test that builds the check by hand records nothing. */
+    @Autowired(required = false)
+    void setHistory(BusinessAvailableHistory history) {
+        this.history = history;
+    }
+
     /** Queues the check and returns at once; does nothing when one is already pending or the application is stopping. */
     public void afterSyncNow() {
         if (!pending.compareAndSet(false, true)) {
@@ -88,6 +95,14 @@ public class SyncNowCheck {
         }
         if (!waited) {
             return;
+        }
+        BusinessAvailableHistory recorder = history;
+        if (recorder != null) {
+            try {
+                recorder.record();
+            } catch (RuntimeException e) {
+                LOG.warn("Recording Business available after Sync now failed ({}).", e.getClass().getSimpleName());
+            }
         }
         try {
             notifier.check();

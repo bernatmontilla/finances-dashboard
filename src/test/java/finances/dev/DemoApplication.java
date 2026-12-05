@@ -78,6 +78,7 @@ public final class DemoApplication {
             }
             source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
             afterTax.test();
+            fillAvailableHistory(context);
             costs.answerCosts(java.time.Instant.now(), demoCosts());
             context.getBean(BusinessFixedCostsService.class).test();
             // Issue #188: the same expenses the fill stored, now fetched from the fake bookkeeping tool, so the source status has a fetch and an age.
@@ -101,6 +102,26 @@ public final class DemoApplication {
             costs.close();
             expenses.close();
         }));
+    }
+
+    /**
+     * About 30 past days of Business available (issue #276), with one day missing and one stale, so the chart shows a break and a gap. The app
+     * itself never writes a past day; the demo does, directly, because every page needs content to look at. Today's row is recorded as the app does.
+     */
+    private static void fillAvailableHistory(ConfigurableApplicationContext context) {
+        org.springframework.jdbc.core.simple.JdbcClient jdbc = context.getBean(org.springframework.jdbc.core.simple.JdbcClient.class);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        for (int ago = 30; ago >= 1; ago--) {
+            if (ago == 15) {
+                continue; // a day without a record: a break
+            }
+            long reserved = 20_000L + (ago % 7) * 5_000L;
+            jdbc.sql("insert into business_available_day (day, available_cents, reserved_cents, stale, recorded_at) values (?, ?, ?, ?, ?)")
+                    .params(today.minusDays(ago).toString(), 1_000_000L + (30 - ago) * 15_000L - reserved, reserved, ago == 8 ? 1 : 0,
+                            java.time.Instant.now().minus(java.time.Duration.ofDays(ago)).toString())
+                    .update();
+        }
+        context.getBean(finances.sync.BusinessAvailableHistory.class).record();
     }
 
     /**

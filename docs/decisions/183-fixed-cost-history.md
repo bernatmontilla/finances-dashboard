@@ -30,6 +30,8 @@ machine and writes nothing. Nothing is stored: a history is a view of what is al
   is entered as it is (`missing()` leaves those out too), so listing every old month as missing would be a lie. A tick, a link or an arrived
   charge in such a month is listed.
 - Months after the month a paused fixed cost was paused in. An ended fixed cost lists what its schedule charged.
+- Months a fixed cost was paused in, once it has been resumed: only the moment of the latest pause is stored, so after a resume those months
+  read as *no payment found* unless something is stored for them. A pause history would be needed to leave them out.
 - Charges older than twelve months, and the amounts of months with no payment.
 
 No migration, no export change, no headline or flag change.

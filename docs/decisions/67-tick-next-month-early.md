@@ -13,8 +13,9 @@ tick it once the month began.
 - `FixedCostService.nextMonths(scope)` says, per running fixed cost with a charge next month, the expected date and whether next month is
   ticked, matched or open. Read only; a page read writes nothing.
 - A tick beats a link, as for this month. When a payment already matched next month's occurrence (the window of a charge due in the first
-  week begins in the last days of this month) the row says so and offers no tick; its *not paid after all* still works through the same
-  `untick` rule: the link is kept with an untick so the transaction is not offered to another fixed cost.
+  week begins in the last days of this month) the row says so and offers no tick: nothing is left to tick. `untickNext` is offered only for
+  a month the owner ticked; the service method also handles a matched month (it keeps the link with an untick, as `untick` does), but no
+  page offers it yet.
 - Refused with `NO_CHARGE_NEXT_MONTH` when next month has no charge (a yearly one in another month, one that ends before it); `PAUSED` and
   `ENDED` as for this month.
 

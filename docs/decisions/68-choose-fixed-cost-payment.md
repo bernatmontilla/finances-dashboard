@@ -23,6 +23,10 @@ links it; choosing another changes the link; the old transaction is free again.
 - Choosing is the owner's last word on the month: an earlier tick, untick or skip of it is deleted in the same transaction (as a tick deletes
   an untick and a skip in `tickMonth`).
 
+A chosen link also survives a later change of the fixed cost's scope, account or counterparty: the owner's pick is not re-checked against the new
+terms, so the month may keep showing a payment from an account of the old scope. That is intended (the owner's last word); changing the choice
+or *Not paid after all* is the way back.
+
 ## What `choosePayment` refuses
 
 Not running or no charge this month (`requireTickable`: `ENDED`, `PAUSED`, `NO_CHARGE_THIS_MONTH`); an unknown transaction

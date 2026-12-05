@@ -246,10 +246,10 @@ class TransactionsPagesTest {
 
         String page = get("/accounts/" + id).body();
 
-        assertThat(page).containsOnlyOnce("<li class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
+        assertThat(page).containsOnlyOnce("<tr role=\"row\" class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
         assertThat(page).contains(">€1,234.56<").contains(">-€12.34<");
-        String incoming = page.substring(page.indexOf("<li class=\"incoming\">"));
-        assertThat(incoming.substring(0, incoming.indexOf("</li>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
+        String incoming = page.substring(page.indexOf("<tr role=\"row\" class=\"incoming\">"));
+        assertThat(incoming.substring(0, incoming.indexOf("</tr>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
     }
 
     @Test
@@ -1047,6 +1047,29 @@ class TransactionsPagesTest {
 
         assertThat(get("/accounts/" + splitAccount).body()).doesNotContain("check split");
         assertThat(get("/transactions/" + id).body()).doesNotContain("was made for");
+    }
+
+    @Test
+    void theSplitReviewListShowsEverySplitWhoseAmountChangedAndTheOverviewSaysSoUntilTheyAreSavedAgain() throws Exception {
+        assertThat(get("/splits/review").body()).contains("No split needs checking.").doesNotContain("split-review-ages");
+        assertThat(get("/").body()).doesNotContain("id=\"split-review\"");
+        long changed = groceryPayment("SP-R1");
+        long same = groceryPayment("SP-R2");
+        postSplit(changed, "60.00", "30.00");
+        postSplit(same, "60.00", "30.00");
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(changed).update();
+
+        String list = get("/splits/review").body();
+
+        assertThat(list).contains("id=\"split-" + changed + "\"").doesNotContain("id=\"split-" + same + "\"").contains("Made for -€100.00, now -€100.50")
+                .contains("href=\"/transactions/" + changed + "#split\"").contains("Transactions delivered");
+        assertThat(get("/").body()).contains("id=\"split-review\"").contains("1 split needs checking").contains("href=\"/splits/review\"")
+                .doesNotContain("Nothing needs you");
+
+        assertThat(postSplit(changed, "60.00", "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/splits/review").body()).contains("No split needs checking.");
+        assertThat(get("/").body()).doesNotContain("id=\"split-review\"");
     }
 
     @Test

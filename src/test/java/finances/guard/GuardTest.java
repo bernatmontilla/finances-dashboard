@@ -137,6 +137,61 @@ class GuardTest {
         return found;
     }
 
+    /**
+     * What the policy of the header refuses (issue #371): a {@code style} attribute or element, a {@code <base>}, and anything loaded from another host
+     * ({@code http:} or {@code //} addresses, a {@code data:} address). A template that holds one would be blocked by the browser, so it is refused here first.
+     * Comments are not looked at.
+     */
+    static List<String> policyProblems(String file, String template) {
+        String html = template.replaceAll("(?s)<!--.*?-->", "");
+        List<String> found = new ArrayList<>();
+        if (Pattern.compile("(?i)<style\\b|\\s(th:)?style\\s*=|th:attr=\"[^\"]*\\bstyle\\s*=").matcher(html).find()) {
+            found.add(file + ": holds a style element or attribute (style-src 'self')");
+        }
+        if (Pattern.compile("(?i)<base\\b").matcher(html).find()) {
+            found.add(file + ": holds a <base> (base-uri 'none')");
+        }
+        if (Pattern.compile("(?i)\\s(src|href|action|th:src|th:href)\\s*=\\s*\"(https?:|//|data:)").matcher(html).find()) {
+            found.add(file + ": loads something from another host or a data: address (default-src 'self')");
+        }
+        return found;
+    }
+
+    /** The stylesheet and the script load nothing from elsewhere and the script sets no style (issue #371). */
+    static List<String> staticPolicyProblems(String file, String content) {
+        List<String> found = new ArrayList<>();
+        if (file.endsWith(".css") && Pattern.compile("(?i)@import|url\\(\\s*['\"]?(https?:|//|data:)").matcher(content).find()) {
+            found.add(file + ": loads a stylesheet, font or image from another host or a data: address");
+        }
+        if (file.endsWith(".js") && Pattern.compile("\\.style\\b|cssText|setAttribute\\(\\s*[\"']style[\"']|insertRule|adoptedStyleSheets").matcher(content).find()) {
+            found.add(file + ": sets a style (style-src 'self' refuses it)");
+        }
+        return found;
+    }
+
+    @Test
+    void noTemplateOrStaticFileNeedsWhatTheContentSecurityPolicyRefuses() throws IOException {
+        List<String> found = new ArrayList<>();
+        for (Path file : files(TEMPLATES)) {
+            found.addAll(policyProblems(file.getFileName().toString(), Files.readString(file)));
+        }
+        for (Path file : files(STATIC)) {
+            found.addAll(staticPolicyProblems(file.getFileName().toString(), Files.readString(file)));
+        }
+        assertThat(found).as("things the browser would block").isEmpty();
+        assertThat(policyProblems("page.html", "<p style=\"color: red\">x</p>")).isNotEmpty();
+        assertThat(policyProblems("page.html", "<p th:style=\"x\">x</p>")).isNotEmpty();
+        assertThat(policyProblems("page.html", "<style>p { color: red }</style>")).isNotEmpty();
+        assertThat(policyProblems("page.html", "<base href=\"/\">")).isNotEmpty();
+        assertThat(policyProblems("page.html", "<link rel=\"stylesheet\" href=\"https://example.com/a.css\">")).isNotEmpty();
+        assertThat(policyProblems("page.html", "<img src=\"data:image/png;base64,AA\">")).isNotEmpty();
+        assertThat(staticPolicyProblems("app.css", "@import url(\"https://example.com/a.css\");")).isNotEmpty();
+        assertThat(staticPolicyProblems("app.css", "a { background: url(data:image/png;base64,AA) }")).isNotEmpty();
+        assertThat(staticPolicyProblems("app.js", "el.style.width = '1px';")).isNotEmpty();
+        assertThat(policyProblems("page.html", "<!-- <p style=\"x\"> --><p th:text=\"x\"></p><link rel=\"stylesheet\" th:href=\"@{/app.css}\">")).isEmpty();
+        assertThat(staticPolicyProblems("app.css", ".a { color: red; } /* lifestyle */")).isEmpty();
+    }
+
     /** The local script may not reach out: hard rule 7 applied to {@code app.js}. */
     static List<String> scriptReachesOut(String file, String script) {
         List<String> found = new ArrayList<>();

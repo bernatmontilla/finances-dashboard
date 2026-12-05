@@ -735,6 +735,31 @@ class AccountsPagesTest {
     }
 
     @Test
+    void aLongBalanceHistoryListsTheNewestOnesAndKeepsEveryOlderOneInAFold() throws Exception {
+        long saving = createAccount("Long History Savings", "private", "savings", "");
+        for (int ago = 0; ago < 35; ago++) {
+            post("/accounts/" + saving + "/balances", Map.of("amount", (100 + ago) + ",00", "date", days(ago)));
+        }
+
+        String page = get("/accounts/" + saving).body();
+
+        String history = page.substring(page.indexOf("id=\"balance-history\""));
+        int older = history.indexOf("id=\"balance-history-older\"");
+        assertThat(older).isPositive();
+        String recent = history.substring(0, older);
+        String fold = history.substring(older, history.indexOf("<h2", older));
+        assertThat(count(recent, "<tr>")).as("the header and the newest 30").isEqualTo(31);
+        assertThat(count(fold, "<tr>")).as("the header and the other 5").isEqualTo(6);
+        assertThat(fold).contains("Older balances (5)").doesNotContain("open");
+        assertThat(recent).contains("€100.00").doesNotContain("€130.00");
+        assertThat(fold).contains("€130.00").contains("€134.00").doesNotContain("€129.00");
+        assertThat(count(page, "/balances/")).as("every balance has its Correct link, once").isEqualTo(35);
+        long shortAccount = createAccount("Short History Savings", "private", "savings", "");
+        post("/accounts/" + shortAccount + "/balances", Map.of("amount", "1,00", "date", days(0)));
+        assertThat(get("/accounts/" + shortAccount).body()).doesNotContain("balance-history-older");
+    }
+
+    @Test
     void aStaleBalanceMarksTheKeyFigureAndADebtShowsAsOwed() throws Exception {
         long saving = createAccount("Stale Lead Savings", "private", "savings", "");
         post("/accounts/" + saving + "/balances", Map.of("amount", "10,00", "date", days(200)));

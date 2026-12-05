@@ -129,6 +129,19 @@ final class AccountViews {
     record EntryRow(long id, BalanceView balance) {
     }
 
+    /** How many of the newest balances the account page lists at once; the rest are one tap away in a fold (issue #267). */
+    static final int RECENT_BALANCES = 30;
+
+    /** The newest balances, at most {@link #RECENT_BALANCES}; {@code entries} is newest first. */
+    static List<EntryRow> recentBalances(List<EntryRow> entries) {
+        return entries.subList(0, Math.min(RECENT_BALANCES, entries.size()));
+    }
+
+    /** The balances after the newest {@link #RECENT_BALANCES}: together with the recent ones, every balance exactly once. */
+    static List<EntryRow> olderBalances(List<EntryRow> entries) {
+        return entries.subList(Math.min(RECENT_BALANCES, entries.size()), entries.size());
+    }
+
     static String scopeKey(Scope scope) {
         return "scope." + scope.code();
     }

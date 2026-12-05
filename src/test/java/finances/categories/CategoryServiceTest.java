@@ -1957,6 +1957,37 @@ class CategoryServiceTest {
     }
 
     @Test
+    void theSplitsThatNeedReviewAreTheOnesWhoseAmountChangedNewestFirstAndSavingAgainTakesThemOut() {
+        DeliveredTransaction first = new DeliveredTransaction(DAY, null, -10000, "EUR", "Corner Grocery", null, "shop", TransactionStatus.PENDING, "P1", "raw");
+        DeliveredTransaction second = new DeliveredTransaction(DAY.plusDays(1), null, -5000, "EUR", "Example Gym", null, "visit", TransactionStatus.PENDING,
+                "P2", "raw");
+        transactions.deliverFromBank(everyday.id(), List.of(first, second), null);
+        long one = txId("P1");
+        long two = txId("P2");
+        categories.setSplit(one, List.of(part(groceries, "60.00"), part(shopping(), "")));
+        categories.setSplit(two, List.of(part(groceries, "20.00"), part(shopping(), "")));
+        assertThat(categories.splitsNeedingReview()).isEmpty();
+        assertThat(categories.splitReviewCount()).isZero();
+
+        transactions.deliverFromBank(everyday.id(), List.of(
+                new DeliveredTransaction(DAY, null, -10050, "EUR", "Corner Grocery", null, "shop", TransactionStatus.BOOKED, "P1", "raw"),
+                new DeliveredTransaction(DAY.plusDays(1), null, -5500, "EUR", "Example Gym", null, "visit", TransactionStatus.BOOKED, "P2", "raw")), null);
+
+        var flagged = categories.splitsNeedingReview();
+        assertThat(flagged).extracting(CategoryService.SplitReviewRow::transactionId).containsExactly(two, one);
+        assertThat(flagged.get(1).madeForCents()).isEqualTo(-10000);
+        assertThat(flagged.get(1).currentCents()).isEqualTo(-10050);
+        assertThat(flagged.get(1).counterparty()).isEqualTo("Corner Grocery");
+        assertThat(flagged.get(1).accountName()).isEqualTo(everyday.name());
+        assertThat(categories.splitReviewCount()).isEqualTo(2);
+
+        categories.setSplit(one, List.of(part(groceries, "60.00"), part(shopping(), "")));
+        assertThat(categories.splitsNeedingReview()).extracting(CategoryService.SplitReviewRow::transactionId).containsExactly(two);
+        categories.removeSplit(two);
+        assertThat(categories.splitsNeedingReview()).isEmpty();
+    }
+
+    @Test
     void removingASplitClearsTheReviewFlagWithItAndAnotherTransactionIsUntouched() {
         long id = splitGrocery();
         deliver(everyday, booked(-500, "Example Gym", "Visit", "S2"));

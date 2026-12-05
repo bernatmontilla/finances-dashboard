@@ -243,6 +243,19 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theOverviewsReservationsHaveTheTotalLargeAndABarWithTheWordsBesideIt() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        reservations.create("Holiday", Scope.PRIVATE, Money.eur(60_000), today().plusMonths(1).plusDays(5), false, Money.eur(15_000));
+
+        String still = card(overview(), "still-to-come");
+
+        String block = still.substring(still.indexOf("class=\"reservations-glance\""));
+        assertThat(block).contains("class=\"scope-total\"").contains("class=\"progress-bar reserved\"").contains("width=\"25%\"")
+                .contains("Reserved €150.00 of €600.00").contains("Holiday");
+        assertThat(block).as("the bar is only a picture").contains("aria-hidden=\"true\" focusable=\"false\"");
+    }
+
+    @Test
     void onlyReservationsOfTheBusinessShowNoFixedCostsLine() throws Exception {
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 900_000, today());
         reservations.create("Example Insurance", Scope.BUSINESS, Money.eur(60_000), today().plusMonths(2), false, Money.zero());
@@ -388,6 +401,27 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theStaleMarkOfStaleBudgetsSitsOnTheOnTrackSentenceItselfAndAFreshOneHasNone() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today().minusDays(90));
+        budget(privateCategory());
+
+        String stale = card(overview(), "budgets-card");
+
+        int line = stale.indexOf("id=\"budgets-on-track\"");
+        assertThat(line).isPositive();
+        String sentence = stale.substring(line, stale.indexOf("</div>", stale.indexOf("class=\"stale\"", line)));
+        assertThat(sentence).as("the mark is inside the sentence's own line").contains("All budgets are on track.").contains("class=\"stale\"")
+                .containsPattern("<summary>[^<]*Stale</summary>");
+        assertThat(stale).as("the age line and its own mark are unchanged").contains("Spending is read from transactions");
+
+        deliver(current, -1_000, "B-FRESH-2", today());
+        accounts.addBalance(current, Money.eur(100_000), today());
+        String fresh = card(overview(), "budgets-card");
+        assertThat(fresh.substring(fresh.indexOf("id=\"budgets-on-track\""))).contains("All budgets are on track.");
+        assertThat(fresh).doesNotContain("class=\"stale\"");
+    }
+
+    @Test
     void budgetsOnTrackWithNoPrivateAccountShowTheLineAndTheLinkAndNoBasis() throws Exception {
         budget(privateCategory());
 
@@ -422,6 +456,28 @@ class OverviewPagesTest {
         String after = group.substring(fold);
         assertThat(after).as("the age and the stale mark come after the fold").contains("Matched against transactions").contains("Stale");
         assertThat(group.substring(0, fold)).doesNotContain("Matched against transactions");
+    }
+
+    private void fetchAfterTax(Instant asOf) throws Exception {
+        SOURCE.answer(FakeAfterTaxSource.available(asOf, 10_000));
+        HttpResponse<String> fetched = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/test"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(fetched.statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void aStaleAfterTaxSourceIsAnItemOfTheNeedsYouCardWithItsReasonAndAFreshOneIsNot() throws Exception {
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
+        fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
+
+        String needs = card(overview(), "needs-you");
+        assertThat(needs).contains("id=\"stale-after-tax\"").contains("The after-tax source is out of date.").contains("the figure from the source is 30 days old")
+                .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you").doesNotContain("id=\"stale-private-expenses\"");
+        assertThat(needs).containsPattern("<summary>[^<]*Stale</summary>");
+
+        fetchAfterTax(Instant.now(clock).minusSeconds(600));
+
+        assertThat(card(overview(), "needs-you")).as("a fresh answer takes the item away").doesNotContain("id=\"stale-after-tax\"").contains("Nothing needs you");
     }
 
     @Test

@@ -336,7 +336,7 @@ class RowLayoutPagesTest {
     }
 
     @Test
-    void aTransactionRowStartsWithTheCounterpartyAndKeepsTheAmountInItsOwnCell() throws Exception {
+    void anAccountPagesTransactionRowIsATableRowWithTheAmountInItsOwnCell() throws Exception {
         long id = accounts.addManual("Row Transactions", Scope.PRIVATE, Kind.CURRENT, "NL94XMPL0000000003").id();
         LocalDate today = LocalDate.now();
         transactions.deliver(id, Source.CSV, List.of(
@@ -345,15 +345,35 @@ class RowLayoutPagesTest {
                 new DeliveredTransaction(today, null, -1234, "EUR", "Corner Grocery", "NL80SHOP0000000102", "Groceries",
                         TransactionStatus.PENDING, null, "raw")));
 
-        for (String path : List.of("/accounts/" + id)) {
-            String page = get(path).body();
-            Matcher list = Pattern.compile("<ul class=\"list transactions\">.*?</ul>", Pattern.DOTALL).matcher(page);
-            assertThat(list.find()).as(path).isTrue();
-            String rows = list.group();
-            assertThat(rows.indexOf("Example Client BV")).as("name before the date").isLessThan(rows.indexOf(today.minusDays(1).toString()));
-            assertThat(rows.indexOf("Corner Grocery")).isLessThan(rows.indexOf(">pending<"));
-            assertThat(rows).containsOnlyOnce("<li class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
-        }
+        String page = get("/accounts/" + id).body();
+        Matcher table = Pattern.compile("<table[^>]*class=\"transactions-table no-account\".*?</table>", Pattern.DOTALL).matcher(page);
+        assertThat(table.find()).as("the account page's list is the table of #308 without the account column").isTrue();
+        String rows = table.group();
+        assertThat(rows).contains("Example Client BV").contains("Corner Grocery");
+        assertThat(rows).containsOnlyOnce("<tr role=\"row\" class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
+        assertThat(page).doesNotContain("class=\"list transactions\"");
+        assertThat(rows.substring(rows.indexOf("<tbody"))).containsOnlyOnce(">pending<");
+    }
+
+    @Test
+    void theAccountPagesTableHasFiveColumnsWithoutTheAccountAndAKeyboardAndScreenReaderLabel() throws Exception {
+        long id = accounts.addManual("Account Table", Scope.PRIVATE, Kind.CURRENT, "").id();
+        LocalDate today = LocalDate.now();
+        transactions.deliver(id, Source.CSV, List.of(
+                new DeliveredTransaction(today, null, -1234, "EUR", "Corner Grocery", "NL80SHOP0000000102", "Groceries",
+                        TransactionStatus.BOOKED, "AT1", "raw")));
+
+        String page = get("/accounts/" + id).body();
+
+        Matcher table = Pattern.compile("<table[^>]*class=\"transactions-table no-account\".*?</table>", Pattern.DOTALL).matcher(page);
+        assertThat(table.find()).isTrue();
+        String html = table.group();
+        assertThat(html).contains("aria-labelledby=\"account-transactions-heading\"");
+        assertThat(page).contains("id=\"account-transactions-heading\"");
+        assertThat(Pattern.compile("<th [^>]*scope=\"col\"").matcher(html).results().count()).isEqualTo(5);
+        assertThat(html).doesNotContain(">Account<").doesNotContain("col-account");
+        assertThat(html).contains("Corner Grocery").contains("-€12.34").contains("href=\"/transactions/");
+        assertThat(get("/app.css").body()).contains(".transactions-table.no-account td.col-date { grid-column: 1 / -1; }");
     }
 
     @Test

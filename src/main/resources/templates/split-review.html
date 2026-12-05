@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{splitReview.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <main id="content">
+    <h1 th:text="#{splitReview.title}"></h1>
+    <p class="purpose" th:text="#{splitReview.purpose}"></p>
+    <p th:if="${rows.empty}" id="split-review-none" th:text="#{splitReview.none}"></p>
+    <ul th:unless="${rows.empty}" class="list rows split-review-rows">
+      <li th:each="row : ${rows}" th:id="${'split-' + row.id}">
+        <span class="row-name">
+          <a th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}">
+            <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+            <span th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></span>
+          </a>
+        </span>
+        <span class="row-amount"><span class="amount" th:text="${row.now}"></span></span>
+        <span class="row-detail">
+          <span class="nowrap" th:text="${row.date}"></span>
+          <a th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
+          <strong class="fc-word attention"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{splitReview.changed(${row.madeFor}, ${row.now})}"></span></strong>
+        </span>
+      </li>
+    </ul>
+    <section th:unless="${rows.empty}" id="split-review-ages">
+      <h2 th:text="#{transactions.deliveries}"></h2>
+      <ul class="list">
+        <th:block th:each="group : ${groups}">
+          <th:block th:each="row : ${group.rows}">
+            <li th:if="${shownAccounts.contains(row.id)}">
+              <a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a>
+              <span th:replace="~{fragments :: delivered(${row.delivery})}"></span>
+            </li>
+          </th:block>
+        </th:block>
+      </ul>
+    </section>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

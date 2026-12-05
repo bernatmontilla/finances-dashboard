@@ -167,8 +167,28 @@ class LayoutPagesTest {
 
         assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "#menu-plan", "/budgets", "/reservations",
                 "/fixed-costs", "/income", "/advances", "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/accounts", "/goals", "/runway", "/settings",
-                "#menu");
+                "/categories", "/categories#inbox-start", "/history-cleanup", "/transfers/own-ibans", "/settings#bank", "/settings#after-tax", "/settings#notifications",
+                "/settings#backup", "#menu");
         assertThat(get("/").body()).contains("<main id=\"content\">").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void theSettingsSectionsAreAGroupOfTheMenuAndOnlyTheSettingsLinkIsMarkedOnTheSettingsPages() throws Exception {
+        String menu = nav(get("/").body());
+
+        int group = menu.indexOf("class=\"menu-group menu-settings\"");
+        assertThat(group).as("Settings is a group, like Plan").isPositive();
+        String settings = menu.substring(group);
+        assertThat(settings).containsSubsequence(">Settings</a>", ">Categories and rules<", ">Inbox start date<", ">History clean-up<", ">Transfers and own IBANs<", ">Bank links<",
+                ">Sources<", ">Notifications<", ">Backup and export<");
+        assertThat(count(settings, "<ul>")).as("one list of sections").isEqualTo(1);
+        // Every section the menu names exists, and every page of a section marks Settings (one aria-current="page" only).
+        String page = get("/settings").body();
+        for (String id : new String[] {"bank", "after-tax", "notifications", "backup"}) {
+            assertThat(page).contains("id=\"" + id + "\"");
+        }
+        assertThat(count(page, "aria-current=\"page\"")).isEqualTo(1);
+        assertThat(page).containsPattern("href=\"/settings\" aria-current=\"page\">Settings</a>");
     }
 
     @Test
@@ -199,7 +219,7 @@ class LayoutPagesTest {
         int hub = page.indexOf("class=\"hub\"");
         assertThat(hub).isPositive();
         String list = page.substring(hub, page.indexOf("</ul>", hub));
-        for (String href : new String[] {"/categories", "/rules", "/history-cleanup", "/transfers/proposals", "/transfers/own-ibans", "#bank", "#after-tax", "#private-expenses",
+        for (String href : new String[] {"/categories", "/rules", "/categories#inbox-start", "/history-cleanup", "/transfers/proposals", "/transfers/own-ibans", "#bank", "#after-tax", "#private-expenses",
                 "#backup"}) {
             assertThat(list).contains("href=\"" + href + "\"");
         }

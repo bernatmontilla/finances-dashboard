@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
-<head th:replace="~{fragments :: pageHead(~{::title})}">
+<head th:replace="~{fragments :: pageHead(~{::head/title})}">
   <title th:text="#{monthlyReview.title}"></title>
 </head>
 <body>
@@ -80,6 +80,8 @@
               </th:block>
             </span>
             <svg class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <title th:if="${line.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${line.spent})}, #{${view.spending.averageKey()}(${view.spending.averageMonths}, ${line.average})})}"></title>
+              <title th:unless="${line.hasAverage()}" th:text="#{monthlyReview.spending.spent(${line.spent})}"></title>
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" th:if="${line.hasBar()}" x="0" y="0" height="4" th:attr="width=|${line.bar}%|"></rect>
               <line class="average-halo" th:if="${line.hasAverageMark()}" th:attr="x1=${line.averageMark},x2=${line.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
@@ -110,6 +112,8 @@
               </th:block>
             </span>
             <svg class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <title th:if="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}, #{${view.spending.averageKey()}(${view.spending.averageMonths}, ${view.spending.noCategory.average})})}"></title>
+              <title th:unless="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}"></title>
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" th:if="${view.spending.noCategory.hasBar()}" x="0" y="0" height="4" th:attr="width=|${view.spending.noCategory.bar}%|"></rect>
               <line class="average-halo" th:if="${view.spending.noCategory.hasAverageMark()}" th:attr="x1=${view.spending.noCategory.averageMark},x2=${view.spending.noCategory.averageMark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>

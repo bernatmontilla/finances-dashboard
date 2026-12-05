@@ -21,6 +21,15 @@ class YearlyReviewViewsTest {
     }
 
     @Test
+    void eachBarNamesItsMonthAndItsAmountForTheTitleOnHover() {
+        List<YearlyReviewViews.MonthBarView> bars = YearlyReviewViews.monthBars(List.of(OptionalLong.of(100_00), OptionalLong.empty(),
+                OptionalLong.of(1_234_56)));
+
+        assertThat(bars).extracting(YearlyReviewViews.MonthBarView::monthKey).containsExactly("yearlyReview.month.short.1", "yearlyReview.month.short.3");
+        assertThat(bars).extracting(YearlyReviewViews.MonthBarView::amount).containsExactly("€100.00", "€1,234.56");
+    }
+
+    @Test
     void aMonthNotCountedOrWithARefundDrawsNothing() {
         List<YearlyReviewViews.MonthBarView> bars = YearlyReviewViews.monthBars(List.of(OptionalLong.empty(), OptionalLong.of(-5_00),
                 OptionalLong.of(20_00)));

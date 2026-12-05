@@ -255,6 +255,11 @@ class MonthlyReviewPagesTest {
         assertThat(housing).containsPattern("<rect class=\"fill\"[^>]*width=\"20%\"").doesNotContain("average-mark");
         assertThat(none).as("grey, no category colour").doesNotContain("cat-").contains("Spent €5.00").containsPattern("<rect class=\"fill\"[^>]*width=\"5%\"")
                 .doesNotContain("average-mark");
+        assertThat(page).as("the page's own title is still the head's, not a bar's (issue #445)").containsPattern("<head>(?s:.*?)<title>[^<]*Monthly review[^<]*</title>(?s:.*?)</head>");
+        assertThat(page.substring(0, page.indexOf("</head>"))).as("no bar title in the head").doesNotContain("Spent €");
+        assertThat(groceries).as("values on hover (issue #445)").contains("<title>Spent €100.00. Average of 2 months: €30.00</title>");
+        assertThat(housing).contains("<title>Spent €20.00. Average of 2 months: ").contains("</title>");
+        assertThat(none).contains("<title>Spent €5.00");
         assertThat(none).as("the word the product uses (issue #444)").contains("Not categorised").doesNotContain("No category");
         assertThat(page).contains("Average of 2 months: €30.00").contains("€70.00 above the average");
     }

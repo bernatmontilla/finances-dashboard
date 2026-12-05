@@ -298,6 +298,9 @@ class YearlyReviewPagesTest {
         assertThat(page).contains("<table class=\"review-table\" role=\"table\"").contains("id=\"categories-total\"").contains("Total spending");
         assertThat(groceries).contains("Spent €600.00").contains("<svg class=\"month-bars\"").contains("aria-hidden=\"true\"");
         assertThat(groceries.split("<rect", -1)).as("January and the last full month have spending").hasSize(3);
+        assertThat(groceries).as("each small column says its month and amount on hover (issue #445)").containsPattern("<rect[^>]*><title>Jan: €[0-9,.]+</title></rect>");
+        assertThat(groceries.split("<title>", -1)).as("one title per column").hasSize(3);
+        assertThat(groceries).as("and the same for a reader without a pointer").containsPattern("<ul class=\"visually-hidden\">\\s*<li>Jan: €[0-9,.]+</li>");
         assertThat(groceries).as("the tallest month is 100 high").containsPattern("y=\"0\" height=\"100\"").containsPattern("height=\"50\"");
         assertThat(none).contains("class=\"no-category\"").doesNotContain("cat-").contains("Spent €5.00").contains("<rect")
                 .contains("Not categorised").doesNotContain("No category");

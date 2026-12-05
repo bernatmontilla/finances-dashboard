@@ -778,6 +778,210 @@ class TransferServiceTest {
         assertThat(isTransfer(1)).as("a proposal marks nothing").isFalse();
     }
 
+    // ----- proposals by the counterparty name (issue #229)
+
+    private static final String OTHER = "NL80SHOP0000000102";
+
+    /** The savings account has no IBAN in the dashboard: the bank shows its real IBAN, which the dashboard does not know. */
+    private void savingsWithoutIban() {
+        jdbc.sql("update account set iban = null where id = 2").update();
+    }
+
+    private void named(int id, String name) {
+        jdbc.sql("update transactions set counterparty_name = ? where id = ?").params(name, id).update();
+    }
+
+    @Test
+    void aRowWhoseNameIsTheOtherAccountAndWhoseIbanIsUnknownIsProposedAndNothingCountsDifferently() {
+        savingsWithoutIban();
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.recognise()).as("recognition does not use names").isZero();
+        List<TransferProposal> found = transfers.proposals();
+
+        assertThat(found).hasSize(1);
+        assertThat(found.getFirst().outId()).isEqualTo(1L);
+        assertThat(found.getFirst().inId()).isEqualTo(2L);
+        assertThat(transfers.inProposals(List.of(1L, 2L))).containsExactlyInAnyOrder(1L, 2L);
+        assertThat(isTransfer(1)).isFalse();
+        assertThat(isTransfer(2)).isFalse();
+    }
+
+    @Test
+    void theNameOfTheIncomingRowCountsToo() {
+        savingsWithoutIban();
+        account(7, "Wallet", "private", "current", null);
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 7, "2026-03-11", 10000, OTHER);
+        named(2, "Everyday");
+        jdbc.sql("update account set iban = null where id = 1").update();
+
+        assertThat(proposedIds()).containsExactlyInAnyOrder(1L, 2L);
+    }
+
+    @Test
+    void aRecognisedOneSidedTransferWhoseIbanIsTheOtherAccountIsProposedAndConfirmingItMakesAHandPair() {
+        savingsWithoutIban();
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, P);
+        transfers.recognise();
+        assertThat(isTransfer(2)).as("one-sided and recognised").isTrue();
+        assertThat(with(2)).isNull();
+
+        assertThat(transfers.proposals()).hasSize(1);
+        assertThat(transfers.inProposals(allIds())).containsExactlyInAnyOrder(1L, 2L);
+
+        transfers.pairProposal(1, 2);
+
+        assertThat(with(1)).isEqualTo(2L);
+        assertThat(with(2)).isEqualTo(1L);
+        assertThat(rows("transfer_choice")).isEqualTo(2);
+        assertThat(transfers.proposals()).isEmpty();
+        assertThat(transfers.recognise()).isZero();
+    }
+
+    @Test
+    void theNameIsTheWholeNameFoldedAndNeverAPartOfIt() {
+        savingsWithoutIban();
+        String[] names = {"SAVINGS", " savings ", "Sav\u00edngs", "Savings 2", "", "Everyday savings", null};
+        boolean[] expected = {true, true, true, false, false, false, false};
+        for (int i = 0; i < names.length; i++) {
+            tx(10 + i, 1, "2026-03-10", -(1000L * (i + 1)), OTHER);
+            named(10 + i, names[i]);
+            tx(50 + i, 2, "2026-03-11", 1000L * (i + 1), null);
+        }
+
+        for (int i = 0; i < names.length; i++) {
+            long out = 10L + i;
+            assertThat(transfers.proposals().stream().anyMatch(p -> p.outId() == out)).as("name %s", names[i]).isEqualTo(expected[i]);
+        }
+    }
+
+    @Test
+    void aNameThatTwoAccountsShareNamesNone() {
+        savingsWithoutIban();
+        account(7, "savings", "private", "savings", null);
+        jdbc.sql("update account set archived = 1 where id = 7").update();
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals()).isEmpty();
+        assertThat(transfers.inProposals(allIds())).isEmpty();
+    }
+
+    @Test
+    void aNameOnlyCountsForAnAccountThatHasNoIbanInTheDashboard() {
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals()).isEmpty();
+    }
+
+    @Test
+    void aNameOfAThirdAccountIsNotProposedWithTheOtherRow() {
+        savingsWithoutIban();
+        account(7, "Wallet", "private", "current", null);
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Wallet");
+        tx(2, 2, "2026-03-12", 10000, null);
+        tx(3, 7, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals().stream().map(TransferProposal::inId).toList()).containsExactly(3L);
+        assertThat(transfers.inProposals(allIds())).containsExactlyInAnyOrder(1L, 3L);
+    }
+
+    @Test
+    void anIbanOfTheListOfOwnIbansBusinessToPrivateTheDistanceAndPendingRowsLeaveByNameOut() {
+        savingsWithoutIban();
+        listed(OTHER, "private");
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, null);                  // the IBAN is an own one that is no account: not proposed
+        tx(11, 3, "2026-03-10", -20000, SHOP);
+        named(11, "Savings");
+        tx(12, 2, "2026-03-12", 20000, null);                 // business to private is income
+        tx(21, 1, "2026-03-10", -30000, SHOP);
+        named(21, "Savings");
+        tx(22, 2, "2026-03-15", 30000, null);                 // five days
+        tx(31, 1, "2026-03-10", -40000, SHOP);
+        named(31, "Savings");
+        tx(32, 2, "2026-03-12", 40000, null, "pending");      // pending
+        tx(41, 1, "2026-03-10", -50000, SHOP);
+        named(41, "Savings");
+        tx(42, 2, "2026-03-12", 50000, null);                 // the one that is proposed
+
+        assertThat(proposedIds()).containsExactlyInAnyOrder(41L, 42L);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds());
+    }
+
+    @Test
+    void aRowOfTheBookkeepingAccountIsNeverProposedByName() {
+        savingsWithoutIban();
+        bookkeepingAccount();
+        tx(1, 5, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals()).isEmpty();
+    }
+
+    @Test
+    void twoRowsWithoutAnIbanAreStillProposedWhateverTheirNames() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        named(1, "Somebody Else");
+        tx(2, 2, "2026-03-12", 10000, null);
+        named(2, "Nobody");
+
+        assertThat(transfers.proposals()).hasSize(1);
+    }
+
+    @Test
+    void aRejectionOfAProposalByNameIsStoredOnceAndProposeAgainBringsItBack() {
+        savingsWithoutIban();
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        transfers.rejectProposal(1, 2);
+        transfers.rejectProposal(1, 2);
+
+        assertThat(rows("transfer_rejection")).isEqualTo(1);
+        assertThat(transfers.proposals()).isEmpty();
+        assertThat(transfers.inProposals(allIds())).isEmpty();
+        transfers.undoRejection(1, 2);
+        assertThat(transfers.proposals()).hasSize(1);
+    }
+
+    @Test
+    void theRowsOfAListThatAreProposedStayTheRowsOfTheProposalsWhenNamesAreInTheMix() {
+        savingsWithoutIban();
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);                  // no IBAN at all
+        tx(11, 1, "2026-03-10", -20000, OTHER);
+        named(11, "Savings");
+        tx(12, 2, "2026-03-12", 20000, null);                 // by name
+        tx(21, 1, "2026-03-10", -30000, OTHER);
+        named(21, "Savings");
+        tx(22, 2, "2026-03-12", 30000, P);                    // recognised one side
+        tx(31, 1, "2026-03-10", -40000, OTHER);
+        named(31, "Somebody Else");
+        tx(32, 2, "2026-03-12", 40000, null);                 // the name names nothing
+        tx(41, 1, "2026-03-10", -50000, OTHER);
+        named(41, "Savings");
+        tx(42, 2, "2026-03-12", 50000, null);                 // by name, then rejected
+        transfers.recognise();
+        transfers.rejectProposal(41, 42);
+
+        assertThat(proposedIds()).containsExactlyInAnyOrder(1L, 2L, 11L, 12L, 21L, 22L);
+        assertThat(transfers.inProposals(allIds())).isEqualTo(proposedIds());
+        assertThat(transfers.inProposals(List.of(12L, 32L, 42L))).containsExactly(12L);
+    }
+
     // ----- which rows of a list are proposed (issue #228)
 
     private java.util.Set<Long> proposedIds() {

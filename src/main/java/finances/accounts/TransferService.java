@@ -708,22 +708,97 @@ public class TransferService {
                 .param(id).query(Long.class).single();
     }
 
+    /** What a proposal candidate names (issue #229): nothing (no IBAN, issue #148), an own account by the counterparty name, or an own account by IBAN. */
+    private enum Kind { NONE, NAME, IBAN }
+
+    /** One row that may be proposed, with the own account it names ({@code names}, -1 for {@link Kind#NONE}). */
+    private record Cand(Side side, Kind kind, long names) {
+    }
+
+    /** The own accounts as proposals read them, once per call: by folded name (a shared name names none), by IBAN, and which have no IBAN. */
+    private record Naming(Map<String, Long> byName, Map<String, Long> byIban, Set<String> ownIbans, Set<Long> withoutIban) {
+    }
+
+    private Naming naming() {
+        Map<String, Long> byName = new HashMap<>();
+        Set<String> sharedNames = new HashSet<>();
+        Map<String, Long> byIban = new HashMap<>();
+        Set<String> ownIbans = new HashSet<>();
+        Set<Long> withoutIban = new HashSet<>();
+        Set<String> sharedIbans = new HashSet<>();
+        jdbc.sql("select id, name, iban from account").query((RowCallbackHandler) rs -> {
+            long id = rs.getLong("id");
+            String key = nameKey(rs.getString("name"));
+            if (key != null && byName.putIfAbsent(key, id) != null) {
+                sharedNames.add(key);
+            }
+            String iban = FixedCostService.compactIban(rs.getString("iban"));
+            if (iban == null || iban.isEmpty()) {
+                withoutIban.add(id);
+            } else {
+                ownIbans.add(iban);
+                if (byIban.putIfAbsent(iban, id) != null) {
+                    sharedIbans.add(iban);
+                }
+            }
+        });
+        sharedNames.forEach(byName::remove);
+        sharedIbans.forEach(byIban::remove);
+        jdbc.sql("select iban from own_iban").query((RowCallbackHandler) rs -> ownIbans.add(FixedCostService.compactIban(rs.getString("iban"))));
+        return new Naming(byName, byIban, ownIbans, withoutIban);
+    }
+
+    /** A name as proposals compare it: folded, trimmed, inner white space as one space; null when nothing is left. */
+    private static String nameKey(String name) {
+        if (name == null) {
+            return null;
+        }
+        String key = SearchText.fold(name).trim().replaceAll("\\s+", " ");
+        return key.isEmpty() ? null : key;
+    }
+
     /**
-     * What looks like a transfer but has no IBAN to say so: a booked outgoing and a booked incoming row on two different own accounts
-     * (not the bookkeeping one), exact opposite amount, at most {@link #PAIR_DAYS} days apart, neither a transfer nor decided about by the
-     * owner, <em>both</em> without any counterparty IBAN, not from a business account to a private one (that is income), and not rejected.
-     * Worked out when read. Newest outgoing first. An outgoing row with two possible incoming rows is proposed twice.
+     * What this row is as a proposal candidate, or null. (a) No counterparty IBAN and no transfer: names nothing (issue #148). (b) An IBAN
+     * that is none of the owner's and a name that is the whole name of exactly one account that has no IBAN: names that account (issue #229).
+     * (c) A recognised one-sided transfer whose IBAN is another account's: names that account. A name on an (a) row is not looked at.
+     */
+    private static Cand candidate(ResultSet rs, Naming naming) throws SQLException {
+        Side side = side(rs);
+        boolean transfer = rs.getInt("is_transfer") == 1;
+        String iban = FixedCostService.compactIban(rs.getString("iban"));
+        if (iban == null || iban.isEmpty()) {
+            return transfer ? null : new Cand(side, Kind.NONE, -1);
+        }
+        if (transfer) {
+            Long account = naming.byIban().get(iban);
+            return account != null && account != side.account() ? new Cand(side, Kind.IBAN, account) : null;
+        }
+        if (naming.ownIbans().contains(iban)) {
+            return null;
+        }
+        String key = nameKey(rs.getString("cp_name"));
+        Long account = key == null ? null : naming.byName().get(key);
+        return account != null && naming.withoutIban().contains(account) ? new Cand(side, Kind.NAME, account) : null;
+    }
+
+    /**
+     * What looks like a transfer but has no IBAN to prove it: a booked outgoing and a booked incoming row on two different own accounts
+     * (not the bookkeeping one), exact opposite amount, at most {@link #PAIR_DAYS} days apart, not decided about by the owner, not from a
+     * business account to a private one (that is income), and not rejected. Both rows have no counterparty IBAN (issue #148); or one
+     * names the other's account by its counterparty name (issue #229, see {@link #candidate}). Worked out when read. Newest outgoing first.
+     * An outgoing row with two possible incoming rows is proposed twice.
      */
     public List<TransferProposal> proposals() {
         Set<String> rejected = new HashSet<>();
         jdbc.sql("select out_transaction_id, in_transaction_id from transfer_rejection")
                 .query((RowCallbackHandler) rs -> rejected.add(rs.getLong(1) + ":" + rs.getLong(2)));
+        Naming naming = naming();
         // First pass: the incoming rows that qualify, by amount. Second pass: the outgoing rows whose amount is among them.
-        Map<Long, List<Side>> ins = new HashMap<>();
+        Map<Long, List<Cand>> ins = new HashMap<>();
         jdbc.sql(NO_EVIDENCE + " and t.amount_cents > 0").query((RowCallbackHandler) rs -> {
-            if (noIban(rs)) {
-                Side in = side(rs);
-                ins.computeIfAbsent(in.cents(), c -> new ArrayList<>()).add(in);
+            Cand in = candidate(rs, naming);
+            if (in != null) {
+                ins.computeIfAbsent(in.side().cents(), c -> new ArrayList<>()).add(in);
             }
         });
         if (ins.isEmpty()) {
@@ -731,14 +806,19 @@ public class TransferService {
         }
         List<TransferProposal> found = new ArrayList<>();
         jdbc.sql(NO_EVIDENCE + " and t.amount_cents < 0 and t.amount_cents <> ?").param(Long.MIN_VALUE).query((RowCallbackHandler) rs -> {
-            Side out = side(rs);
-            List<Side> matches = ins.get(-out.cents());
-            if (matches == null || !noIban(rs)) {
+            long cents = rs.getLong("amount_cents");
+            List<Cand> matches = ins.get(-cents);
+            if (matches == null) {
                 return;
             }
-            for (Side in : matches) {
+            Cand out = candidate(rs, naming);
+            if (out == null) {
+                return;
+            }
+            for (Cand in : matches) {
                 if (proposable(out, in, rejected)) {
-                    found.add(new TransferProposal(out.id(), in.id(), out.accountName(), in.accountName(), out.day(), in.day(), Money.eur(-out.cents())));
+                    found.add(new TransferProposal(out.side().id(), in.side().id(), out.side().accountName(), in.side().accountName(), out.side().day(),
+                            in.side().day(), Money.eur(-cents)));
                 }
             }
         });
@@ -747,9 +827,21 @@ public class TransferService {
         return found;
     }
 
-    /** The rule every proposal follows once both rows qualify alone: two accounts, close in time, not business to private, not rejected. */
-    private static boolean proposable(Side out, Side in, Set<String> rejected) {
-        return in.account() != out.account() && near(out, in) && !(out.business() && !in.business()) && !rejected.contains(out.id() + ":" + in.id());
+    /**
+     * The rule every proposal follows once both rows qualify alone: two accounts, close in time, not business to private, not rejected, a
+     * side that names an account names the other side's, and either neither names anything (issue #148) or one names by counterparty name
+     * (issue #229: a pair of an (a) row with a recognised one-sided transfer is {@link #recognise()}'s to decide).
+     */
+    private static boolean proposable(Cand out, Cand in, Set<String> rejected) {
+        Side o = out.side();
+        Side i = in.side();
+        if (i.account() == o.account() || !near(o, i) || (o.business() && !i.business()) || rejected.contains(o.id() + ":" + i.id())) {
+            return false;
+        }
+        if ((out.kind() != Kind.NONE && out.names() != i.account()) || (in.kind() != Kind.NONE && in.names() != o.account())) {
+            return false;
+        }
+        return (out.kind() == Kind.NONE && in.kind() == Kind.NONE) || out.kind() == Kind.NAME || in.kind() == Kind.NAME;
     }
 
     /**
@@ -766,31 +858,35 @@ public class TransferService {
         Set<String> rejected = new HashSet<>();
         jdbc.sql("select out_transaction_id, in_transaction_id from transfer_rejection")
                 .query((RowCallbackHandler) rs -> rejected.add(rs.getLong(1) + ":" + rs.getLong(2)));
+        Naming naming = naming();
         for (int from = 0; from < wanted.size(); from += 500) {
             List<Long> chunk = wanted.subList(from, Math.min(wanted.size(), from + 500));
-            List<Side> mine = new ArrayList<>();
+            List<Cand> mine = new ArrayList<>();
             jdbc.sql(NO_EVIDENCE + " and t.id in (:ids)").param("ids", chunk).query((RowCallbackHandler) rs -> {
-                if (noIban(rs)) {
-                    mine.add(side(rs));
+                Cand row = candidate(rs, naming);
+                if (row != null) {
+                    mine.add(row);
                 }
             });
-            for (Side row : mine) {
-                if (row.cents() == 0 || row.cents() == Long.MIN_VALUE) {
+            for (Cand row : mine) {
+                Side side = row.side();
+                if (side.cents() == 0 || side.cents() == Long.MIN_VALUE) {
                     continue;
                 }
-                List<Side> others = new ArrayList<>();
+                List<Cand> others = new ArrayList<>();
                 jdbc.sql(NO_EVIDENCE + " and t.amount_cents = :cents and t.account_id <> :account and t.booking_date between :from and :to")
-                        .param("cents", -row.cents()).param("account", row.account())
-                        .param("from", row.day().minusDays(PAIR_DAYS).toString()).param("to", row.day().plusDays(PAIR_DAYS).toString())
+                        .param("cents", -side.cents()).param("account", side.account())
+                        .param("from", side.day().minusDays(PAIR_DAYS).toString()).param("to", side.day().plusDays(PAIR_DAYS).toString())
                         .query((RowCallbackHandler) rs -> {
-                            if (noIban(rs)) {
-                                others.add(side(rs));
+                            Cand other = candidate(rs, naming);
+                            if (other != null) {
+                                others.add(other);
                             }
                         });
-                boolean outgoing = row.cents() < 0;
-                for (Side other : others) {
+                boolean outgoing = side.cents() < 0;
+                for (Cand other : others) {
                     if (outgoing ? proposable(row, other, rejected) : proposable(other, row, rejected)) {
-                        found.add(row.id());
+                        found.add(side.id());
                         break;
                     }
                 }
@@ -799,16 +895,16 @@ public class TransferService {
         return found;
     }
 
-    private static final String NO_EVIDENCE = SIDE.replace("as paired", "as paired, coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban")
+    /**
+     * Booked rows that are not on the bookkeeping account, that the owner decided nothing about and that are in no pair. A row that is a
+     * transfer is kept (issue #229): {@link #candidate} only accepts a one-sided one, whose IBAN is another account's.
+     */
+    private static final String NO_EVIDENCE = SIDE.replace("as paired", "as paired, t.is_transfer, coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban, "
+            + "coalesce(t.clean_counterparty, t.counterparty_name) as cp_name")
             + " " + """
-             where t.status = 'booked' and a.source <> 'bookkeeping' and t.is_transfer = 0 and t.transfer_with is null
+             where t.status = 'booked' and a.source <> 'bookkeeping' and t.transfer_with is null
                and not exists (select 1 from transfer_choice c where c.transaction_id = t.id)
                and not exists (select 1 from transactions p where p.transfer_with = t.id)""";
-
-    private static boolean noIban(ResultSet rs) throws SQLException {
-        String iban = FixedCostService.compactIban(rs.getString("iban"));
-        return iban == null || iban.isEmpty();
-    }
 
     /** How many transfers the dashboard proposes. */
     public int proposalCount() {

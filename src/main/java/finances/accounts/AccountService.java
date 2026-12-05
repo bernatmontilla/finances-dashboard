@@ -615,8 +615,9 @@ public class AccountService {
         if (iban == null) {
             return;
         }
-        int listed = jdbc.sql("select count(*) from own_iban where iban = ?").param(iban).query(Integer.class).single();
-        if (listed > 0) {
+        // A database that is not migrated to the list yet (a restored older backup, read before its migration, issue #12) has no table and so no entry.
+        boolean hasList = jdbc.sql("select count(*) from sqlite_master where type = 'table' and name = 'own_iban'").query(Integer.class).single() > 0;
+        if (hasList && jdbc.sql("select count(*) from own_iban where iban = ?").param(iban).query(Integer.class).single() > 0) {
             throw new AccountException(AccountException.Reason.IBAN_OWN_ENTRY);
         }
     }

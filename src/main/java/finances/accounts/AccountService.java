@@ -191,17 +191,32 @@ public class AccountService {
                 .update();
     }
 
-    /** Hides the account from the overview; its balances (and later its transactions) stay. */
+    /**
+     * Hides the account from the overview; its balances (and later its transactions) stay. The day is stored (issue #328), so past net worth
+     * can count the account as it was until then; an account that was archived already keeps the date it has (none, for one archived before
+     * the date was stored: no date is guessed).
+     */
     @Transactional
     public void archive(long id) {
         requireNotBookkeeping(get(id));
-        jdbc.sql("update account set archived = 1 where id = ?").param(id).update();
+        jdbc.sql("update account set archived = 1, archived_on = case when archived = 0 then ? else archived_on end where id = ?")
+                .params(today().toString(), id).update();
     }
 
     @Transactional
     public void unarchive(long id) {
         requireNotBookkeeping(get(id));
-        jdbc.sql("update account set archived = 0 where id = ?").param(id).update();
+        jdbc.sql("update account set archived = 0, archived_on = null where id = ?").param(id).update();
+    }
+
+    /** The day each archived account was archived, for the ones that have it (issue #328); an account archived before the date was stored is not in the map. */
+    public Map<Long, LocalDate> archiveDates() {
+        Map<Long, LocalDate> dates = new HashMap<>();
+        jdbc.sql("select id, archived_on from account where archived = 1 and archived_on is not null")
+                .query(rs -> {
+                    dates.put(rs.getLong("id"), LocalDate.parse(rs.getString("archived_on")));
+                });
+        return dates;
     }
 
     public Optional<Account> find(long id) {

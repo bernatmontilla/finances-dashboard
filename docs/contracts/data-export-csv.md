@@ -76,6 +76,7 @@ because transactions name it.
 | `iban` | the IBAN; empty when none |
 | `currency` | `EUR` |
 | `archived` | `yes` when archived |
+| `archived_on` | the day it was archived, `yyyy-MM-dd`; empty when it is not archived, or was archived before the day was stored (added at the end: issue #328) |
 
 ## balances.csv
 

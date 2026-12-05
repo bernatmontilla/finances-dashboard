@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.springframework.stereotype.Service;
@@ -139,8 +140,30 @@ public class NetWorthService {
                 debtItems.add(debtItem(line, days, today, paid));
             }
         }
+        series.addAll(archivedSeries(today));
         return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines, null),
                 investmentsByScope(lines), investmentsOverTime(investmentSeries, allFlows, today), DebtTotal.of(debtItems), linked);
+    }
+
+    /**
+     * The archived accounts that have an archive date (issue #328), each as the line it was: counted on the days before that date, so a past day
+     * of the chart is the net worth of that day and not the one of the accounts in use now. An account archived before the date was stored has
+     * none and stays out of the past, as it was. Today's figures never count them.
+     */
+    private List<NetWorth.Line> archivedSeries(LocalDate today) {
+        Map<Long, LocalDate> archivedOn = accounts.archiveDates();
+        List<NetWorth.Line> series = new ArrayList<>();
+        for (AccountSummary summary : accounts.list(true)) {
+            LocalDate until = archivedOn.get(summary.account().id());
+            if (until == null) {
+                continue;
+            }
+            List<BalanceSeries.DayValue> values = accounts.dailyHistory(summary.account().id()).stream()
+                    .map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
+            series.add(new NetWorth.Line(summary.account().kind() == Kind.DEBT, BalanceSeries.of(values, today, freshness.limitDays(summary.account())),
+                    until));
+        }
+        return series;
     }
 
     /** The counted accounts with their newest balance and standing, sorted by name. */

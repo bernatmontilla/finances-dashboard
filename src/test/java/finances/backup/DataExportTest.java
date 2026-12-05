@@ -1336,4 +1336,16 @@ class DataExportTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void accountsHaveTheDayTheyWereArchivedAtTheEnd() throws IOException {
+        Account old = accounts.addManual("Old Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        accounts.archive(old.id());
+
+        List<Map<String, String>> rows = rows("accounts.csv");
+
+        assertThat(DataExport.ACCOUNT_COLUMNS).endsWith("archived", "archived_on");
+        assertThat(rows.get(0)).containsEntry("archived_on", "");
+        assertThat(rows.get(1)).containsEntry("archived", "yes").containsEntry("archived_on", accounts.today().toString());
+    }
 }

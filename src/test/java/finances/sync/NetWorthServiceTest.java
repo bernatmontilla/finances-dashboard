@@ -343,4 +343,35 @@ class NetWorthServiceTest {
         assertThat(over.value().completeDays()).isZero();
         assertThat(over.putIn()).isEmpty();
     }
+
+    @Test
+    void pastNetWorthCountsAnAccountThatWasArchivedUntilItsArchiveDateAndTodayNever() {
+        Account everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        balance(everyday, "1000.00", "2027-03-01");
+        Account old = account("Old savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        balance(old, "500.00", "2027-03-01");
+        h.clock.set(Instant.parse("2027-03-05T12:00:00Z"));
+        h.accounts.archive(old.id());
+        h.clock.set(Instant.parse("2027-03-10T12:00:00Z"));
+
+        NetWorthService.Wealth wealth = netWorth.wealth();
+
+        assertThat(wealth.figures().total().cents()).as("today does not count it").isEqualTo(100_000);
+        var steps = wealth.history().segments().getFirst().steps();
+        assertThat(steps).extracting(step -> step.from().toString(), step -> step.cents()).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("2027-03-01", 150_000L), org.assertj.core.groups.Tuple.tuple("2027-03-05", 100_000L));
+    }
+
+    @Test
+    void anAccountArchivedBeforeTheDateWasStoredStaysOutOfThePast() {
+        Account everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        balance(everyday, "1000.00", "2027-03-01");
+        Account old = account("Old savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        balance(old, "500.00", "2027-03-01");
+        h.jdbc.sql("update account set archived = 1 where id = ?").param(old.id()).update();
+
+        NetWorthService.Wealth wealth = netWorth.wealth();
+
+        assertThat(wealth.history().segments().getFirst().steps()).extracting(step -> step.cents()).containsExactly(100_000L);
+    }
 }

@@ -134,7 +134,7 @@ public class DataExport {
             FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
-    public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
+    public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
     public static final List<String> BALANCE_COLUMNS = List.of("id", "account_id", "account", "balance_date", "amount", "amount_cents",
             "currency", "entered_at", "balance_type", "as_of", "as_of_basis");
     public static final List<String> CATEGORY_COLUMNS = List.of("id", "name", "scope", "archived");
@@ -334,10 +334,11 @@ public class DataExport {
         Map<Long, String> categoryNames = new HashMap<>();
         allCategories.forEach(category -> categoryNames.put(category.id(), category.name()));
 
+        Map<Long, java.time.LocalDate> archivedOn = accounts.archiveDates();
         table(zip, ACCOUNTS_ENTRY, now, csv -> {
             for (Account a : every) {
                 csv.row(List.of(Long.toString(a.id()), a.name(), a.scope().code(), a.kind().code(), a.source().code(), text(a.iban()), EUR,
-                        yesNo(a.archived())));
+                        yesNo(a.archived()), archivedOn.containsKey(a.id()) ? archivedOn.get(a.id()).toString() : ""));
             }
         });
         table(zip, BALANCES_ENTRY, now, csv -> {

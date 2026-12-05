@@ -317,6 +317,21 @@ class DemoDataTest {
                 .doesNotContain("No private-expenses source is configured").doesNotContain("Nothing stored yet.");
     }
 
+    /** Issue #567: a proposal with a counterparty IBAN, and a budget with a committed fixed cost whose date has passed. */
+    @Test
+    void aProposalHasACounterpartyIbanAndABudgetHasAnOverdueCommittedFixedCost() throws Exception {
+        fillOnce();
+        assertThat(proposals.proposals()).anySatisfy(proposal -> {
+            assertThat(proposal.name()).isEqualTo("Example Gym");
+            assertThat(proposal.counterpartyIban()).isEqualTo(DemoData.GYM_IBAN);
+        });
+        assertThat(jdbc.sql("select count(*) from fixed_cost where counterparty_iban = ?").param(DemoData.GYM_IBAN).query(Long.class).single()).isZero();
+        assertThat(page("/budgets")).contains("Meal box");
+        // On the first of a month the date of the cost is today: due, not overdue. Every other day the budget counts it as overdue.
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.time.LocalDate.now().getDayOfMonth() > 1, "the first day of a month has nothing overdue yet");
+        assertThat(page("/budgets")).contains("is overdue");
+    }
+
     @Test
     void everyDemoAccountHasTwoYearsOfBalancesAndTheSavingsGapShowsAsABreak() throws Exception {
         fillOnce();
@@ -348,7 +363,7 @@ class DemoDataTest {
         assertThat(jdbc.sql("select distinct counterparty_iban from transactions where counterparty_iban is not null").query(String.class)
                 .list()).isNotEmpty().allMatch(DemoData.IBANS::contains);
         assertThat(jdbc.sql("select iban from account where iban is not null").query(String.class).list()).allMatch(DemoData.IBANS::contains);
-        assertThat(jdbc.sql("select counterparty_name from fixed_cost").query(String.class).list()).allMatch(DemoData.NAMES::contains);
+        assertThat(jdbc.sql("select counterparty_name from fixed_cost where counterparty_name is not null").query(String.class).list()).allMatch(DemoData.NAMES::contains);
         assertThat(jdbc.sql("select counterparty from business_fixed_cost").query(String.class).list()).isNotEmpty().allMatch(DemoData.NAMES::contains);
 
         List<DeliveredTransaction> delivered = DemoData.everything(context);

@@ -56,6 +56,8 @@ public final class DemoData {
     public static final String LOAN_IBAN = "NL67XMPL0000000004";
     /** An own IBAN of the owner that is not an account here (issue #235): a savings account never linked. The same pattern as the own IBANs of the table. */
     public static final String OTHER_OWN_IBAN = "NL12XMPL0000000005";
+    /** The IBAN of the gym, so that its proposal carries one (issue #567); the same pattern as the counterparty IBANs of the table, no fixed cost owns it. */
+    public static final String GYM_IBAN = "NL25SHOP0000000104";
     public static final String LANDLORD_IBAN = "NL10SHOP0000000101";
     public static final String ENERGY_IBAN = "NL80SHOP0000000102";
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
@@ -72,7 +74,7 @@ public final class DemoData {
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
-            OTHER_OWN_IBAN, LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
+            OTHER_OWN_IBAN, GYM_IBAN, LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
 
     /** A counterparty with more than eighty characters in its name, for the pages that must cope with it. */
     static final String LONG_NAME = "Example Insurance " + "Example Insurance Policy Premium ".repeat(4).strip();
@@ -195,6 +197,7 @@ public final class DemoData {
         fixedCosts.create("Telecom", Scope.PRIVATE, Money.eur(2_500), Rhythm.MONTHLY, back(8, 2), "Example Telecom", TELECOM_IBAN, null,
                 categoryId("Subscriptions"));
         missingCharge(current);
+        overdueCommittedCost();
         fixedCosts.matchPayments();
         proposals.detect();
 
@@ -215,6 +218,15 @@ public final class DemoData {
         // Issue #467: the weekly to-do digest, at the end, when the inbox and the proposals hold what they hold: the scheduler is off in the demo, so
         // the check is made here, through the notifier itself (it sends once per week, and nothing without a channel).
         digest.check();
+    }
+
+    /**
+     * A fixed cost in a budgeted category whose charge date this month has passed with no payment (issue #567), so the budgets page counts it as committed
+     * and overdue: a meal box of 24.00 a month in Eating out, first due on the first of this month. No counterparty, so no payment can be matched to it. (On the
+     * first day of a month its date is today, which is not overdue yet.)
+     */
+    private void overdueCommittedCost() {
+        fixedCosts.create("Meal box", Scope.PRIVATE, Money.eur(2_400), Rhythm.MONTHLY, today.withDayOfMonth(1), null, null, null, categoryId("Eating out"));
     }
 
     /**
@@ -386,7 +398,7 @@ public final class DemoData {
             // Issue #461: the newest advance payment is 99.00 where the fixed cost says 85.00, so the fixed costs page flags a price change.
             everyday.add(row(back(12, month), month == 0 ? -9_900 : month >= 12 ? -7_500 : -8_500, "Example Energy", ENERGY_IBAN, "Energy advance payment"));
             everyday.add(row(back(8, month), -2_500, "Example Telecom", TELECOM_IBAN, "Phone and internet"));
-            everyday.add(row(back(4, month), -3_000, "Example Gym", null, "Gym membership"));
+            everyday.add(row(back(4, month), -3_000, "Example Gym", GYM_IBAN, "Gym membership"));
             everyday.add(row(back(18, month), 250_000, "Example Client BV", null, "Salary"));
             everyday.add(row(back(22, month), -12_345, "Example Insurance", null, "Insurance premium"));
             everyday.add(row(back(15, month), -20_000, OWNER, PRIVATE_SAVINGS_IBAN, "Monthly saving"));

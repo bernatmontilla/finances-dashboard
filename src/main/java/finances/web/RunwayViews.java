@@ -6,6 +6,7 @@ import finances.money.BalanceSeries;
 import finances.money.Money;
 import finances.money.MonthlyReview;
 import finances.money.Runway;
+import finances.sync.BusinessRunwayService;
 import finances.sync.FreshnessService;
 import finances.sync.RunwayService;
 import java.time.LocalDate;
@@ -112,6 +113,32 @@ final class RunwayViews {
         public boolean basisStale() {
             return basis != null && basis.stale() != null;
         }
+    }
+
+    /**
+     * The business runway (issue #292): the figure with its months, Business available as the headline shows it (its age and stale parts stay
+     * visible, hard rule 9), the average payment from the business and what that rests on. {@code stale} covers both inputs.
+     */
+    record BusinessPage(Figure figure, HeadlineViews.Headline available, String average, int averageMonths, IncomeViews.Basis basis) {
+
+        public boolean hasAverage() {
+            return average != null;
+        }
+
+        public boolean hasBasis() {
+            return basis != null;
+        }
+    }
+
+    static BusinessPage business(BusinessRunwayService.Estimate estimate, AccountService accounts, FreshnessService freshness) {
+        Runway.Result result = estimate.result();
+        HeadlineViews.Headline available = HeadlineViews.businessHeadline(estimate.business(), accounts.today(), accounts.zone());
+        IncomeViews.Basis basis = IncomeViews.basis(estimate.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness));
+        boolean stale = available.hasStale() || (basis != null && basis.stale() != null);
+        Figure figure = result.shown() ? new Figure(result.monthsText(), null, null, "", stale)
+                : new Figure(null, "runway.business.hidden." + result.status().name().toLowerCase(Locale.ROOT), null, "", stale);
+        boolean known = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE;
+        return new BusinessPage(figure, available, known ? Money.eur(result.averageCents()).format() : null, result.months(), basis);
     }
 
     static Page page(RunwayService.Estimate estimate, IncomeViews.Basis basis, LocalDate today, ZoneId zone) {

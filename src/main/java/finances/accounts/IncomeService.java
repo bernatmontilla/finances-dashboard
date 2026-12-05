@@ -167,6 +167,45 @@ public class IncomeService {
     }
 
     /**
+     * The own IBANs of scope business, compacted and upper case: an account's, or an entry of the list that no private account has (issues #296,
+     * #292). A subquery for {@code ... in (...)} against {@code upper(replace(iban, ' ', ''))}.
+     */
+    private static final String BUSINESS_IBANS = """
+            select upper(replace(b.iban, ' ', '')) from account b where b.scope = 'business' and b.iban is not null
+            union
+            select upper(replace(o.iban, ' ', '')) from own_iban o where o.scope = 'business'
+               and upper(replace(o.iban, ' ', '')) not in (select upper(replace(x.iban, ' ', '')) from account x where x.iban is not null
+                                                           and x.scope = 'private')""";
+
+    /**
+     * What the business paid to the owner in each month from {@code from} to {@code to} (issue #292, business runway, owner decision of
+     * 4 Dec 2026): the booked incoming rows of the private accounts whose counterparty IBAN is an own IBAN of scope business, summed by
+     * booking month. A month without such a row is not in the map. The bookkeeping account is left out (its rows are expenses the business
+     * paid, not payments to the owner: #296). Throws {@link ArithmeticException} when a sum does not fit a {@code long}.
+     */
+    public Map<YearMonth, Long> paidFromBusiness(YearMonth from, YearMonth to) {
+        Map<YearMonth, Long> months = new HashMap<>();
+        jdbc.sql("""
+                select t.booking_date, t.amount_cents
+                from transactions t join account a on a.id = t.account_id
+                where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0
+                  and t.no_longer_reported_at is null and t.booking_date >= ? and t.booking_date <= ?
+                  and upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', '')) in (""" + BUSINESS_IBANS + """
+                )""")
+                .params(from.atDay(1).toString(), to.atEndOfMonth().toString())
+                .query(rs -> {
+                    YearMonth month = YearMonth.from(LocalDate.parse(rs.getString("booking_date")));
+                    months.merge(month, rs.getLong("amount_cents"), Math::addExact);
+                });
+        return months;
+    }
+
+    /** What a figure from the received rows rests on (hard rule 9): see {@link #basis}. */
+    public Optional<FixedCostBasis> receivedBasis() {
+        return basis(Set.of());
+    }
+
+    /**
      * What the business paid for the owner in a month (issue #296): the counted private expenses of the bookkeeping account booked in
      * {@code month}, each as income of the amount spent (the stored amount negated: a purchase is positive, a refund negative), minus what
      * the owner paid back to the business in that month (an outgoing row of a private account to an own business IBAN, below). A
@@ -198,13 +237,8 @@ public class IncomeService {
                 from transactions t join account a on a.id = t.account_id
                 where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0
                   and t.no_longer_reported_at is null and t.booking_date >= ? and t.booking_date <= ?
-                  and upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', '')) in (
-                        select upper(replace(b.iban, ' ', '')) from account b where b.scope = 'business' and b.iban is not null
-                        union
-                        select upper(replace(o.iban, ' ', '')) from own_iban o where o.scope = 'business'
-                           and upper(replace(o.iban, ' ', '')) not in (select upper(replace(x.iban, ' ', '')) from account x where x.iban is not null
-                                                                       and x.scope = 'private'))
-                order by t.booking_date, t.id""")
+                  and upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', '')) in (""" + BUSINESS_IBANS + """
+                ) order by t.booking_date, t.id""")
                 .params(month.atDay(1).toString(), month.atEndOfMonth().toString())
                 .query(rs -> {
                     boolean derived = rs.getString("clean_description") != null;

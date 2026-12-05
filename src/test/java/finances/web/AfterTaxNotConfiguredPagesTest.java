@@ -99,4 +99,9 @@ class AfterTaxNotConfiguredPagesTest {
                 .doesNotContain("After-tax available over time").doesNotContain("A chart needs values from two different days.")
                 .doesNotContain("<svg");
     }
+
+    @Test
+    void withoutASourceTheRunwayPageHasNoBusinessRunway() throws Exception {
+        assertThat(get("/runway").body()).doesNotContain("id=\"runway-business\"").doesNotContain("Business runway");
+    }
 }

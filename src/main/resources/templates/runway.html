@@ -51,6 +51,47 @@
         </div>
         <div th:replace="~{fragments :: runwayAge(${page})}"></div>
       </section>
+    </th:block>
+
+    <section id="runway-business" class="card" th:if="${business != null}">
+      <h2 th:text="#{runway.business}"></h2>
+      <p th:if="${business.figure.shown()}">
+        <strong class="amount wealth-amount" th:text="#{runway.months(${business.figure.months})}"></strong>
+        <span class="muted" th:text="#{runway.estimate}"></span>
+        <details th:if="${business.figure.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.business.stale}"></span></details>
+      </p>
+      <p th:unless="${business.figure.shown()}" class="headline-hidden" th:text="#{${business.figure.hiddenKey}}"></p>
+      <div class="muted runway-age">
+        <div th:if="${business.available.shown()}" class="age-line">
+          <span th:text="#{runway.business.age.label}"></span>
+          <th:block th:replace="~{fragments :: ageBadge(${business.available.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
+        </div>
+        <details th:if="${business.available.hasStale()}" class="stale headline-stale">
+          <summary th:text="#{stale.mark}"></summary>
+          <div>
+            <p th:text="#{headline.stale.intro}"></p>
+            <ul class="stale-parts">
+              <li th:each="part : ${business.available.stale}">
+                <strong th:text="#{${part.nameKey}}"></strong>
+                <span th:if="${!part.stale.hasDetail()}" th:text="#{${part.stale.key}(${part.stale.arg})}"></span>
+                <span th:if="${part.stale.hasDetail()}" th:text="#{${part.stale.key}(#{${part.stale.detailKey}})}"></span>
+              </li>
+            </ul>
+          </div>
+        </details>
+        <th:block th:if="${business.hasBasis()}"><div th:replace="~{fragments :: incomeBasis(${business.basis})}"></div></th:block>
+      </div>
+      <details class="details runway-inputs">
+        <summary th:text="#{details.label}"></summary>
+        <p class="muted">
+          <span th:if="${business.available.shown()}" th:text="#{runway.business.input.available(${business.available.amount})}"></span>
+          <span th:if="${business.hasAverage()}" th:text="#{runway.business.input.average(${business.average}, ${business.averageMonths})}"></span>
+        </p>
+        <p class="muted" th:text="#{runway.business.counted}"></p>
+      </details>
+    </section>
+
+    <th:block th:if="${page.hasSavings}">
 
       <section id="runway-accounts" class="card">
         <h2 th:text="#{runway.accounts}"></h2>
@@ -103,6 +144,7 @@
         <li th:text="#{runway.assumed.goals}"></li>
         <li th:text="#{runway.assumed.reservations}"></li>
         <li th:text="#{runway.assumed.rounding}"></li>
+        <li th:if="${business != null}" th:text="#{runway.assumed.business}"></li>
       </ul>
     </details>
   </main>

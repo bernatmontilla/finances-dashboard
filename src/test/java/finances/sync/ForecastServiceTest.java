@@ -459,6 +459,26 @@ class ForecastServiceTest {
     }
 
     @Test
+    void eachBudgetSaysHowMuchItLeavesAfterTheFixedCostsOfItsCategory() {
+        long sport = sport();
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-15", null);
+        fixedIn(sport, "Example Club", "60.00", Rhythm.QUARTERLY, "2027-01-15", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(estimate.budgetTakes()).extracting(t -> t.category() + " " + t.month() + " " + t.left().format() + " " + t.fixedCosts().format())
+                .containsExactly("Sport 2027-03 €50.00 €50.00", "Sport 2027-04 €0.00 €110.00",
+                        "Sport 2027-05 €50.00 €50.00", "Sport 2027-06 €50.00 €50.00");
+    }
+
+    @Test
+    void aBudgetWithoutAFixedCostInItsCategoryHasNoTakeAndAHiddenForecastHasNone() {
+        long groceries = category("Groceries");
+        budgets.set(groceries, 10_000, "EUR");
+        assertThat(estimate().budgetTakes()).isEmpty();
+    }
+
+    @Test
     void aFixedCostThatIsATransferToAnOwnIbanStillLeavesInFullButTakesNothingOutOfTheBudgetsSpread() {
         long sport = sport();
         h.jdbc.sql("insert into own_iban (iban, name, scope, created_at) values ('NL24XMPL0000000002', 'Own savings', 'private', '2027-01-01T10:00:00Z')")

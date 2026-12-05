@@ -59,6 +59,16 @@
           <p class="muted" th:text="#{forecast.period.free(${period.free})}"></p>
         </details>
       </section>
+      <section id="forecast-budgets" th:if="${page.hasTakes()}">
+        <h2 th:text="#{forecast.budgets}"></h2>
+        <details class="details">
+          <summary th:text="#{details.label}"></summary>
+          <p class="muted" th:text="#{forecast.budgets.intro}"></p>
+          <ul class="list">
+            <li th:each="take : ${page.takes}" th:text="#{forecast.budgets.line(${take.category}, ${take.month}, ${take.left}, ${take.fixedCosts})}"></li>
+          </ul>
+        </details>
+      </section>
     </th:block>
 
     <section id="forecast-assumed">

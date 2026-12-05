@@ -88,6 +88,12 @@ class ForecastPagesTest {
     ReservationService reservations;
 
     @Autowired
+    finances.categories.CategoryService categories;
+
+    @Autowired
+    finances.categories.BudgetService budgets;
+
+    @Autowired
     TransactionService transactions;
 
     @Autowired
@@ -275,6 +281,20 @@ class ForecastPagesTest {
         assertThat(page).contains("No category").contains("Average spending").contains("spread over the days of the period")
                 .contains("is expected to spend its average of the last 3 full months")
                 .doesNotContain("There is no full month of history yet");
+    }
+
+    @Test
+    void aBudgetSaysWhatItLeavesAfterTheFixedCostsOfItsCategory() throws Exception {
+        everyday(100_000, today());
+        long sport = categories.add("Sport", Scope.PRIVATE).id();
+        budgets.set(sport, 10_000, "EUR");
+        assertThat(get("/forecast").body()).as("no fixed cost in the category yet").doesNotContain("id=\"forecast-budgets\"");
+
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(5_000), Rhythm.MONTHLY, today().plusDays(1), null, null, null, sport);
+        String page = get("/forecast").body();
+
+        assertThat(page).contains("id=\"forecast-budgets\"").contains("Budgets and their fixed costs")
+                .contains("Sport, ").contains("€50.00 for everyday spending after €50.00 of fixed costs");
     }
 
     @Test

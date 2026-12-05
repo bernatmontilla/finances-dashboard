@@ -33,6 +33,10 @@ final class ForecastViews {
         }
     }
 
+    /** What a budget leaves for everyday spending in a month after the fixed costs of its category (issue #383). */
+    record TakeView(String category, String month, String left, String fixedCosts) {
+    }
+
     /** The lowest expected balance and when; {@code periodId} is the period that holds that day. */
     record LowestView(String amount, String date, boolean negative, String periodId) {
     }
@@ -43,7 +47,12 @@ final class ForecastViews {
      */
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
             List<PeriodView> periods, LowestView lowestFree, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold,
-            int averageMonths) {
+            int averageMonths, List<TakeView> takes) {
+
+        /** Whether some budget has a fixed cost of its category taken out (issue #383). */
+        public boolean hasTakes() {
+            return !takes.isEmpty();
+        }
 
         /** Whether the average of categories without a budget rests on at least one full month. */
         public boolean hasAverage() {
@@ -90,7 +99,7 @@ final class ForecastViews {
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
             return new Page(today.toString(), null, headline, basis, null, List.of(), null, null, tooLarge ? null : headline.hidden(), tooLarge, false,
-                    threshold, estimate.averageMonths());
+                    threshold, estimate.averageMonths(), List.of());
         }
         Forecast.Result result = estimate.result();
         Forecast.Point lowest = result.lowest();
@@ -99,7 +108,9 @@ final class ForecastViews {
         return new Page(today.toString(), estimate.start().format(), headline, basis,
                 new LowestView(lowest.amount().format(), lowest.date().toString(), lowest.amount().isNegative(), periodId(holding)), periods,
                 lowestFree(result), LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold,
-                estimate.averageMonths());
+                estimate.averageMonths(),
+                estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), t.month().toString(), t.left().format(),
+                        t.fixedCosts().format())).toList());
     }
 
     /** The lowest free-to-spend point (issue #209); its period is the one that holds that day, as for the balance. */

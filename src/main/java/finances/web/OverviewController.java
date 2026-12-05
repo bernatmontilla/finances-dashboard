@@ -225,10 +225,11 @@ class OverviewController {
             model.addAttribute("hasGross", !gross.isEmpty());
             model.addAttribute("grossChartNotEnough", gross.size() == 1);
             if (gross.size() >= 2) {
+                // Cut at the days that have a stored value without the figure: such a day is a break, not the day before carried over it (issue #597).
                 var held = reserved.isEmpty() ? List.<BalanceSeries.Segment>of()
-                        : BalanceSeries.of(reserved, afterTax.standing().isEmpty() ? accounts.today() : reserved.getLast().day(), afterTax.limitDays());
+                        : afterTax.reservedSeries(accounts.zone(), afterTax.standing().isEmpty() ? accounts.today() : reserved.getLast().day());
                 model.addAttribute("grossChart", LineChart.ofGrossAndReserved(
-                        BalanceSeries.of(gross, afterTax.standing().isEmpty() ? accounts.today() : gross.getLast().day(), afterTax.limitDays()), held)
+                        afterTax.grossSeries(accounts.zone(), afterTax.standing().isEmpty() ? accounts.today() : gross.getLast().day()), held)
                         .orElse(null));
             }
             availableHistory(model);

@@ -1050,6 +1050,20 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aFlaggedSplitOnAnArchivedAccountStillShowsItsDeliveryAge() throws Exception {
+        long changed = groceryPayment("SP-AR1");
+        postSplit(changed, "60.00", "30.00");
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(changed).update();
+        accounts.archive(splitAccount);
+
+        String list = get("/splits/review").body();
+
+        assertThat(list).contains("id=\"split-" + changed + "\"").contains("id=\"split-review-ages\"");
+        String ages = list.substring(list.indexOf("id=\"split-review-ages\""));
+        assertThat(ages).contains("Split Account SP-AR1");
+    }
+
+    @Test
     void theSplitReviewListShowsEverySplitWhoseAmountChangedAndTheOverviewSaysSoUntilTheyAreSavedAgain() throws Exception {
         assertThat(get("/splits/review").body()).contains("No split needs checking.").doesNotContain("split-review-ages");
         assertThat(get("/").body()).doesNotContain("id=\"split-review\"");

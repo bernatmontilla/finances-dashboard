@@ -1988,6 +1988,21 @@ class CategoryServiceTest {
     }
 
     @Test
+    void aSplitOnATransactionThatIsNoLongerReportedIsNotListedNorCounted() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Shop", "NR1"));
+        long id = txId("NR1");
+        categories.setSplit(id, List.of(part(groceries, "60.00"), part(shopping(), "")));
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(id).update();
+        assertThat(categories.splitReviewCount()).isEqualTo(1);
+
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-10-01T00:00:00Z' where id = ?").param(id).update();
+
+        assertThat(categories.splitsNeedingReview()).isEmpty();
+        assertThat(categories.splitReviewCount()).isZero();
+        assertThat(transactions.splitMismatches(everyday.id())).isZero();
+    }
+
+    @Test
     void removingASplitClearsTheReviewFlagWithItAndAnotherTransactionIsUntouched() {
         long id = splitGrocery();
         deliver(everyday, booked(-500, "Example Gym", "Visit", "S2"));

@@ -1,9 +1,11 @@
 package finances.web;
 
 import finances.accounts.AccountService;
+import finances.accounts.AccountSummary;
 import finances.accounts.TransactionService;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -46,7 +48,10 @@ class SplitReviewController {
         Set<Long> shown = new HashSet<>();
         found.forEach(r -> shown.add(r.accountId()));
         model.addAttribute("shownAccounts", shown);
-        model.addAttribute("groups", AccountViews.groups(accounts.list(false), accounts.today(), transactions.lastDelivered(), transactions.zone(),
+        // Archived accounts too: a flagged split on one still shows its amount, so it shows the age of that account's delivery (hard rule 9).
+        List<AccountSummary> every = new ArrayList<>(accounts.list(false));
+        every.addAll(accounts.list(true));
+        model.addAttribute("groups", AccountViews.groups(every, accounts.today(), transactions.lastDelivered(), transactions.zone(),
                 accounts.latestBankBalances()));
         return "split-review";
     }

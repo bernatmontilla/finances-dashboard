@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -675,3 +675,17 @@ file with no rows is still there, holding the header line only.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `note` | the owner's note; may be empty |
+
+## debt_fixed_costs.csv
+
+The fixed cost that stands for the monthly payment of a debt (issue #288), so the debt's page links to it. At most one per debt, and a fixed
+cost stands for one debt only; the row is gone when the owner removes the fixed cost. Ordered by `account_id`. A file with no rows is still
+there, holding the header line only. Added at the end of the zip, after `split_no_category_parts.csv`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the debt account's name |
+| `fixed_cost_id` | the fixed cost, in `fixed_costs.csv` |
+| `fixed_cost` | the fixed cost's name |
+| `linked_at` | when it was linked (UTC) |

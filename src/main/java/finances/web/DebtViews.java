@@ -32,6 +32,17 @@ import java.util.List;
 public record DebtViews(String kindKey, String kindCode, String kindHintKey, List<TermsRow> terms, List<Line> lines, LenderRow lender,
         List<ProposalRow> proposals, int olderProposals, List<LinkRow> links) {
 
+    /**
+     * The fixed cost that stands for the monthly payment (issue #288), with the amount it has. {@code termsAmount} is the monthly payment the
+     * terms have in force now when that differs from it (null when they agree): the fixed cost does not follow the terms, the owner changes both.
+     */
+    public record FixedCostLink(long id, String name, String amount, String termsAmount) {
+
+        public boolean differs() {
+            return termsAmount != null;
+        }
+    }
+
     /** How many suggestions the page lists; the rest is a count. */
     static final int SHOWN_PROPOSALS = 12;
 

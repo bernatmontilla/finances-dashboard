@@ -29,7 +29,9 @@ public class DebtException extends RuntimeException {
         /** The row is not (any longer) a suggestion for this debt: another confirmed it, it no longer fits, or it was dismissed. */
         PROPOSAL_GONE,
         /** Two confirmations of one transaction at once: the primary key decides. */
-        LINK_TAKEN
+        LINK_TAKEN,
+        /** The terms in force have no monthly payment (none entered yet, not started, or a pause): there is no fixed cost to offer (issue #288). */
+        NO_PAYMENT
     }
 
     private final Reason reason;

@@ -4,6 +4,8 @@ import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
 import finances.accounts.AccountSummary;
+import finances.accounts.DebtException;
+import finances.accounts.DebtService;
 import finances.accounts.FixedCost;
 import finances.accounts.FixedCostException;
 import finances.accounts.FixedCostFlag;
@@ -58,9 +60,11 @@ class FixedCostsController {
     private final CategoryService categories;
     private final BusinessFixedCostsService businessFixedCosts;
     private final Clock clock;
+    private final DebtService debts;
 
     FixedCostsController(FixedCostService fixedCosts, FixedCostProposalService proposals, AccountService accounts,
-            FreshnessService freshness, CategoryService categories, BusinessFixedCostsService businessFixedCosts, Clock clock) {
+            FreshnessService freshness, CategoryService categories, BusinessFixedCostsService businessFixedCosts, Clock clock, DebtService debts) {
+        this.debts = debts;
         this.businessFixedCosts = businessFixedCosts;
         this.clock = clock;
         this.categories = categories;
@@ -118,9 +122,26 @@ class FixedCostsController {
 
     // ----- one fixed cost: add, edit
 
-    /** The empty form, or with {@code proposal} the form filled in from an open proposal (issue #71); posting it is the ordinary create. */
+    /**
+     * The empty form, or with {@code proposal} the form filled in from an open proposal (issue #71), or with {@code debt} the form filled in with
+     * the monthly payment of a debt (issue #288); posting it is the ordinary create.
+     */
     @GetMapping("/fixed-costs/new")
-    String newForm(@RequestParam(required = false) Long proposal, Model model, HttpServletResponse response) {
+    String newForm(@RequestParam(required = false) Long proposal, @RequestParam(required = false) Long debt, Model model, HttpServletResponse response) {
+        if (debt != null) {
+            try {
+                DebtService.FixedCostOffer offer = debts.fixedCostOffer(debt);
+                // The first charge is a guess the owner corrects: the first of next month. Nothing is stored before the form is posted.
+                String view = form(model, null, offer.account().name(), offer.account().scope().code(), AccountsController.plainAmount(offer.payment()),
+                        Rhythm.MONTHLY.code(), accounts.today().withDayOfMonth(1).plusMonths(1).toString(),
+                        offer.counterpartyName() == null ? "" : offer.counterpartyName(), offer.counterpartyIban() == null ? "" : offer.counterpartyIban(), "",
+                        "");
+                model.addAttribute("debt", debt);
+                return view;
+            } catch (DebtException e) {
+                return refused(response, model, e, form(model, null, "", "private", "", Rhythm.MONTHLY.code(), "", "", "", "", ""));
+            }
+        }
         if (proposal != null) {
             Optional<FixedCostProposal> open = proposals.open(proposal);
             if (open.isPresent()) {
@@ -146,13 +167,22 @@ class FixedCostsController {
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String counterparty,
             @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account,
-            @RequestParam(defaultValue = "") String category, Model model, HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String debt, Model model, HttpServletResponse response) {
         try {
-            fixedCosts.create(name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty, iban,
+            Long debtId = debt.isBlank() ? null : parseId(debt);
+            if (debtId != null) {
+                debts.fixedCostOffer(debtId); // the debt must still be one in use with a payment, before anything is stored (issue #288)
+            }
+            FixedCost created = fixedCosts.create(name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty, iban,
                     parseAccount(account), parseCategory(category));
+            if (debtId != null) {
+                debts.linkFixedCost(debtId, created.id());
+            }
             return "redirect:/fixed-costs";
-        } catch (FixedCostException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category));
+        } catch (FixedCostException | AccountException | AmountFormatException | DebtException e) {
+            String view = form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
+            model.addAttribute("debt", debt.isBlank() ? null : debt);
+            return refused(response, model, e, view);
         }
     }
 
@@ -492,6 +522,15 @@ class FixedCostsController {
             return "error.fixedcost." + fixedCost.reason().name().toLowerCase(Locale.ROOT);
         }
         return AccountsController.errorKey(e);
+    }
+
+    /** The id of the debt a form was opened from (issue #288); anything else is refused as no such debt. */
+    private static long parseId(String typed) {
+        try {
+            return Long.parseLong(typed.strip());
+        } catch (NumberFormatException e) {
+            throw new DebtException(DebtException.Reason.NOT_FOUND);
+        }
     }
 
     private FixedCost found(long id) {

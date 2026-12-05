@@ -22,6 +22,7 @@ import finances.accounts.ReservationService;
 import finances.accounts.StoredBalance;
 import finances.accounts.StoredDebt;
 import finances.accounts.StoredExclusion;
+import finances.accounts.StoredDebtFixedCost;
 import finances.accounts.StoredDebtLink;
 import finances.accounts.StoredDebtRejection;
 import finances.accounts.StoredFixedCostMatch;
@@ -122,6 +123,7 @@ public class DataExport {
     public static final String DEBT_LINKS_ENTRY = "debt_links.csv";
     public static final String DEBT_LINK_REJECTIONS_ENTRY = "debt_link_rejections.csv";
     public static final String SPLIT_NO_CATEGORY_PARTS_ENTRY = "split_no_category_parts.csv";
+    public static final String DEBT_FIXED_COSTS_ENTRY = "debt_fixed_costs.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -131,7 +133,7 @@ public class DataExport {
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
-            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY);
+            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY, DEBT_FIXED_COSTS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -193,6 +195,7 @@ public class DataExport {
     public static final List<String> DEBT_LENDER_COLUMNS = List.of("account_id", "account", "counterparty_name", "counterparty_iban", "changed_at");
     public static final List<String> DEBT_LINK_COLUMNS = List.of("transaction_id", "account_id", "account", "linked_at");
     public static final List<String> DEBT_LINK_REJECTION_COLUMNS = List.of("account_id", "account", "transaction_id", "rejected_at");
+    public static final List<String> DEBT_FIXED_COST_COLUMNS = List.of("account_id", "account", "fixed_cost_id", "fixed_cost", "linked_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -239,7 +242,8 @@ public class DataExport {
             Map.entry(DEBT_LENDERS_ENTRY, DEBT_LENDER_COLUMNS),
             Map.entry(DEBT_LINKS_ENTRY, DEBT_LINK_COLUMNS),
             Map.entry(DEBT_LINK_REJECTIONS_ENTRY, DEBT_LINK_REJECTION_COLUMNS),
-            Map.entry(SPLIT_NO_CATEGORY_PARTS_ENTRY, SPLIT_NO_CATEGORY_PART_COLUMNS));
+            Map.entry(SPLIT_NO_CATEGORY_PARTS_ENTRY, SPLIT_NO_CATEGORY_PART_COLUMNS),
+            Map.entry(DEBT_FIXED_COSTS_ENTRY, DEBT_FIXED_COST_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -628,6 +632,12 @@ public class DataExport {
             for (StoredNoCategoryPart n : categories.storedNoCategoryParts()) {
                 csv.row(List.of(Long.toString(n.id()), Long.toString(n.transactionId()), Integer.toString(n.position()), n.amount().plain(),
                         Long.toString(n.amount().cents()), n.amount().currency(), text(n.note())));
+            }
+        });
+        table(zip, DEBT_FIXED_COSTS_ENTRY, now, csv -> {
+            for (StoredDebtFixedCost f : debts.storedFixedCostLinks()) {
+                csv.row(List.of(Long.toString(f.accountId()), name(accountNames, f.accountId()), Long.toString(f.fixedCostId()),
+                        name(fixedCostNames, f.fixedCostId()), moment(f.linkedAt())));
             }
         });
 

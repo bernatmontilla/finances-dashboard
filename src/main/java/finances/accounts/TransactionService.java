@@ -658,7 +658,7 @@ public class TransactionService {
     }
 
     /**
-     * Fills {@code transactions.search_text} (issue #135, migration V41) for every row that has none: new rows, rows whose text was written
+     * Fills {@code transactions.search_text} (issue #135, migration V44) for every row that has none: new rows, rows whose text was written
      * again (a trigger sets it back to null) and everything after an upgrade or a restore of an older backup. In batches, each its own short write
      * transaction; the write is bound to the texts the row was read with, so a row that changed in between stays null and is read again. Nothing
      * the owner entered is touched, and it is safe to run again and again. The check when there is nothing to do reads one entry of a small index.

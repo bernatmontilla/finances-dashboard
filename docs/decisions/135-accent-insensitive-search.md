@@ -3,7 +3,7 @@
 **Problem.** SQLite `LIKE` folds the case of ASCII letters only, so "cafe" did not find "Café" and "MÜLLER"
 was not found by "müller" (`docs/decisions/84-transactions-search.md`).
 
-**Decision.** A derived column `transactions.search_text` (migration V41, nullable, additive): the delivered
+**Decision.** A derived column `transactions.search_text` (migration V44, nullable, additive): the delivered
 and the clean counterparty and description, folded by `SearchText.fold` (NFKD, marks removed, lower case,
 and `ß æ œ ø đ ł ı þ` spelled out), one per line, a repeated text once. The search compares the folded phrase
 with it. The phrase and the stored text are folded by the same method, so the two sides always agree. A

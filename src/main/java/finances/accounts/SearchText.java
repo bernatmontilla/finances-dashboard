@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /**
  * The folded text the transactions search compares (issue #135): lower case, accents and other marks removed, so "Café", "CAFE" and
  * "cafe" are the same word, and so are "Müller" and "muller". The database's own {@code LIKE} only folds the case of ASCII letters; this
- * folds the rest, in Java, and the result is stored in {@code transactions.search_text} (migration V41). The phrase that is searched is
+ * folds the rest, in Java, and the result is stored in {@code transactions.search_text} (migration V44). The phrase that is searched is
  * folded the same way, so both sides of the comparison always agree.
  */
 final class SearchText {

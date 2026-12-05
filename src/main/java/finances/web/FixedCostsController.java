@@ -89,7 +89,8 @@ class FixedCostsController {
         for (Scope scope : Scope.values()) {
             FixedCostSummary summary = fixedCosts.summary(scope);
             FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
-                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope));
+                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope),
+                    fixedCosts.history(scope));
             if (!group.isEmpty()) {
                 groups.add(group);
             }

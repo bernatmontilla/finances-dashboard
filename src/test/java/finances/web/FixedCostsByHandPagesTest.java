@@ -136,7 +136,11 @@ class FixedCostsByHandPagesTest {
 
     /** A fixed cost of 100.00 a month charged today's day of the month, first charged a month ago, with a counterparty. */
     private long addEnergy() throws Exception {
-        Map<String, String> energy = form("Example Energy", "private", "100.00", "monthly", today().minusMonths(1).toString());
+        return addEnergy(1);
+    }
+
+    private long addEnergy(int monthsBack) throws Exception {
+        Map<String, String> energy = form("Example Energy", "private", "100.00", "monthly", today().minusMonths(monthsBack).toString());
         energy.put("iban", "NL10SHOP0000000101");
         assertThat(post("/fixed-costs", energy).statusCode()).isEqualTo(302);
         return idOf("Example Energy");
@@ -229,5 +233,31 @@ class FixedCostsByHandPagesTest {
         int start = page.indexOf("<tr role=\"row\" id=\"fixed-cost-" + id + "\"");
         assertThat(start).as("a table row of fixed cost " + id).isGreaterThanOrEqualTo(0);
         return page.substring(start, page.indexOf("</tr>", start));
+    }
+
+    // ----- #183: payment history per fixed cost
+
+    @Test
+    void thePastMonthsOfAFixedCostAreListedInItsMenuWithTheTransactionThatPaidThem() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long paid = deliver(account, today().minusMonths(1), -10000, "Example Energy", "REF-PAST");
+        long id = addEnergy(3);
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, ?, '2026-01-01T00:00:00Z')")
+                .params(id, java.time.YearMonth.from(today().minusMonths(2)).toString()).update();
+
+        String row = tableRow(get("/fixed-costs").body(), id);
+
+        assertThat(row).contains("fixed-cost-history").contains("Past months (2)");
+        assertThat(row).contains("paid by a transaction").contains("href=\"/transactions/" + paid + "\"")
+                .contains("booked " + today().minusMonths(1) + ": €100.00").contains("marked as paid");
+        assertThat(row.indexOf("paid by a transaction")).as("newest first").isLessThan(row.indexOf("marked as paid"));
+    }
+
+    @Test
+    void aFixedCostWithNoPastChargeHasNoHistoryFold() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+
+        assertThat(get("/fixed-costs").body()).doesNotContain("fixed-cost-history");
     }
 }

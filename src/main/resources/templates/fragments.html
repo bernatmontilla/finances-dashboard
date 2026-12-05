@@ -525,6 +525,17 @@
         <button type="submit" class="link" th:text="#{fixedcosts.end}"></button>
       </form>
     </span>
+    <details th:if="${row.hasHistory()}" class="details fixed-cost-history">
+      <summary th:text="#{fixedcosts.history.summary(${row.history.size()})}"></summary>
+      <ul class="list">
+        <li th:each="entry : ${row.history}">
+          <span class="nowrap" th:text="${entry.expected}"></span>
+          <strong th:text="#{${entry.kindKey}}"></strong>
+          <a th:if="${entry.hasPayment()}" class="nowrap" th:href="@{/transactions/{id}(id=${entry.transaction})}"
+             th:text="#{fixedcosts.history.paidBy(${entry.paidOn}, ${entry.paidAmount})}"></a>
+        </li>
+      </ul>
+    </details>
   </th:block>
 
   <!-- One fixed cost of the paused and the ended lists: what it is and, in a folded menu, what can be done with it. -->

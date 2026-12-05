@@ -383,6 +383,151 @@ class FixedCostByHandTest {
         assertThat(fixedCosts.nextMonths(Scope.PRIVATE).get(cost.id())).isEqualTo(new FixedCostNext(date("2026-07-20"), FixedCostNext.State.TICKED));
     }
 
+    // ----- #183: the history of past months
+
+    private List<FixedCostHistoryEntry> history(FixedCost cost) {
+        return fixedCosts.history(cost.scope()).getOrDefault(cost.id(), List.of());
+    }
+
+    private static List<FixedCostHistoryEntry.Kind> kinds(List<FixedCostHistoryEntry> entries) {
+        return entries.stream().map(FixedCostHistoryEntry::kind).toList();
+    }
+
+    /** Entered on 10 January, so no month since is "before it was entered"; today is 12 June. */
+    private FixedCost enteredInJanuary() {
+        clock.set(date("2026-01-10"));
+        FixedCost cost = energy();
+        clock.set(date("2026-06-12"));
+        return cost;
+    }
+
+    @Test
+    void theHistoryListsPaidByMatchPaidByHandSkippedAndMissingMonthsNewestFirst() {
+        FixedCost cost = enteredInJanuary();
+        long february = booked("2026-02-16", -10000, "REF-FEB");
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-03', '2026-03-20T08:00:00Z')").param(cost.id()).update();
+        jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, '2026-04', '2026-04-20T08:00:00Z')").param(cost.id()).update();
+        fixedCosts.matchPayments();
+
+        List<FixedCostHistoryEntry> entries = history(cost);
+
+        assertThat(entries).extracting(FixedCostHistoryEntry::month).containsExactly(YearMonth.of(2026, 5), YearMonth.of(2026, 4),
+                YearMonth.of(2026, 3), YearMonth.of(2026, 2), YearMonth.of(2026, 1));
+        assertThat(kinds(entries)).containsExactly(FixedCostHistoryEntry.Kind.MISSING, FixedCostHistoryEntry.Kind.SKIPPED,
+                FixedCostHistoryEntry.Kind.PAID_BY_HAND, FixedCostHistoryEntry.Kind.PAID_BY_MATCH, FixedCostHistoryEntry.Kind.MISSING);
+        assertThat(entries.get(3).payment()).get().satisfies(payment -> {
+            assertThat(payment.transactionId()).isEqualTo(february);
+            assertThat(payment.booked()).isEqualTo(date("2026-02-16"));
+            assertThat(payment.amount()).isEqualTo(Money.parse("100.00"));
+        });
+        assertThat(entries.get(0).expected()).isEqualTo(date("2026-05-15"));
+    }
+
+    @Test
+    void aChargeThatArrivedAtAnotherPriceIsPaidAtThePriceItHad() {
+        FixedCost cost = enteredInJanuary();
+        long dearer = booked("2026-05-14", -13000, "REF-DEARER"); // beyond the tenth, so never linked; it arrived in the window all the same
+        fixedCosts.matchPayments();
+        assertThat(fixedCosts.links()).isEmpty();
+
+        FixedCostHistoryEntry may = history(cost).getFirst();
+
+        assertThat(may.kind()).isEqualTo(FixedCostHistoryEntry.Kind.PAID_BY_MATCH);
+        assertThat(may.payment()).get().satisfies(payment -> {
+            assertThat(payment.transactionId()).isEqualTo(dearer);
+            assertThat(payment.amount()).isEqualTo(Money.parse("130.00"));
+        });
+        assertThat(fixedCosts.links()).as("reading the history stores nothing").isEmpty();
+    }
+
+    @Test
+    void aMonthTheOwnerUntickedIsNotPaidEvenThoughATransactionIsLinked() {
+        FixedCost cost = enteredInJanuary();
+        booked("2026-05-15", -10000, "REF-MAY");
+        fixedCosts.matchPayments();
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-05', '2026-05-20T08:00:00Z')").param(cost.id()).update();
+
+        FixedCostHistoryEntry may = history(cost).getFirst();
+
+        assertThat(may.kind()).isEqualTo(FixedCostHistoryEntry.Kind.MISSING);
+        assertThat(may.payment()).isEmpty();
+    }
+
+    @Test
+    void aFixedCostWithoutACounterpartyHasMonthsNotMarkedUnlessTheOwnerTickedThem() {
+        clock.set(date("2026-01-10"));
+        FixedCost cost = fixedCosts.create("By hand", Scope.PRIVATE, Money.parse("10.00"), Rhythm.MONTHLY, date("2026-01-15"), null, null, null);
+        clock.set(date("2026-06-12"));
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-04', '2026-04-20T08:00:00Z')").param(cost.id()).update();
+
+        assertThat(kinds(history(cost))).containsExactly(FixedCostHistoryEntry.Kind.NOT_MARKED, FixedCostHistoryEntry.Kind.PAID_BY_HAND,
+                FixedCostHistoryEntry.Kind.NOT_MARKED, FixedCostHistoryEntry.Kind.NOT_MARKED, FixedCostHistoryEntry.Kind.NOT_MARKED);
+    }
+
+    @Test
+    void monthsBeforeTheFixedCostWasEnteredAreListedOnlyWhenSomethingIsKnownOfThem() {
+        FixedCost cost = energy(); // entered on 12 June with a first charge on 15 January
+        booked("2026-03-15", -10000, "REF-MAR");
+        jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, '2026-02', '2026-06-12T08:00:00Z')").param(cost.id()).update();
+        fixedCosts.matchPayments();
+
+        assertThat(history(cost)).extracting(FixedCostHistoryEntry::month).containsExactly(YearMonth.of(2026, 3), YearMonth.of(2026, 2));
+    }
+
+    @Test
+    void aMonthWhoseWindowIsStillOpenIsNotMissingYet() {
+        clock.set(date("2026-01-10"));
+        FixedCost cost = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, date("2026-01-28"), "Example Energy",
+                ENERGY_IBAN, null);
+        clock.set(date("2026-06-03"));
+
+        List<FixedCostHistoryEntry> entries = history(cost);
+
+        assertThat(entries.getFirst().month()).isEqualTo(YearMonth.of(2026, 5));
+        assertThat(entries.getFirst().kind()).as("28 May plus seven days is 4 June").isEqualTo(FixedCostHistoryEntry.Kind.OPEN);
+        assertThat(entries.get(1).kind()).isEqualTo(FixedCostHistoryEntry.Kind.MISSING);
+    }
+
+    @Test
+    void aYearlyFixedCostListsOnlyItsChargeMonthsAndNoMonthBeforeItsFirstCharge() {
+        clock.set(date("2024-01-10"));
+        FixedCost yearly = fixedCosts.create("Yearly", Scope.PRIVATE, Money.parse("120.00"), Rhythm.YEARLY, date("2025-09-10"), "Example Insurance",
+                null, null);
+        clock.set(date("2026-06-12"));
+
+        assertThat(history(yearly)).extracting(FixedCostHistoryEntry::month).containsExactly(YearMonth.of(2025, 9));
+    }
+
+    @Test
+    void aPausedFixedCostHasNoMonthsAfterThePauseAndEachScopeHasItsOwnHistory() {
+        FixedCost cost = enteredInJanuary();
+        clock.set(date("2026-04-02"));
+        fixedCosts.pause(cost.id());
+        clock.set(date("2026-05-01"));
+        FixedCost business = fixedCosts.create("Business cost", Scope.BUSINESS, Money.parse("10.00"), Rhythm.MONTHLY, date("2026-05-01"), null, null,
+                null);
+        clock.set(date("2026-06-12"));
+
+        assertThat(history(cost)).extracting(FixedCostHistoryEntry::month).as("up to the month it was paused").first()
+                .isEqualTo(YearMonth.of(2026, 4));
+        assertThat(fixedCosts.history(Scope.PRIVATE)).containsOnlyKeys(cost.id());
+        assertThat(fixedCosts.history(Scope.BUSINESS)).containsOnlyKeys(business.id());
+    }
+
+    @Test
+    void theHistoryGoesBackTwelveMonthsAtMost() {
+        clock.set(date("2024-01-10"));
+        FixedCost cost = fixedCosts.create("Example Energy", Scope.PRIVATE, Money.parse("100.00"), Rhythm.MONTHLY, date("2024-01-15"), "Example Energy",
+                ENERGY_IBAN, null);
+        clock.set(date("2026-06-12"));
+
+        List<FixedCostHistoryEntry> entries = history(cost);
+
+        assertThat(entries).hasSize(12);
+        assertThat(entries.getFirst().month()).isEqualTo(YearMonth.of(2026, 5));
+        assertThat(entries.getLast().month()).isEqualTo(YearMonth.of(2025, 6));
+    }
+
     /** A clock the test can move, one day at a time. */
     private static final class TestClock extends Clock {
         private volatile Instant now;

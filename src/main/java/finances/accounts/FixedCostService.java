@@ -749,6 +749,116 @@ public class FixedCostService {
         return month;
     }
 
+    // ----- the history of past months (issue #183)
+
+    /** How many months before this one the history goes back. */
+    static final int HISTORY_MONTHS = 12;
+
+    private record Linked(long transactionId, LocalDate bookingDate, long cents) {
+    }
+
+    /**
+     * What happened to every charge of the last twelve months before this one, for every fixed cost of a scope (issue #183), newest
+     * first, by fixed cost: paid by a match (the transaction), paid by the owner's tick, skipped, or not paid. Worked out on read with the
+     * status rules of {@link #standing}, so the history and this month's state never disagree, and never stored. Months before the
+     * first charge are not listed, nor a month whose window closed before the fixed cost was entered (an old first charge date is entered
+     * as it is, and nothing is known about those months), nor one after a pause began. One read of the transactions per fixed cost that
+     * has a counterparty, one read of each stored answer for all of them.
+     */
+    public Map<Long, List<FixedCostHistoryEntry>> history(Scope scope) {
+        LocalDate today = accounts.today();
+        YearMonth current = YearMonth.from(today);
+        YearMonth from = current.minusMonths(HISTORY_MONTHS);
+        Set<String> ticked = keysFrom("fixed_cost_paid", from.toString());
+        Set<String> unticked = keysFrom("fixed_cost_unpaid", from.toString());
+        Set<String> skipped = keysFrom("fixed_cost_skipped", from.toString());
+        Map<String, Linked> links = new HashMap<>();
+        jdbc.sql("""
+                select m.fixed_cost_id || ' ' || m.month, t.id, t.booking_date, t.amount_cents
+                from fixed_cost_match m join transactions t on t.id = m.transaction_id where m.month >= ?""").param(from.toString())
+                .query((rs, row) -> links.put(rs.getString(1), new Linked(rs.getLong(2), LocalDate.parse(rs.getString(3)), rs.getLong(4)))).list();
+        Map<Long, List<FixedCostHistoryEntry>> result = new HashMap<>();
+        for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where scope = ?").param(scope.code())
+                .query(FixedCostService::map).list()) {
+            List<YearMonth> months = new ArrayList<>();
+            YearMonth last = cost.pausedAt() == null ? current.minusMonths(1)
+                    : minMonth(current.minusMonths(1), YearMonth.from(cost.pausedAt().atZone(accounts.zone())));
+            for (YearMonth month = last; !month.isBefore(from) && !month.isBefore(YearMonth.from(cost.firstDue())); month = month.minusMonths(1)) {
+                if (cost.schedule().chargeIn(month).isPresent()) {
+                    months.add(month);
+                }
+            }
+            if (months.isEmpty()) {
+                continue;
+            }
+            List<Charge> unlinked = List.of();
+            boolean matchable = canBeMatched(cost);
+            if (matchable) {
+                List<LocalDate> open = months.stream().filter(m -> {
+                    String key = cost.id() + " " + m;
+                    return !ticked.contains(key) && !skipped.contains(key) && !unticked.contains(key) && !links.containsKey(key);
+                }).map(m -> cost.schedule().chargeIn(m).orElseThrow()).toList();
+                if (!open.isEmpty()) {
+                    unlinked = chargesBetween(cost, java.util.Collections.min(open).minusDays(MATCH_DAYS),
+                            java.util.Collections.max(open).plusDays(MATCH_DAYS));
+                }
+            }
+            LocalDate entered = cost.createdAt().atZone(accounts.zone()).toLocalDate();
+            List<FixedCostHistoryEntry> entries = new ArrayList<>();
+            for (YearMonth month : months) {
+                String key = cost.id() + " " + month;
+                LocalDate expected = cost.schedule().chargeIn(month).orElseThrow();
+                FixedCostHistoryEntry.Kind kind;
+                Optional<FixedCostHistoryEntry.Payment> payment = Optional.empty();
+                Linked link = links.get(key);
+                if (ticked.contains(key)) {
+                    kind = FixedCostHistoryEntry.Kind.PAID_BY_HAND;
+                } else if (skipped.contains(key)) {
+                    kind = FixedCostHistoryEntry.Kind.SKIPPED;
+                } else if (!unticked.contains(key) && link != null) {
+                    kind = FixedCostHistoryEntry.Kind.PAID_BY_MATCH;
+                    payment = Optional.of(payment(link.transactionId(), link.bookingDate(), link.cents()));
+                } else {
+                    Charge arrived = unticked.contains(key) || link != null ? null : newestInWindow(unlinked, expected);
+                    if (arrived != null) {
+                        kind = FixedCostHistoryEntry.Kind.PAID_BY_MATCH;
+                        payment = Optional.of(payment(arrived.id(), arrived.bookingDate(), arrived.cents()));
+                    } else if (expected.plusDays(MATCH_DAYS).isBefore(entered)) {
+                        continue;
+                    } else if (!matchable) {
+                        kind = FixedCostHistoryEntry.Kind.NOT_MARKED;
+                    } else {
+                        kind = expected.plusDays(MATCH_DAYS).isBefore(today) ? FixedCostHistoryEntry.Kind.MISSING
+                                : FixedCostHistoryEntry.Kind.OPEN;
+                    }
+                }
+                entries.add(new FixedCostHistoryEntry(month, expected, kind, payment));
+            }
+            if (!entries.isEmpty()) {
+                result.put(cost.id(), entries);
+            }
+        }
+        return result;
+    }
+
+    private static YearMonth minMonth(YearMonth a, YearMonth b) {
+        return a.isBefore(b) ? a : b;
+    }
+
+    private static Charge newestInWindow(List<Charge> charges, LocalDate expected) {
+        Charge newest = null;
+        for (Charge candidate : charges) {
+            if (Math.abs(ChronoUnit.DAYS.between(candidate.bookingDate(), expected)) <= MATCH_DAYS && (newest == null || isLater(candidate, newest))) {
+                newest = candidate;
+            }
+        }
+        return newest;
+    }
+
+    private static FixedCostHistoryEntry.Payment payment(long transactionId, LocalDate booked, long cents) {
+        return new FixedCostHistoryEntry.Payment(transactionId, booked, Money.eur(cents == Long.MIN_VALUE ? Long.MAX_VALUE : -cents));
+    }
+
     // ----- choosing the payment by hand (issue #68)
 
     /** How far from the expected date a payment is still offered as likely in the picker: wider than the matching window (issue #68). */

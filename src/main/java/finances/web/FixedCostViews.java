@@ -3,6 +3,7 @@ package finances.web;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCost;
 import finances.accounts.FixedCostFlag;
+import finances.accounts.FixedCostHistoryEntry;
 import finances.accounts.FixedCostMonth;
 import finances.accounts.FixedCostSummary;
 import finances.accounts.Scope;
@@ -35,14 +36,19 @@ final class FixedCostViews {
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags, String category, String nextState) {
+            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history) {
 
         /** A row without next month's state (the overview, a paused or an ended one). */
         Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account, String status,
                 String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount, List<FlagRow> flags,
                 String category) {
             this(id, name, amount, rhythmKey, firstDue, counterparty, account, status, expected, nextDue, endedOn, overdue, paidOn,
-                    paidAmount, flags, category, null);
+                    paidAmount, flags, category, null, List.of());
+        }
+
+        /** There are past charges to list (issue #183). */
+        public boolean hasHistory() {
+            return !history.isEmpty();
         }
 
         /** Next month has a charge that is still open: it can be ticked early (issue #67). */
@@ -154,6 +160,27 @@ final class FixedCostViews {
         public boolean ended() {
             return status.equals("ended");
         }
+    }
+
+    /**
+     * One past charge of a fixed cost (issue #183): {@code kind} is the lower-case code of {@link FixedCostHistoryEntry.Kind}; {@code paidOn}
+     * and {@code paidAmount} and {@code transaction} are set only when a transaction paid it.
+     */
+    record HistoryRow(String month, String expected, String kind, String paidOn, String paidAmount, Long transaction) {
+
+        public String kindKey() {
+            return "fixedcosts.history." + kind;
+        }
+
+        public boolean hasPayment() {
+            return transaction != null;
+        }
+    }
+
+    private static HistoryRow historyRow(FixedCostHistoryEntry entry) {
+        return new HistoryRow(entry.month().toString(), entry.expected().toString(), entry.kind().name().toLowerCase(Locale.ROOT),
+                entry.payment().map(p -> p.booked().toString()).orElse(null), entry.payment().map(p -> p.amount().format()).orElse(null),
+                entry.payment().map(FixedCostHistoryEntry.Payment::transactionId).orElse(null));
     }
 
     /**
@@ -274,6 +301,12 @@ final class FixedCostViews {
     /** {@code next} is where next month's charge stands (issue #67); null for none. */
     static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
             finances.accounts.FixedCostNext next) {
+        return row(month, accountName, categoryName, flags, next, List.of());
+    }
+
+    /** {@code history} are the past charges of issue #183, newest first. */
+    static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
+            finances.accounts.FixedCostNext next, List<FixedCostHistoryEntry> history) {
         FixedCost cost = month.cost();
         return new Row(cost.id(), cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.firstDue().toString(),
                 cost.counterpartyName(), cost.accountId() == null ? null : accountName.apply(cost.accountId()),
@@ -282,7 +315,8 @@ final class FixedCostViews {
                 month.payment().map(t -> t.bookingDate().toString()).orElse(null), month.payment().map(FixedCostViews::paid).orElse(null),
                 flags.stream().map(FixedCostViews::flagRow).toList(),
                 cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()),
-                next == null ? null : next.state().name().toLowerCase(Locale.ROOT));
+                next == null ? null : next.state().name().toLowerCase(Locale.ROOT),
+                history.stream().map(FixedCostViews::historyRow).toList());
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {
@@ -324,13 +358,21 @@ final class FixedCostViews {
     static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
             LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
             Map<Long, finances.accounts.FixedCostNext> next) {
+        return group(scope, summary, months, accountName, categoryName, basis, flags, sort, next, Map.of());
+    }
+
+    /** {@code history} are the past charges of each fixed cost, newest first (issue #183). */
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
+            Map<Long, finances.accounts.FixedCostNext> next, Map<Long, List<FixedCostHistoryEntry>> history) {
         List<Row> running = sort.apply(months).stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
                 && m.status() != FixedCostMonth.Status.ENDED)
-                .map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()), next.get(m.cost().id()))).toList();
+                .map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()), next.get(m.cost().id()),
+                        history.getOrDefault(m.cost().id(), List.of()))).toList();
         List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED)
-                .map(m -> row(m, accountName, categoryName, List.of())).toList();
+                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()))).toList();
         List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)
-                .map(m -> row(m, accountName, categoryName, List.of())).toList();
+                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()))).toList();
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(), running,
                 paused, ended, basis);
     }

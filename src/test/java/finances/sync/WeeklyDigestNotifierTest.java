@@ -123,7 +123,60 @@ class WeeklyDigestNotifierTest {
 
         notifier.check();
 
-        assertThat(ntfy.requests().getFirst().body()).isEqualTo("1 transaction to sort, 0 transfer proposals, 1 fixed-cost proposal waiting.");
+        assertThat(ntfy.requests().getFirst().body()).isEqualTo("1 transaction to sort, 1 fixed-cost proposal waiting.");
+    }
+
+    @Test
+    void aPartWithACountOfZeroIsLeftOutOfTheSentenceWhateverTheCombination() {
+        long[][] cases = {{3, 1, 2}, {3, 0, 2}, {3, 1, 0}, {0, 1, 2}, {3, 0, 0}, {0, 1, 0}, {0, 0, 2}, {1, 1, 1}, {0, 0, 0}};
+        String[] expected = {"3 transactions to sort, 1 transfer proposal, 2 fixed-cost proposals waiting.", "3 transactions to sort, 2 fixed-cost proposals waiting.",
+                "3 transactions to sort, 1 transfer proposal waiting.", "1 transfer proposal, 2 fixed-cost proposals waiting.", "3 transactions to sort.",
+                "1 transfer proposal waiting.", "2 fixed-cost proposals waiting.", "1 transaction to sort, 1 transfer proposal, 1 fixed-cost proposal waiting.",
+                "Nothing is waiting."};
+        for (int i = 0; i < cases.length; i++) {
+            assertThat(NotificationMessages.weeklyDigest(cases[i][0], cases[i][1], cases[i][2]).text()).as(java.util.Arrays.toString(cases[i])).isEqualTo(expected[i]);
+        }
+    }
+
+    // ----- a failed digest is tried again within the week (issue #464)
+
+    @Test
+    void checkSaysWhetherATryAgainIsWorthItOnlyForAFailedSendOrAFailedCheck() {
+        ntfy.answer(500);
+        assertThat(notifier.check()).as("the server refused").isTrue();
+        ntfy.answer(200);
+        assertThat(notifier.check()).as("sent now").isFalse();
+        assertThat(notifier.check()).as("already sent this week").isFalse();
+        assertThat(ntfy.requests()).hasSize(2);
+
+        at("2026-12-06T19:00:00Z");
+        counts = new WeeklyDigestNotifier.Counts(0, 0, 0);
+        assertThat(notifier.check()).as("nothing waits").isFalse();
+        counts = new WeeklyDigestNotifier.Counts(1, 0, 0);
+        notifications.save(false, Map.of(NotificationKind.WEEKLY_DIGEST, false));
+        assertThat(notifier.check()).as("switched off").isFalse();
+        notifications.save(false, Map.of(NotificationKind.WEEKLY_DIGEST, true));
+        countsFail = true;
+        assertThat(notifier.check()).as("the check itself failed").isTrue();
+        countsFail = false;
+        build("");
+        assertThat(notifier.check()).as("no channel").isFalse();
+    }
+
+    @Test
+    void aFailedDigestIsSentByALaterCheckOfTheSameWeekOnceUnderTheSameSubject() {
+        ntfy.answer(500);
+        assertThat(notifier.check()).isTrue();
+        assertThat(sentRows()).isZero();
+        ntfy.answer(200);
+        at("2026-11-29T20:00:00Z");
+
+        assertThat(notifier.check()).isFalse();
+        at("2026-11-29T21:00:00Z");
+        assertThat(notifier.check()).isFalse();
+
+        assertThat(ntfy.requests()).hasSize(2);
+        assertThat(jdbc.sql("select subject from notification_sent").query(String.class).single()).isEqualTo("weekly_digest:2026-W48");
     }
 
     // ----- once a week
@@ -249,7 +302,7 @@ class WeeklyDigestNotifierTest {
         notifier.check();
 
         assertThat(ntfy.requests()).hasSize(1);
-        assertThat(ntfy.requests().getFirst().body()).startsWith("2 transactions to sort, 0 transfer proposals");
+        assertThat(ntfy.requests().getFirst().body()).isEqualTo("2 transactions to sort.");
     }
 
     @Test

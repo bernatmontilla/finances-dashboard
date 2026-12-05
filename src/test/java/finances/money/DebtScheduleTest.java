@@ -265,4 +265,133 @@ class DebtScheduleTest {
         assertThat(DebtSchedule.difference(List.of(huge, new Balance(day("2026-03-31"), 1)), terms))
                 .hasValueSatisfying(d -> assertThat(d.tooLarge()).isTrue());
     }
+
+    // ----- linked payments (issue #287): what was really paid between the lender's balances
+
+    private static final LocalDate LINKED_TODAY = day("2026-05-04");
+
+    private static DebtSchedule.Paid paid(String booked, long cents) {
+        return new DebtSchedule.Paid(day(booked), cents);
+    }
+
+    /** 21,000 on 2026-03-02 and 19,000 on 2026-05-03 are linked; April has no link. */
+    private static final List<DebtSchedule.Paid> LINKS = List.of(paid("2026-03-02", 21_000), paid("2026-05-03", 19_000));
+
+    @Test
+    void aMonthWithALinkTakesTheLinkedAmountAndAnyOtherMonthTheTermsAmount() {
+        List<Step> steps = DebtSchedule.steps(LOAN, LOAN_TERMS, day("2026-04-30"), LINKS);
+
+        // Feb: no link, the terms: 5,000 interest, 20,000 -> 985,000
+        assertThat(steps.get(0)).isEqualTo(new Step(day("2026-02-28"), 5_000, 20_000, 985_000));
+        // Mar: 4,925 interest, the linked 21,000 -> 968,925
+        assertThat(steps.get(1)).isEqualTo(new Step(day("2026-03-31"), 4_925, 21_000, 968_925));
+        // Apr: no link, the terms: 968,925 x 0.5% = 4,844.625 -> 4,845; 20,000 -> 953,770
+        assertThat(steps.get(2)).isEqualTo(new Step(day("2026-04-30"), 4_845, 20_000, 953_770));
+    }
+
+    @Test
+    void withoutLinksEverythingIsAsBefore() {
+        assertThat(DebtSchedule.steps(LOAN, LOAN_TERMS, day("2026-04-30"), List.of())).isEqualTo(DebtSchedule.steps(LOAN, LOAN_TERMS, day("2026-04-30")));
+        assertThat(DebtSchedule.interestInYear(List.of(LOAN), LOAN_TERMS, 2026, LINKED_TODAY, List.of()))
+                .isEqualTo(DebtSchedule.interestInYear(List.of(LOAN), LOAN_TERMS, 2026, LINKED_TODAY));
+        assertThat(DebtSchedule.balanceToday(List.of(LOAN), LOAN_TERMS, List.of(), LINKED_TODAY)).isEmpty();
+        assertThat(DebtSchedule.assumedMonths(List.of(LOAN), LOAN_TERMS, List.of(), LINKED_TODAY)).isEmpty();
+    }
+
+    @Test
+    void theInterestOfTheYearFollowsTheLinkedPayments() {
+        // 50.00 + 49.25 + 48.45 = 147.70 (without links 147.75)
+        assertThat(DebtSchedule.interestInYear(List.of(LOAN), LOAN_TERMS, 2026, LINKED_TODAY, LINKS))
+                .hasValueSatisfying(y -> {
+                    assertThat(y.cents()).isEqualTo(14_770);
+                    assertThat(y.tooLarge()).isFalse();
+                });
+        assertThat(DebtSchedule.interestInYear(List.of(LOAN), LOAN_TERMS, 2026, LINKED_TODAY))
+                .hasValueSatisfying(y -> assertThat(y.cents()).isEqualTo(14_775));
+    }
+
+    @Test
+    void theBalanceForTodayTakesTheLinksAfterTheLastMonthEndOffWithoutTheMonthsInterest() {
+        // 953,770 after April, minus the 190.00 booked 2026-05-03
+        assertThat(DebtSchedule.balanceToday(List.of(LOAN), LOAN_TERMS, LINKS, LINKED_TODAY)).hasValueSatisfying(t -> {
+            assertThat(t.tooLarge()).isFalse();
+            assertThat(t.cents()).isEqualTo(934_770);
+            assertThat(t.newestPaid()).isEqualTo(day("2026-05-03"));
+        });
+    }
+
+    @Test
+    void theBalanceForTodayIsEmptyWhenNoLinkIsBookedAfterTheNewestBalance() {
+        assertThat(DebtSchedule.balanceToday(List.of(LOAN), LOAN_TERMS, List.of(paid("2026-01-31", 20_000)), LINKED_TODAY)).isEmpty();
+        assertThat(DebtSchedule.balanceToday(List.of(LOAN), LOAN_TERMS, List.of(paid("2026-05-09", 20_000)), LINKED_TODAY)).isEmpty();
+        assertThat(DebtSchedule.balanceToday(List.of(), LOAN_TERMS, LINKS, LINKED_TODAY)).isEmpty();
+        assertThat(DebtSchedule.balanceToday(List.of(LOAN), List.of(), LINKS, LINKED_TODAY)).isEmpty();
+    }
+
+    @Test
+    void theMonthsWithoutALinkFromTheFirstLinkOnAreAssumedFromTheTerms() {
+        // Feb is before the first linked month (March): not named
+        assertThat(DebtSchedule.assumedMonths(List.of(LOAN), LOAN_TERMS, LINKS, LINKED_TODAY)).containsExactly(YearMonth.of(2026, 4));
+    }
+
+    @Test
+    void aLinkBeforeAMidMonthBalanceIsInItAndTheMonthTakesNothingMoreAndIsNotAssumed() {
+        List<Balance> balances = List.of(LOAN, new Balance(day("2026-03-15"), 970_000));
+
+        // the lender's 9,700.00 against the 9,850.00 expected after February
+        assertThat(DebtSchedule.difference(balances, LOAN_TERMS, LINKS)).hasValueSatisfying(d -> assertThat(d.cents()).isEqualTo(-15_000));
+        List<Step> steps = DebtSchedule.steps(balances.get(1), LOAN_TERMS, day("2026-04-30"), LINKS);
+        // Mar: the 03-02 link is before the balance of 03-15: 4,850 interest, nothing taken -> 974,850
+        assertThat(steps.get(0)).isEqualTo(new Step(day("2026-03-31"), 4_850, 0, 974_850));
+        // Apr: 974,850 / 200 = 4,874.25 -> 4,874; the terms 20,000 -> 959,724
+        assertThat(steps.get(1)).isEqualTo(new Step(day("2026-04-30"), 4_874, 20_000, 959_724));
+        assertThat(DebtSchedule.assumedMonths(balances, LOAN_TERMS, LINKS, LINKED_TODAY)).containsExactly(YearMonth.of(2026, 4));
+        assertThat(DebtSchedule.balanceToday(balances, LOAN_TERMS, LINKS, LINKED_TODAY)).hasValueSatisfying(t -> assertThat(t.cents()).isEqualTo(940_724));
+        assertThat(DebtSchedule.interestInYear(balances, LOAN_TERMS, 2026, LINKED_TODAY, LINKS)).hasValueSatisfying(y -> assertThat(y.cents()).isEqualTo(14_724));
+    }
+
+    @Test
+    void aLinkOnTheDayOfABalanceIsNotCountedAgain() {
+        List<Step> steps = DebtSchedule.steps(new Balance(day("2026-02-10"), 1_000_000), LOAN_TERMS, day("2026-02-28"), List.of(paid("2026-02-10", 50_000)));
+
+        // the link of the 10th is in the balance of the 10th; the month has a link, so the terms amount does not apply either
+        assertThat(steps).hasSize(1);
+        assertThat(steps.getFirst().paymentCents()).isZero();
+    }
+
+    @Test
+    void twoLinksInOneMonthAreAdded() {
+        List<Step> steps = DebtSchedule.steps(LOAN, LOAN_TERMS, day("2026-02-28"), List.of(paid("2026-02-03", 10_000), paid("2026-02-20", 15_000)));
+
+        assertThat(steps.getFirst().paymentCents()).isEqualTo(25_000);
+        assertThat(steps.getFirst().balanceCents()).isEqualTo(1_005_000 - 25_000);
+    }
+
+    @Test
+    void aLinkLargerThanWhatIsOwedLeavesExactlyZero() {
+        List<Step> steps = DebtSchedule.steps(new Balance(day("2026-01-31"), 10_000), LOAN_TERMS, day("2026-06-30"), List.of(paid("2026-02-03", 999_999)));
+
+        assertThat(steps).hasSize(1);
+        assertThat(steps.getFirst().balanceCents()).isZero();
+        assertThat(steps.getFirst().paymentCents()).isEqualTo(10_050); // 100.00 + 0.50 interest
+        assertThat(DebtSchedule.balanceToday(List.of(new Balance(day("2026-01-31"), 10_000)), LOAN_TERMS, List.of(paid("2026-06-03", 999_999)),
+                day("2026-06-10"))).hasValueSatisfying(t -> assertThat(t.cents()).isZero());
+    }
+
+    @Test
+    void anUnlinkedPauseMonthAfterTheFirstLinkIsNamedAndTakesNothing() {
+        List<Terms> paused = List.of(terms("2026-01-01", 6_000, 20_000), terms("2026-04-01", 6_000, 0));
+
+        assertThat(DebtSchedule.assumedMonths(List.of(LOAN), paused, LINKS, LINKED_TODAY)).containsExactly(YearMonth.of(2026, 4));
+        assertThat(DebtSchedule.steps(LOAN, paused, day("2026-04-30"), LINKS).get(2).paymentCents()).isZero();
+    }
+
+    @Test
+    void anOverflowOfTheLinkedFiguresIsReportedAndNeverWrapped() {
+        Balance huge = new Balance(day("2026-01-31"), Long.MAX_VALUE / 2);
+        List<Terms> terms = List.of(terms("2026-01-01", 100_000, 1));
+        List<DebtSchedule.Paid> links = List.of(paid("2026-02-02", 1), paid("2026-07-02", 1));
+
+        assertThat(DebtSchedule.balanceToday(List.of(huge), terms, links, day("2026-07-10"))).hasValueSatisfying(t -> assertThat(t.tooLarge()).isTrue());
+    }
 }

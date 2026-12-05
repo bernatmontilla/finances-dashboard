@@ -1,12 +1,16 @@
 package finances.accounts;
 
+import finances.money.DebtSchedule;
 import finances.money.Money;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -21,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The terms of a debt (issue #125): its kind and the history of its interest rate and monthly payment, entered by hand and nothing
  * else. This is the only writer of {@code debt} and {@code debt_terms}; no sync, import, restore or migration adds, changes or removes a
- * row (hard rule 10). What the terms mean for the balance is worked out in {@code finances.money.DebtSchedule}. Nothing is logged:
+ * row (hard rule 10). It is also the only writer of the lender and of the payments linked to transactions (issue #287): {@code
+ * debt_lender}, {@code debt_link} and {@code debt_link_rejection}, written from the owner's forms only. What the terms mean for the balance is worked out in {@code finances.money.DebtSchedule}. Nothing is logged:
  * rates, amounts and names are the owner's data (hard rule 11).
  */
 @Service
@@ -144,6 +149,134 @@ public class DebtService {
                 .list();
     }
 
+
+    // ----- the lender and the payments linked to transactions (issue #287)
+
+    /** The IBAN or name the payments go to, empty until the owner entered one. */
+    public Optional<DebtLender> lender(long accountId) {
+        accounts.get(accountId);
+        return jdbc.sql("select account_id, counterparty_name, counterparty_iban, changed_at from debt_lender where account_id = ?")
+                .param(accountId)
+                .query(DebtService::lender)
+                .optional();
+    }
+
+    /** Every lender in account order, for the export. */
+    public List<DebtLender> storedLenders() {
+        return jdbc.sql("select account_id, counterparty_name, counterparty_iban, changed_at from debt_lender order by account_id")
+                .query(DebtService::lender)
+                .list();
+    }
+
+    /** Every confirmed payment in transaction order, for the export. */
+    public List<StoredDebtLink> storedLinks() {
+        return jdbc.sql("select transaction_id, account_id, linked_at from debt_link order by transaction_id")
+                .query((rs, row) -> new StoredDebtLink(rs.getLong("transaction_id"), rs.getLong("account_id"), Instant.parse(rs.getString("linked_at"))))
+                .list();
+    }
+
+    /** Every dismissed suggestion in account, then transaction order, for the export. */
+    public List<StoredDebtRejection> storedRejections() {
+        return jdbc.sql("select account_id, transaction_id, rejected_at from debt_link_rejection order by account_id, transaction_id")
+                .query((rs, row) -> new StoredDebtRejection(rs.getLong("account_id"), rs.getLong("transaction_id"), Instant.parse(rs.getString("rejected_at"))))
+                .list();
+    }
+
+    /** The payments the owner confirmed, newest booking first; a link whose row is no longer spending (corrected to zero or money in) is kept but not listed. */
+    public List<DebtLink> links(long accountId) {
+        accounts.get(accountId);
+        return jdbc.sql("""
+                        select l.transaction_id, l.account_id, l.linked_at, t.booking_date, t.amount_cents, a.name as account_name
+                        from debt_link l join transactions t on t.id = l.transaction_id join account a on a.id = t.account_id
+                        where l.account_id = ? and t.amount_cents < 0 order by t.booking_date desc, t.id desc
+                        """)
+                .param(accountId)
+                .query((rs, row) -> new DebtLink(rs.getLong("transaction_id"), rs.getLong("account_id"), LocalDate.parse(rs.getString("booking_date")),
+                        rs.getString("account_name"), Money.eur(Math.negateExact(rs.getLong("amount_cents"))), Instant.parse(rs.getString("linked_at"))))
+                .list();
+    }
+
+    /** The confirmed payments as the calculation takes them: the booking day and what was paid, in positive cents. */
+    public List<DebtSchedule.Paid> paid(long accountId) {
+        return links(accountId).stream().map(l -> new DebtSchedule.Paid(l.bookingDate(), l.amount().cents())).toList();
+    }
+
+    /**
+     * The booked transactions that look like a payment of this debt, newest first, worked out from what is stored when this is read
+     * (a page read writes nothing). A row is suggested when all of these hold: it is booked spending on an account of the debt
+     * account's scope (archived ones included, not the bookkeeping account, not the debt account itself); it is booked after the day
+     * of the oldest balance entered; its counterparty is the lender (the IBAN when there is one, else the name; with no lender the debt
+     * account's own IBAN); its amount is within a tenth of the monthly payment in force on its booking day (no terms, or a pause: none);
+     * it is not linked to any debt and not dismissed for this one; and, once a payment is confirmed, it is booked within
+     * {@link FixedCostService#MATCH_DAYS} days of a whole number of months from the newest confirmed one. None for an archived account.
+     */
+    public List<DebtProposal> proposals(long accountId) {
+        Account account = accounts.get(accountId);
+        if (account.kind() != Kind.DEBT || account.archived() || account.source() == Source.BOOKKEEPING) {
+            return List.of();
+        }
+        List<BalanceEntry> days = accounts.dailyHistory(accountId);
+        List<DebtSchedule.Terms> terms = terms(accountId).stream()
+                .map(t -> new DebtSchedule.Terms(t.appliesFrom(), t.rateThousandths(), t.payment().cents())).toList();
+        Optional<DebtLender> lender = lender(accountId);
+        String wantedIban = lender.map(DebtLender::counterpartyIban).orElse(null);
+        String wantedName = lender.map(l -> TransactionService.normalise(l.counterpartyName())).orElse("");
+        if (lender.isEmpty() && account.iban() != null) {
+            wantedIban = FixedCostService.compactIban(account.iban());
+        }
+        if (days.isEmpty() || terms.isEmpty() || wantedIban == null && wantedName.isEmpty()) {
+            return List.of();
+        }
+        LocalDate anchor = jdbc.sql("select max(t.booking_date) from debt_link l join transactions t on t.id = l.transaction_id where l.account_id = ?")
+                .param(accountId)
+                .query(String.class)
+                .optional()
+                .map(LocalDate::parse)
+                .orElse(null);
+        String iban = wantedIban;
+        String name = wantedName;
+        List<DebtProposal> found = new ArrayList<>();
+        jdbc.sql("""
+                        select t.id, t.booking_date, t.amount_cents, a.name as account_name, t.counterparty_name, t.counterparty_iban,
+                               t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
+                        from transactions t join account a on a.id = t.account_id
+                        where a.scope = ? and a.source <> 'bookkeeping' and a.id <> ? and t.status = 'booked' and t.amount_cents < 0
+                          and t.booking_date > ?
+                          and t.id not in (select transaction_id from debt_link)
+                          and t.id not in (select transaction_id from debt_link_rejection where account_id = ?)
+                        order by t.booking_date desc, t.id desc
+                        """)
+                .params(account.scope().code(), accountId, days.getFirst().date().toString(), accountId)
+                .query((rs, row) -> {
+                    long cents = rs.getLong("amount_cents");
+                    LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
+                    if (cents != Long.MIN_VALUE && FixedCostService.isCounterparty(iban, name, rs) && fits(-cents, booked, terms, anchor)) {
+                        found.add(new DebtProposal(rs.getLong("id"), booked, rs.getString("account_name"), Money.eur(-cents)));
+                    }
+                    return null;
+                })
+                .list();
+        return found;
+    }
+
+    /** The amount rule (within a tenth of the monthly payment in force that day) and the date rule (a whole number of months from the newest link). */
+    private static boolean fits(long paidCents, LocalDate booked, List<DebtSchedule.Terms> terms, LocalDate anchor) {
+        long expected = DebtSchedule.termsOn(terms, booked).map(DebtSchedule.Terms::paymentCents).orElse(0L);
+        if (expected <= 0 || !ReservationService.amountClose(ReservationService.amountGap(paidCents, expected), expected)) {
+            return false;
+        }
+        if (anchor == null) {
+            return true;
+        }
+        long months = ChronoUnit.MONTHS.between(YearMonth.from(anchor), YearMonth.from(booked));
+        for (long k = months - 1; k <= months + 1; k++) {
+            if (Math.abs(ChronoUnit.DAYS.between(booked, anchor.plusMonths(k))) <= FixedCostService.MATCH_DAYS) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ----- writing
 
     /**
@@ -215,6 +348,94 @@ public class DebtService {
         jdbc.sql("delete from debt_terms where id = ? and account_id = ?").params(termsId, accountId).update();
     }
 
+
+    /**
+     * Sets the lender: the IBAN or name the payments go to. Both empty removes it. Needs a kind of debt. Links and dismissals are never
+     * touched: a changed lender only changes what is suggested from now on.
+     */
+    @Transactional
+    public void setLender(long accountId, String name, String iban) {
+        requireEditable(accountId);
+        String cleanName = name == null || name.isBlank() ? null : name.strip();
+        if (cleanName != null && cleanName.length() > AccountService.MAX_NAME_LENGTH) {
+            throw new DebtException(DebtException.Reason.LENDER_TOO_LONG);
+        }
+        String cleanIban;
+        try {
+            cleanIban = AccountService.cleanIban(iban);
+        } catch (AccountException e) {
+            throw new DebtException(DebtException.Reason.LENDER_IBAN_INVALID);
+        }
+        if (cleanName == null && cleanIban == null) {
+            jdbc.sql("delete from debt_lender where account_id = ?").param(accountId).update();
+            return;
+        }
+        if (kind(accountId).isEmpty()) {
+            throw new DebtException(DebtException.Reason.KIND_REQUIRED);
+        }
+        jdbc.sql("""
+                        insert into debt_lender (account_id, counterparty_name, counterparty_iban, changed_at) values (?, ?, ?, ?)
+                        on conflict (account_id) do update set counterparty_name = excluded.counterparty_name,
+                            counterparty_iban = excluded.counterparty_iban, changed_at = excluded.changed_at
+                        """)
+                .params(accountId, cleanName, cleanIban, Instant.now(clock).toString())
+                .update();
+    }
+
+    /** Confirms a suggestion: the payment counts from now on. The rule is checked again here, so a row that no longer fits is refused. */
+    @Transactional
+    public void link(long accountId, long transactionId) {
+        requireEditable(accountId);
+        requireTransaction(transactionId);
+        requireProposed(accountId, transactionId);
+        try {
+            jdbc.sql("insert into debt_link (transaction_id, account_id, linked_at) values (?, ?, ?)")
+                    .params(transactionId, accountId, Instant.now(clock).toString())
+                    .update();
+        } catch (DataIntegrityViolationException e) { // two confirmations at once: the primary key decides
+            throw new DebtException(DebtException.Reason.LINK_TAKEN);
+        }
+    }
+
+    /** Removes a confirmed payment and nothing else: the row may be suggested again. */
+    @Transactional
+    public void unlink(long accountId, long transactionId) {
+        requireEditable(accountId);
+        int removed = jdbc.sql("delete from debt_link where transaction_id = ? and account_id = ?").params(transactionId, accountId).update();
+        if (removed == 0) {
+            throw new DebtException(DebtException.Reason.NOT_FOUND);
+        }
+    }
+
+    /** Dismisses a suggestion for this debt: it is not suggested again for it. Dismissing twice stores one row. */
+    @Transactional
+    public void reject(long accountId, long transactionId) {
+        requireEditable(accountId);
+        requireTransaction(transactionId);
+        boolean already = jdbc.sql("select count(*) from debt_link_rejection where account_id = ? and transaction_id = ?")
+                .params(accountId, transactionId).query(Integer.class).single() > 0;
+        if (already) {
+            return; // dismissing twice is the same answer
+        }
+        requireProposed(accountId, transactionId);
+        jdbc.sql("insert or ignore into debt_link_rejection (account_id, transaction_id, rejected_at) values (?, ?, ?)")
+                .params(accountId, transactionId, Instant.now(clock).toString())
+                .update();
+    }
+
+    private void requireTransaction(long transactionId) {
+        boolean exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Integer.class).single() > 0;
+        if (!exists) {
+            throw new DebtException(DebtException.Reason.NOT_FOUND);
+        }
+    }
+
+    private void requireProposed(long accountId, long transactionId) {
+        if (proposals(accountId).stream().noneMatch(p -> p.transactionId() == transactionId)) {
+            throw new DebtException(DebtException.Reason.PROPOSAL_GONE);
+        }
+    }
+
     // ----- rules
 
     /** An account of kind debt, of any source (the terms are the owner's own record), that is not archived and not the bookkeeping account. */
@@ -281,6 +502,11 @@ public class DebtService {
         } catch (DataIntegrityViolationException e) {
             throw new DebtException(DebtException.Reason.NOT_FOUND);
         }
+    }
+
+    private static DebtLender lender(ResultSet rs, int row) throws SQLException {
+        return new DebtLender(rs.getLong("account_id"), rs.getString("counterparty_name"), rs.getString("counterparty_iban"),
+                Instant.parse(rs.getString("changed_at")));
     }
 
     private static DebtTerms terms(ResultSet rs, int row) throws SQLException {

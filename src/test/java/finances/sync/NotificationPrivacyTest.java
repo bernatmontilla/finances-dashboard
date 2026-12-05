@@ -46,15 +46,22 @@ class NotificationPrivacyTest {
         FIXTURES.put(NotificationKind.SOURCE_FAILED, include -> NotificationMessages.sourceFailed(NotificationMessages.Source.BANK, ACCOUNT_NAME, include));
         // Issue #320: what these events know is amounts, the date of the forecast's low point and, for a budget, the owner's own label (sent as typed).
         FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include, false));
+        FIXTURES.put(NotificationKind.BUDGET_NEAR,
+                include -> NotificationMessages.budgetNear("Going out", Money.eur(123456), Money.eur(1234567), include, false));
         FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, false));
+        // Issue #439: Business available knows its figure; the switch adds it.
+        FIXTURES.put(NotificationKind.BUSINESS_AVAILABLE_LOW, include -> NotificationMessages.businessAvailableLow(Money.eur(-123456), include, false));
         FIXTURES.put(NotificationKind.FORECAST_LOW, include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, false));
         // Issue #321: what these events know is amounts, the fixed cost's name, the expected date, the counterparty and, for a goal, the owner's own label
-        // (sent as typed) and the account's name. The switch adds amounts and the fixed cost's name (a goal's account shortfall), never the counterparty.
+        // (sent as typed) and the account's name. The switch adds amounts, the fixed cost's name, the counterparty and, for a goal, the account shortfall and the account's name (issue #459).
         FIXTURES.put(NotificationKind.FIXED_COST_PRICE_CHANGED,
-                include -> NotificationMessages.fixedCostPriceChanged("Gym membership", Money.eur(123456), Money.eur(12345), include));
+                include -> NotificationMessages.fixedCostPriceChanged("Gym membership", COUNTERPARTY, Money.eur(123456), Money.eur(12345), include));
         FIXTURES.put(NotificationKind.FIXED_COST_MISSING,
-                include -> NotificationMessages.fixedCostMissing("Gym membership", LocalDate.parse("2026-11-05"), Money.eur(123456), include));
-        FIXTURES.put(NotificationKind.GOAL_UNDER_WATER, include -> NotificationMessages.goalUnderWater("Holiday", Money.eur(123456), include));
+                include -> NotificationMessages.fixedCostMissing("Gym membership", COUNTERPARTY, LocalDate.parse("2026-11-05"), Money.eur(123456), include));
+        FIXTURES.put(NotificationKind.GOAL_UNDER_WATER, include -> NotificationMessages.goalUnderWater("Holiday", ACCOUNT_NAME, Money.eur(123456), include));
+        // Issue #458: a goal past its target date knows the owner's own label, the target amount and its date; the switch adds the amount and the date.
+        FIXTURES.put(NotificationKind.GOAL_PAST_DATE,
+                include -> NotificationMessages.goalPastDate("Holiday", ACCOUNT_NAME, Money.eur(123456), LocalDate.parse("2026-11-20"), include));
         FIXTURES.put(NotificationKind.WEEKLY_DIGEST, include -> NotificationMessages.weeklyDigest(3, 1, 2));
     }
 
@@ -63,7 +70,9 @@ class NotificationPrivacyTest {
 
     static {
         STALE_FIXTURES.put(NotificationKind.BUDGET_PASSED, include -> NotificationMessages.budgetPassed("Going out", Money.eur(123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.BUDGET_NEAR, include -> NotificationMessages.budgetNear("Going out", Money.eur(123456), Money.eur(1234567), include, true));
         STALE_FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.BUSINESS_AVAILABLE_LOW, include -> NotificationMessages.businessAvailableLow(Money.eur(-123456), include, true));
         STALE_FIXTURES.put(NotificationKind.FORECAST_LOW,
                 include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, true));
     }
@@ -133,8 +142,8 @@ class NotificationPrivacyTest {
 
     @Test
     void aMoneyWarningWithAStalePartHoldsNoAmountEvenWithTheSwitchOnAndSaysTheFigureMayBeOutOfDate() {
-        assertThat(STALE_FIXTURES.keySet()).containsExactlyInAnyOrder(NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW,
-                NotificationKind.FORECAST_LOW);
+        assertThat(STALE_FIXTURES.keySet()).containsExactlyInAnyOrder(NotificationKind.BUDGET_NEAR, NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW,
+                NotificationKind.BUSINESS_AVAILABLE_LOW, NotificationKind.FORECAST_LOW);
         STALE_FIXTURES.forEach((kind, build) -> {
             for (boolean include : new boolean[] {true, false}) {
                 NotificationMessage message = build.apply(include);
@@ -189,24 +198,24 @@ class NotificationPrivacyTest {
 
     @Test
     void theFixedCostAndGoalMessagesNameOnlyTheKindWithTheSwitchOffAndAddAmountsAndTheFixedCostNameWithItOn() {
-        NotificationMessage price = NotificationMessages.fixedCostPriceChanged("Gym membership", Money.eur(1500), Money.eur(1250), false);
-        NotificationMessage priceOn = NotificationMessages.fixedCostPriceChanged("Gym membership", Money.eur(1500), Money.eur(1250), true);
-        NotificationMessage missing = NotificationMessages.fixedCostMissing("Gym membership", LocalDate.parse("2026-11-05"), Money.eur(1250), false);
-        NotificationMessage missingOn = NotificationMessages.fixedCostMissing("Gym membership", LocalDate.parse("2026-11-05"), Money.eur(1250), true);
-        NotificationMessage goal = NotificationMessages.goalUnderWater("Holiday", Money.eur(5000), false);
-        NotificationMessage goalOn = NotificationMessages.goalUnderWater("Holiday", Money.eur(5000), true);
+        NotificationMessage price = NotificationMessages.fixedCostPriceChanged("Gym membership", "Corner Grocery", Money.eur(1500), Money.eur(1250), false);
+        NotificationMessage priceOn = NotificationMessages.fixedCostPriceChanged("Gym membership", "Corner Grocery", Money.eur(1500), Money.eur(1250), true);
+        NotificationMessage missing = NotificationMessages.fixedCostMissing("Gym membership", "Corner Grocery", LocalDate.parse("2026-11-05"), Money.eur(1250), false);
+        NotificationMessage missingOn = NotificationMessages.fixedCostMissing("Gym membership", "Corner Grocery", LocalDate.parse("2026-11-05"), Money.eur(1250), true);
+        NotificationMessage goal = NotificationMessages.goalUnderWater("Holiday", "Everyday current account", Money.eur(5000), false);
+        NotificationMessage goalOn = NotificationMessages.goalUnderWater("Holiday", "Everyday current account", Money.eur(5000), true);
 
         assertThat(price.title()).isEqualTo("A fixed cost changed price");
         assertThat(price.pagePath()).isEqualTo("/fixed-costs");
         assertThat(price.text()).doesNotContain("Gym").doesNotContain("€");
-        assertThat(priceOn.text()).contains("Gym membership was charged €15.00; you stored €12.50.");
+        assertThat(priceOn.text()).contains("Gym membership was charged €15.00; you stored €12.50. The charge is from Corner Grocery.");
         assertThat(missing.title()).isEqualTo("A fixed cost did not arrive");
         assertThat(missing.text()).doesNotContain("Gym").doesNotContain("€").doesNotContain("2026");
-        assertThat(missingOn.text()).contains("Gym membership was expected on 2026-11-05; you stored €12.50.");
+        assertThat(missingOn.text()).contains("Gym membership was expected on 2026-11-05; you stored €12.50. It is expected from Corner Grocery.");
         assertThat(goal.title()).isEqualTo("Savings goal Holiday is under water");
         assertThat(goal.pagePath()).isEqualTo("/goals");
         assertThat(goal.text()).doesNotContain("€");
-        assertThat(goalOn.text()).contains("It is short by €50.00.");
+        assertThat(goalOn.text()).contains("It is short by €50.00. The account is Everyday current account.");
         for (NotificationMessage message : List.of(price, priceOn, missing, missingOn, goal, goalOn)) {
             assertThat(message.priority()).isEqualTo(4);
         }

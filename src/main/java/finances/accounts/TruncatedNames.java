@@ -10,8 +10,9 @@ import java.util.Map;
  * Repairs a counterparty name that a bank delivered cut off (issue #113, docs/decisions/113-truncated-counterparty-names.md).
  * Works on the rows of <em>one</em> counterparty IBAN: a name that is a strict prefix (ignoring case and spacing) of exactly
  * one longer name seen for that IBAN becomes that longer name. Two different longer names, or none, leave the name as it is.
- * A chain of prefixes ({@code Example G}, {@code Example Gy}, {@code Example Gym}) resolves to its longest member. Pure code:
- * no database, no lookup, no logging.
+ * A chain of prefixes ({@code Example G}, {@code Example Gy}, {@code Example Gym}) resolves to its longest member. A row with no
+ * name at all (issue #201) takes the name of its IBAN when the group has exactly one name once the cut-off ones are repaired; with two
+ * or more different names it stays without one. Pure code: no database, no lookup, no logging.
  */
 final class TruncatedNames {
 
@@ -51,10 +52,28 @@ final class TruncatedNames {
                 repairedTo.put(normal, newest.get(maximal.getFirst()).baseName());
             }
         }
+        // The one name of the IBAN, once repaired: the text of its newest row. Two different names mean the IBAN does not say who it is.
+        String only = null;
+        boolean several = false;
+        for (Row row : group) {
+            String normal = TransactionService.normalise(row.baseName());
+            if (normal.isEmpty()) {
+                continue;
+            }
+            String name = repairedTo.getOrDefault(normal, newest.get(normal).baseName());
+            if (only != null && !TransactionService.normalise(only).equals(TransactionService.normalise(name))) {
+                several = true;
+            }
+            only = only == null ? name : only;
+        }
         Map<Long, String> targets = new HashMap<>();
         for (Row row : group) {
             String normal = TransactionService.normalise(row.baseName());
-            targets.put(row.id(), normal.isEmpty() ? row.baseName() : repairedTo.getOrDefault(normal, row.baseName()));
+            if (normal.isEmpty()) {
+                targets.put(row.id(), several ? row.baseName() : only != null ? only : row.baseName());
+            } else {
+                targets.put(row.id(), repairedTo.getOrDefault(normal, row.baseName()));
+            }
         }
         return targets;
     }

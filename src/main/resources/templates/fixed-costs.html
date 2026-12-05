@@ -15,6 +15,10 @@
       </details>
     </div>
     <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${categorised != null}" id="categorised" class="notice" role="status" th:text="#{fixedcosts.categories.done(${categorised})}"></p>
+    <p th:if="${categoryProposalCount gt 0}" id="category-proposals" class="notice">
+      <a th:href="@{/fixed-costs/categories}" th:text="#{fixedcosts.categories.link(${categoryProposalCount})}"></a>
+    </p>
     <p><a class="button" th:href="@{/fixed-costs/new}" th:text="#{fixedcosts.add}"></a></p>
     <p th:if="${groups.empty}" th:text="#{fixedcosts.none}"></p>
     <section th:each="group : ${groups}" th:id="${'scope-' + group.slug}">
@@ -25,13 +29,20 @@
       </p>
       <p th:if="${!group.hasRunning() and !group.isEmpty()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
       <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
+      <p th:if="${group.hasRunning() and group.running.size() gt 1}" class="sorting">
+        <span class="muted" th:text="#{fixedcosts.sort.label}"></span>
+        <th:block th:each="h : ${fixedSort.headers()}">
+          <a th:href="${h.href + '#scope-' + group.slug}" th:attr="aria-current=${h.current} ? 'true'" th:text="#{${h.labelKey}}"></a>
+          <span th:if="${h.current}" class="muted" th:text="#{${h.orderKey}}"></span>
+        </th:block>
+      </p>
       <table th:if="${group.hasRunning()}" class="fixed-costs-table" role="table" th:attr="aria-label=#{${group.labelKey}}">
         <thead role="rowgroup">
           <tr role="row">
-            <th role="columnheader" scope="col" class="col-name" th:text="#{fixedcosts.column.name}"></th>
-            <th role="columnheader" scope="col" class="col-amount" th:text="#{fixedcosts.column.amount}"></th>
+            <th role="columnheader" scope="col" class="col-name" th:attr="aria-sort=${fixedSort.name.ariaSort}" th:text="#{fixedcosts.column.name}"></th>
+            <th role="columnheader" scope="col" class="col-amount" th:attr="aria-sort=${fixedSort.amount.ariaSort}" th:text="#{fixedcosts.column.amount}"></th>
             <th role="columnheader" scope="col" class="col-state" th:text="#{fixedcosts.column.state}"></th>
-            <th role="columnheader" scope="col" class="col-date" th:text="#{fixedcosts.column.date}"></th>
+            <th role="columnheader" scope="col" class="col-date" th:attr="aria-sort=${fixedSort.date.ariaSort}" th:text="#{fixedcosts.column.date}"></th>
             <th role="columnheader" scope="col" class="col-actions" th:text="#{fixedcosts.column.actions}"></th>
           </tr>
         </thead>
@@ -102,6 +113,9 @@
                 <a class="nowrap" th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
                 <span class="amount" th:text="${charge.amount}"></span>
                 <span class="muted" th:text="${charge.account}"></span>
+                <form method="post" th:action="@{/fixed-costs/proposals/{id}/charges/{transaction}/exclude(id=${proposal.id},transaction=${charge.transactionId})}" class="inline">
+                  <button type="submit" class="link" th:text="#{fixedcosts.proposal.exclude}"></button>
+                </form>
               </li>
             </ul>
           </details>
@@ -109,6 +123,23 @@
             <a class="button" th:href="@{/fixed-costs/new(proposal=${proposal.id})}" th:text="#{fixedcosts.proposal.add}"></a>
             <form method="post" th:action="@{/fixed-costs/proposals/{id}/reject(id=${proposal.id})}" class="inline">
               <button type="submit" class="secondary" th:text="#{fixedcosts.proposal.reject}"></button>
+            </form>
+          </div>
+        </li>
+      </ul>
+    </details>
+    <details th:if="${!exclusions.empty}" id="exclusions">
+      <summary th:text="#{fixedcosts.exclusions.title(${exclusions.size()})}"></summary>
+      <p class="muted" th:text="#{fixedcosts.exclusions.note}"></p>
+      <ul class="list rows">
+        <li th:each="charge : ${exclusions}">
+          <span class="row-name"><a th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
+            <span th:if="${charge.hasCounterparty()}" th:text="${charge.counterparty}"></span></span>
+          <span class="row-amount"><span class="amount" th:text="${charge.amount}"></span></span>
+          <span class="row-detail muted" th:text="${charge.account}"></span>
+          <div class="actions">
+            <form method="post" th:action="@{/fixed-costs/exclusions/{transaction}/undo(transaction=${charge.transactionId})}" class="inline">
+              <button type="submit" class="secondary" th:text="#{fixedcosts.exclusion.undo}"></button>
             </form>
           </div>
         </li>

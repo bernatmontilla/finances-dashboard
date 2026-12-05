@@ -668,15 +668,32 @@ public class TransactionService {
         List<Object> params = new ArrayList<>();
         if (filter.text() != null) {
             String like = "%" + filter.text().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            String iban = filter.ibanPhrase();
             conditions.add("(t.clean_counterparty like ? escape '\\' or t.clean_description like ? escape '\\'"
-                    + " or t.counterparty_name like ? escape '\\' or t.description like ? escape '\\')");
+                    + " or t.counterparty_name like ? escape '\\' or t.description like ? escape '\\'"
+                    // The IBAN of the counterparty (issue #136), only for a phrase that reads as one; the delivered one may hold spaces.
+                    + (iban == null ? "" : " or replace(t.counterparty_iban, ' ', '') like ? escape '\\' or t.clean_counterparty_iban like ? escape '\\'")
+                    + ")");
             for (int i = 0; i < 4; i++) {
                 params.add(like);
             }
+            if (iban != null) {
+                params.add("%" + iban + "%");
+                params.add("%" + iban + "%");
+            }
         }
-        if (filter.accountId() != null) {
-            conditions.add("t.account_id = ?");
-            params.add(filter.accountId());
+        if (filter.accountId() != null || !filter.accountIds().isEmpty()) {
+            // One account or several (issue #136): a row of any of them matches.
+            List<Long> wanted = new ArrayList<>(filter.accountIds());
+            if (filter.accountId() != null) {
+                wanted.add(filter.accountId());
+            }
+            if (wanted.size() == 1) {
+                conditions.add("t.account_id = ?");
+            } else {
+                conditions.add("t.account_id in (" + String.join(", ", java.util.Collections.nCopies(wanted.size(), "?")) + ")");
+            }
+            params.addAll(wanted);
         }
         if (filter.scope() != null) {
             conditions.add("a.scope = ?");
@@ -711,6 +728,11 @@ public class TransactionService {
                 params.add(filter.categoryId());
                 params.add(filter.categoryId());
             }
+        }
+        if (filter.incomeRows() != null) {
+            // The rows an income source counts (issue #248): one bound JSON list, however many rows, never a list of marks joined into the text.
+            conditions.add("t.id in (select value from json_each(?))");
+            params.add(filter.incomeRows().rowIds().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",", "[", "]")));
         }
         if (filter.minCents() != null) {
             conditions.add("abs(t.amount_cents) >= ?");

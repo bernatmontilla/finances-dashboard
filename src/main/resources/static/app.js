@@ -12,26 +12,41 @@
     if (!svg || !readout || rows.length === 0) {
       return;
     }
+    // The cursor line stands on the day of the row the readout shows. It is moved by two geometry attributes the server named (data-x), never by a style.
+    var cursor = svg.querySelector(".chart-cursor");
     var current = -1;
 
     function show(index) {
       current = Math.max(0, Math.min(rows.length - 1, index));
       readout.textContent = rows[current].getAttribute("data-label");
       readout.hidden = false;
+      if (cursor) {
+        var x = rows[current].getAttribute("data-x");
+        cursor.setAttribute("x1", x);
+        cursor.setAttribute("x2", x);
+        cursor.classList.add("shown");
+      }
     }
 
     function hide() {
       current = -1;
       readout.hidden = true;
+      if (cursor) {
+        cursor.classList.remove("shown");
+      }
     }
 
     // The row that stands on the pointer's day: the last one that has started (a step line), else the first.
     function rowAt(event) {
+      // The plot is the content box: the border and padding of the svg are not part of the viewBox.
       var box = svg.getBoundingClientRect();
-      if (box.width <= 0) {
+      var style = window.getComputedStyle(svg);
+      var left = box.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
+      var width = box.width - left + box.left - (parseFloat(style.borderRightWidth) || 0) - (parseFloat(style.paddingRight) || 0);
+      if (width <= 0) {
         return 0;
       }
-      var day = ((event.clientX - box.left) / box.width) * svg.viewBox.baseVal.width;
+      var day = ((event.clientX - left) / width) * svg.viewBox.baseVal.width;
       var found = 0;
       for (var i = 0; i < rows.length; i++) {
         if (Number(rows[i].getAttribute("data-x")) <= day) {

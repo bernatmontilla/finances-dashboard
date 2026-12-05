@@ -105,7 +105,7 @@ mention the test here.
 - The paid amount for next year's round (#60): the close page has two checkboxes (`usePaid`, `usePaidShared`) swapped by CSS `:has()`; the server picks the one that
   counts with `ReservationService.closesAnother`, never the browser (`docs/decisions/60-paid-amount-next-round.md`).
 
-- Debt terms (#125): `debt` and `debt_terms` are written only by `DebtService`; the calculation is `finances.money.DebtSchedule` only (one step per month-end, interest `(balance * rate_thousandths + 600000) / 1200000`, half up; the rate is thousandths of a percent), and a page or view never adds amounts. A balance from the lender restarts the calculation, and every debt figure names the balance it starts from and shows its stale mark. A new sum or list over the `account` kind must know the terms are in their own tables. The monthly payment is `monthly_amount_cents`: `GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope` refuses any Java string (SQL, model attribute, CSV column) that contains "payment" (`docs/decisions/125-debt-terms.md`).
+- Debt terms (#125): `debt` and `debt_terms` are written only by `DebtService`; the calculation is `finances.money.DebtSchedule` only (one step per month-end, interest `(balance * rate_thousandths + 600000) / 1200000`, half up; the rate is thousandths of a percent), and a page or view never adds amounts. A balance from the lender restarts the calculation, and every debt figure names the balance it starts from and shows its stale mark. A new sum or list over the `account` kind must know the terms are in their own tables. The monthly payment is `monthly_amount_cents`: `GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope` refuses any Java string (SQL, model attribute, CSV column) that contains "payment" (`docs/decisions/125-debt-terms.md`). Payments linked to transactions (#287): `debt_lender`, `debt_link` and `debt_link_rejection` are written only by `DebtService` from the owner's forms; the schedule takes `DebtSchedule.Paid` links (a month with a link takes what was paid after the balance it runs from, any other month the terms), suggestions are worked out when a page is read and never stored, the account page and `NetWorthService.debtItem` pass the same links, and net worth keeps the lender's balance (`docs/decisions/287-debt-links.md`).
 
 - Fixed costs (#21): when a charge falls is `finances.money.ChargeSchedule` only (counted from `first_due`, never chained); only
   `FixedCostService` writes `fixed_cost` and `fixed_cost_paid`, and a tick is per month so edits never lose it. A Thymeleaf `th:each`
@@ -133,6 +133,17 @@ mention the test here.
   Detection groups on the clean IBAN, else the clean name (delivered while `clean_version` is null, #112); a fixed cost or a rejection hides a
   group when it matches any delivered or clean name of its charges or its IBAN, so old rejections keep working (`docs/decisions/112-fixed-costs-clean-counterparty.md`).
 
+- Fixed costs by hand (#68, #67, #183, #387, #133): a link the owner chose (`fixed_cost_match.chosen_by_hand = 1`, `FixedCostService.choosePayment`) is
+  never dropped by `update` (only matching-made links are) and choosing is the owner's last word on the month: it deletes that month's tick, untick
+  and skip. Next month's early tick is the ordinary `fixed_cost_paid` row of next month (`tickNext`); `nextMonths` only reads. The history
+  (`FixedCostService.history`) uses the order of rules of `standing` and one `chargesBetween` read per fixed cost: keep it in step with `standing`,
+  and never list a month whose window closed before the fixed cost was entered unless something is stored for it. A fixed cost's category is
+  written by the owner's save only, also in bulk (`acceptCategoryProposals` refuses the whole confirmation when a proposal changed). A charge
+  the owner excluded from proposals (`fixed_cost_proposal_exclusion`) is skipped by `FixedCostProposalService.read` and deleted only by
+  `includeAgain` (`docs/decisions/68-choose-fixed-cost-payment.md`, `67-tick-next-month-early.md`, `183-fixed-cost-history.md`,
+  `387-bulk-fixed-cost-categories.md`, `133-exclude-proposal-charges.md`). A new file at the end of the data export zip changes four tests that
+  pin its length and the "Nth to last" positions in `DataExportTest`.
+
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).
@@ -144,6 +155,12 @@ mention the test here.
   totals, values always bound; a new filter goes there and gets a line in `TransactionSearchTest`'s index test if it can use one. Totals add
   booked rows only (a pending row can vanish). A filter that cannot be read shows its error and no list: never fall back to "no filter".
   A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only (#135).
+  The phrase also reaches the counterparty IBAN, but only when it reads as the start of one (`TransactionFilter.ibanPhrase`, #136). Several accounts are
+  `account=1,2` in one parameter (`accountIds`); the rows of an income source (#248) are worked out by `IncomeService.rowsOfSource` (the attribution is Java,
+  not SQL) and held in the filter as ids, bound as one JSON list. A row link on `/transactions` carries `?back=<the query of the list>` (#137): read it
+  only through `TransactionViews.listContext`, which rebuilds the address from known parts. Choosing several rows (#262) is a mode of the page
+  (`select=1`), not a filter, and writes only through `CategoryService.setHandForRows`. A counterparty name completed by the repair or the fill (#201) has no
+  stored mark: `Transaction.nameCompleted()` compares the clean name with the pure derivation (#202).
 - Categories (#88): categories, rules and a category the owner chose (`transaction_category`) are written only by `CategoryService`, never by a delivery, an
   import, a sync or a migration; what rules gave a row is `rule_category_id`, `rule_id` and `rules_checked` on `transactions`, also written only there. The category
   of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply
@@ -256,6 +273,8 @@ mention the test here.
 
 - Thymeleaf's `~{fragments :: nav}` also selects every other `<nav>` element in that file, not only the
   one with `th:fragment="nav"`: never put another `<nav>` in `fragments.html`. Methods read by a template on a package-private record must be `public`.
+- The same holds for a page's `~{::title}`: it selects every `<title>` in the template, an SVG's tooltip `<title>` too, and evaluates it in the head's scope. A page whose SVG has a `<title>` (the review bars, #445) passes `~{::head/title}`.
+- A savings goal's standing and a reservation's build-up are worked out on read from their latest anchor, never stored: a past month shows a goal as it stands now (#286), and what a reservation built up in a past month only when no edit has moved the anchor since (`Reserving.buildIn`, #243); otherwise the page says *not known* and shows no figure.
 
 - On a CI failure, read the check-run annotations:
   `gh api repos/{owner}/{repo}/check-runs/<job id>/annotations`.

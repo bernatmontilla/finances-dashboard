@@ -63,10 +63,11 @@ public class NetWorthService {
 
     /**
      * What the wealth page shows: the counted accounts, today's figures, the history, the total gain or loss of the investment accounts and
-     * the debt figures ({@code debts} has no debt in it when there is no debt account).
+     * the debt figures ({@code debts} has no debt in it when there is no debt account). {@code debtsLinked} says a payment is linked to
+     * some debt (issue #287): its interest figures follow the linked payments, and the page says so.
      */
     public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments,
-            DebtTotal.Outcome debts) {
+            DebtTotal.Outcome debts, boolean debtsLinked) {
 
         /** The oldest balance date of the counted accounts, empty when none has a balance. */
         public Optional<LocalDate> oldest() {
@@ -105,15 +106,19 @@ public class NetWorthService {
         List<NetWorth.Item> items = items(lines);
         List<NetWorth.Line> series = new ArrayList<>();
         List<DebtTotal.Item> debtItems = new ArrayList<>();
+        boolean linked = false;
         for (Line line : lines) {
             List<BalanceEntry> days = accounts.dailyHistory(line.account().id());
             List<BalanceSeries.DayValue> values = days.stream().map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
             series.add(new NetWorth.Line(line.debt(), BalanceSeries.of(values, today, freshness.limitDays(line.account()))));
             if (line.debt()) {
-                debtItems.add(debtItem(line, days, today));
+                List<DebtSchedule.Paid> paid = debts.paid(line.account().id());
+                linked |= !paid.isEmpty();
+                debtItems.add(debtItem(line, days, today, paid));
             }
         }
-        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines), DebtTotal.of(debtItems));
+        return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines), DebtTotal.of(debtItems),
+                linked);
     }
 
     /** The counted accounts with their newest balance and standing, sorted by name. */
@@ -140,9 +145,10 @@ public class NetWorthService {
 
     /**
      * The figures of one debt (issue #289): the same {@link DebtSchedule} calls with the same inputs as its account page, from every balance
-     * entered and the terms. A debt without a balance or without terms gets no figure and says which is missing.
+     * entered, the terms and the payments the owner linked to transactions (issue #287), so the interest follows what was paid. The
+     * payoff still runs from the newest balance on the terms. A debt without a balance or without terms gets no figure and says which is missing.
      */
-    private DebtTotal.Item debtItem(Line line, List<BalanceEntry> days, LocalDate today) {
+    private DebtTotal.Item debtItem(Line line, List<BalanceEntry> days, LocalDate today, List<DebtSchedule.Paid> paid) {
         List<DebtTerms> terms = debts.terms(line.account().id());
         List<DebtSchedule.Terms> plainTerms = terms.stream()
                 .map(t -> new DebtSchedule.Terms(t.appliesFrom(), t.rateThousandths(), t.payment().cents())).toList();
@@ -151,8 +157,8 @@ public class NetWorthService {
         }
         List<DebtSchedule.Balance> balances = days.stream().map(e -> new DebtSchedule.Balance(e.date(), e.amount().cents())).toList();
         return new DebtTotal.Item(line.account().id(), line.account().name(), true, true,
-                DebtSchedule.interestInYear(balances, plainTerms, today.getYear(), today),
-                DebtSchedule.interestInYear(balances, plainTerms, today.getYear() - 1, today),
+                DebtSchedule.interestInYear(balances, plainTerms, today.getYear(), today, paid),
+                DebtSchedule.interestInYear(balances, plainTerms, today.getYear() - 1, today, paid),
                 DebtSchedule.project(balances.getLast(), plainTerms, today));
     }
 

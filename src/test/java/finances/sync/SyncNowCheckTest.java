@@ -422,10 +422,10 @@ class SyncNowCheckTest {
             NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), ntfy.url(), "", Duration.ofSeconds(5)),
                     clock, h.manager);
             FixedCostGoalNotifierTest.FakeFacts facts = new FixedCostGoalNotifierTest.FakeFacts();
-            facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", Money.eur(123456), Money.eur(1000)));
-            facts.missing = List.of(new FixedCostGoalNotifier.MissingCharge(4, YearMonth.of(2026, 11), "Example Telecom", LocalDate.parse("2026-11-05"),
+            facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", null, Money.eur(123456), Money.eur(1000)));
+            facts.missing = List.of(new FixedCostGoalNotifier.MissingCharge(4, YearMonth.of(2026, 11), "Example Telecom", null, LocalDate.parse("2026-11-05"),
                     Money.eur(1000)));
-            facts.goals = List.of(new FixedCostGoalNotifier.Goal(5, "Holiday goal", FixedCostGoalNotifier.GoalState.UNDER_WATER, Money.eur(5000)));
+            facts.goals = List.of(new FixedCostGoalNotifier.Goal(5, "Holiday goal", "Example Bank savings", FixedCostGoalNotifier.GoalState.UNDER_WATER, Money.eur(5000)));
             FixedCostGoalNotifier notifier = new FixedCostGoalNotifier(notifications, facts);
             SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), notifier,
                     Duration.ofSeconds(5), Duration.ofMillis(20));
@@ -449,7 +449,7 @@ class SyncNowCheckTest {
             NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), "", "", Duration.ofSeconds(5)),
                     clock, h.manager);
             FixedCostGoalNotifierTest.FakeFacts facts = new FixedCostGoalNotifierTest.FakeFacts();
-            facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", Money.eur(123456), Money.eur(1000)));
+            facts.prices = List.of(new FixedCostGoalNotifier.PriceChange(3, 77, "Example Gym", null, Money.eur(123456), Money.eur(1000)));
             SyncNowCheck check = new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(),
                     new FixedCostGoalNotifier(notifications, facts), Duration.ofSeconds(5), Duration.ofMillis(20));
 

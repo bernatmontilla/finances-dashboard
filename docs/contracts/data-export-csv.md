@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `own_ibans.csv`, `no_category_marks.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `own_ibans.csv`, `no_category_marks.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -51,7 +51,7 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`). `split_parts.csv` and `advances.csv` are ordered by
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`). `split_parts.csv` and `advances.csv` are ordered by
   `transaction_id` then `position`, not by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
@@ -240,7 +240,7 @@ The months in which the owner said a missing charge is not coming.
 
 ## fixed_cost_matches.csv
 
-The booked transaction the app matched to a month of a fixed cost.
+The booked transaction that marks a month of a fixed cost paid: matched by the app, or chosen by the owner.
 
 | Column | Content |
 |---|---|
@@ -248,7 +248,8 @@ The booked transaction the app matched to a month of a fixed cost.
 | `fixed_cost` | its name |
 | `month` | the month of the expected charge |
 | `transaction_id` | the transaction, in `transactions.csv` |
-| `matched_at` | when it was matched (UTC) |
+| `matched_at` | when it was matched or chosen (UTC) |
+| `chosen_by_hand` | `yes` when the owner chose or changed it, `no` when the app matched it |
 
 ## fixed_cost_prices_kept.csv
 
@@ -558,6 +559,7 @@ unchanged and the contract stays at version 1.
 | `free_to_spend_below_cents` | the threshold (issue #320), in whole cents, below which a notification says Private free to spend is low; `0` (the default) means only below zero. Added at the end of the file; a database from before it exports `0` |
 | `digest_day` | the day of the week the weekly to-do digest is sent (issue #322), `1` (Monday) to `7` (Sunday); `7` (the default) for a database from before it |
 | `digest_time` | the time of day it is sent, `HH:mm` in the application's time zone; `19:00` (the default) for a database from before it |
+| `business_available_below_cents` | the threshold (issue #439), in whole cents, below which a notification says Business available is low; `0` (the default) means only below zero. Added at the end of the file; a database from before it exports `0` |
 
 ## notification_switches.csv
 
@@ -606,10 +608,60 @@ there, holding the header line only.
 | `currency` | `EUR` |
 | `set_at` | when the owner linked it (UTC) |
 
+## fixed_cost_proposal_exclusions.csv
+
+The charges the owner left out of fixed cost proposals with *Not part of it* (issue #133): a one-off charge that sat in a run of charges that repeat.
+Proposals are worked out without these transactions until the owner counts one again, and a row goes only then. Added at the end of the zip, after
+`advance_settlements.csv`, so the first 37 entries are unchanged and the contract stays at version 1. Ordered by `transaction_id`. A file with no rows
+is still there, holding the header line only.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction that was left out, in `transactions.csv` |
+| `excluded_at` | when it was left out (UTC) |
+
+## debt_lenders.csv
+
+The lender of a debt (issue #287): the IBAN or name the payments of the debt go to, as the owner entered it; at least one of the two is
+filled. One row per debt that has one. Ordered by `account_id`. A file with no rows is still there, holding the header line only. Added at the end
+of the zip, after `fixed_cost_proposal_exclusions.csv`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the account's name |
+| `counterparty_name` | the lender's name; empty when only an IBAN was entered |
+| `counterparty_iban` | the lender's IBAN, without spaces, upper case; empty when only a name was entered |
+| `changed_at` | when the lender was last entered or changed (UTC) |
+
+## debt_links.csv
+
+The payments of a debt the owner confirmed (issue #287): the transaction that paid it. A transaction is linked to at most one debt. Ordered by
+`transaction_id`. A file with no rows is still there, holding the header line only. Added at the end of the zip, after `debt_lenders.csv`.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the debt account's name |
+| `linked_at` | when the owner confirmed it (UTC) |
+
+## debt_link_rejections.csv
+
+The suggested payments the owner dismissed for a debt (issue #287), so they are not suggested again for it. Ordered by `account_id`, then
+`transaction_id`. A file with no rows is still there, holding the header line only. Added at the end of the zip, after `debt_links.csv`.
+
+| Column | Content |
+|---|---|
+| `account_id` | the debt account, in `accounts.csv` |
+| `account` | the debt account's name |
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `rejected_at` | when it was dismissed (UTC) |
+
 ## own_ibans.csv
 
 The IBANs of the owner that have no account in the dashboard (issue #234), entered by hand so that a move to or from one is recognised as a
-transfer. One row per entry, as stored. Added at the end of the zip, after `advance_settlements.csv`, so every earlier entry is unchanged and the
+transfer. One row per entry, as stored. Added at the end of the zip, after `debt_link_rejections.csv`, so every earlier entry is unchanged and the
 contract stays at version 1. Ordered by `id`. A file with no rows is still there, holding the header line only. Whether an account in the dashboard
 has the same IBAN now is not a column (it is worked out by the reader, from `accounts.csv`).
 

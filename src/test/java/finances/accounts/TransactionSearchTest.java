@@ -121,6 +121,79 @@ class TransactionSearchTest {
         assertThat(text("  ").isEmpty()).isTrue();
     }
 
+    // ----- the IBAN of the counterparty and several accounts (issue #136)
+
+    private static DeliveredTransaction bookedFrom(String iban, String description, String reference) {
+        return new DeliveredTransaction(LocalDate.of(2026, 10, 1), null, -100, "EUR", "Someone", iban, description, TransactionStatus.BOOKED,
+                reference, "raw");
+    }
+
+    @Test
+    void aPhraseThatReadsAsAnIbanFindsTheCounterpartyByItWithOrWithoutSpacesAndAnyCase() {
+        deliver(everyday,
+                bookedFrom("NL80SHOP0000000102", "second", "I1"),
+                bookedFrom("NL53SHOP0000000103", "third", "I2"),
+                bookedFrom("NL80 SHOP 0000 000102", "second spaced", "I3"),
+                bookedFrom(null, "no iban", "I4"));
+
+        assertThat(found(text("NL80SHOP0000000102"))).containsExactlyInAnyOrder("second", "second spaced");
+        assertThat(found(text("nl80 shop 0000000102"))).containsExactlyInAnyOrder("second", "second spaced");
+        assertThat(found(text("NL53SHOP"))).containsExactly("third");
+        assertThat(found(text("NL99SHOP"))).isEmpty();
+    }
+
+    @Test
+    void aPhraseThatDoesNotReadAsAnIbanNeverReachesTheIbanColumn() {
+        deliver(everyday,
+                bookedFrom("NL80SHOP0000000102", "one", "J1"),
+                bookedFrom("NL53SHOP0000000103", "two", "J2"));
+
+        assertThat(found(text("nl"))).isEmpty();
+        assertThat(found(text("shop"))).isEmpty();
+        assertThat(found(text("NL8"))).isEmpty();
+        assertThat(found(text("0000000102"))).isEmpty();
+        assertThat(text("NL80").ibanPhrase()).isEqualTo("NL80");
+        assertThat(text("nl 80 shop").ibanPhrase()).isEqualTo("NL80SHOP");
+        assertThat(text("NL8").ibanPhrase()).isNull();
+        assertThat(text("Corner Grocery").ibanPhrase()).isNull();
+        assertThat(TransactionFilter.none().ibanPhrase()).isNull();
+    }
+
+    @Test
+    void anIbanPhraseStillFindsTheTextItAlwaysFound() {
+        deliver(everyday, bookedFrom("NL80SHOP0000000102", "paid to nl80shop for a gift", "K1"));
+
+        assertThat(found(text("nl80shop"))).containsExactly("paid to nl80shop for a gift");
+    }
+
+    @Test
+    void severalAccountsListTheRowsOfAnyOfThemAndTheTotalsFollow() {
+        Account savings = new AccountService(jdbc, CLOCK).addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Example Gym", "everyday", "M1"));
+        deliver(business, booked(LocalDate.of(2026, 10, 2), -200, "Example Gym", "company", "M2"));
+        deliver(savings, booked(LocalDate.of(2026, 10, 3), -400, "Example Gym", "savings", "M3"));
+
+        TransactionFilter two = new TransactionFilter(null, null, null, null, null, null, null, null, null, List.of(everyday.id(), savings.id()));
+
+        assertThat(found(two)).containsExactlyInAnyOrder("everyday", "savings");
+        assertThat(transactions.totals(two).count()).isEqualTo(2);
+        assertThat(transactions.totals(two).outgoing().cents()).isEqualTo(-500);
+        assertThat(two.isEmpty()).isFalse();
+        // Another part still narrows with AND, and an unknown account lists nothing of its own.
+        assertThat(found(new TransactionFilter(null, null, Scope.PRIVATE, null, null, null, null, null, null,
+                List.of(everyday.id(), business.id())))).containsExactly("everyday");
+        assertThat(found(new TransactionFilter(null, null, null, null, null, null, null, null, null, List.of(999_999L, 888_888L)))).isEmpty();
+    }
+
+    @Test
+    void severalAccountsAndAnAccountAreAllListed() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Example Gym", "everyday", "N1"));
+        deliver(business, booked(LocalDate.of(2026, 10, 2), -200, "Example Gym", "company", "N2"));
+
+        assertThat(found(new TransactionFilter(null, everyday.id(), null, null, null, null, null, null, null, List.of(business.id()))))
+                .containsExactlyInAnyOrder("everyday", "company");
+    }
+
     // ----- the filters
 
     @Test

@@ -53,9 +53,9 @@ public final class DemoData {
     public static final String ENERGY_IBAN = "NL80SHOP0000000102";
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
 
-    /** Every counterparty name the demo may use: the fictional table of AGENTS.md. */
+    /** Every counterparty name the demo may use: the fictional table of AGENTS.md (a fictional bank too: the lender of the demo loan, issue #287). */
     public static final Set<String> NAMES = Set.of(OWNER, "Robin Example", "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
-            "Example Landlord", "Example Gym", "Example Client BV");
+            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank");
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
@@ -151,6 +151,7 @@ public final class DemoData {
         accounts.addBalance(student.id(), Money.eur(820_000), today.minusDays(10));
         history(student, today.minusDays(10), 30, 24, 820_000, -8_000, 0);
         debtTerms(loan, student);
+        linkLoanPayments(loan);
 
         fixedCosts.create("Rent", Scope.PRIVATE, Money.eur(95_000), Rhythm.MONTHLY, back(20, 2), "Example Landlord", LANDLORD_IBAN, null);
         fixedCosts.create("Energy", Scope.PRIVATE, Money.eur(8_500), Rhythm.MONTHLY, back(12, 2), "Example Energy", ENERGY_IBAN, null);
@@ -211,6 +212,18 @@ public final class DemoData {
         debtTerms.addTerms(student.id(), null, first.minusMonths(14), 3_000, Money.eur(10_000)); // the yearly change of the rate
         debtTerms.addTerms(student.id(), null, first.minusMonths(8), 3_000, Money.zero()); // a pause of three months
         debtTerms.addTerms(student.id(), null, first.minusMonths(5), 3_000, Money.eur(10_000));
+    }
+
+    /**
+     * Payments of the loan linked to transactions (issue #287): the three the owner confirmed, oldest first so that each fits the date rule.
+     * The fourth, 63 days ago, stays a suggestion; its month has no linked payment, so the page names it as taken from the terms.
+     */
+    private void linkLoanPayments(Account loan) {
+        for (int ago : new int[] {93, 33, 3}) {
+            long id = jdbc.sql("select id from transactions where description = 'Monthly loan instalment' and booking_date = ?")
+                    .param(today.minusDays(ago).toString()).query(Long.class).single();
+            debtTerms.link(loan.id(), id);
+        }
     }
 
     /**
@@ -332,6 +345,11 @@ public final class DemoData {
         // Issue #156: a dinner for three, partly advanced for two people, and 20.00 of it paid back by one of them.
         everyday.add(row(today.minusDays(9), -9_000, "Corner Grocery", null, "Dinner for three"));
         everyday.add(row(today.minusDays(4), 2_000, "Robin Example", null, "Dinner, my part"));
+        // Issue #287: the monthly 500.00 to the loan, booked from the everyday account. The one three days ago (after the lender's balance) and
+        // the two oldest are confirmed in fill(); the one 63 days ago is left as a suggestion, and its month is named as assumed.
+        for (int ago : new int[] {93, 63, 33, 3}) {
+            everyday.add(row(today.minusDays(ago), -50_000, "Sample Savings Bank", LOAN_IBAN, "Monthly loan instalment"));
+        }
         // One grocery payment today, so this month has spending in Groceries whatever the day of the month is (the budget of the demo).
         everyday.add(row(today, -9_000, "Corner Grocery", null, "Groceries"));
         // The worst cases of a page: a name and a description far too long for a row, and an amount with many digits.

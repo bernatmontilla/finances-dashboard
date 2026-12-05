@@ -24,8 +24,14 @@ public enum NotificationKind {
     /** A budget's spent amount plus fixed costs still to come passed its limit (issue #320); once per budget and month. */
     BUDGET_PASSED("budget_passed", true, true),
 
+    /** A budget's spent amount plus fixed costs still to come reached the overview's near percent of its limit, not yet over it (issue #438); once per budget and month. */
+    BUDGET_NEAR("budget_near", true, true),
+
     /** Private free to spend went below zero or below the owner's threshold (issue #320); once until it is back above. */
     FREE_TO_SPEND_LOW("free_to_spend_low", true, true),
+
+    /** Business available went below zero or below the owner's threshold (issue #439); once until it is back above. */
+    BUSINESS_AVAILABLE_LOW("business_available_low", true, true),
 
     /** The forecast's lowest point went below the overview's warning line (issue #320); once until it is back above. */
     FORECAST_LOW("forecast_low", true, true),
@@ -38,6 +44,9 @@ public enum NotificationKind {
 
     /** The balance of a savings account is below what is assigned to its goals (issue #321); once per goal until it is back above. */
     GOAL_UNDER_WATER("goal_under_water", true, true),
+
+    /** An open savings goal's target date passed and its balance does not meet the target (issue #458); once per goal and target date. */
+    GOAL_PAST_DATE("goal_past_date", true, true),
 
     /** How many rows wait in the inbox and how many proposals wait (issue #322); once per ISO week. */
     WEEKLY_DIGEST("weekly_digest", true, true);

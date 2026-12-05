@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
-<head th:replace="~{fragments :: pageHead(~{::title})}">
+<head th:replace="~{fragments :: pageHead(~{::head/title})}">
   <title th:text="#{yearlyReview.title}"></title>
 </head>
 <body>
@@ -140,8 +140,11 @@
               <td role="cell" class="col-spent"><strong class="amount" th:text="#{yearlyReview.spent(${line.spent})}"></strong></td>
               <td role="cell" class="col-months">
                 <svg class="month-bars" viewBox="0 0 48 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-                  <rect th:each="bar : ${line.monthBars}" th:attr="x=${bar.x},y=${bar.y},height=${bar.height}" width="3"></rect>
+                  <rect th:each="bar : ${line.monthBars}" th:attr="x=${bar.x},y=${bar.y},height=${bar.height}" width="3"><title th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></title></rect>
                 </svg>
+                <ul class="visually-hidden" th:if="${!line.monthBars.empty}">
+                  <li th:each="bar : ${line.monthBars}" th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></li>
+                </ul>
               </td>
               <td role="cell" class="col-before">
                 <th:block th:if="${line.hasPrevious()}">
@@ -160,8 +163,11 @@
               <td role="cell" class="col-spent"><strong class="amount" th:text="#{yearlyReview.spent(${view.noCategory.spent})}"></strong></td>
               <td role="cell" class="col-months">
                 <svg class="month-bars" viewBox="0 0 48 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-                  <rect th:each="bar : ${view.noCategory.monthBars}" th:attr="x=${bar.x},y=${bar.y},height=${bar.height}" width="3"></rect>
+                  <rect th:each="bar : ${view.noCategory.monthBars}" th:attr="x=${bar.x},y=${bar.y},height=${bar.height}" width="3"><title th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></title></rect>
                 </svg>
+                <ul class="visually-hidden" th:if="${!view.noCategory.monthBars.empty}">
+                  <li th:each="bar : ${view.noCategory.monthBars}" th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></li>
+                </ul>
               </td>
               <td role="cell" class="col-before">
                 <th:block th:if="${view.noCategory.hasPrevious()}">

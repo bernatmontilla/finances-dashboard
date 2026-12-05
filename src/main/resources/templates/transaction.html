@@ -8,6 +8,7 @@
   <main id="content">
     <h1 th:if="${transaction.hasCounterparty()}" th:text="${transaction.counterparty}"></h1>
     <h1 th:unless="${transaction.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></h1>
+    <p th:if="${transaction.nameCompleted}" class="muted name-completed" th:text="#{transaction.nameCompleted}"></p>
     <p class="amount transaction-amount" th:classappend="${transaction.incoming} ? 'incoming'" th:text="${transaction.amount}"></p>
     <dl class="fields">
       <dt th:text="#{transaction.bookingDate}"></dt>
@@ -22,7 +23,7 @@
       </dd>
     </dl>
     <p th:if="${transaction.hasDescription()}" th:text="${transaction.description}"></p>
-    <p><a th:href="@{/transactions}" th:text="#{transaction.back}"></a></p>
+    <p><a th:href="${backHref}" th:text="${back != null} ? #{transaction.back.list} : #{transaction.back}"></a></p>
 
     <p th:if="${transferError != null and transaction.hasBookkeepingSource()}" class="error" role="alert" th:text="#{${transferError}}"></p>
     <section id="category" th:unless="${transaction.transferred}">
@@ -43,10 +44,12 @@
       <th:block th:if="${skipped}">
         <p class="muted" id="left-out" th:text="#{transaction.skipped}"></p>
         <form method="post" th:action="@{/transactions/{id}/skip/remove(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
           <p><button type="submit" class="secondary" th:text="#{transaction.skipped.remove}"></button></p>
         </form>
       </th:block>
       <form th:unless="${split != null}" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
         <select id="categoryChoice" name="category" required>
           <option value="" th:text="#{transaction.category.placeholder}"></option>
@@ -59,6 +62,7 @@
         </p>
       </form>
       <form th:if="${category.how == 'hand' or category.how == 'handNone'}" method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
       </form>
     </section>
@@ -67,6 +71,7 @@
       <h2 th:text="#{transaction.note}"></h2>
       <p th:replace="~{fragments :: error}"></p>
       <form method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <label for="note" th:text="#{transaction.note.label}"></label>
         <textarea id="note" name="note" rows="4" maxlength="1000" th:text="${noteText}"></textarea>
         <p class="actions">
@@ -74,6 +79,7 @@
         </p>
       </form>
       <form th:if="${transaction.hasNote()}" method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="note" value="">
         <p><button type="submit" class="danger" th:text="#{transaction.note.remove}"></button></p>
       </form>
@@ -97,10 +103,12 @@
       <p th:unless="${transaction.hasTransfer()}" class="muted" th:text="#{transaction.transfer.none}"></p>
       <form th:if="${!transaction.pending and !transaction.transferred}" method="post"
             th:action="@{/transactions/{id}/transfer(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.mark}"></button></p>
       </form>
       <form th:if="${!transaction.pending and transaction.transferred}" method="post"
             th:action="@{/transactions/{id}/transfer/not(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.not}"></button></p>
       </form>
       <div th:if="${!transferCandidates.empty}" id="transfer-candidates">
@@ -112,6 +120,7 @@
               <span th:text="${c.date}"></span> <strong th:text="${c.accountName}"></strong> <span th:text="${c.amount}"></span>
             </a>
             <form method="post" th:action="@{/transactions/{id}/transfer/pair(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
               <input type="hidden" name="with" th:value="${c.id}">
               <button type="submit" class="secondary" th:text="#{transaction.transfer.pair}"></button>
             </form>
@@ -120,6 +129,7 @@
       </div>
       <form th:if="${!transaction.pending and transaction.hasTransfer() and transaction.transfer.byHand}" method="post"
             th:action="@{/transactions/{id}/transfer/undo(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.undo}"></button></p>
       </form>
     </section>
@@ -154,6 +164,7 @@
           <a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
         </p>
         <form th:unless="${split.locked}" method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
           <p><button type="submit" class="danger" th:text="#{transaction.split.remove}"></button></p>
         </form>
       </th:block>
@@ -179,6 +190,7 @@
           <a class="button" th:href="@{/transactions/{id}/payback(id=${transaction.id})}" th:text="#{transaction.payback.edit}"></a>
         </p>
         <form method="post" th:action="@{/transactions/{id}/payback/remove(id=${transaction.id})}">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
           <p><button type="submit" class="secondary" th:text="#{transaction.payback.unlink}"></button></p>
         </form>
       </th:block>

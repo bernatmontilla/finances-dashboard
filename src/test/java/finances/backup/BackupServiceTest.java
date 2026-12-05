@@ -300,6 +300,62 @@ class BackupServiceTest {
         assertThat(restored.count("advance_settlement")).isEqualTo(1);
     }
 
+    /** A backup made before the Business available notification existed (database version 39) still restores, with its threshold at zero (issue #439). */
+    @Test
+    void aBackupFromBeforeTheBusinessAvailableNotificationRestoresWithTheThresholdAtZero() throws Exception {
+        Path old = folder("old39");
+        BackupFixtures older = BackupFixtures.openOlder(old, "39");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, free_to_spend_below_cents = 2500 where id = 1").update();
+        Path file = backup(old, temp.resolve("v39.zip"));
+
+        Path fresh = folder("fresh39");
+        BackupService service = service(fresh);
+        RestorePlan plan = service.stage(file);
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("39");
+        service.restore(plan.token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).single()).isZero();
+        assertThat(restored.jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).single()).isEqualTo(2500L);
+    }
+
+    /** The Business available threshold is owner-entered data: a backup keeps it and a restore brings it back over a later change (issue #439). */
+    @Test
+    void theBusinessAvailableThresholdTravelsInABackup() throws Exception {
+        Path folder = folder("businessThreshold");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        live.jdbc.sql("update notification_settings set business_available_below_cents = 7500 where id = 1").update();
+        Path file = backup(folder, temp.resolve("businessThreshold.zip"));
+        live.jdbc.sql("update notification_settings set business_available_below_cents = 0 where id = 1").update();
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        assertThat(restored.jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).single()).isEqualTo(7500L);
+    }
+
+    /** A backup made before debts could be linked to transactions (database version 38) still restores and ends at the newest version, with no lender and no link (issue #287). */
+    @Test
+    void aBackupFromBeforeLinkedDebtPaymentsRestoresWithNoLenderAndNoLink() throws Exception {
+        Path old = folder("old38debts");
+        BackupFixtures older = BackupFixtures.openOlder(old, "38");
+        older.jdbc.sql("update notification_settings set include_amounts_and_names = 1, changed_at = '2026-06-01T10:00:00Z' where id = 1").update();
+        Path file = backup(old, temp.resolve("v38debts.zip"));
+
+        Path fresh = folder("fresh38debts");
+        BackupService service = service(fresh);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(fresh);
+        assertThat(restored.jdbc.sql("select include_amounts_and_names from notification_settings where id = 1").query(Integer.class).single()).isEqualTo(1);
+        assertThat(restored.count("debt_lender")).isZero();
+        assertThat(restored.count("debt_link")).isZero();
+        assertThat(restored.count("debt_link_rejection")).isZero();
+        assertThat(restored.jdbc.sql("select max(cast(version as integer)) from flyway_schema_history where success = 1").query(Integer.class).single())
+                .isEqualTo(NewestMigration.version());
+    }
+
     /** The weekly digest's day and time are owner-entered data: a backup keeps them and a restore brings them back over a later change. */
     @Test
     void theDigestDayAndTimeTravelInABackup() throws Exception {

@@ -89,6 +89,9 @@ class TransactionsPagesTest {
     @Autowired
     CategoryService categories;
 
+    @Autowired
+    finances.accounts.IncomeService income;
+
     private HttpResponse<String> post(String path, Map<String, String> form) throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
@@ -156,6 +159,42 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aLongNoteIsCutOffInTheListsAndOpensToTheWholeTextAndAShortOneIsLeftAlone() throws Exception {
+        long id = accounts.addManual("Clip Note Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longNote = "Remember to ask about the invoice " + "n".repeat(60);
+        String shortNote = "Remember the invoice";
+        assertThat(longNote.length()).isGreaterThan(70);
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.now().minusDays(2), -1000, "Clipnote Insurance", "Policy one", "CN-LONG"),
+                booked(LocalDate.now().minusDays(3), -1000, "Clipnote Gym", "Policy two", "CN-SHORT")));
+        transactions.setNote(idOf(id, "CN-LONG"), longNote);
+        transactions.setNote(idOf(id, "CN-SHORT"), shortNote);
+
+        for (String path : List.of("/transactions?q=clipnote", "/accounts/" + id)) {
+            String page = get(path).body();
+            assertThat(page).as(path).contains("<details class=\"clip note\"><summary><span class=\"clip-text\">" + longNote + "</span></summary></details>");
+            assertThat(page.split(longNote, -1).length - 1).as(path + ": the whole note once").isEqualTo(1);
+            assertThat(page).as(path).contains("<span class=\"note\">" + shortNote + "</span>");
+        }
+        assertThat(get("/transactions/" + idOf(id, "CN-LONG")).body()).contains(longNote);
+    }
+
+    @Test
+    void aLongDescriptionInTheHeaderOfTheSplitPageIsCutOffAndOpensToTheWholeText() throws Exception {
+        long id = accounts.addManual("Clip Split Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longText = "Annual premium of the car policy " + "y".repeat(100);
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.now().minusDays(2), -1000, "Clipsplit Insurance", longText, "CS-LONG"),
+                booked(LocalDate.now().minusDays(3), -1000, "Clipsplit Gym", "Short description", "CS-SHORT")));
+
+        String page = get("/transactions/" + idOf(id, "CS-LONG") + "/split").body();
+        assertThat(page).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
+        assertThat(page.split(longText, -1).length - 1).isEqualTo(1);
+        String shortPage = get("/transactions/" + idOf(id, "CS-SHORT") + "/split").body();
+        assertThat(shortPage).contains("<span class=\"muted\">Short description</span>").doesNotContain("class=\"clip");
+    }
+
+    @Test
     void anAccountPageListsItsTransactionsNewestFirstWithPendingMarkAndDeliveryDate() throws Exception {
         long id = accounts.addManual("Everyday Spending", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
         LocalDate today = LocalDate.now();
@@ -174,7 +213,7 @@ class TransactionsPagesTest {
         assertThat(page.indexOf("Example Insurance")).isLessThan(page.indexOf("Example Client BV"));
         assertThat(page.indexOf("Example Client BV")).isLessThan(page.indexOf("Corner Grocery"));
         assertThat(page).containsOnlyOnce(">pending<");
-        assertThat(page).contains("Transactions delivered " + today).contains("(today)");
+        assertThat(page).contains("Transactions delivered " + today).containsPattern("\\(today \\d\\d:\\d\\d\\)");
         assertThat(get("/accounts").body()).contains("Transactions delivered " + today);
         // A label that names what is dated, then the age as a badge; the date opens on tap or hover (issues #110, #304).
         assertThat(page).containsPattern("Transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
@@ -327,6 +366,120 @@ class TransactionsPagesTest {
         assertThat(page).contains("Clear filters").contains("href=\"/transactions\"");
         assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\" open=\"open\"");
         assertThat(page).contains("This month").contains("Last month").contains("This year").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void severalAccountsAreTickedInTheFormListedTogetherAndKeptInTheLinks() throws Exception {
+        long one = accounts.addManual("Several Account Alpha", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long two = accounts.addManual("Several Account Beta", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long three = accounts.addManual("Several Account Gamma", Scope.BUSINESS, Kind.CURRENT, "").id();
+        transactions.deliver(one, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -100, "Okapi Shop", "Okapi in alpha", "SV1")));
+        transactions.deliver(two, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 6), -200, "Okapi Shop", "Okapi in beta", "SV2")));
+        transactions.deliver(three, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 7), -400, "Okapi Shop", "Okapi in gamma", "SV3")));
+
+        String page = get("/transactions?q=okapi&account=" + one + "&account=" + three).body();
+
+        assertThat(page).contains("Okapi in alpha").contains("Okapi in gamma").doesNotContain("Okapi in beta");
+        assertThat(page).contains("account Several Account Alpha, Several Account Gamma").contains("2 transactions").contains("Out: -€5.00");
+        assertThat(page).containsPattern("name=\"account\" value=\"" + one + "\" checked")
+                .doesNotContainPattern("name=\"account\" value=\"" + two + "\" checked")
+                .containsPattern("name=\"account\" value=\"" + three + "\" checked");
+        assertThat(page).contains("<details class=\"filters\" open=\"open\"");
+        assertThat(get("/transactions?account=" + one + "&account=x").body()).contains("Account: this is not an account.");
+    }
+
+    @Test
+    void theSearchFindsACounterpartyByItsIban() throws Exception {
+        long id = accounts.addManual("Iban Search Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                bookedWithout("NL80SHOP0000000102", -100, "Ibantest Shop", "Ibantest second", "IB1"),
+                bookedWithout("NL53SHOP0000000103", -200, "Ibantest Shop", "Ibantest third", "IB2")));
+
+        String page = get("/transactions?q=NL80+SHOP0000000102").body();
+
+        assertThat(page).contains("Ibantest second").doesNotContain("Ibantest third");
+        assertThat(get("/transactions").body()).contains("Search counterparty, description or IBAN");
+    }
+
+    @Test
+    void anIncomeSourceFilterListsTheRowsTheIncomePageCountsForItAndKeepsItInTheLinksAndTheExport() throws Exception {
+        long id = accounts.addManual("Income Filter Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        finances.accounts.IncomeSource source = income.create("Wombat Grant", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null,
+                "Wombat Foundation", "NL90XMPL0000000777");
+        transactions.deliver(id, Source.CSV, List.of(
+                bookedWithout("NL90XMPL0000000777", 12500, "Wombat Foundation", "Wombat grant October", "IF1"),
+                bookedWithout("NL90XMPL0000000777", 2500, "Wombat Foundation", "Wombat grant November", "IF2"),
+                bookedWithout("NL10SHOP0000000101", 700, "Corner Wombat Shop", "Wombat refund", "IF3")));
+
+        String page = get("/transactions?income=" + source.id()).body();
+
+        assertThat(page).contains("Wombat grant October").contains("Wombat grant November").doesNotContain("Wombat refund");
+        assertThat(page).contains("2 transactions").contains("In: €150.00").contains("income source Wombat Grant");
+        assertThat(page).contains("<option value=\"" + source.id() + "\" selected=\"selected\">Wombat Grant</option>")
+                .contains("<details class=\"filters\" open=\"open\"");
+        assertThat(page).contains("name=\"income\" value=\"" + source.id() + "\"");
+        assertThat(get("/transactions?income=" + source.id() + "&q=november").body()).contains("1 transaction").contains("Wombat grant November")
+                .doesNotContain("Wombat grant October");
+        assertThat(get("/transactions?income=abc").body()).contains("Income source: this is not an income source.");
+        assertThat(get("/transactions?income=999999").body()).contains("Income source: this is not an income source.").doesNotContain("Wombat grant");
+        HttpResponse<String> csv = post("/transactions/export", Map.of("income", String.valueOf(source.id())));
+        assertThat(csv.body()).contains("Wombat grant October").contains("Wombat grant November").doesNotContain("Wombat refund");
+    }
+
+    @Test
+    void chosenRowsGetOneCategoryFromThePageAndARefusalStoresNothingAndKeepsTheTicks() throws Exception {
+        long id = accounts.addManual("Choose Rows Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(
+                booked(LocalDate.of(2026, 10, 5), -100, "Axolotl Shop", "Axolotl one", "CR1"),
+                booked(LocalDate.of(2026, 10, 6), -200, "Axolotl Cafe", "Axolotl two", "CR2"),
+                booked(LocalDate.of(2026, 10, 7), -300, "Axolotl Other", "Axolotl three", "CR3")));
+        long one = idOf(id, "CR1");
+        long two = idOf(id, "CR2");
+        long three = idOf(id, "CR3");
+        long groceries = categories.categories().stream().filter(c -> c.name().equals("Groceries")).findFirst().orElseThrow().id();
+
+        String plain = get("/transactions?q=axolotl").body();
+        assertThat(plain).contains("Choose several rows").doesNotContain("name=\"ids\"").doesNotContain("action=\"/transactions/categorise\"");
+        String choosing = get("/transactions?q=axolotl&select=1").body();
+        assertThat(choosing).contains("Stop choosing rows").contains("action=\"/transactions/categorise\"").contains("name=\"pick\"")
+                .contains("name=\"ids\" value=\"" + one + "\"").contains("name=\"q\" value=\"axolotl\"")
+                .contains("aria-label=\"Choose the transaction of 2026-10-05, Axolotl Shop, -€1.00\"");
+
+        HttpResponse<String> done = post("/transactions/categorise", Map.of("q", "axolotl", "ids", one + "," + "x", "pick", String.valueOf(groceries)));
+        assertThat(done.statusCode()).isEqualTo(302);
+        assertThat(done.headers().firstValue("Location").orElseThrow()).endsWith("/transactions?q=axolotl&set=1#set");
+        String after = get("/transactions?q=axolotl&set=1").body();
+        assertThat(after).contains("1 transaction given the chosen category.");
+        assertThat(categories.assignment(one).categoryName()).isEqualTo("Groceries");
+        assertThat(categories.assignment(two).has()).isFalse();
+
+        HttpResponse<String> nothing = post("/transactions/categorise", Map.of("q", "axolotl", "pick", String.valueOf(groceries)));
+        assertThat(nothing.statusCode()).isEqualTo(200);
+        assertThat(nothing.body()).contains("No transaction is ticked. Nothing was saved.").contains("name=\"pick\"");
+        assertThat(categories.assignment(three).has()).isFalse();
+    }
+
+    @Test
+    void aTransactionOpenedFromAFilteredListGoesBackToThatListEvenAfterSavingANote() throws Exception {
+        long id = accounts.addManual("Back Link Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -100, "Capybara Shop", "Capybara one", "BL1")));
+        long one = idOf(id, "BL1");
+
+        String list = get("/transactions?q=capybara&sort=amount&order=asc").body();
+        String href = "/transactions/" + one + "?back=q%3Dcapybara%26sort%3Damount%26order%3Dasc";
+        assertThat(list).contains("href=\"" + href + "\"");
+        assertThat(get("/transactions").body()).contains("href=\"/transactions/" + one + "\"");
+
+        String detail = get(href).body();
+        assertThat(detail).contains("href=\"/transactions?q=capybara&amp;sort=amount&amp;order=asc\"").contains("Back to the list")
+                .contains("name=\"back\" value=\"q=capybara&amp;sort=amount&amp;order=asc\"");
+        assertThat(get("/transactions/" + one).body()).contains("All transactions").doesNotContain("name=\"back\"");
+
+        HttpResponse<String> saved = post("/transactions/" + one + "/note", Map.of("note", "kept", "back", "q=capybara&sort=amount&order=asc"));
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith(href);
+        HttpResponse<String> hostile = post("/transactions/" + one + "/note", Map.of("note", "kept", "back", "next=https://example.com/&q=x"));
+        assertThat(hostile.headers().firstValue("Location").orElseThrow()).endsWith("/transactions/" + one + "?back=q%3Dx");
+        assertThat(get("/transactions/" + one + "?back=%2F%2Fexample.com").body()).contains("href=\"/transactions\"").doesNotContain("example.com");
     }
 
     @Test
@@ -574,7 +727,10 @@ class TransactionsPagesTest {
         assertThat(totals).contains("Out: -€12.34").contains("1 transfer, not in the sums");
         assertThat(get("/transactions?account=" + current + "&category=transfers").body()).contains("Move to savings")
                 .doesNotContain("Plain payment").doesNotContain("In: €");
-        assertThat(get("/transactions?account=" + current + "&category=none").body()).contains("Plain payment").doesNotContain("Move to savings");
+        String notCategorised = get("/transactions?account=" + current + "&category=none").body();
+        assertThat(notCategorised).contains("Plain payment").doesNotContain("Move to savings");
+        assertThat(notCategorised).as("the filter says not categorised, as the reviews do (issue #444)").contains(">Not categorised</option>")
+                .doesNotContain(">No category</option>");
         String detail = get("/transactions/" + out).body();
         assertThat(detail).contains("Not a transfer").contains("/transactions/" + out + "/transfer/not").doesNotContain("Choose the category yourself")
                 .doesNotContain("Let the dashboard decide");
@@ -710,9 +866,11 @@ class TransactionsPagesTest {
         String closed = get("/transactions").body();
         String open = get("/transactions?direction=out").body();
 
-        for (String field : List.of("q", "account", "scope", "from", "to", "direction", "category", "min", "max")) {
+        for (String field : List.of("q", "scope", "from", "to", "direction", "category", "min", "max")) {
             assertThat(closed).contains("id=\"" + field + "\" name=\"" + field + "\"");
         }
+        // The account is a group of boxes since issue #136: one name, one box per account.
+        assertThat(closed).contains("<legend>Accounts</legend>").contains("type=\"checkbox\" name=\"account\"");
         assertThat(closed).contains("<details class=\"filters\">").doesNotContain("<details class=\"filters\" open");
         assertThat(open).contains("<details class=\"filters\" open=\"open\">");
         assertThat(open).containsOnlyOnce("action=\"/transactions/export\"").containsOnlyOnce("name=\"direction\" value=\"out\"");

@@ -99,6 +99,29 @@ class MoneyWarningFactsTest {
     }
 
     @Test
+    void aBudgetIsNearAtTheOverviewsPercentAndBelowTheLimitNotWhenOverAndNotBelowThePercent() {
+        Category exactly = budget("Exactly eighty", 10000);
+        Category close = budget("Close", 10000);
+        Category full = budget("Full", 10000);
+        Category over = budget("Over", 10000);
+        Category low = budget("Low", 10000);
+        spend(exactly, 8000);
+        spend(close, 9999);
+        spend(full, 10000);
+        spend(over, 10001);
+        spend(low, 7999);
+
+        assertThat(facts.nearBudgets()).extracting(MoneyWarningNotifier.NearBudget::label).containsExactlyInAnyOrder("Exactly eighty", "Close", "Full");
+        assertThat(facts.nearBudgets()).filteredOn(near -> near.label().equals("Close")).singleElement().satisfies(near -> {
+            assertThat(near.left()).isEqualTo(Money.eur(1));
+            assertThat(near.limit()).isEqualTo(Money.eur(10000));
+        });
+        assertThat(facts.nearBudgets()).extracting(MoneyWarningNotifier.NearBudget::label).as("the budgets page's own near flag")
+                .containsExactlyInAnyOrderElementsOf(budgets.month(budgets.thisMonth()).rows().stream().filter(row -> row.progress().near())
+                        .map(row -> row.category().name()).toList());
+    }
+
+    @Test
     void aBudgetWithNoSpendingAndOneUnderItsLimitAreNotPassed() {
         budget("Pastime", 10000);
         Category garden = budget("Garden", 10000);
@@ -116,6 +139,42 @@ class MoneyWarningFactsTest {
         MoneyWarningNotifier.Figure figure = facts.freeToSpend();
         assertThat(figure.shown()).isTrue();
         assertThat(figure.total()).isEqualTo(headlines.headlines().privateNumber().result().total()).isEqualTo(Money.eur(-2500));
+    }
+
+    @Test
+    void businessAvailableIsHiddenWithoutAnAfterTaxSourceAndOtherwiseTheOverviewsBusinessNumber() {
+        h.accounts.addBalance(everyday.id(), Money.eur(-2500), LocalDate.parse("2027-03-10"));
+
+        MoneyWarningNotifier.Figure figure = facts.businessAvailable();
+
+        assertThat(figure.shown()).as("no after-tax source in this setup, so there is no business number").isEqualTo(headlines.headlines().business().result().shown())
+                .isFalse();
+        assertThat(figure.total()).isNull();
+    }
+
+    @Test
+    void businessAvailableIsTheAfterTaxAmountWithTheOverviewsStaleRule() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            AfterTaxService afterTax = new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), source.url(), Duration.ofSeconds(5)),
+                    new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
+            FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
+            HeadlineService withSource = new HeadlineService(h.accounts, freshness, afterTax,
+                    new ReservationService(h.jdbc, h.clock, h.accounts, h.transactions));
+            MoneyWarningFacts business = new MoneyWarningFacts(budgets, withSource, forecast, freshness);
+            assertThat(business.businessAvailable().shown()).as("a source is set, but no value was fetched yet").isFalse();
+
+            source.answer(FakeAfterTaxSource.available(h.clock.instant(), -4200));
+            afterTax.test();
+
+            MoneyWarningNotifier.Figure fresh = business.businessAvailable();
+            assertThat(fresh.shown()).isTrue();
+            assertThat(fresh.total()).isEqualTo(Money.eur(-4200)).isEqualTo(withSource.headlines().business().result().total());
+            assertThat(fresh.stale()).isEqualTo(withSource.headlines().business().result().isStale()).isFalse();
+
+            h.clock.set(Instant.parse("2027-04-20T12:00:00Z")); // far beyond the after-tax value's age limit
+            MoneyWarningNotifier.Figure old = business.businessAvailable();
+            assertThat(old.stale()).as("as the overview's card").isEqualTo(withSource.headlines().business().result().isStale()).isTrue();
+        }
     }
 
     @Test

@@ -62,6 +62,20 @@ class TransactionViewsTest {
     }
 
     @Test
+    void severalAccountsAreSeveralIdsInOneParameterAndOneAccountStaysTheSingleAccountOfTheFilter() {
+        TransactionFilter two = TransactionViews.parse(form("", "7,9", "", "", "", "", "", "")).filter();
+        assertThat(two.accountId()).isNull();
+        assertThat(two.accountIds()).containsExactly(7L, 9L);
+        TransactionFilter one = TransactionViews.parse(form("", "7", "", "", "", "", "", "")).filter();
+        assertThat(one.accountId()).isEqualTo(7L);
+        assertThat(one.accountIds()).isEmpty();
+        assertThat(TransactionViews.parse(form("", "7,7", "", "", "", "", "", "")).filter().accountId()).isEqualTo(7L);
+        assertThat(TransactionViews.parse(form("", "7,x", "", "", "", "", "", "")).errors()).containsExactly("transactions.filter.error.account");
+        assertThat(TransactionViews.href("/transactions", form("", "7,9", "", "", "", "", "", ""), 0)).isEqualTo("/transactions?account=7,9");
+        assertThat(TransactionViews.accountOptions(List.of(), "7,9")).isEmpty();
+    }
+
+    @Test
     void theAddressKeepsEveryFilterAndOnlyTheFiltersThatAreSet() {
         TransactionViews.FilterForm both = form("corner & co", "", "private", "2026-10-01", "", "", "", "");
 
@@ -213,5 +227,36 @@ class TransactionViewsTest {
         assertThat(out.otherId()).isEqualTo(2L);
         assertThat(out.account()).isEqualTo("Savings");
         assertThat(out.notTransfer()).isFalse();
+    }
+
+    // ----- the list a transaction was opened from (issue #137)
+
+    @Test
+    void aRowRemembersTheFiltersTheOrderAndThePageOfItsListAndAPlainListRemembersNothing() {
+        TransactionViews.FilterForm filtered = form("corner & co", "7,9", "private", "2026-10-01", "", "", "", "");
+
+        assertThat(TransactionViews.backQuery(TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT, 0)).isNull();
+        assertThat(TransactionViews.backQuery(filtered, TransactionSort.parse("amount", "asc"), 2))
+                .isEqualTo("q=corner%20%26%20co&account=7,9&scope=private&from=2026-10-01&sort=amount&order=asc&page=2");
+        assertThat(TransactionViews.backQuery(TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT, 3)).isEqualTo("page=3");
+    }
+
+    @Test
+    void aBackValueIsReadLikeTheQueryOfTheListAndNothingElseSurvives() {
+        TransactionViews.FilterForm filtered = form("corner & co", "7,9", "private", "2026-10-01", "", "", "", "");
+        TransactionSort sort = TransactionSort.parse("amount", "asc");
+        String back = TransactionViews.backQuery(filtered, sort, 2);
+
+        TransactionViews.ListContext context = TransactionViews.listContext(back);
+
+        assertThat(context.form()).isEqualTo(filtered);
+        assertThat(context.sort()).isEqualTo(sort);
+        assertThat(context.page()).isEqualTo(2);
+        assertThat(context.href("/transactions")).isEqualTo("/transactions?" + back);
+        // Anything else, or nothing, leads to the plain list, never to another address.
+        assertThat(TransactionViews.listContext("next=https://example.com/x&q=a").href("/transactions")).isEqualTo("/transactions?q=a");
+        assertThat(TransactionViews.listContext(null).href("/transactions")).isEqualTo("/transactions");
+        assertThat(TransactionViews.listContext("page=abc&sort=bogus").href("/transactions")).isEqualTo("/transactions");
+        assertThat(TransactionViews.listContext("q=%zz").href("/transactions")).as("a broken escape").isEqualTo("/transactions");
     }
 }

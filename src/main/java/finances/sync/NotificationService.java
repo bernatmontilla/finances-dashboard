@@ -343,7 +343,19 @@ public class NotificationService {
      */
     public void save(boolean includeAmountsAndNames, Long freeToSpendBelowCents, Integer digestDay, String digestTime,
             Map<NotificationKind, Boolean> switches) {
+        save(includeAmountsAndNames, freeToSpendBelowCents, null, digestDay, digestTime, switches);
+    }
+
+    /**
+     * The same, and the threshold below which Business available is announced (issue #439); {@code null} keeps the stored one. Refused like the
+     * free-to-spend threshold when below zero or above {@value #MAX_THRESHOLD_CENTS} cents.
+     */
+    public void save(boolean includeAmountsAndNames, Long freeToSpendBelowCents, Long businessAvailableBelowCents, Integer digestDay, String digestTime,
+            Map<NotificationKind, Boolean> switches) {
         if (freeToSpendBelowCents != null && (freeToSpendBelowCents < 0 || freeToSpendBelowCents > MAX_THRESHOLD_CENTS)) {
+            throw new IllegalArgumentException("The threshold is from zero to one million euros.");
+        }
+        if (businessAvailableBelowCents != null && (businessAvailableBelowCents < 0 || businessAvailableBelowCents > MAX_THRESHOLD_CENTS)) {
             throw new IllegalArgumentException("The threshold is from zero to one million euros.");
         }
         if (digestDay != null && (digestDay < 1 || digestDay > 7)) {
@@ -364,6 +376,10 @@ public class NotificationService {
                     .param("include", includeAmountsAndNames ? 1 : 0).param("at", now).update();
             if (freeToSpendBelowCents != null) {
                 jdbc.sql("update notification_settings set free_to_spend_below_cents = :below where id = 1").param("below", freeToSpendBelowCents).update();
+            }
+            if (businessAvailableBelowCents != null) {
+                jdbc.sql("update notification_settings set business_available_below_cents = :below where id = 1").param("below", businessAvailableBelowCents)
+                        .update();
             }
             if (digestDay != null) {
                 jdbc.sql("update notification_settings set digest_day = :day where id = 1").param("day", digestDay).update();
@@ -399,6 +415,11 @@ public class NotificationService {
     /** The threshold below which Private free to spend is announced; zero means only below zero. */
     public Money freeToSpendBelow() {
         return Money.eur(jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
+    }
+
+    /** The threshold below which Business available is announced (issue #439); zero means only below zero. */
+    public Money businessAvailableBelow() {
+        return Money.eur(jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
     }
 
     // ----- episodes (issue #320)

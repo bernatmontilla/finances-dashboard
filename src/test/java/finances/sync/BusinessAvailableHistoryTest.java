@@ -163,16 +163,33 @@ class BusinessAvailableHistoryTest {
 
     @Test
     void aStaleReadingLaterTheSameDayNeverReplacesTheGoodRow() {
+        // the source's as_of is 2026-11-26T06:00Z and the limit is 48 hours: still good at 05:00 on the 28th, stale at 07:00 the same day
         afterTax.test();
+        h.clock.set(Instant.parse("2026-11-28T05:00:00Z"));
         history.record();
         BusinessAvailableHistory.Day good = history.days().getFirst();
         assertThat(good.stale()).isFalse();
 
-        h.clock.set(h.clock.instant().plus(Duration.ofHours(60)));
+        h.clock.set(Instant.parse("2026-11-28T07:00:00Z"));
         history.record();
 
         assertThat(rows()).isEqualTo(1);
         assertThat(history.days().getFirst()).as("the good value of the day stays").isEqualTo(good);
+    }
+
+    @Test
+    void aGoodReadingReplacesAStaleRowOfTheSameDay() {
+        afterTax.test();
+        h.clock.set(Instant.parse("2026-11-28T07:00:00Z"));
+        history.record();
+        assertThat(history.days().getFirst().stale()).isTrue();
+
+        source.answer(FakeAfterTaxSource.valid(Instant.parse("2026-11-28T06:30:00Z")));
+        afterTax.test();
+        history.record();
+
+        assertThat(rows()).isEqualTo(1);
+        assertThat(history.days().getFirst().stale()).isFalse();
     }
 
     @Test

@@ -981,10 +981,14 @@ class AccountsPagesTest {
         HttpResponse<String> ask = get("/accounts/" + id + "/clear-choices?scope=business");
         assertThat(ask.statusCode()).isEqualTo(200);
         assertThat(ask.body()).contains("This removes 3 hand choices and no splits").contains("action=\"/accounts/" + id + "/clear-choices\"")
-                .contains("name=\"scope\" value=\"business\"").contains("class=\"danger\"").doesNotContain("onclick=");
+                .contains("name=\"scope\" value=\"business\"").contains("name=\"choices\" value=\"3\"").contains("class=\"danger\"").doesNotContain("onclick=");
         assertThat(rowsOf(id)).as("a GET writes nothing").isEqualTo(3);
+        HttpResponse<String> changed = post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "2", "splits", "0"));
+        assertThat(changed.statusCode()).isEqualTo(302);
+        assertThat(changed.headers().firstValue("Location").orElseThrow()).endsWith("/accounts/" + id + "/clear-choices?scope=business");
+        assertThat(rowsOf(id)).as("numbers that differ from the confirmed ones clear nothing").isEqualTo(3);
 
-        HttpResponse<String> cleared = post("/accounts/" + id + "/clear-choices", Map.of("scope", "business"));
+        HttpResponse<String> cleared = post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "3", "splits", "0"));
 
         assertThat(cleared.statusCode()).isEqualTo(302);
         String back = cleared.headers().firstValue("Location").orElseThrow();
@@ -1007,8 +1011,9 @@ class AccountsPagesTest {
         assertThat(ask.statusCode()).isEqualTo(302);
         assertThat(ask.headers().firstValue("Location").orElseThrow()).endsWith("/accounts/" + id + "/edit?scope=business");
         assertThat(get("/accounts/" + id + "/clear-choices?scope=nonsense").statusCode()).isEqualTo(400);
-        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "nonsense")).statusCode()).isEqualTo(400);
-        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "business")).headers().firstValue("Location").orElseThrow())
+        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "nonsense", "choices", "0", "splits", "0")).statusCode()).isEqualTo(400);
+        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "business")).statusCode()).as("no confirmed counts").isEqualTo(400);
+        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "0", "splits", "0")).headers().firstValue("Location").orElseThrow())
                 .contains("cleared=0");
         assertThat(get("/accounts/99999999/clear-choices?scope=business").statusCode()).isEqualTo(404);
         assertThat(get("/accounts/" + id + "/edit?cleared=abc&scope=nonsense").statusCode()).isEqualTo(200);

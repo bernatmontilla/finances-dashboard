@@ -23,6 +23,9 @@ way at all.
   told they could save. A split with a repayment linked to one of its advances stays (the owner unlinks that first, #156) and is counted as *kept* in
   the page and the notice. No rule, no other choice, no other split, no note and no other account is touched. The rule result of a cleared row needs no
   re-run: the rule columns under a hand choice or split are kept current (#271, #352), and the scope change resets them as before (#269).
+- **Only what the owner saw is cleared.** The confirmation form posts the counts it showed (`choices`, `splits`); the post recomputes the plan and, when the
+  numbers differ, clears nothing and shows the confirmation page again with the new ones. The confirmation text says that the notes of those parts and the
+  names advanced parts are for go with the split.
 - **It is not a loss under hard rule 10**: the owner starts it, after a confirmation that says how many choices and splits go. The log line holds counts only.
 - **A choice hidden under a transfer row.** A transfer row shows no category, so the category section stays hidden. Only when its hand choice is of
   another scope than its account's (`TransferService.withChoiceOfAnotherScope`) and no split hides it, the page shows a section with the category name,

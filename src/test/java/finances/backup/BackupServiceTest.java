@@ -279,18 +279,18 @@ class BackupServiceTest {
         assertThat(restored.count("transaction_split_part")).isEqualTo(2);
     }
 
-    /** A backup made before parts without a category existed (database version 39) still restores and gets an empty table (issue #258). */
+    /** A backup made before parts without a category existed (database version 42) still restores and gets an empty table (issue #258). */
     @Test
     void aBackupFromBeforeNoCategoryPartsRestoresWithAnEmptyTable() throws Exception {
-        Path old = folder("old39");
-        BackupFixtures older = BackupFixtures.openOlder(old, "39");
+        Path old = folder("old42");
+        BackupFixtures older = BackupFixtures.openOlder(old, "42");
         older.fill();
-        Path file = backup(old, temp.resolve("v39.zip"));
+        Path file = backup(old, temp.resolve("v42.zip"));
 
-        Path fresh = folder("fresh39");
+        Path fresh = folder("fresh42");
         BackupService service = service(fresh);
         RestorePlan plan = service.stage(file);
-        assertThat(plan.manifest().schemaVersion()).isEqualTo("39");
+        assertThat(plan.manifest().schemaVersion()).isEqualTo("42");
         service.restore(plan.token(), "RESTORE");
 
         BackupFixtures restored = BackupFixtures.open(fresh);

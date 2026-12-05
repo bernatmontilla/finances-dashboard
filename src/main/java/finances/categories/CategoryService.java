@@ -868,17 +868,29 @@ public class CategoryService {
      * scope change afterwards, as before. The owner starts this, so it is not a loss under hard rule 10. Logs counts only.
      */
     public synchronized ClearPlan clearScopeBlockers(long accountId, Scope newScope) {
+        return clearScopeBlockers(accountId, newScope, -1, -1).orElseThrow();
+    }
+
+    /**
+     * As above, but only when what would be cleared is still what the owner confirmed: {@code expectedChoices} hand choices and {@code expectedSplits}
+     * splits (a negative number is not checked). When it differs (something changed since the confirmation page was built) nothing is cleared and the
+     * result is empty, so the owner sees the new numbers first.
+     */
+    public synchronized Optional<ClearPlan> clearScopeBlockers(long accountId, Scope newScope, long expectedChoices, long expectedSplits) {
         // The blockers are found under the new scope in a transaction that is rolled back; the clearing is a second one.
         ClearPlan found = scopeChangeBlock(accountId, newScope, 0).plan();
+        if (expectedChoices >= 0 && expectedSplits >= 0 && (found.choices() != expectedChoices || found.splits() != expectedSplits)) {
+            return Optional.empty();
+        }
         if (found.isEmpty()) {
-            return found;
+            return Optional.of(found);
         }
         inTransaction.executeWithoutResult(status -> {
             found.choiceIds().forEach(id -> jdbc.sql("delete from transaction_category where transaction_id = ?").param(id).update());
             found.splitIds().forEach(this::deleteSplitRows);
         });
         LOG.info("Cleared {} hand choices and {} splits that blocked a scope change", found.choices(), found.splits());
-        return found;
+        return Optional.of(found);
     }
 
     /** Removes a split with all its parts of every kind; the caller has checked that no repayment is linked to it. */

@@ -23,6 +23,8 @@
     <p th:if="${scopeBlockMore != 0}" class="muted" th:text="#{account.scopeBlock.more(${scopeBlockMore})}"></p>
     <form method="post" th:action="@{/accounts/{id}/clear-choices(id=${account.id})}">
       <input type="hidden" name="scope" th:value="${scope}">
+      <input type="hidden" name="choices" th:value="${plan.choices}">
+      <input type="hidden" name="splits" th:value="${plan.splits}">
       <p class="actions">
         <button th:if="${!plan.empty}" type="submit" class="danger" th:text="#{account.clear.confirm}"></button>
         <a th:href="@{/accounts/{id}/edit(id=${account.id},scope=${scope})}" th:text="#{account.clear.cancel}"></a>

@@ -48,7 +48,7 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `delivered_counterparty` | the counterparty exactly as the source delivered it |
 | `delivered_description` | the description exactly as the source delivered it |
 | `advances` | empty unless the split of the transaction has parts advanced for a person (issue #156); then each as `<person>: <amount>`, joined by `; `, in order, e.g. `Robin Example: -30.00; Alex Sample: -30.00` |
-| `no_category_parts` | empty unless the split of the transaction has parts without a category (issue #258); then the amount of each, decimal euros with the sign of the transaction, joined by `; `, in order, e.g. `-12.00; -3.00` |
+| `no_category_parts` | (written as it is, without the formula guard of the text columns: only digits, signs, points and `; ` can be in it) empty unless the split of the transaction has parts without a category (issue #258); then the amount of each, decimal euros with the sign of the transaction, joined by `; `, in order, e.g. `-12.00; -3.00` |
 
 ## Adding it up like the page
 

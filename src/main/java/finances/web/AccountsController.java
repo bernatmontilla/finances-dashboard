@@ -164,9 +164,21 @@ class AccountsController {
 
     /** Step two: removes exactly those choices, nothing else, and goes back to the form with the scope the owner wanted. */
     @PostMapping("/accounts/{id}/clear-choices")
-    String clearChoices(@PathVariable long id, @RequestParam(defaultValue = "") String scope) {
+    String clearChoices(@PathVariable long id, @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String choices,
+            @RequestParam(defaultValue = "") String splits) {
         found(id);
-        CategoryService.ClearPlan done = categories.clearScopeBlockers(id, scopeOrBadRequest(scope));
+        Scope newScope = scopeOrBadRequest(scope);
+        Long confirmedChoices = count(choices);
+        Long confirmedSplits = count(splits);
+        if (confirmedChoices == null || confirmedSplits == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        // Only what the owner saw is cleared: when the numbers changed since the confirmation page was built, it is shown again with the new ones.
+        java.util.Optional<CategoryService.ClearPlan> cleared = categories.clearScopeBlockers(id, newScope, confirmedChoices, confirmedSplits);
+        if (cleared.isEmpty()) {
+            return "redirect:/accounts/" + id + "/clear-choices?scope=" + newScope.code();
+        }
+        CategoryService.ClearPlan done = cleared.get();
         return "redirect:/accounts/" + id + "/edit?scope=" + scope.strip() + "&cleared=" + (done.choices() + done.splits()) + "&kept=" + done.kept() + "#cleared";
     }
 

@@ -102,10 +102,23 @@ class AfterTaxStore {
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
     }
 
-    /** "Same source": the set-apart values become the current source's; returns how many. */
+    /**
+     * "Same source": the set-apart values become the current source's; returns how many. The caller holds the transaction. A value of the
+     * current source that is the same answer as a set-apart one (the new address answered what the old one had said, issue #629) is deleted
+     * with its lines first, so the older row stays and nothing is listed twice (hard rule 10); "the same answer" is the rule of
+     * {@link AfterTaxValue#sameAnswerAs}, as {@code AfterTaxService.record} uses it.
+     */
     int keepOldHistory(String fingerprint) {
         if (fingerprint == null) {
             return 0;
+        }
+        List<AfterTaxValue> setApart = jdbc.sql(VALUE + " where " + SET_APART + " order by id").param(fingerprint)
+                .query(AfterTaxStore::bare).list().stream().map(this::withLines).toList();
+        for (AfterTaxValue held : history(fingerprint)) {
+            if (setApart.stream().anyMatch(old -> old.sameAnswerAs(held))) {
+                jdbc.sql("delete from after_tax_reserved where value_id = ?").param(held.id()).update();
+                jdbc.sql("delete from after_tax_value where id = ?").param(held.id()).update();
+            }
         }
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
     }

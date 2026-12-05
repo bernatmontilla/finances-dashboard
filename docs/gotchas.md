@@ -184,7 +184,7 @@ mention the test here.
   recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`).
   The list of own IBANs without an account (#149) is `own_iban`, written only by `OwnIbanService`; recognition reads it, an account's IBAN wins over an
   entry, and a row naming an entry is never paired (`docs/decisions/149-own-ibans.md`). The account form (add and edit, not a bank link) refuses an
-  IBAN that is an entry (#236, `docs/decisions/236-account-form-and-own-ibans.md`).
+  IBAN that is an entry (#236, `docs/decisions/236-account-form-and-own-ibans.md`). An entry's name and scope are edited in place (#237, `OwnIbanService.update`); only a changed scope recognises again.
 - Review inbox (#92): what is in it is `TransactionService.REVIEW_INBOX_WHERE` only (page, overview count and every write of a remembered rule use it); "left
   uncategorised" is `transaction_review_skip`, written only by `CategoryService` and never a category; a remembered rule's catch writes only rows still in the
   inbox, in short batches, so never widen it to a row with a hand choice. The offer's breadth guard (`RuleOffer`, `CategoryService.checkOffered`) reads generic

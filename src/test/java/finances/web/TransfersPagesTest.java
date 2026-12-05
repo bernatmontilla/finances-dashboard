@@ -247,6 +247,30 @@ class TransfersPagesTest {
     }
 
     @Test
+    void anEntryIsEditedOnItsOwnPageWithoutRemovingItAndARefusalKeepsWhatWasTyped() throws Exception {
+        post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", "Old savings", "scope", "private"));
+        long id = jdbc.sql("select id from own_iban").query(Long.class).single();
+
+        String list = get("/transfers/own-ibans").body();
+        assertThat(list).contains("href=\"/transfers/own-ibans/" + id + "/edit\"").contains("aria-label=\"Edit Old savings\"");
+        String form = get("/transfers/own-ibans/" + id + "/edit").body();
+        assertThat(form).contains("Edit an own IBAN").contains("NL67XMPL0000000004").contains("value=\"Old savings\"")
+                .contains("action=\"/transfers/own-ibans/" + id + "\"").contains("href=\"/transfers/own-ibans\"");
+
+        HttpResponse<String> refused = post("/transfers/own-ibans/" + id, Map.of("name", " ", "scope", "business"));
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("Give the IBAN a name. Nothing was saved.").contains("aria-invalid=\"true\"");
+        assertThat(jdbc.sql("select name from own_iban").query(String.class).single()).isEqualTo("Old savings");
+
+        HttpResponse<String> saved = post("/transfers/own-ibans/" + id, Map.of("name", "Rainy day", "scope", "business"));
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(get("/transfers/own-ibans").body()).contains("Rainy day").contains("NL67XMPL0000000004").contains("Business").doesNotContain("Old savings");
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Long.class).single()).isEqualTo(1);
+        assertThat(get("/transfers/own-ibans/" + (id + 99) + "/edit").statusCode()).isEqualTo(404);
+        assertThat(post("/transfers/own-ibans/" + (id + 99), Map.of("name", "Rainy day", "scope", "business")).statusCode()).isEqualTo(404);
+    }
+
+    @Test
     void aRefusedEntryShowsWhyKeepsWhatWasTypedAndStoresNothing() throws Exception {
         HttpResponse<String> invalid = post("/transfers/own-ibans", Map.of("iban", "nonsense", "name", "Old savings", "scope", "private"));
         HttpResponse<String> blank = post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", " ", "scope", "private"));

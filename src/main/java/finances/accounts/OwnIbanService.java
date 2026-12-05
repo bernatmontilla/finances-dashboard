@@ -63,16 +63,8 @@ public class OwnIbanService {
         if (clean == null) {
             throw new OwnIbanException(OwnIbanException.Reason.IBAN_INVALID);
         }
-        String cleanName = name == null ? "" : name.strip();
-        if (cleanName.isEmpty()) {
-            throw new OwnIbanException(OwnIbanException.Reason.NAME_EMPTY);
-        }
-        if (cleanName.length() > 100) {
-            throw new OwnIbanException(OwnIbanException.Reason.NAME_TOO_LONG);
-        }
-        if (scope == null) {
-            throw new OwnIbanException(OwnIbanException.Reason.SCOPE_INVALID);
-        }
+        String cleanName = cleanName(name);
+        requireScope(scope);
         boolean account = jdbc.sql("select iban from account where iban is not null").query((rs, n) -> FixedCostService.compactIban(rs.getString(1))).list()
                 .contains(clean);
         if (account) {
@@ -91,6 +83,47 @@ public class OwnIbanService {
         LOG.info("Added an own IBAN");
         transfers.recognise();
         return list().stream().filter(entry -> entry.iban().equals(clean)).findFirst().orElseThrow();
+    }
+
+    private static String cleanName(String name) {
+        String cleanName = name == null ? "" : name.strip();
+        if (cleanName.isEmpty()) {
+            throw new OwnIbanException(OwnIbanException.Reason.NAME_EMPTY);
+        }
+        if (cleanName.length() > 100) {
+            throw new OwnIbanException(OwnIbanException.Reason.NAME_TOO_LONG);
+        }
+        return cleanName;
+    }
+
+    private static void requireScope(Scope scope) {
+        if (scope == null) {
+            throw new OwnIbanException(OwnIbanException.Reason.SCOPE_INVALID);
+        }
+    }
+
+    /**
+     * Changes the name and the scope of an entry in place, as removing it and adding it again would, without the gap in between and without
+     * touching the IBAN (issue #237). Transfers are recognised again when the scope changed, because the scope decides what is income. A
+     * change that changes nothing stores nothing.
+     *
+     * @throws OwnIbanException {@code NOT_FOUND}, {@code NAME_EMPTY}, {@code NAME_TOO_LONG}, {@code SCOPE_INVALID}
+     */
+    public synchronized OwnIban update(long id, String name, Scope scope) {
+        String cleanName = cleanName(name);
+        requireScope(scope);
+        OwnIban current = list().stream().filter(entry -> entry.id() == id).findFirst()
+                .orElseThrow(() -> new OwnIbanException(OwnIbanException.Reason.NOT_FOUND));
+        if (current.name().equals(cleanName) && current.scope() == scope) {
+            return current;
+        }
+        inTransaction.executeWithoutResult(status -> jdbc.sql("update own_iban set name = ?, scope = ? where id = ?")
+                .params(cleanName, scope.code(), id).update());
+        LOG.info("Changed an own IBAN");
+        if (current.scope() != scope) {
+            transfers.recognise();
+        }
+        return list().stream().filter(entry -> entry.id() == id).findFirst().orElseThrow();
     }
 
     /**

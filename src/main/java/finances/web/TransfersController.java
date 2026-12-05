@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.accounts.OwnIban;
 import finances.accounts.OwnIbanException;
 import finances.accounts.OwnIbanService;
 import finances.accounts.Scope;
@@ -56,6 +57,36 @@ class TransfersController {
             return showOwnIbans(model, ownIbanError(e), iban, name, scope);
         }
         return "redirect:" + OWN_IBANS;
+    }
+
+    @GetMapping(OWN_IBANS + "/{id}/edit")
+    String editOwnIban(@PathVariable long id, Model model) {
+        OwnIban entry = ownIbans.list().stream().filter(e -> e.id() == id).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return showOwnIbanEdit(model, entry, null, entry.name(), entry.scope().code());
+    }
+
+    @PostMapping(OWN_IBANS + "/{id}")
+    String changeOwnIban(@PathVariable long id, @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "private") String scope,
+            Model model) {
+        OwnIban entry = ownIbans.list().stream().filter(e -> e.id() == id).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        try {
+            ownIbans.update(id, name, Scope.valueOf(scope.strip().toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            return showOwnIbanEdit(model, entry, "error.ownIban.scope", name, entry.scope().code());
+        } catch (OwnIbanException e) {
+            return showOwnIbanEdit(model, entry, ownIbanError(e), name, scope);
+        }
+        return "redirect:" + OWN_IBANS;
+    }
+
+    private String showOwnIbanEdit(Model model, OwnIban entry, String error, String name, String scope) {
+        model.addAttribute("entry", new OwnIbanView(entry.id(), entry.iban(), entry.name(), entry.scope().code(), entry.isAccount()));
+        model.addAttribute("scopes", java.util.Arrays.stream(Scope.values()).map(Scope::code).toList());
+        model.addAttribute("name", name);
+        model.addAttribute("scope", scope);
+        model.addAttribute("error", error);
+        model.addAttribute("errorField", FieldErrors.field(error));
+        return "own-iban-edit";
     }
 
     @PostMapping(OWN_IBANS + "/{id}/remove")

@@ -98,7 +98,7 @@ class IncomePagesTest {
 
     @BeforeEach
     void emptyDatabase() {
-        for (String table : new String[] {"private_expenses_state", "income_choice", "income_expected", "income_source", "fixed_cost_paid", "fixed_cost", "reservation",
+        for (String table : new String[] {"private_expenses_state", "income_choice", "income_expected", "income_source", "business_paid_name", "fixed_cost_paid", "fixed_cost", "reservation",
                 "after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account", "bank_consent", "fixed_cost_proposal",
                 "fixed_cost_rejection", "income_proposal", "income_rejection", "transaction_category", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();

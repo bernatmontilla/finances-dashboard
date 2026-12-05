@@ -638,7 +638,7 @@ public class TransactionService {
     private static final String BATCH_ORDER = " order by t.booking_date desc, t.id desc limit ?";
 
     /** The filter's {@code where} plus the keyset condition; the last parameter is the limit. */
-    private static Where batchWhere(TransactionFilter filter, ExportCursor after, int limit) {
+    private Where batchWhere(TransactionFilter filter, ExportCursor after, int limit) {
         Where where = where(filter);
         List<Object> params = new ArrayList<>(where.params());
         String sql = where.sql();
@@ -652,6 +652,40 @@ public class TransactionService {
         return new Where(sql, params);
     }
 
+    private static final int SEARCH_TEXT_BATCH = 500;
+
+    private record ToDerive(long id, String counterpartyName, String description, String cleanCounterparty, String cleanDescription) {
+    }
+
+    /**
+     * Fills {@code transactions.search_text} (issue #135, migration V41) for every row that has none: new rows, rows whose text was written
+     * again (a trigger sets it back to null) and everything after an upgrade or a restore of an older backup. In batches, each its own short write
+     * transaction; the write is bound to the texts the row was read with, so a row that changed in between stays null and is read again. Nothing
+     * the owner entered is touched, and it is safe to run again and again. The check when there is nothing to do reads one entry of a small index.
+     */
+    void deriveSearchText() {
+        while (true) {
+            List<ToDerive> batch = jdbc.sql("select id, counterparty_name, description, clean_counterparty, clean_description from transactions"
+                            + " where search_text is null order by id limit ?")
+                    .param(SEARCH_TEXT_BATCH)
+                    .query((rs, row) -> new ToDerive(rs.getLong("id"), rs.getString("counterparty_name"), rs.getString("description"),
+                            rs.getString("clean_counterparty"), rs.getString("clean_description")))
+                    .list();
+            if (batch.isEmpty()) {
+                return;
+            }
+            inTransaction.executeWithoutResult(status -> {
+                for (ToDerive row : batch) {
+                    jdbc.sql("update transactions set search_text = ? where id = ? and search_text is null and counterparty_name is ?"
+                                    + " and description is ? and clean_counterparty is ? and clean_description is ?")
+                            .params(SearchText.forRow(row.counterpartyName(), row.description(), row.cleanCounterparty(), row.cleanDescription()),
+                                    row.id(), row.counterpartyName(), row.description(), row.cleanCounterparty(), row.cleanDescription())
+                            .update();
+                }
+            });
+        }
+    }
+
     private record Where(String sql, List<Object> params) {
     }
 
@@ -663,19 +697,26 @@ public class TransactionService {
     }
 
     /** The one {@code where} of the page and of the totals: every part of the filter bound as a parameter, never joined into the text. */
-    private static Where where(TransactionFilter filter) {
+    private Where where(TransactionFilter filter) {
+        if (filter.text() != null) {
+            deriveSearchText();
+        }
         List<String> conditions = new ArrayList<>();
         List<Object> params = new ArrayList<>();
         if (filter.text() != null) {
-            String like = "%" + filter.text().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            // Accents and any case of a letter do not matter (issue #135): the folded phrase is compared with the stored folded text. A row whose
+            // folded text is not derived yet (written a moment ago) is still found by the delivered texts, the way it always was, in ASCII case.
+            String like = "%" + SearchText.phrase(filter.text()).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            String plain = "%" + filter.text().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
             String iban = filter.ibanPhrase();
-            conditions.add("(t.clean_counterparty like ? escape '\\' or t.clean_description like ? escape '\\'"
-                    + " or t.counterparty_name like ? escape '\\' or t.description like ? escape '\\'"
+            conditions.add("(t.search_text like ? escape '\\' or (t.search_text is null and (t.clean_counterparty like ? escape '\\'"
+                    + " or t.clean_description like ? escape '\\' or t.counterparty_name like ? escape '\\' or t.description like ? escape '\\'))"
                     // The IBAN of the counterparty (issue #136), only for a phrase that reads as one; the delivered one may hold spaces.
                     + (iban == null ? "" : " or replace(t.counterparty_iban, ' ', '') like ? escape '\\' or t.clean_counterparty_iban like ? escape '\\'")
                     + ")");
+            params.add(like);
             for (int i = 0; i < 4; i++) {
-                params.add(like);
+                params.add(plain);
             }
             if (iban != null) {
                 params.add("%" + iban + "%");

@@ -125,6 +125,36 @@ class AccountsController {
                 account.iban() == null ? "" : account.iban(), account.source().code());
     }
 
+    /** The one thing that can be changed of the account of the private-expenses source is its name (issue #174). */
+    @GetMapping("/accounts/{id}/rename")
+    String renameForm(@PathVariable long id, Model model) {
+        Account account = found(id);
+        if (account.source() != Source.BOOKKEEPING) {
+            return "redirect:/accounts/" + id + "/edit";
+        }
+        return renamePage(model, account, account.name());
+    }
+
+    @PostMapping("/accounts/{id}/rename")
+    String rename(@PathVariable long id, @RequestParam(defaultValue = "") String name, Model model, HttpServletResponse response) {
+        Account account = found(id);
+        if (account.source() != Source.BOOKKEEPING) {
+            return "redirect:/accounts/" + id + "/edit";
+        }
+        try {
+            accounts.renameBookkeeping(id, name);
+            return "redirect:/accounts/" + id;
+        } catch (AccountException e) {
+            return refused(response, model, e, renamePage(model, account, name));
+        }
+    }
+
+    private static String renamePage(Model model, Account account, String name) {
+        model.addAttribute("account", account);
+        model.addAttribute("name", name);
+        return "account-rename";
+    }
+
     @PostMapping("/accounts/{id}")
     String update(@PathVariable long id, @RequestParam(defaultValue = "") String name,
             @RequestParam(defaultValue = "") String scope, @RequestParam(defaultValue = "") String kind,

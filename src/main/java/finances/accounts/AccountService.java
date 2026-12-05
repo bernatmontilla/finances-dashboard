@@ -91,6 +91,23 @@ public class AccountService {
         return insert(BOOKKEEPING_ACCOUNT_NAME, Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
     }
 
+    /**
+     * Gives the account of the private-expenses source another name (issue #174). Its scope, kind, IBAN, archive state and source never
+     * change by hand, so the name is the only thing written; its transactions, notes and categories stay.
+     *
+     * @throws AccountException {@code NOT_FOUND}, {@code NOT_BOOKKEEPING} (any other account is changed with {@link #update}),
+     *         {@code NAME_REQUIRED}, {@code NAME_TOO_LONG}
+     */
+    @Transactional
+    public Account renameBookkeeping(long id, String name) {
+        Account current = get(id);
+        if (current.source() != Source.BOOKKEEPING) {
+            throw new AccountException(AccountException.Reason.NOT_BOOKKEEPING);
+        }
+        jdbc.sql("update account set name = ? where id = ? and source = 'bookkeeping'").params(cleanName(name), id).update();
+        return get(id);
+    }
+
     /** The account of the private-expenses source, or empty while no answer has been applied. */
     public Optional<Account> bookkeepingAccount() {
         return jdbc.sql("select id, name, scope, kind, source, iban, archived from account where source = 'bookkeeping'")

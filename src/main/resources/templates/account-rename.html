@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{account.rename.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{account.rename.title}"></h1>
+    <p th:replace="~{fragments :: error}"></p>
+    <p class="muted" th:text="#{account.rename.hint}"></p>
+    <form method="post" th:action="@{/accounts/{id}/rename(id=${account.id})}">
+      <p>
+        <label for="name" th:text="#{account.field.name}"></label>
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+      </p>
+      <p class="actions">
+        <button type="submit" th:text="#{account.save}"></button>
+        <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
+      </p>
+    </form>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

@@ -237,6 +237,18 @@ final class FixedCostViews {
                 paid(t), choice.likely(), choice.current(), choice.marksOther());
     }
 
+    /** A charge the owner left out of proposals (issue #133), with what is needed to take it back. */
+    record ExcludedRow(long transactionId, String booked, String amount, String counterparty, String account) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+    }
+
+    static ExcludedRow excludedRow(finances.accounts.ExcludedCharge charge) {
+        return new ExcludedRow(charge.transactionId(), charge.booked().toString(), charge.amount().format(), charge.counterparty(), charge.account());
+    }
+
     /** One fixed cost and the category proposed for it (issue #387); {@code pick} is what is posted back as {@code fixedCost:category}. */
     record CategoryProposalRow(long id, String name, String scopeKey, String amount, String rhythmKey, String counterparty, String category,
             long categoryId) {

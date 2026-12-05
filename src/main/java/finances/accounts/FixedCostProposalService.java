@@ -35,8 +35,8 @@ import org.springframework.stereotype.Service;
  * result in {@code fixed_cost_proposal}. A proposal changes no number and no flag; only the owner's confirmation, through the add form
  * and {@link FixedCostService#create}, makes a fixed cost.
  *
- * <p>This is the only code that writes {@code fixed_cost_proposal}, {@code fixed_cost_proposal_charge} and
- * {@code fixed_cost_rejection}. Proposals are derived data and may be replaced; a rejection is the owner's and is deleted only by
+ * <p>This is the only code that writes {@code fixed_cost_proposal}, {@code fixed_cost_proposal_charge},
+ * {@code fixed_cost_rejection} and {@code fixed_cost_proposal_exclusion} (a charge the owner left out of every proposal, issue #133). Proposals are derived data and may be replaced; a rejection is the owner's and is deleted only by
  * {@link #undoRejection}, never by a sync, an import, detection or a migration (hard rule 10). A counterparty that already has a fixed
  * cost of the scope (running, paused or ended) is never proposed, and neither is one the owner rejected at about the same amount. What
  * the owner entered holds the names and IBANs as delivered, so a fixed cost or a rejection is the counterparty's when it matches the
@@ -171,7 +171,64 @@ public class FixedCostProposalService {
                 + "order by name collate nocase, id").query(FixedCostProposalService::mapRejection).list();
     }
 
+    /** Every charge the owner excluded, by transaction (the CSV export, issue #133). */
+    public List<StoredExclusion> storedExclusions() {
+        return jdbc.sql("select transaction_id, excluded_at from fixed_cost_proposal_exclusion order by transaction_id")
+                .query((rs, row) -> new StoredExclusion(rs.getLong(1), Instant.parse(rs.getString(2)))).list();
+    }
+
+    /**
+     * The charges the owner excluded (issue #133), newest booking first, so each can be taken back: the transaction as it is now (date,
+     * amount shown positive, counterparty, account). Changes nothing.
+     */
+    public List<ExcludedCharge> exclusions() {
+        return jdbc.sql("""
+                select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.clean_counterparty, t.clean_version, a.name
+                from fixed_cost_proposal_exclusion e
+                join transactions t on t.id = e.transaction_id
+                join account a on a.id = t.account_id
+                order by t.booking_date desc, t.id desc""").query((rs, row) -> {
+                    long cents = rs.getLong(3);
+                    String name = rs.getObject(6) != null && rs.getString(5) != null && !rs.getString(5).isBlank() ? rs.getString(5) : rs.getString(4);
+                    return new ExcludedCharge(rs.getLong(1), LocalDate.parse(rs.getString(2)),
+                            Money.eur(cents == Long.MIN_VALUE ? Long.MAX_VALUE : -cents), name, rs.getString(7));
+                }).list();
+    }
+
     // ----- the owner's answers
+
+    /**
+     * "This charge is not part of it" (issue #133): leaves one charge of an open proposal out of every proposal, and works the proposals out
+     * again at once, so the run is found without it (or the proposal goes when too few charges are left). Refused when the proposal is not
+     * open or the transaction is not one of its charges. The exclusion is the owner's: only {@link #includeAgain} deletes it. A failure of
+     * the detection afterwards is logged by its class only; the next sync tries again.
+     */
+    public void exclude(long proposalId, long transactionId) {
+        open(proposalId).orElseThrow(() -> new FixedCostException(Reason.PROPOSAL_NOT_OPEN));
+        if (jdbc.sql("select count(*) from fixed_cost_proposal_charge where proposal_id = ? and transaction_id = ?")
+                .params(proposalId, transactionId).query(Integer.class).single() == 0) {
+            throw new FixedCostException(Reason.CHARGE_NOT_IN_PROPOSAL);
+        }
+        jdbc.sql("insert or ignore into fixed_cost_proposal_exclusion (transaction_id, excluded_at) values (?, ?)")
+                .params(transactionId, Instant.now(clock).toString()).update();
+        redetect();
+    }
+
+    /** Takes an exclusion back and looks for proposals again, so the charge counts at once. */
+    public void includeAgain(long transactionId) {
+        if (jdbc.sql("delete from fixed_cost_proposal_exclusion where transaction_id = ?").param(transactionId).update() == 0) {
+            throw new FixedCostException(Reason.EXCLUSION_NOT_FOUND);
+        }
+        redetect();
+    }
+
+    private void redetect() {
+        try {
+            detect();
+        } catch (RuntimeException e) {
+            LOG.warn("Proposing fixed costs failed: {}", e.getClass().getSimpleName());
+        }
+    }
 
     /** "Not a fixed cost": stores the rejection of an open proposal. Refused when the proposal is not open. */
     public void reject(long id) {
@@ -250,6 +307,7 @@ public class FixedCostProposalService {
                        t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
                 from transactions t join account a on a.id = t.account_id
                 where t.status = 'booked' and a.source <> 'bookkeeping' and t.is_transfer = 0 and t.amount_cents < 0 and t.booking_date >= ?
+                  and t.id not in (select transaction_id from fixed_cost_proposal_exclusion)
                 order by t.booking_date, t.id""").param(today.minusMonths(LOOK_BACK_MONTHS).toString())
                 .query((RowCallbackHandler) rs -> add(groups, rs));
         return groups;

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -87,10 +88,14 @@ class FixedCostsByHandPagesTest {
     @Autowired
     FixedCostService fixedCosts;
 
+    @Autowired
+    FixedCostProposalService proposals;
+
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match",
-                "transaction_category", "fixed_cost", "reservation", "transactions", "balance", "account"}) {
+                "transaction_category", "fixed_cost", "reservation", "fixed_cost_proposal_exclusion", "fixed_cost_proposal_charge",
+                "fixed_cost_proposal", "fixed_cost_rejection", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
     }
@@ -307,5 +312,49 @@ class FixedCostsByHandPagesTest {
         assertThat(refused.body()).contains("The proposals changed since they were shown.").contains("Category: Test energy");
         assertThat(post("/fixed-costs/categories", Map.of("pick", "garbage")).statusCode()).isEqualTo(400);
         assertThat(jdbc.sql("select category_id from fixed_cost where id = ?").param(id).query(Long.class).optional().orElse(null)).isNull();
+    }
+
+    // ----- #133: exclude single charges from a proposal
+
+    private long telecomCharge(LocalDate day, String reference) {
+        return deliver(accounts.everyAccount().getFirst().id(), day, -2000, "Example Telecom", reference);
+    }
+
+    @Test
+    void theOwnerExcludesAnExtraChargeFromAProposalAndCountsItAgain() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        long extra = telecomCharge(today().minusMonths(2).plusDays(3), "REF-X");
+        telecomCharge(today().minusMonths(3), "REF-3");
+        telecomCharge(today().minusMonths(2), "REF-2");
+        telecomCharge(today().minusMonths(1), "REF-1");
+        telecomCharge(today(), "REF-0");
+        proposals.detect();
+
+        String page = get("/fixed-costs").body();
+        assertThat(page).contains("Found in your transactions (1)").contains("/fixed-costs/proposals/")
+                .contains("/charges/" + extra + "/exclude").contains("Not part of it").contains("3 charges");
+        long proposal = proposals.proposals().getFirst().id();
+
+        HttpResponse<String> excluded = post("/fixed-costs/proposals/" + proposal + "/charges/" + extra + "/exclude", Map.of());
+        assertThat(excluded.statusCode()).isEqualTo(302);
+        String after = get("/fixed-costs").body();
+        assertThat(after).contains("4 charges").doesNotContain("/charges/" + extra + "/exclude").contains("Charges left out of proposals (1)")
+                .contains("action=\"/fixed-costs/exclusions/" + extra + "/undo\"").contains("Count it again");
+
+        assertThat(post("/fixed-costs/exclusions/" + extra + "/undo", Map.of()).statusCode()).isEqualTo(302);
+        String back = get("/fixed-costs").body();
+        assertThat(back).doesNotContain("Charges left out of proposals").contains("/charges/" + extra + "/exclude");
+    }
+
+    @Test
+    void aStaleExcludeOrUndoIsRefusedWithAReason() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+
+        HttpResponse<String> exclude = post("/fixed-costs/proposals/999/charges/1/exclude", Map.of());
+        assertThat(exclude.statusCode()).isEqualTo(400);
+        assertThat(exclude.body()).contains("This proposal is no longer open");
+        HttpResponse<String> undo = post("/fixed-costs/exclusions/1/undo", Map.of());
+        assertThat(undo.statusCode()).isEqualTo(400);
+        assertThat(undo.body()).contains("This exclusion does not exist any more.");
     }
 }

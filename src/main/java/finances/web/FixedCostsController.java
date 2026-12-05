@@ -112,6 +112,7 @@ class FixedCostsController {
                 .map(p -> FixedCostViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()),
                         proposedAccounts.containsKey(p.id()) ? accountName(proposedAccounts.get(p.id())) : null)).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(FixedCostViews::rejectionRow).toList());
+        model.addAttribute("exclusions", proposals.exclusions().stream().map(FixedCostViews::excludedRow).toList());
         return "fixed-costs";
     }
 
@@ -350,6 +351,27 @@ class FixedCostsController {
         try {
             proposals.reject(id);
             return "redirect:/fixed-costs";
+        } catch (FixedCostException e) {
+            return refused(response, model, e, listPage(model));
+        }
+    }
+
+    /** "This charge is not part of it": the charge is left out of every proposal and the proposals are worked out again (issue #133). */
+    @PostMapping("/fixed-costs/proposals/{id}/charges/{transaction}/exclude")
+    String excludeCharge(@PathVariable long id, @PathVariable long transaction, Model model, HttpServletResponse response) {
+        try {
+            proposals.exclude(id, transaction);
+            return "redirect:/fixed-costs#proposals";
+        } catch (FixedCostException e) {
+            return refused(response, model, e, listPage(model));
+        }
+    }
+
+    @PostMapping("/fixed-costs/exclusions/{transaction}/undo")
+    String includeCharge(@PathVariable long transaction, Model model, HttpServletResponse response) {
+        try {
+            proposals.includeAgain(transaction);
+            return "redirect:/fixed-costs#proposals";
         } catch (FixedCostException e) {
             return refused(response, model, e, listPage(model));
         }

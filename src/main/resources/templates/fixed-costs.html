@@ -113,6 +113,9 @@
                 <a class="nowrap" th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
                 <span class="amount" th:text="${charge.amount}"></span>
                 <span class="muted" th:text="${charge.account}"></span>
+                <form method="post" th:action="@{/fixed-costs/proposals/{id}/charges/{transaction}/exclude(id=${proposal.id},transaction=${charge.transactionId})}" class="inline">
+                  <button type="submit" class="link" th:text="#{fixedcosts.proposal.exclude}"></button>
+                </form>
               </li>
             </ul>
           </details>
@@ -120,6 +123,23 @@
             <a class="button" th:href="@{/fixed-costs/new(proposal=${proposal.id})}" th:text="#{fixedcosts.proposal.add}"></a>
             <form method="post" th:action="@{/fixed-costs/proposals/{id}/reject(id=${proposal.id})}" class="inline">
               <button type="submit" class="secondary" th:text="#{fixedcosts.proposal.reject}"></button>
+            </form>
+          </div>
+        </li>
+      </ul>
+    </details>
+    <details th:if="${!exclusions.empty}" id="exclusions">
+      <summary th:text="#{fixedcosts.exclusions.title(${exclusions.size()})}"></summary>
+      <p class="muted" th:text="#{fixedcosts.exclusions.note}"></p>
+      <ul class="list rows">
+        <li th:each="charge : ${exclusions}">
+          <span class="row-name"><a th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
+            <span th:if="${charge.hasCounterparty()}" th:text="${charge.counterparty}"></span></span>
+          <span class="row-amount"><span class="amount" th:text="${charge.amount}"></span></span>
+          <span class="row-detail muted" th:text="${charge.account}"></span>
+          <div class="actions">
+            <form method="post" th:action="@{/fixed-costs/exclusions/{transaction}/undo(transaction=${charge.transactionId})}" class="inline">
+              <button type="submit" class="secondary" th:text="#{fixedcosts.exclusion.undo}"></button>
             </form>
           </div>
         </li>

@@ -20,6 +20,7 @@ import finances.accounts.Reservation;
 import finances.accounts.ReservationService;
 import finances.accounts.StoredBalance;
 import finances.accounts.StoredDebt;
+import finances.accounts.StoredExclusion;
 import finances.accounts.StoredFixedCostMatch;
 import finances.accounts.StoredIncomeChoice;
 import finances.accounts.StoredIncomeExpected;
@@ -112,6 +113,7 @@ public class DataExport {
     public static final String NOTIFICATION_SWITCHES_ENTRY = "notification_switches.csv";
     public static final String ADVANCES_ENTRY = "advances.csv";
     public static final String ADVANCE_SETTLEMENTS_ENTRY = "advance_settlements.csv";
+    public static final String FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY = "fixed_cost_proposal_exclusions.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -120,7 +122,8 @@ public class DataExport {
             FIXED_COST_PROPOSALS_ENTRY, FIXED_COST_PROPOSAL_CHARGES_ENTRY, FIXED_COST_REJECTIONS_ENTRY, INCOME_SOURCES_ENTRY,
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
-            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY);
+            NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
+            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -177,6 +180,7 @@ public class DataExport {
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
+    public static final List<String> FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS = List.of("transaction_id", "excluded_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -218,7 +222,8 @@ public class DataExport {
             Map.entry(NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SETTINGS_COLUMNS),
             Map.entry(NOTIFICATION_SWITCHES_ENTRY, NOTIFICATION_SWITCHES_COLUMNS),
             Map.entry(ADVANCES_ENTRY, ADVANCE_COLUMNS),
-            Map.entry(ADVANCE_SETTLEMENTS_ENTRY, ADVANCE_SETTLEMENT_COLUMNS));
+            Map.entry(ADVANCE_SETTLEMENTS_ENTRY, ADVANCE_SETTLEMENT_COLUMNS),
+            Map.entry(FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -229,7 +234,7 @@ public class DataExport {
             "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
             "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at", "from_month", "limit", "limit_cents", "set_at",
             "chosen_at", "flow_date", "target", "target_cents", "target_date", "share", "share_cents", "applies_from", "rate_percent",
-            "rate_thousandths", "monthly_amount", "monthly_amount_cents");
+            "rate_thousandths", "monthly_amount", "monthly_amount_cents", "excluded_at");
 
     private final AccountService accounts;
     private final InvestmentService investments;
@@ -576,6 +581,11 @@ public class DataExport {
             for (StoredAdvanceSettlement s : categories.storedSettlements()) {
                 csv.row(List.of(Long.toString(s.advanceId()), Long.toString(s.transactionId()), s.amount().plain(), Long.toString(s.amount().cents()),
                         s.amount().currency(), moment(s.setAt())));
+            }
+        });
+        table(zip, FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, now, csv -> {
+            for (StoredExclusion e : proposals.storedExclusions()) {
+                csv.row(List.of(Long.toString(e.transactionId()), moment(e.excludedAt())));
             }
         });
 

@@ -490,4 +490,118 @@ class HistoryCleanupTest {
                 e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.NOT_FOUND));
         assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
     }
+
+    // ----- undo of a whole group write (issue #419)
+
+    private static final Instant FIRST = Instant.parse("2026-11-15T09:00:00Z");
+    private static final Instant SECOND = Instant.parse("2026-11-15T09:05:00Z");
+
+    @Test
+    void undoingASetRemovesExactlyTheHandChoicesOfThatWrite() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "G1"), booked(OLD, -100, "Corner Grocery", "G2"), booked(OLD, -100, "Example Gym", "X1"),
+                booked(OLD, -100, "Example Energy", "E1"));
+        categories.setHandForOlderGroup(Scope.PRIVATE, "corner grocery", groceries, FIRST);
+        categories.setHandForOlderGroup(Scope.PRIVATE, "example gym", groceries, SECOND);
+        categories.setHand(txId("E1"), groceries);
+
+        int removed = categories.undoOlderSet(FIRST, groceries);
+
+        assertThat(removed).isEqualTo(2);
+        assertThat(hand("G1")).isEqualTo("-");
+        assertThat(hand("G2")).isEqualTo("-");
+        assertThat(hand("X1")).as("another write with the same category stays").isEqualTo(String.valueOf(groceries));
+        assertThat(hand("E1")).as("a hand choice from a row's own page stays").isEqualTo(String.valueOf(groceries));
+        assertThat(categories.olderGroups(CategoryService.OlderSort.COUNT, 0).groups()).extracting(CategoryService.OlderGroup::key).contains("corner grocery");
+        assertThat(categories.undoOlderSet(FIRST, groceries)).as("a second undo has nothing left to do").isZero();
+    }
+
+    @Test
+    void undoingASetLeavesAloneEveryRowTheOwnerChangedSince() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "KEEP"), booked(OLD, -100, "Corner Grocery", "OTHERCAT"), booked(OLD, -100, "Corner Grocery", "AGAIN"),
+                booked(OLD, -100, "Corner Grocery", "SPLIT"), booked(OLD, -100, "Corner Grocery", "TRANSFER"), booked(OLD, -100, "Corner Grocery", "NONE"),
+                booked(OLD, -100, "Corner Grocery", "UNDO"));
+        categories.setHandForOlderGroup(Scope.PRIVATE, "corner grocery", groceries, FIRST);
+        categories.setHand(txId("OTHERCAT"), energy);
+        categories.setHand(txId("AGAIN"), groceries);
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -100, ?)").params(txId("SPLIT"), FIRST.toString()).update();
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'TRANSFER'").update();
+        categories.setNone(txId("NONE"));
+
+        // Only KEEP-like rows still hold the write's time with its category: UNDO and KEEP (the split and transfer rows keep theirs but are left alone).
+        int removed = categories.undoOlderSet(FIRST, groceries);
+
+        assertThat(removed).isEqualTo(2);
+        assertThat(hand("KEEP")).isEqualTo("-");
+        assertThat(hand("UNDO")).isEqualTo("-");
+        assertThat(hand("OTHERCAT")).isEqualTo(String.valueOf(energy));
+        assertThat(hand("AGAIN")).isEqualTo(String.valueOf(groceries));
+        assertThat(hand("SPLIT")).isEqualTo(String.valueOf(groceries));
+        assertThat(hand("TRANSFER")).isEqualTo(String.valueOf(groceries));
+        assertThat(jdbc.sql("select count(*) from transaction_no_category").query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from transaction_split").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void theSeveralGroupsWriteIsOneWriteAndOneUndoRemovesItAll() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "G1"), booked(OLD, -100, "Example Gym", "X1"), booked(OLD, -100, "Example Energy", "E1"));
+        int set = categories.setHandForOlderGroups(List.of(new CategoryService.OlderRef(Scope.PRIVATE, "corner grocery"),
+                new CategoryService.OlderRef(Scope.PRIVATE, "example gym")), groceries, FIRST);
+
+        assertThat(set).isEqualTo(2);
+        assertThat(categories.undoOlderSet(FIRST, groceries)).isEqualTo(2);
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void undoingTickedRowsAndTheOtherCategoryOfTheSameTimeLeavesTheOtherCategoryAlone() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "A1"), booked(OLD, -100, "Corner Grocery", "A2"));
+        categories.setHandForOlderRows(txId("A1"), List.of(txId("A1")), groceries, FIRST);
+        categories.setHandForOlderRows(txId("A2"), List.of(txId("A2")), energy, FIRST);
+
+        assertThat(categories.undoOlderSet(FIRST, groceries)).isEqualTo(1);
+        assertThat(hand("A1")).isEqualTo("-");
+        assertThat(hand("A2")).isEqualTo(String.valueOf(energy));
+    }
+
+    @Test
+    void undoingALeaveRemovesExactlyThatWritesMarksAndTheRowsAreOldUncategorisedAgain() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "G1"), booked(OLD, -100, "Corner Grocery", "G2"), booked(OLD, -100, "Example Gym", "X1"),
+                booked(OLD, -100, "Example Energy", "E1"));
+        categories.leaveOlderGroup(Scope.PRIVATE, "corner grocery", FIRST);
+        categories.leaveOlderGroup(Scope.PRIVATE, "example gym", SECOND);
+        categories.setHand(txId("G2"), groceries);
+        long before = transactions.olderUncategorisedCount();
+
+        int removed = categories.undoOlderLeave(FIRST);
+
+        assertThat(removed).as("G2 got a category and lost its mark already").isEqualTo(1);
+        assertThat(categories.skipped(txId("G1"))).isFalse();
+        assertThat(categories.skipped(txId("X1"))).as("another write stays").isTrue();
+        assertThat(transactions.olderUncategorisedCount()).isEqualTo(before + 1);
+        assertThat(hand("G2")).isEqualTo(String.valueOf(groceries));
+        assertThat(categories.undoOlderLeave(FIRST)).isZero();
+    }
+
+    @Test
+    void undoingALeaveLeavesAloneARowSplitOrMadeATransferSince() {
+        deliver(everyday, booked(OLD, -100, "Corner Grocery", "G1"), booked(OLD, -100, "Corner Grocery", "SPLIT"), booked(OLD, -100, "Corner Grocery", "TRANSFER"));
+        categories.leaveOlderGroup(Scope.PRIVATE, "corner grocery", FIRST);
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, -100, ?)").params(txId("SPLIT"), FIRST.toString()).update();
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'TRANSFER'").update();
+
+        assertThat(categories.undoOlderLeave(FIRST)).isEqualTo(1);
+        assertThat(categories.skipped(txId("G1"))).isFalse();
+        assertThat(categories.skipped(txId("SPLIT"))).isTrue();
+        assertThat(categories.skipped(txId("TRANSFER"))).isTrue();
+    }
+
+    @Test
+    void theWritesWithoutATimeUseTheClockAndAnUndoLogsNoNameOrAmount() {
+        deliver(everyday, booked(OLD, -100, "Secret Shop", "S1"));
+        categories.setHandForOlderGroup(Scope.PRIVATE, "secret shop", groceries);
+
+        assertThat(jdbc.sql("select set_at from transaction_category").query(String.class).single()).isEqualTo(CLOCK.instant().toString());
+        assertThat(categories.writeTime()).isEqualTo(CLOCK.instant());
+        assertThat(categories.undoOlderSet(CLOCK.instant(), groceries)).isEqualTo(1);
+    }
 }

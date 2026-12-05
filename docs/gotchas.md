@@ -197,6 +197,15 @@ mention the test here.
   open rest is worked out when read (settlements whose incoming row is still booked, not a transfer, still reported). A split with a settled advance is
   locked. The word "payment" cannot be in any Java string literal (`GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope`): the web side says `payback`
   (`docs/decisions/156-advances.md`).
+- Changing an account's scope (#531, #503): whether a row is a transfer depends on the scope, so what blocks a change is only known after the recognition of
+  transfers has run with the new scope. `CategoryService.scopeChangeBlock` (a rolled-back dry run) and `saveUnlessScopeBlocked` share
+  `blockersAfterRecognition`; `outOfScopeChoices` alone skips transfer rows and is not the whole answer. *Clear these choices* removes a split as a whole
+  (`docs/decisions/503-scope-change-way-out.md`).
+- A part of a split without a category (#258) is a row of `split_no_category_part` (V45, written only by `CategoryService`, its own positions), the same
+  pattern as advances, because `transaction_split_part.category_id` is `not null` and every reader joins `category`. A reader that lists or adds the parts
+  of a split must be told about it: `SpendingService` has a third `union all` branch with `null as category_id`, and the "No category" filter and its totals
+  in `TransactionService` match such a row and add only that part. Every other reader keys off `transaction_split` itself and needed no change
+  (`docs/decisions/258-split-no-category-part.md`).
 
 - Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes

@@ -427,8 +427,9 @@ public class TransferService {
             if (row.with() != null) {
                 freed.add(row.with());
             }
-            if (!withChoiceOfAnotherScope(freed).isEmpty()) {
-                throw new TransferException(TransferException.Reason.SCOPE_CHOICE);
+            List<Long> blocking = withChoiceOfAnotherScope(freed);
+            if (!blocking.isEmpty()) {
+                throw new TransferException(TransferException.Reason.SCOPE_CHOICE, blocking);
             }
             // Release both pointers first: the unique index never sees a row point at a row that points elsewhere.
             jdbc.sql("update transactions set is_transfer = 0, transfer_with = null where id = ?").param(id).update();

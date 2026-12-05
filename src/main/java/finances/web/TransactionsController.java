@@ -296,6 +296,14 @@ class TransactionsController {
         return transferAction(id, model, mine -> transfers.pairByHand(mine, with), "#transfer");
     }
 
+    /** A transaction that blocks freeing a transfer row: what the refusal lists, with the link to its page (issue #503). */
+    record BlockingRow(long id, String date, String counterparty) {
+
+        public boolean hasCounterparty() {
+            return !counterparty.isEmpty();
+        }
+    }
+
     private String transferAction(long id, Model model, java.util.function.LongConsumer action) {
         return transferAction(id, model, action, "");
     }
@@ -308,6 +316,15 @@ class TransactionsController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             showOne(id, model, null, null, null);
+            // The rows that block freeing the row are listed with a link each (issue #503); newest first is not needed, there are few.
+            model.addAttribute("transferBlocking", e.blocking().stream().distinct().limit(20).map(rowId -> {
+                try {
+                    Transaction t = transactions.get(rowId);
+                    return new BlockingRow(rowId, t.bookingDate().toString(), t.shownCounterparty() == null ? "" : t.shownCounterparty().strip());
+                } catch (TransactionException ignored) {
+                    return null;
+                }
+            }).filter(java.util.Objects::nonNull).toList());
             model.addAttribute("transferError", switch (e.reason()) {
                 case NOT_BOOKED -> "error.transfer.not_booked";
                 case BOOKKEEPING -> "error.transfer.bookkeeping";
@@ -502,6 +519,11 @@ class TransactionsController {
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
         model.addAttribute("categoryError", categoryError);
         model.addAttribute("skipped", categories.skipped(id));
+        // A transfer row shows no category, so a hand choice of another scope than its account's would sit hidden under it and block freeing it or
+        // changing a scope. Only then is it shown, with a way to remove it (issue #503); a hidden split already shows in its own section.
+        boolean hidden = assignment.how() == Assignment.How.HAND && label.hasCategory() && !transfers.withChoiceOfAnotherScope(List.of(id)).isEmpty()
+                && categories.split(id).isEmpty();
+        model.addAttribute("hiddenChoice", hidden ? label.name() : null);
         model.addAttribute("split", categories.split(id).map(split -> CategoryViews.splitView(split, advances.ofTransaction(id))).orElse(null));
         // What this row pays back (issue #156): a row that cannot be split because it is linked to advances, and the link form when it could be.
         List<AdvanceService.Link> links = advances.linksOf(id);

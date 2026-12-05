@@ -11,8 +11,9 @@ import java.util.List;
  * @param currentCents the amount of the transaction now
  * @param parts the parts that have a category
  * @param advances the parts that are advanced for a person (issue #156): they are in no category and count in no spending
+ * @param noCategory the parts the owner chose "no category" for (issue #258): they count in the spending of "no category"
  */
-public record Split(long transactionId, long madeForCents, long currentCents, List<Part> parts, List<AdvancePart> advances) {
+public record Split(long transactionId, long madeForCents, long currentCents, List<Part> parts, List<AdvancePart> advances, List<NoCategoryPart> noCategory) {
 
     /**
      * One part: its amount has the sign of the transaction and is never 0.
@@ -39,9 +40,22 @@ public record Split(long transactionId, long madeForCents, long currentCents, Li
         }
     }
 
+    /**
+     * One part without a category (issue #258): its amount has the sign of the transaction and is never 0; its position is its own, from 1.
+     *
+     * @param note null when there is none
+     */
+    public record NoCategoryPart(long id, int position, long amountCents, String note) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+    }
+
     public Split {
         parts = List.copyOf(parts);
         advances = List.copyOf(advances);
+        noCategory = List.copyOf(noCategory);
     }
 
     /** The transaction's amount is no longer the one the split was made for. */

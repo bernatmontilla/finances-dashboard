@@ -40,6 +40,7 @@ import finances.categories.CategoryService;
 import finances.categories.StoredAdvance;
 import finances.categories.StoredAdvanceSettlement;
 import finances.categories.StoredBudget;
+import finances.categories.StoredNoCategoryPart;
 import finances.categories.StoredCategoryChoice;
 import finances.categories.StoredReviewSkip;
 import finances.categories.StoredSplit;
@@ -120,6 +121,7 @@ public class DataExport {
     public static final String DEBT_LENDERS_ENTRY = "debt_lenders.csv";
     public static final String DEBT_LINKS_ENTRY = "debt_links.csv";
     public static final String DEBT_LINK_REJECTIONS_ENTRY = "debt_link_rejections.csv";
+    public static final String SPLIT_NO_CATEGORY_PARTS_ENTRY = "split_no_category_parts.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -129,7 +131,7 @@ public class DataExport {
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
-            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY);
+            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived");
@@ -185,6 +187,7 @@ public class DataExport {
             "business_available_below_cents");
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
+    public static final List<String> SPLIT_NO_CATEGORY_PART_COLUMNS = List.of("id", "transaction_id", "position", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS = List.of("transaction_id", "excluded_at");
     public static final List<String> DEBT_LENDER_COLUMNS = List.of("account_id", "account", "counterparty_name", "counterparty_iban", "changed_at");
@@ -235,7 +238,8 @@ public class DataExport {
             Map.entry(FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS),
             Map.entry(DEBT_LENDERS_ENTRY, DEBT_LENDER_COLUMNS),
             Map.entry(DEBT_LINKS_ENTRY, DEBT_LINK_COLUMNS),
-            Map.entry(DEBT_LINK_REJECTIONS_ENTRY, DEBT_LINK_REJECTION_COLUMNS));
+            Map.entry(DEBT_LINK_REJECTIONS_ENTRY, DEBT_LINK_REJECTION_COLUMNS),
+            Map.entry(SPLIT_NO_CATEGORY_PARTS_ENTRY, SPLIT_NO_CATEGORY_PART_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -615,6 +619,14 @@ public class DataExport {
         table(zip, DEBT_LINK_REJECTIONS_ENTRY, now, csv -> {
             for (StoredDebtRejection r : debts.storedRejections()) {
                 csv.row(List.of(Long.toString(r.accountId()), name(accountNames, r.accountId()), Long.toString(r.transactionId()), moment(r.rejectedAt())));
+            }
+        });
+
+        // Parts of a split without a category (issue #258): the note is text, so the formula guard applies to it.
+        table(zip, SPLIT_NO_CATEGORY_PARTS_ENTRY, now, csv -> {
+            for (StoredNoCategoryPart n : categories.storedNoCategoryParts()) {
+                csv.row(List.of(Long.toString(n.id()), Long.toString(n.transactionId()), Integer.toString(n.position()), n.amount().plain(),
+                        Long.toString(n.amount().cents()), n.amount().currency(), text(n.note())));
             }
         });
 

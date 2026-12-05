@@ -742,16 +742,163 @@ public class CategoryService {
                 // rolls the account and the recognition back together. A failure of the recognition refuses the change as well.
                 // The recognition re-evaluates every account, so it can also un-flag rows of the other side of a pair: those count too when
                 // their hidden choice is of another scope than their own account's.
-                Set<Long> transfersBefore = flaggedTransfers();
-                transfers.recognise();
-                transfersBefore.removeAll(flaggedTransfers());
-                OutOfScopeChoices blocking = outOfScopeChoices(accountId, newScope, limit, transfers.withChoiceOfAnotherScope(transfersBefore));
+                OutOfScopeChoices blocking = blockersAfterRecognition(accountId, newScope, limit);
                 if (blocking.total() > 0) {
                     throw new ScopeChangeRefused(blocking);
                 }
             }
             return saved;
         });
+    }
+
+    /**
+     * The rows that would block a change of the account's scope to {@code newScope}, worked out on the database as it is now: the recognition of
+     * transfers of the new scope has to have run (the scope decides which rows are transfers), so the caller calls this inside a transaction after
+     * the account has the new scope. The rows are those {@link #outOfScopeChoices} finds on the account plus those of any account that the
+     * recognition un-flagged and that now show a choice of another scope than their own account's.
+     */
+    private OutOfScopeChoices blockersAfterRecognition(long accountId, Scope newScope, int limit) {
+        Set<Long> transfersBefore = flaggedTransfers();
+        transfers.recognise();
+        transfersBefore.removeAll(flaggedTransfers());
+        return outOfScopeChoices(accountId, newScope, limit, transfers.withChoiceOfAnotherScope(transfersBefore));
+    }
+
+    // ----- a way out of a refused scope change (issue #503, docs/decisions/503-scope-change-way-out.md)
+
+    /**
+     * What clearing the choices that block a scope change removes: the ids of the hand choices, the ids of the splits (a split goes as a whole: a split
+     * with a part missing would not add up), how many parts those splits hold in all kinds, and the splits that stay because a repayment is linked to
+     * one of their advances (the owner unlinks that first, issue #156).
+     */
+    public record ClearPlan(List<Long> choiceIds, List<Long> splitIds, long parts, List<Long> keptIds) {
+
+        public ClearPlan {
+            choiceIds = List.copyOf(choiceIds);
+            splitIds = List.copyOf(splitIds);
+            keptIds = List.copyOf(keptIds);
+        }
+
+        public long choices() {
+            return choiceIds.size();
+        }
+
+        public long splits() {
+            return splitIds.size();
+        }
+
+        public long kept() {
+            return keptIds.size();
+        }
+
+        public boolean isEmpty() {
+            return choiceIds.isEmpty() && splitIds.isEmpty();
+        }
+    }
+
+    /** The rows that block a scope change as the refusal lists them (at most {@code limit} of them), and what clearing them would remove. */
+    public record ScopeChangeBlock(OutOfScopeChoices choices, ClearPlan plan) {
+    }
+
+    /**
+     * What would block changing the scope of the account to {@code newScope}, found the way the save finds it: the account gets the new scope and
+     * the transfers are recognised again inside a transaction that is always rolled back, so nothing is written (hard rule 10). Unlike
+     * {@link #outOfScopeChoices(long, Scope, int)} it also sees the transfer rows the new scope un-flags (issue #503), so the owner who confirms a
+     * warning about rules is not refused for one of them afterwards. Nothing here logs.
+     */
+    public synchronized ScopeChangeBlock scopeChangeBlock(long accountId, Scope newScope, int limit) {
+        ScopeChangeBlock found = inTransaction.execute(status -> {
+            status.setRollbackOnly();
+            return blockAfterScopeChange(accountId, newScope, limit);
+        });
+        return found == null ? new ScopeChangeBlock(new OutOfScopeChoices(0, List.of()), new ClearPlan(List.of(), List.of(), 0, List.of())) : found;
+    }
+
+    private ScopeChangeBlock blockAfterScopeChange(long accountId, Scope newScope, int limit) {
+        String current = jdbc.sql("select scope from account where id = ?").param(accountId).query(String.class).optional().orElse(null);
+        if (current == null || current.equals(newScope.code())) {
+            return new ScopeChangeBlock(new OutOfScopeChoices(0, List.of()), new ClearPlan(List.of(), List.of(), 0, List.of()));
+        }
+        jdbc.sql("update account set scope = ? where id = ?").params(newScope.code(), accountId).update();
+        OutOfScopeChoices all = blockersAfterRecognition(accountId, newScope, Integer.MAX_VALUE);
+        List<Long> ids = all.rows().stream().map(OutOfScopeRow::transactionId).toList();
+        OutOfScopeChoices shown = new OutOfScopeChoices(all.total(), all.rows().subList(0, (int) Math.min(Math.max(limit, 0), all.rows().size())));
+        return new ScopeChangeBlock(shown, clearPlan(accountId, newScope, ids));
+    }
+
+    /** What clearing the choices of these blocking rows removes. The scope a row is judged against is the new one on the changed account, the own account's on any other. */
+    private ClearPlan clearPlan(long accountId, Scope newScope, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return new ClearPlan(List.of(), List.of(), 0, List.of());
+        }
+        String judged = "case when t.account_id = :account then :scope else a.scope end";
+        Set<Long> splitting = new HashSet<>(jdbc.sql("select p.transaction_id from transaction_split_part p join category c on c.id = p.category_id "
+                        + "join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id "
+                        + "where p.transaction_id in (:ids) and c.scope is not null and c.scope <> " + judged)
+                .param("account", accountId).param("scope", newScope.code()).param("ids", ids).query(Long.class).list());
+        Set<Long> kept = new HashSet<>(jdbc.sql("select distinct a.transaction_id from split_advance a join advance_settlement s on s.advance_id = a.id "
+                        + "where a.transaction_id in (:ids)").param("ids", ids).query(Long.class).list());
+        kept.retainAll(splitting);
+        splitting.removeAll(kept);
+        Set<Long> hasSplit = new HashSet<>(jdbc.sql("select transaction_id from transaction_split where transaction_id in (:ids)").param("ids", ids)
+                .query(Long.class).list());
+        List<Long> choices = jdbc.sql("select tc.transaction_id from transaction_category tc join category c on c.id = tc.category_id "
+                        + "join transactions t on t.id = tc.transaction_id join account a on a.id = t.account_id "
+                        + "where tc.transaction_id in (:ids) and c.scope is not null and c.scope <> " + judged + " order by tc.transaction_id")
+                .param("account", accountId).param("scope", newScope.code()).param("ids", ids).query(Long.class).list().stream()
+                // A hand choice under a split does not count while the split stays; it counts as soon as the split goes, so it goes with it.
+                .filter(id -> !hasSplit.contains(id) || splitting.contains(id))
+                .toList();
+        List<Long> splits = splitting.stream().sorted().toList();
+        long parts = 0;
+        if (!splits.isEmpty()) {
+            parts = jdbc.sql("select (select count(*) from transaction_split_part where transaction_id in (:ids))"
+                            + " + (select count(*) from split_no_category_part where transaction_id in (:ids))"
+                            + " + (select count(*) from split_advance where transaction_id in (:ids))")
+                    .param("ids", splits).query(Long.class).single();
+        }
+        return new ClearPlan(choices, splits, parts, kept.stream().sorted().toList());
+    }
+
+    /**
+     * Clears the choices that block changing the scope of the account to {@code newScope} (issue #503), in one write transaction and nothing else:
+     * the hand category choices of the blocking rows, and the splits that hold a category of the other scope (a split goes as a whole; the hand choice
+     * under it goes too when it would block once the split is gone). A split with a repayment linked to one of its advances stays, and is in
+     * {@link ClearPlan#keptIds()}. A rule, another choice and any other split are not touched, and the account is not changed: the owner saves the
+     * scope change afterwards, as before. The owner starts this, so it is not a loss under hard rule 10. Logs counts only.
+     */
+    public synchronized ClearPlan clearScopeBlockers(long accountId, Scope newScope) {
+        return clearScopeBlockers(accountId, newScope, -1, -1).orElseThrow();
+    }
+
+    /**
+     * As above, but only when what would be cleared is still what the owner confirmed: {@code expectedChoices} hand choices and {@code expectedSplits}
+     * splits (a negative number is not checked). When it differs (something changed since the confirmation page was built) nothing is cleared and the
+     * result is empty, so the owner sees the new numbers first.
+     */
+    public synchronized Optional<ClearPlan> clearScopeBlockers(long accountId, Scope newScope, long expectedChoices, long expectedSplits) {
+        // The blockers are found under the new scope in a transaction that is rolled back; the clearing is a second one.
+        ClearPlan found = scopeChangeBlock(accountId, newScope, 0).plan();
+        if (expectedChoices >= 0 && expectedSplits >= 0 && (found.choices() != expectedChoices || found.splits() != expectedSplits)) {
+            return Optional.empty();
+        }
+        if (found.isEmpty()) {
+            return Optional.of(found);
+        }
+        inTransaction.executeWithoutResult(status -> {
+            found.choiceIds().forEach(id -> jdbc.sql("delete from transaction_category where transaction_id = ?").param(id).update());
+            found.splitIds().forEach(this::deleteSplitRows);
+        });
+        LOG.info("Cleared {} hand choices and {} splits that blocked a scope change", found.choices(), found.splits());
+        return Optional.of(found);
+    }
+
+    /** Removes a split with all its parts of every kind; the caller has checked that no repayment is linked to it. */
+    private void deleteSplitRows(long transactionId) {
+        jdbc.sql("delete from transaction_split_part where transaction_id = ?").param(transactionId).update();
+        jdbc.sql("delete from split_advance where transaction_id = ?").param(transactionId).update();
+        jdbc.sql("delete from split_no_category_part where transaction_id = ?").param(transactionId).update();
+        jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
     }
 
     // ----- a transaction split over several categories (issue #99, docs/decisions/99-splits.md)
@@ -778,8 +925,9 @@ public class CategoryService {
         }
         checkNotSettled(transactionId);
         List<SplitParts.Part> all = SplitParts.build(target.amountCents(), rows);
-        List<SplitParts.Part> parts = all.stream().filter(p -> !p.isAdvance()).toList();
+        List<SplitParts.Part> parts = all.stream().filter(p -> !p.isAdvance() && !p.isNoCategory()).toList();
         List<SplitParts.Part> advances = all.stream().filter(SplitParts.Part::isAdvance).toList();
+        List<SplitParts.Part> nones = all.stream().filter(SplitParts.Part::isNoCategory).toList();
         Scope scope = Scope.parse(target.scope());
         List<Long> held = jdbc.sql("select category_id from transaction_split_part where transaction_id = ?").param(transactionId).query(Long.class).list();
         Map<Long, Category> byId = new HashMap<>();
@@ -842,6 +990,19 @@ public class CategoryService {
                 }
             }
             jdbc.sql("delete from split_advance where transaction_id = ? and position > ?").params(transactionId, advances.size()).update();
+            // The parts without a category too (issue #258), by their own positions.
+            for (int i = 0; i < nones.size(); i++) {
+                SplitParts.Part part = nones.get(i);
+                int changed = jdbc.sql("update split_no_category_part set amount_cents = ?, note = ? where transaction_id = ? and position = ?")
+                        .params(part.amountCents(), part.note(), transactionId, i + 1)
+                        .update();
+                if (changed == 0) {
+                    jdbc.sql("insert into split_no_category_part (transaction_id, position, amount_cents, note) values (?, ?, ?, ?)")
+                            .params(transactionId, i + 1, part.amountCents(), part.note())
+                            .update();
+                }
+            }
+            jdbc.sql("delete from split_no_category_part where transaction_id = ? and position > ?").params(transactionId, nones.size()).update();
         });
         LOG.info("Saved a split of {} parts", all.size());
     }
@@ -871,6 +1032,7 @@ public class CategoryService {
         inTransaction.executeWithoutResult(status -> {
             jdbc.sql("delete from transaction_split_part where transaction_id = ?").param(transactionId).update();
             jdbc.sql("delete from split_advance where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from split_no_category_part where transaction_id = ?").param(transactionId).update();
             jdbc.sql("delete from transaction_split where transaction_id = ?").param(transactionId).update();
         });
         LOG.info("Removed a split");
@@ -905,6 +1067,14 @@ public class CategoryService {
                 + "order by transaction_id, position")
                 .query((rs, row) -> new StoredSplitPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
                         rs.getLong("category_id"), Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                .list();
+    }
+
+    /** Every part without a category, by transaction then position, the owner's order (the CSV export, issue #258). */
+    public List<StoredNoCategoryPart> storedNoCategoryParts() {
+        return jdbc.sql("select id, transaction_id, position, amount_cents, note from split_no_category_part order by transaction_id, position")
+                .query((rs, row) -> new StoredNoCategoryPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
+                        Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
                 .list();
     }
 
@@ -954,12 +1124,16 @@ public class CategoryService {
                 .query((rs, row) -> new Split.AdvancePart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("person"),
                         rs.getString("note")))
                 .list();
-        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts, advances));
+        List<Split.NoCategoryPart> nones = jdbc.sql("select id, position, amount_cents, note from split_no_category_part where transaction_id = ? order by position")
+                .param(transactionId)
+                .query((rs, row) -> new Split.NoCategoryPart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("note")))
+                .list();
+        return Optional.of(new Split(transactionId, header.get().madeFor(), header.get().current(), parts, advances, nones));
     }
 
     /**
-     * The splits of these transactions that have one, parts in order (three queries for a whole batch: the headers, the parts and the
-     * advanced parts; pass a batch's ids, not thousands). A transaction without a split is not in the result.
+     * The splits of these transactions that have one, parts in order (four queries for a whole batch: the headers, the parts, the
+     * advanced parts and the parts without a category; pass a batch's ids, not thousands). A transaction without a split is not in the result.
      */
     public Map<Long, Split> splits(Collection<Long> transactionIds) {
         Map<Long, Split> found = new HashMap<>();
@@ -1000,8 +1174,17 @@ public class CategoryService {
                         .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
                         .add(new Split.AdvancePart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("person"),
                                 rs.getString("note"))));
+        Map<Long, List<Split.NoCategoryPart>> nones = new HashMap<>();
+        jdbc.sql("""
+                        select transaction_id, id, position, amount_cents, note from split_no_category_part
+                        where transaction_id in (:ids) order by transaction_id, position
+                        """)
+                .param("ids", headers.keySet())
+                .query((RowCallbackHandler) rs -> nones
+                        .computeIfAbsent(rs.getLong("transaction_id"), k -> new ArrayList<>())
+                        .add(new Split.NoCategoryPart(rs.getLong("id"), rs.getInt("position"), rs.getLong("amount_cents"), rs.getString("note"))));
         headers.forEach((id, h) -> found.put(id, new Split(id, h.madeFor(), h.current(), parts.getOrDefault(id, List.of()),
-                advances.getOrDefault(id, List.of()))));
+                advances.getOrDefault(id, List.of()), nones.getOrDefault(id, List.of()))));
         return found;
     }
 
@@ -1431,6 +1614,11 @@ public class CategoryService {
      * newest of them; 0 when the group was already dealt with. Logs the count only.
      */
     public synchronized OlderSet setHandForOlderGroup(Scope scope, String key, long categoryId) {
+        return setHandForOlderGroup(scope, key, categoryId, Instant.now(clock));
+    }
+
+    /** As above, with the time every row of the write stores as {@code set_at}: the page carries it to the undo (issue #419). */
+    public synchronized OlderSet setHandForOlderGroup(Scope scope, String key, long categoryId, Instant at) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1445,7 +1633,7 @@ public class CategoryService {
         if (!category.appliesTo(scope)) {
             throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         String where = " from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS;
         OlderSet done = inTransaction.execute(status -> {
             Long newest = jdbc.sql("select max(t.id)" + where).params(scope.code(), key).query(Long.class).optional().orElse(null);
@@ -1480,6 +1668,11 @@ public class CategoryService {
      * in the meantime adds nothing. Returns how many rows were set; logs the count only.
      */
     public synchronized int setHandForOlderGroups(List<OlderRef> groups, long categoryId) {
+        return setHandForOlderGroups(groups, categoryId, Instant.now(clock));
+    }
+
+    /** As above, with the time every row of the write stores as {@code set_at} (issue #419). */
+    public synchronized int setHandForOlderGroups(List<OlderRef> groups, long categoryId, Instant at) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1503,7 +1696,7 @@ public class CategoryService {
                 throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
             }
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         Integer total = inTransaction.execute(status -> {
             int count = 0;
             for (OlderRef group : chosen) {
@@ -1554,6 +1747,11 @@ public class CategoryService {
      * written and not counted (hard rule 10). Returns how many rows were set.
      */
     public synchronized int setHandForOlderRows(long sourceId, Collection<Long> ids, long categoryId) {
+        return setHandForOlderRows(sourceId, ids, categoryId, Instant.now(clock));
+    }
+
+    /** As above, with the time every row of the write stores as {@code set_at} (issue #419). */
+    public synchronized int setHandForOlderRows(long sourceId, Collection<Long> ids, long categoryId, Instant at) {
         Category category = jdbc.sql("select id, name, scope, archived from category where id = ?")
                 .param(categoryId)
                 .query(CategoryService::category)
@@ -1573,7 +1771,7 @@ public class CategoryService {
         if (chosen.size() > TransactionService.PAGE_SIZE) {
             throw new CategoryException(CategoryException.Reason.TOO_MANY_CHOSEN, "transactions");
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         String marks = String.join(",", Collections.nCopies(chosen.size(), "?"));
         List<Object> params = new ArrayList<>(List.of(categoryId, now));
         params.addAll(chosen);
@@ -1593,10 +1791,15 @@ public class CategoryService {
      * each row can undo on its own page. Only the rows of {@link #olderGroups} for this scope and key are marked. Returns how many.
      */
     public synchronized int leaveOlderGroup(Scope scope, String key) {
+        return leaveOlderGroup(scope, key, Instant.now(clock));
+    }
+
+    /** As above, with the time every mark of the write stores as {@code set_at} (issue #419). */
+    public synchronized int leaveOlderGroup(Scope scope, String key, Instant at) {
         if (key == null || key.isBlank()) {
             throw new CategoryException(CategoryException.Reason.NOT_FOUND, "transaction");
         }
-        String now = Instant.now(clock).toString();
+        String now = at.toString();
         Integer count = inTransaction.execute(status -> jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) select t.id, ? "
                         + "from transactions t join account a on a.id = t.account_id where a.scope = ? and " + OLDER_KEY + " = ? and " + OLDER_ROWS
                         + " on conflict (transaction_id) do nothing")
@@ -1605,6 +1808,50 @@ public class CategoryService {
         int done = count == null ? 0 : count;
         LOG.info("Left {} old transactions of one counterparty uncategorised", done);
         return done;
+    }
+
+    /** The time of a write that is about to be made, so the page can carry it to the undo (issue #419). */
+    public Instant writeTime() {
+        return Instant.now(clock);
+    }
+
+    /**
+     * The rows an undo may touch although their mark carries the time of the write: a row the owner changed since is left alone. It has become a
+     * transfer, been split, been marked "no category" or become a repayment of an advance (issue #419).
+     */
+    private static final String UNDO_UNCHANGED = " and not exists (select 1 from transactions t where t.id = %s.transaction_id and t.is_transfer = 1)"
+            + " and not exists (select 1 from transaction_split sp where sp.transaction_id = %<s.transaction_id)"
+            + " and not exists (select 1 from transaction_no_category m where m.transaction_id = %<s.transaction_id)"
+            + " and not exists (select 1 from advance_settlement r where r.transaction_id = %<s.transaction_id)";
+
+    /**
+     * Undoes a history clean-up write of "set a category" (issue #419, docs/decisions/419-history-cleanup-undo.md): removes the hand choices that
+     * hold this category and were stored with exactly this time, the time every row of one write shares. A row the owner changed since (another
+     * category or the same one set again, which stores a new time; a split; "no category"; a transfer; a repayment) is not touched (hard rule 10).
+     * Returns how many choices were removed; logs the count only.
+     */
+    public synchronized int undoOlderSet(Instant at, long categoryId) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from transaction_category where set_at = ? and category_id = ?"
+                        + UNDO_UNCHANGED.formatted("transaction_category"))
+                .params(at.toString(), categoryId)
+                .update());
+        LOG.info("Undid a category set by hand on {} old transactions", removed);
+        return removed;
+    }
+
+    /**
+     * Undoes a history clean-up write of "leave uncategorised": removes the skip marks stored with exactly this time, so the rows are old
+     * uncategorised rows again. A row that was changed since (a category, a split, "no category", a transfer, a repayment) is not touched.
+     * Returns how many marks were removed; logs the count only.
+     */
+    public synchronized int undoOlderLeave(Instant at) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from transaction_review_skip where set_at = ?"
+                        + UNDO_UNCHANGED.formatted("transaction_review_skip")
+                        + " and not exists (select 1 from transaction_category h where h.transaction_id = transaction_review_skip.transaction_id)")
+                .params(at.toString())
+                .update());
+        LOG.info("Undid leaving {} old transactions uncategorised", removed);
+        return removed;
     }
 
     // ----- suggestions (issue #310, docs/decisions/310-inbox-suggestions.md)

@@ -113,7 +113,7 @@ class TransactionExportTest {
         assertThat(file).startsWith(0xEF, 0xBB, 0xBF);
         assertThat(new String(file, StandardCharsets.UTF_8)).isEqualTo("﻿id,booking_date,value_date,account,scope,status,amount,"
                 + "amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,"
-                + "delivered_counterparty,delivered_description,advances\r\n");
+                + "delivered_counterparty,delivered_description,advances,no_category_parts\r\n");
     }
 
     @Test
@@ -200,10 +200,10 @@ class TransactionExportTest {
     }
 
     @Test
-    void theColumnsEndWithAdvancesAndTheEarlierOnesAreUnchanged() {
+    void theColumnsEndWithNoCategoryPartsAndTheEarlierOnesAreUnchanged() {
         assertThat(TransactionExport.COLUMNS).containsExactly("id", "booking_date", "value_date", "account", "scope", "status", "amount",
                 "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-                "delivered_counterparty", "delivered_description", "advances");
+                "delivered_counterparty", "delivered_description", "advances", "no_category_parts");
     }
 
     @Test
@@ -220,6 +220,20 @@ class TransactionExportTest {
                 .containsEntry("advances", "Robin Example: -30.00; Alex Sample: -30.00").containsEntry("amount", "-90.00"));
         assertThat(rows).filteredOn(r -> r.get("delivered_description").equals("bread")).singleElement()
                 .satisfies(r -> assertThat(r).containsEntry("advances", "").containsEntry("split_parts", ""));
+    }
+
+    @Test
+    void noCategoryPartsAreListedByAmountInTheirOwnColumnAndSplitPartsStayCategoryOnly() throws IOException {
+        deliver(everyday, booked(DAY, -9000, "Corner Grocery", "mixed", "N1"), booked(DAY, -1000, "Corner Grocery", "bread", "N2"));
+        categories.setSplit(idOf("N1"), List.of(new SplitParts.Row(Long.toString(category("Eating out")), "30.00", ""),
+                new SplitParts.Row("none", "", "10.00", "cash"), new SplitParts.Row("none", "", "", "")));
+
+        List<Map<String, String>> rows = rows(TransactionFilter.none());
+
+        assertThat(rows).filteredOn(r -> r.get("delivered_description").equals("mixed")).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("split_parts", "Eating out: -30.00").containsEntry("no_category_parts", "-10.00; -50.00").containsEntry("advances", ""));
+        assertThat(rows).filteredOn(r -> r.get("delivered_description").equals("bread")).singleElement()
+                .satisfies(r -> assertThat(r).containsEntry("no_category_parts", ""));
     }
 
     @Test

@@ -204,6 +204,28 @@ class TransfersPagesTest {
         assertThat(get("/transactions").body()).doesNotContain("possible-transfer").contains("Transfer to Pair Savings");
     }
 
+    @Test
+    void aMoveToAnAccountWithoutAnIbanThatTheCounterpartyNameSaysIsProposedMarkedAndConfirmedByHand() throws Exception {
+        // The bank shows an IBAN the dashboard does not know for "Pocket Fund", which has none here (issue #229). Accounts of earlier tests stay
+        // in this shared database, so the name is one that no other account has.
+        long pocket = accounts.addManual("Pocket Fund", Scope.PRIVATE, Kind.SAVINGS, "").id();
+        transactions.deliver(current, Source.CSV, List.of(new DeliveredTransaction(DAY, null, -10000, "EUR", "Pocket Fund", ENERGY_IBAN, "Move N-OUT",
+                TransactionStatus.BOOKED, "N-OUT", "raw")));
+        deliver(pocket, 10000, "N-IN", DAY.plusDays(2));
+        long out = idOf("N-OUT");
+        long in = idOf("N-IN");
+
+        String proposals = get("/transfers/proposals").body();
+        assertThat(proposals).contains("From Pair Current, 2026-10-10").contains("To Pocket Fund, 2026-10-12").contains("action=\"/transfers/proposals/pair\"");
+        assertThat(count(get("/transactions").body(), "class=\"pending possible-transfer\"")).isEqualTo(2);
+
+        assertThat(post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions").body()).doesNotContain("possible-transfer");
+        assertThat(jdbc.sql("select transfer_with from transactions where id = ?").param(out).query(Long.class).single()).isEqualTo(in);
+        assertThat(jdbc.sql("select count(*) from transfer_choice").query(Integer.class).single()).isEqualTo(2);
+    }
+
     private static long count(String text, String part) {
         return java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(part)).matcher(text).results().count();
     }

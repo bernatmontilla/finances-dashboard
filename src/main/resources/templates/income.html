@@ -104,6 +104,55 @@
         </ul>
       </section>
 
+      <details th:if="${proposals != null and !proposals.empty}" id="proposals" class="details">
+        <summary th:text="#{income.proposals.summary(${proposals.size()})}"></summary>
+        <p class="muted" th:text="#{income.proposals.note}"></p>
+        <ul class="list rows">
+          <li th:each="proposal : ${proposals}" class="income-proposal">
+            <span class="row-name" th:text="${proposal.name}"></span>
+            <span class="row-amount">
+              <span class="amount" th:text="${proposal.amount}"></span>
+              <span class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
+            </span>
+            <span class="row-detail">
+              <span th:text="#{income.proposal.seen(${proposal.charges})}"></span>
+              <span class="nowrap" th:text="#{income.proposal.latest(${proposal.latestBooked})}"></span>
+            </span>
+            <details th:if="${proposal.hasChargeList()}" class="proposal-charges">
+              <summary th:text="#{income.proposal.charges}"></summary>
+              <ul>
+                <li th:each="charge : ${proposal.chargeList}">
+                  <span class="nowrap" th:text="${charge.booked}"></span>
+                  <span class="amount" th:text="${charge.amount}"></span>
+                  <span class="muted" th:text="${charge.account}"></span>
+                </li>
+              </ul>
+            </details>
+            <div class="actions">
+              <a class="button" th:href="@{/income/new(proposal=${proposal.id})}" th:text="#{income.proposal.add}"></a>
+              <form method="post" th:action="@{/income/proposals/{id}/reject(id=${proposal.id})}" class="inline">
+                <button type="submit" class="secondary" th:text="#{income.proposal.reject}"></button>
+              </form>
+            </div>
+          </li>
+        </ul>
+      </details>
+      <details th:if="${rejections != null and !rejections.empty}" id="rejections" class="details">
+        <summary th:text="#{income.rejections.title(${rejections.size()})}"></summary>
+        <p class="muted" th:text="#{income.rejections.note}"></p>
+        <ul class="list rows">
+          <li th:each="rejection : ${rejections}">
+            <span class="row-name" th:text="${rejection.name}"></span>
+            <span class="row-amount"><span class="amount" th:text="${rejection.amount}"></span></span>
+            <div class="actions">
+              <form method="post" th:action="@{/income/rejections/{id}/undo(id=${rejection.id})}" class="inline">
+                <button type="submit" class="secondary" th:text="#{income.rejection.undo}"></button>
+              </form>
+            </div>
+          </li>
+        </ul>
+      </details>
+
       <details id="other-income" class="details">
         <summary th:text="#{income.other.summary(${view.other.size()}, ${view.totals.other})}"></summary>
         <p th:unless="${view.hasOther()}" th:text="#{income.other.none}"></p>

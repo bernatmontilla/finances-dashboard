@@ -574,14 +574,27 @@ final class CategoryViews {
         }
     }
 
+    /** One part of a split without a category as the transaction page shows it (issue #258). */
+    record NoCategoryPartView(String amount, boolean incoming, String note) {
+
+        public boolean hasNote() {
+            return note != null;
+        }
+    }
+
     /**
-     * The split of a transaction as its page shows it: the parts, the parts advanced for a person and, when its amount changed, what it was made for
+     * The split of a transaction as its page shows it: the parts, the parts without a category, the parts advanced for a person and, when its amount changed, what it was made for
      * and what it is now. {@code locked}: a repayment is linked to one of the advances, so the split cannot change until it is unlinked (issue #156).
      */
-    record SplitView(List<PartView> parts, List<AdvanceView> advances, boolean needsReview, String madeFor, String now, boolean locked) {
+    record SplitView(List<PartView> parts, List<NoCategoryPartView> noCategory, List<AdvanceView> advances, boolean needsReview, String madeFor,
+            String now, boolean locked) {
 
         public boolean hasParts() {
             return !parts.isEmpty();
+        }
+
+        public boolean hasNoCategory() {
+            return !noCategory.isEmpty();
         }
 
         public boolean hasAdvances() {
@@ -603,12 +616,20 @@ final class CategoryViews {
                     known == null ? Money.eur(0).format() : Money.eur(known.openCents()).format(), state);
         }).toList();
         boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty());
-        return new SplitView(parts, advanced, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format(),
+        List<NoCategoryPartView> none = split.noCategory().stream()
+                .map(n -> new NoCategoryPartView(Money.eur(n.amountCents()).format(), TransactionViews.isIncoming(Money.eur(n.amountCents())), n.note()))
+                .toList();
+        return new SplitView(parts, none, advanced, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format(),
                 locked);
     }
 
     /** One row of the split form: what was typed (or the part it comes from), the name it is advanced for (issue #156) and the categories it can be given. */
-    record SplitRow(int number, String person, String amount, String note, List<Option> options) {
+    record SplitRow(int number, String person, String amount, String note, List<Option> options, boolean none) {
+
+        /** The value of the "No category" choice (issue #258). */
+        public String noneValue() {
+            return SplitParts.NO_CATEGORY;
+        }
     }
 
     /**
@@ -676,10 +697,11 @@ final class CategoryViews {
         return (size / 100) + "." + (fraction < 10 ? "0" : "") + fraction;
     }
 
-    /** The rows of a stored split for the form: the parts with a category first, then the parts advanced for a person (issue #156). */
+    /** The rows of a stored split for the form: the parts with a category first, then the parts without one (issue #258), then the parts advanced for a person (issue #156). */
     private static List<SplitParts.Row> stored(Split split) {
         List<SplitParts.Row> rows = new ArrayList<>();
         split.parts().forEach(p -> rows.add(new SplitParts.Row(String.valueOf(p.categoryId()), "", plain(p.amountCents()), p.note() == null ? "" : p.note())));
+        split.noCategory().forEach(n -> rows.add(new SplitParts.Row(SplitParts.NO_CATEGORY, "", plain(n.amountCents()), n.note() == null ? "" : n.note())));
         split.advances().forEach(a -> rows.add(new SplitParts.Row("", a.person(), plain(a.amountCents()), a.note() == null ? "" : a.note())));
         return rows;
     }
@@ -701,7 +723,8 @@ final class CategoryViews {
             } catch (NumberFormatException e) {
                 current = null;
             }
-            out.add(new SplitRow(i + 1, row.person(), row.amount(), row.note(), optionsFor(categories, accountScope, current)));
+            out.add(new SplitRow(i + 1, row.person(), row.amount(), row.note(), optionsFor(categories, accountScope, current),
+                    row.category().equals(SplitParts.NO_CATEGORY) && row.person().isEmpty()));
         }
         return new SplitForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,

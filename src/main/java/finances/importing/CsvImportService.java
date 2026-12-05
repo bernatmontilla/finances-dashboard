@@ -8,6 +8,7 @@ import finances.accounts.TransferService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.DeliveryReport;
 import finances.accounts.FixedCostProposalService;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.ImportedBalances;
 import finances.accounts.Kind;
@@ -44,6 +45,7 @@ public class CsvImportService {
     private final TransactionService transactions;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final IncomeProposalService incomeProposals;
     private final CleaningService cleaning;
     private final TransferService transfers;
     private final CategoryService categories;
@@ -51,11 +53,12 @@ public class CsvImportService {
     private final Clock clock;
 
     public CsvImportService(AccountService accounts, TransactionService transactions, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, CleaningService cleaning, TransferService transfers, CategoryService categories, JdbcClient jdbc, Clock clock) {
+            FixedCostProposalService proposals, IncomeProposalService incomeProposals, CleaningService cleaning, TransferService transfers, CategoryService categories, JdbcClient jdbc, Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.incomeProposals = incomeProposals;
         this.cleaning = cleaning;
         this.transfers = transfers;
         this.categories = categories;
@@ -286,6 +289,11 @@ public class CsvImportService {
             proposals.detect();
         } catch (RuntimeException e) {
             LOG.warn("Proposing fixed costs failed: {}", e.getClass().getSimpleName());
+        }
+        try {
+            incomeProposals.detect();
+        } catch (RuntimeException e) {
+            LOG.warn("Proposing income sources failed: {}", e.getClass().getSimpleName());
         }
     }
 }

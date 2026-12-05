@@ -18,6 +18,8 @@ public final class SplitParts {
     public static final int MIN_PARTS = 2;
     public static final int MAX_PARTS = 10;
     public static final int MAX_NOTE_LENGTH = 200;
+    /** The value of the category choice that makes a part "no category" by hand (issue #258), as for a whole transaction (issue #144). */
+    public static final String NO_CATEGORY = "none";
     /** The longest name a part can be advanced for (issue #156); the same limit as the database check. */
     public static final int MAX_PERSON_LENGTH = 100;
 
@@ -49,24 +51,35 @@ public final class SplitParts {
     }
 
     /**
-     * A part ready to be stored: exactly one of {@code categoryId} and {@code person} is set. A part with a person is advanced for that person
-     * and counts in no category (issue #156).
+     * A part ready to be stored: exactly one of {@code categoryId}, {@code person} and {@code noCategory} is set. A part with a person is advanced
+     * for that person and counts in no category (issue #156); a part with {@code noCategory} is the owner's spending that has no category by hand
+     * (issue #258).
      *
-     * @param categoryId null for an advanced part
-     * @param person the stripped name the part is advanced for, null for a category part
+     * @param categoryId null for an advanced part and for a no-category part
+     * @param person the stripped name the part is advanced for, null for the others
+     * @param noCategory the owner chose "no category" for this part
      * @param amountCents signed like the transaction, never 0
      * @param note null when there is none
      */
-    public record Part(Long categoryId, String person, long amountCents, String note) {
+    public record Part(Long categoryId, String person, boolean noCategory, long amountCents, String note) {
 
         public Part {
-            if ((categoryId == null) == (person == null)) {
-                throw new IllegalArgumentException("a part has a category or a person, not both and not neither");
+            if ((categoryId != null ? 1 : 0) + (person != null ? 1 : 0) + (noCategory ? 1 : 0) != 1) {
+                throw new IllegalArgumentException("a part has a category, a person or no category: one of them");
             }
+        }
+
+        /** A part with a category or a person, as before no-category parts. */
+        public Part(Long categoryId, String person, long amountCents, String note) {
+            this(categoryId, person, false, amountCents, note);
         }
 
         public boolean isAdvance() {
             return person != null;
+        }
+
+        public boolean isNoCategory() {
+            return noCategory;
         }
     }
 
@@ -93,6 +106,7 @@ public final class SplitParts {
         long[] sizes = new long[used.size()];
         Long[] categories = new Long[used.size()];
         String[] people = new String[used.size()];
+        boolean[] none = new boolean[used.size()];
         long others = 0;
         boolean remainder = false;
         for (int i = 0; i < used.size(); i++) {
@@ -100,7 +114,9 @@ public final class SplitParts {
             if (!row.category().isEmpty() && !row.person().isEmpty()) {
                 throw new CategoryException(Reason.SPLIT_PART_BOTH, "person");
             }
-            if (row.person().isEmpty()) {
+            if (row.person().isEmpty() && row.category().equals(NO_CATEGORY)) {
+                none[i] = true;
+            } else if (row.person().isEmpty()) {
                 categories[i] = category(row.category());
             } else if (row.person().length() > MAX_PERSON_LENGTH) {
                 throw new CategoryException(Reason.ADVANCE_PERSON_TOO_LONG, "person");
@@ -140,7 +156,7 @@ public final class SplitParts {
         List<Part> parts = new ArrayList<>();
         for (int i = 0; i < used.size(); i++) {
             String note = used.get(i).note();
-            parts.add(new Part(categories[i], people[i], sign * sizes[i], note.isEmpty() ? null : note));
+            parts.add(new Part(categories[i], people[i], none[i], sign * sizes[i], note.isEmpty() ? null : note));
         }
         return List.copyOf(parts);
     }

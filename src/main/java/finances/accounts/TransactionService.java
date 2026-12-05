@@ -481,6 +481,11 @@ public class TransactionService {
             for (int i = 0; i < 4; i++) {
                 params.add(filter.categoryId());
             }
+        } else if (filter.categoryId() != null && filter.categoryId() == TransactionFilter.NO_CATEGORY) {
+            // A split row adds only its parts without a category (issue #258); no value is bound.
+            amount = "case when exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+                    + " then (select coalesce(sum(n.amount_cents), 0) from split_no_category_part n where n.transaction_id = t.id)"
+                    + " else t.amount_cents end";
         }
         params.addAll(where.params());
         return jdbc.sql("""
@@ -717,11 +722,13 @@ public class TransactionService {
         } else if (filter.categoryId() != null) {
             // A transfer has no category (issue #96): a category filter never lists one.
             conditions.add("t.is_transfer = 0");
-            // A split decides the category of its row (issue #99): the row matches when any part has it; "no category" never matches a split row.
+            // A split decides the category of its row (issue #99): the row matches when any part has it; "no category" matches a split row that has a
+            // part without a category (issue #258), and then only that part counts in the total.
             String split = "exists (select 1 from transaction_split sp where sp.transaction_id = t.id)";
             String category = "coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id)";
             if (filter.categoryId() == TransactionFilter.NO_CATEGORY) {
-                conditions.add("(not " + split + " and " + category + " is null)");
+                conditions.add("((not " + split + " and " + category + " is null)"
+                        + " or exists (select 1 from split_no_category_part n where n.transaction_id = t.id))");
             } else {
                 conditions.add("(exists (select 1 from transaction_split_part p where p.transaction_id = t.id and p.category_id = ?)"
                         + " or (not " + split + " and " + category + " = ?))");

@@ -14,7 +14,27 @@
     </p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${handSet != null}" id="set" class="notice" role="status" th:text="#{review.set.done(${handSet})}"></p>
+    <form th:if="${undoSet != null}" method="post" th:action="@{/history-cleanup/undo}" class="undo">
+      <input type="hidden" name="kind" th:value="${undoSet.kind}">
+      <input type="hidden" name="at" th:value="${undoSet.at}">
+      <input type="hidden" name="category" th:value="${undoSet.categoryId}">
+      <input type="hidden" name="of" th:value="${undoSet.count}">
+      <input type="hidden" name="sort" th:value="${sort}">
+      <input type="hidden" name="page" th:value="${page}">
+      <button type="submit" class="secondary" th:text="#{history.undo}"></button>
+      <span class="muted hint" th:text="#{history.undo.hint}"></span>
+    </form>
     <p th:if="${leftCount != null}" id="left" class="notice" role="status" th:text="#{history.left.done(${leftCount})}"></p>
+    <form th:if="${undoLeft != null}" method="post" th:action="@{/history-cleanup/undo}" class="undo">
+      <input type="hidden" name="kind" th:value="${undoLeft.kind}">
+      <input type="hidden" name="at" th:value="${undoLeft.at}">
+      <input type="hidden" name="of" th:value="${undoLeft.count}">
+      <input type="hidden" name="sort" th:value="${sort}">
+      <input type="hidden" name="page" th:value="${page}">
+      <button type="submit" class="secondary" th:text="#{history.undo}"></button>
+      <span class="muted hint" th:text="#{history.undo.hint}"></span>
+    </form>
+    <p th:if="${undone != null and undoneOf != null}" id="undone" class="notice" role="status" th:text="#{history.undo.done(${undone}, ${undoneOf})}"></p>
     <p th:if="${caught != null}" id="caught" class="notice" role="status" th:text="#{review.caught(${caught})}"></p>
     <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer}, ${ruleAction})}"></div></th:block>
 

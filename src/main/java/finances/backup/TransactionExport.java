@@ -35,7 +35,7 @@ public class TransactionExport {
     /** The column names, in order. The format is a public interface: columns are only ever added at the end. */
     public static final List<String> COLUMNS = List.of("id", "booking_date", "value_date", "account", "scope", "status", "amount",
             "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-            "delivered_counterparty", "delivered_description", "advances", "removed");
+            "delivered_counterparty", "delivered_description", "advances", "no_category_parts", "removed");
 
     /** Rows per read. */
     static final int BATCH = 200;
@@ -119,6 +119,7 @@ public class TransactionExport {
         row.add(t.counterpartyName());
         row.add(t.description());
         row.add(split == null ? "" : advances(split));
+        row.add(split == null ? "" : noCategoryParts(split));
         row.add(t.noLongerReported() ? "yes" : "no");
         return row;
     }
@@ -129,6 +130,11 @@ public class TransactionExport {
                 .toList());
     }
 
+    /** The parts without a category (issue #258), each as its amount, joined by {@code "; "}; empty when there are none. */
+    private static String noCategoryParts(Split split) {
+        return String.join("; ", split.noCategory().stream().map(n -> Money.eur(n.amountCents()).plain()).toList());
+    }
+
     /** The parts advanced for a person (issue #156), each as {@code <person>: <amount>}; empty when there are none. */
     private static String advances(Split split) {
         return String.join("; ", split.advances().stream()
@@ -136,10 +142,10 @@ public class TransactionExport {
                 .toList());
     }
 
-    /** Ids, dates, amounts and the cents are written as they are; everything else is text and guarded. */
+    /** Ids, dates, amounts, the cents and the amounts of the parts without a category (a list of numbers, issue #258) are written as they are; everything else is text and guarded. */
     private static boolean[] numeric() {
         boolean[] numeric = new boolean[COLUMNS.size()];
-        for (String name : List.of("id", "booking_date", "value_date", "amount", "amount_cents")) {
+        for (String name : List.of("id", "booking_date", "value_date", "amount", "amount_cents", "no_category_parts")) {
             numeric[COLUMNS.indexOf(name)] = true;
         }
         return numeric;

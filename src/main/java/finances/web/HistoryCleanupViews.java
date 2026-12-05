@@ -40,6 +40,10 @@ final class HistoryCleanupViews {
         }
     }
 
+    /** What the undo form of a notice posts back: its kind ({@code set} or {@code left}), the time of the write, its category (0 for leaving rows out) and how many rows it wrote. */
+    record UndoView(String kind, String at, long categoryId, long count) {
+    }
+
     static GroupView group(CategoryService.OlderGroup group, List<Category> categories, Suggestions.Suggestion suggestion) {
         Scope scope = group.scope();
         return new GroupView(scope.code(), group.key(), group.name(), group.count(), Money.eur(group.sumCents()).format(), group.sumCents() > 0,

@@ -24,7 +24,8 @@ categories in private spending, budgets and the reviews, because `SpendingServic
   `SCOPE_CHOICE` while a row it frees carries such a choice; nothing is written. The message says to remove or change that
   choice (or move it to a category for both scopes) first. **Open point for the owner:** the category section of the
   transaction page is not shown on a transfer row (`th:unless="${transaction.transferred}"`), so the page offers no way
-  to remove a choice that sits under a transfer; until it does, such a row cannot be freed by hand.
+  to remove a choice that sits under a transfer; until it does, such a row cannot be freed by hand. (Resolved by #503: such a row shows the hidden
+  choice with a way to remove it, and the refusal lists the blocking rows with a link each.)
 - **Left open**: any other change that makes recognition un-flag a row (an account or IBAN added or removed, `undoChoice`
   on a transfer marked by hand, a delivery) can still show a hidden choice of the old scope. Those are not scope changes
   of an account and are not checked here.
@@ -49,3 +50,6 @@ categories in private spending, budgets and the reviews, because `SpendingServic
 - **With #359 (rules)**: the rules of the old scope stay a warning with a confirm button, as #359 built it, because the plan
   flags them on the rules page rather than refusing. Rows refuse first: when rows block, the refusal is shown and the rules
   warning is not, so the owner never confirms a change that is then refused. A confirm never gets past the refusal.
+  (Corrected by #503: the first version of that check, `outOfScopeChoices`, skipped transfer rows, so a row the new scope un-flags was only found at
+  the save and the owner could confirm the warning and then be refused. The check before the warning is now `scopeChangeBlock`, the same dry run as
+  the save, rolled back, so the sentence holds for those rows too.)

@@ -144,6 +144,11 @@ mention the test here.
   `387-bulk-fixed-cost-categories.md`, `133-exclude-proposal-charges.md`). A new file at the end of the data export zip changes four tests that
   pin its length and the "Nth to last" positions in `DataExportTest`.
 
+- Income proposals (#167): the same rule as fixed cost proposals (`RepeatingCharges`, positive cents; no second threshold). Only `IncomeProposalService` writes
+  `income_proposal`, `income_proposal_charge` and `income_rejection`; proposals are derived data, a rejection is the owner's and only its undo deletes it. The payer
+  is grouped on the delivered IBAN, else the delivered name (as `IncomeAttribution` matches it), never the `clean_*` columns, and rows with an `income_choice` are left out
+  (`docs/decisions/167-income-proposals.md`).
+
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).
@@ -197,6 +202,15 @@ mention the test here.
   open rest is worked out when read (settlements whose incoming row is still booked, not a transfer, still reported). A split with a settled advance is
   locked. The word "payment" cannot be in any Java string literal (`GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope`): the web side says `payback`
   (`docs/decisions/156-advances.md`).
+- Changing an account's scope (#531, #503): whether a row is a transfer depends on the scope, so what blocks a change is only known after the recognition of
+  transfers has run with the new scope. `CategoryService.scopeChangeBlock` (a rolled-back dry run) and `saveUnlessScopeBlocked` share
+  `blockersAfterRecognition`; `outOfScopeChoices` alone skips transfer rows and is not the whole answer. *Clear these choices* removes a split as a whole
+  (`docs/decisions/503-scope-change-way-out.md`).
+- A part of a split without a category (#258) is a row of `split_no_category_part` (V45, written only by `CategoryService`, its own positions), the same
+  pattern as advances, because `transaction_split_part.category_id` is `not null` and every reader joins `category`. A reader that lists or adds the parts
+  of a split must be told about it: `SpendingService` has a third `union all` branch with `null as category_id`, and the "No category" filter and its totals
+  in `TransactionService` match such a row and add only that part. Every other reader keys off `transaction_split` itself and needed no change
+  (`docs/decisions/258-split-no-category-part.md`).
 
 - Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes

@@ -68,6 +68,9 @@ class AccountsPagesTest {
     finances.categories.CategoryService categories;
 
     @org.springframework.beans.factory.annotation.Autowired
+    finances.accounts.TransferService transfers;
+
+    @org.springframework.beans.factory.annotation.Autowired
     org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     private HttpResponse<String> get(String path) throws Exception {
@@ -954,5 +957,95 @@ class AccountsPagesTest {
 
         assertThat(post("/accounts/" + id, Map.of("name", "No Rule Current", "scope", "business", "kind", "current", "iban", "")).statusCode()).isEqualTo(302);
         assertThat(scopeOf(id)).isEqualTo("business");
+    }
+
+    // ----- a way out of a refused scope change (issue #503)
+
+    private long rowsOf(long account) {
+        return jdbc.sql("select count(*) from transaction_category tc join transactions t on t.id = tc.transaction_id where t.account_id = ?").param(account)
+                .query(Long.class).single();
+    }
+
+    @Test
+    void theRefusalOffersClearTheseChoicesAConfirmationNamesTheCountsAndConfirmingClearsExactlyThoseAndTheChangeThenSaves() throws Exception {
+        long id = createAccount("Clear Current", "private", "current", "");
+        chooseGroceries(id, 3, "CL");
+        long other = createAccount("Clear Other", "private", "current", "");
+        chooseGroceries(other, 1, "CO");
+        Map<String, String> change = Map.of("name", "Clear Current", "scope", "business", "kind", "current", "iban", "");
+
+        HttpResponse<String> refused = post("/accounts/" + id, change);
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("3 transactions").contains("href=\"/accounts/" + id + "/clear-choices?scope=business\"").contains("Clear these choices");
+        HttpResponse<String> ask = get("/accounts/" + id + "/clear-choices?scope=business");
+        assertThat(ask.statusCode()).isEqualTo(200);
+        assertThat(ask.body()).contains("This removes 3 hand choices and no splits").contains("action=\"/accounts/" + id + "/clear-choices\"")
+                .contains("name=\"scope\" value=\"business\"").contains("name=\"choices\" value=\"3\"").contains("class=\"danger\"").doesNotContain("onclick=");
+        assertThat(rowsOf(id)).as("a GET writes nothing").isEqualTo(3);
+        HttpResponse<String> changed = post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "2", "splits", "0"));
+        assertThat(changed.statusCode()).isEqualTo(302);
+        assertThat(changed.headers().firstValue("Location").orElseThrow()).endsWith("/accounts/" + id + "/clear-choices?scope=business");
+        assertThat(rowsOf(id)).as("numbers that differ from the confirmed ones clear nothing").isEqualTo(3);
+
+        HttpResponse<String> cleared = post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "3", "splits", "0"));
+
+        assertThat(cleared.statusCode()).isEqualTo(302);
+        String back = cleared.headers().firstValue("Location").orElseThrow();
+        assertThat(back).contains("/accounts/" + id + "/edit?scope=business&cleared=3&kept=0");
+        assertThat(rowsOf(id)).isZero();
+        assertThat(rowsOf(other)).as("no other account is touched").isEqualTo(1);
+        assertThat(scopeOf(id)).isEqualTo("private");
+        String form = get(back.substring(back.indexOf("/accounts/"))).body();
+        assertThat(form).contains("3 choices were cleared. You can save the scope change now.").contains("<option value=\"business\" selected");
+        assertThat(post("/accounts/" + id, change).statusCode()).isEqualTo(302);
+        assertThat(scopeOf(id)).isEqualTo("business");
+    }
+
+    @Test
+    void clearingSaysWhenThereIsNothingToClearAndRefusesAScopeItDoesNotKnow() throws Exception {
+        long id = createAccount("Nothing Current", "private", "current", "");
+
+        HttpResponse<String> ask = get("/accounts/" + id + "/clear-choices?scope=business");
+
+        assertThat(ask.statusCode()).isEqualTo(302);
+        assertThat(ask.headers().firstValue("Location").orElseThrow()).endsWith("/accounts/" + id + "/edit?scope=business");
+        assertThat(get("/accounts/" + id + "/clear-choices?scope=nonsense").statusCode()).isEqualTo(400);
+        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "nonsense", "choices", "0", "splits", "0")).statusCode()).isEqualTo(400);
+        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "business")).statusCode()).as("no confirmed counts").isEqualTo(400);
+        assertThat(post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "0", "splits", "0")).headers().firstValue("Location").orElseThrow())
+                .contains("cleared=0");
+        assertThat(get("/accounts/99999999/clear-choices?scope=business").statusCode()).isEqualTo(404);
+        assertThat(get("/accounts/" + id + "/edit?cleared=abc&scope=nonsense").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aRowTheNewScopeUnflagsAsATransferIsRefusedBeforeTheRulesWarningSoNobodyConfirmsAChangeThatIsThenRefused() throws Exception {
+        long current = createAccount("Pair Current", "private", "current", "NL11XMPL0000000071");
+        long savings = createAccount("Pair Savings", "private", "savings", "NL11XMPL0000000072");
+        transactions.deliver(current, finances.accounts.Source.CSV, java.util.List.of(new finances.accounts.DeliveredTransaction(LocalDate.of(2026, 10, 3), null,
+                -10000, "EUR", "Sam Voorbeeld", "NL11XMPL0000000072", "move", finances.accounts.TransactionStatus.BOOKED, "PAIR-1", "raw")));
+        transactions.deliver(savings, finances.accounts.Source.CSV, java.util.List.of(new finances.accounts.DeliveredTransaction(LocalDate.of(2026, 10, 3), null,
+                10000, "EUR", "Sam Voorbeeld", "NL11XMPL0000000071", "move", finances.accounts.TransactionStatus.BOOKED, "PAIR-2", "raw")));
+        long out = jdbc.sql("select id from transactions where reference = 'PAIR-1'").query(Long.class).single();
+        categories.setHand(out, categoryId("Groceries")); // private choice, made while the row is not yet a transfer
+        transfers.recognise();
+        for (long account : new long[] {savings, current}) {
+            String name = account == savings ? "Pair Savings" : "Pair Current";
+            String kind = account == savings ? "savings" : "current";
+            String iban = account == savings ? "NL11XMPL0000000072" : "NL11XMPL0000000071";
+            assertThat(post("/accounts/" + account, Map.of("name", name, "scope", "business", "kind", kind, "iban", iban,
+                    "confirmScope", "business")).statusCode()).isEqualTo(302);
+        }
+        // A rule with a business category on the business account: the move back to private would contradict it, so the rules warning would come first.
+        categories.addRule(new finances.categories.CategoryService.RuleInput("pair shop", null, null, savings, null, null, categoryId("Business costs")));
+
+        HttpResponse<String> refused = post("/accounts/" + savings, Map.of("name", "Pair Savings", "scope", "private", "kind", "savings", "iban",
+                "NL11XMPL0000000072"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("The scope was not changed").contains("href=\"/transactions/" + out + "\"").doesNotContain("Some rules would never match")
+                .doesNotContain("confirmScope");
+        assertThat(scopeOf(savings)).isEqualTo("business");
     }
 }

@@ -5,6 +5,7 @@ import finances.accounts.CleaningService;
 import finances.accounts.TransferService;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.IncomeService;
 import finances.accounts.OwnIbanService;
 import finances.accounts.TransactionService;
@@ -45,6 +46,7 @@ final class BankHarness implements AutoCloseable {
     final SessionFiles sessions;
     final FixedCostService fixedCosts;
     final FixedCostProposalService proposals;
+    final IncomeProposalService incomeProposals;
     final CategoryService categories;
     final TransferService transfers;
     final IncomeService income;
@@ -75,11 +77,12 @@ final class BankHarness implements AutoCloseable {
         EnableBankingClient client = new EnableBankingClient(new ApplicationCredentials(dataFolder), clock, bank.baseUrl(), 10);
         this.fixedCosts = new FixedCostService(jdbc, clock, accounts, transactions);
         this.proposals = new FixedCostProposalService(jdbc, clock, accounts, manager);
+        this.incomeProposals = new IncomeProposalService(jdbc, clock, accounts, manager);
         this.transfers = new TransferService(jdbc, clock, manager);
         this.income = new IncomeService(jdbc, clock, accounts, transactions);
         this.ownIbans = new OwnIbanService(jdbc, clock, manager, transfers);
         this.categories = new CategoryService(jdbc, clock, manager, new CleaningService(jdbc, manager), transfers);
-        this.sync = new BankSyncService(client, store, sessions, accounts, transactions, fixedCosts, proposals, new CleaningService(jdbc, manager), transfers, this.categories, clock, manager, 7);
+        this.sync = new BankSyncService(client, store, sessions, accounts, transactions, fixedCosts, proposals, new CleaningService(jdbc, manager), transfers, this.categories, clock, manager, incomeProposals, 7);
         this.link = new BankLinkService(client, store, sessions, accounts, sync, clock, manager, REDIRECT);
         this.status = new BankStatus(store, client, REDIRECT);
         // Without a configured address: the source is optional, and a test that needs one builds its own.

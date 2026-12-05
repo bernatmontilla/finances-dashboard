@@ -1,0 +1,373 @@
+package finances.accounts;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import finances.accounts.IncomeException.Reason;
+import finances.money.Money;
+import finances.money.Rhythm;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteDataSource;
+
+/** Proposing income sources from repeating incoming money on a real, migrated SQLite file, without the web layer. Fictional data only. */
+class IncomeProposalServiceTest {
+
+    private static final String CLIENT_IBAN = "NL10SHOP0000000101";
+    private static final String LANDLORD_IBAN = "NL80SHOP0000000102";
+    private static final String SAVINGS_IBAN = "NL24XMPL0000000002";
+
+    private Clock clock;
+    private IncomeProposalService proposals;
+    private IncomeService income;
+    private TransferService transfers;
+    private AccountService accounts;
+    private TransactionService transactions;
+    private JdbcClient jdbc;
+    private Account everyday;
+    private int references;
+
+    @BeforeEach
+    void open(@TempDir Path folder) {
+        SQLiteConfig config = new SQLiteConfig();
+        config.enforceForeignKeys(true);
+        SQLiteDataSource dataSource = new SQLiteDataSource(config);
+        dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+        jdbc = JdbcClient.create(dataSource);
+        clock = new FixedDay(LocalDate.of(2026, 12, 20));
+        accounts = new AccountService(jdbc, clock);
+        DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
+        transactions = new TransactionService(jdbc, clock, manager);
+        income = new IncomeService(jdbc, clock, accounts, transactions);
+        proposals = new IncomeProposalService(jdbc, clock, accounts, manager);
+        transfers = new TransferService(jdbc, clock, manager);
+        everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+    }
+
+    private long pay(Account account, String day, long cents, TransactionStatus status, String name, String iban) {
+        String reference = "REF-" + references++;
+        transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.parse(day), null, cents, "EUR", name, iban,
+                "Fictional payment", status, reference, "raw " + reference)));
+        transfers.recognise();
+        return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
+    }
+
+    private long receive(String day, long cents, String name, String iban) {
+        return pay(everyday, day, cents, TransactionStatus.BOOKED, name, iban);
+    }
+
+    private void monthly(int fromMonth, int toMonth, int day, long cents, String name, String iban) {
+        for (int month = fromMonth; month <= toMonth; month++) {
+            receive(String.format("2026-%02d-%02d", month, day), cents, name, iban);
+        }
+    }
+
+    private List<String> summary() {
+        return proposals.proposals().stream().map(p -> p.name() + ":" + p.rhythm().code() + ":" + p.amount().format()).toList();
+    }
+
+    private void refuse(Reason reason, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(IncomeException.class, e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
+    private Map<String, Integer> ownerTables() {
+        return List.of("income_source", "income_expected", "income_choice", "income_rejection", "transactions").stream()
+                .collect(Collectors.toMap(t -> t, t -> jdbc.sql("select count(*) from " + t).query(Integer.class).single()));
+    }
+
+    // ----- what is proposed
+
+    @Test
+    void threeMonthlyPaymentsOfOnePayerGiveOneMonthlyProposalWithTheNewestAmountAndDate() {
+        receive("2026-10-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-11-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-02", 10000, "Example Client BV", CLIENT_IBAN);
+
+        assertThat(proposals.detect()).isEqualTo(1);
+
+        IncomeProposal proposal = proposals.proposals().getFirst();
+        assertThat(summary()).containsExactly("Example Client BV:monthly:€100.00");
+        assertThat(proposal.charges()).isEqualTo(3);
+        assertThat(proposal.firstDue()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(proposal.latestBooked()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(proposal.counterpartyIban()).isEqualTo(CLIENT_IBAN);
+        assertThat(proposals.charges().get(proposal.id())).extracting(IncomeProposalCharge::bookingDate)
+                .containsExactly(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 11, 2), LocalDate.of(2026, 10, 2));
+    }
+
+    @Test
+    void twoMonthlyPaymentsGiveNoProposalButTwoPaymentsAYearApartGiveAYearlyOne() {
+        receive("2026-11-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2025-12-15", 5000, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-12-14", 5000, "Example Landlord", LANDLORD_IBAN);
+
+        proposals.detect();
+
+        assertThat(summary()).containsExactly("Example Landlord:yearly:€50.00");
+    }
+
+    @Test
+    void aPayerWithoutAnIbanIsGroupedByTheNormalisedDeliveredNameAndStoredWithoutAnIban() {
+        receive("2026-10-02", 10000, "Example  Client BV", null);
+        receive("2026-11-02", 10000, "example client bv", null);
+        receive("2026-12-02", 10000, "Example Client BV", null);
+
+        proposals.detect();
+
+        assertThat(summary()).containsExactly("Example Client BV:monthly:€100.00");
+        assertThat(proposals.proposals().getFirst().counterpartyIban()).isNull();
+    }
+
+    @Test
+    void aPaymentEightDaysOffEndsTheRunAndSevenDaysJoins() {
+        receive("2026-10-18", 10000, "Example Client BV", CLIENT_IBAN); // 7 days before the date a month before the next: joins
+        receive("2026-11-25", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-25", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-09-17", 10000, "Example Landlord", LANDLORD_IBAN); // 8 days before: ends the run
+        receive("2026-10-25", 10000, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-11-25", 10000, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-12-25", 10000, "Example Landlord", LANDLORD_IBAN);
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).extracting(IncomeProposal::name, IncomeProposal::charges)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("Example Client BV", 3),
+                        org.assertj.core.groups.Tuple.tuple("Example Landlord", 3));
+    }
+
+    @Test
+    void anAmountBeyondATenthOfTheNewestEndsTheRun() {
+        receive("2026-09-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-10-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-11-02", 11500, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-02", 11500, "Example Client BV", CLIENT_IBAN);
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).isEmpty(); // 11.50 twice, and the two older ones are too far from it
+    }
+
+    @Test
+    void aGroupThatStoppedMoreThanARhythmAndAWindowAgoIsNotProposed() {
+        receive("2026-06-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-07-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-08-02", 10000, "Example Client BV", CLIENT_IBAN);
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void outgoingPendingTransferBusinessBookkeepingAndChosenRowsNeverTakePart() {
+        Account savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
+        Account business = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        Account bookkeeping = accounts.addManual("Bookkeeping", Scope.PRIVATE, Kind.CURRENT, null);
+        jdbc.sql("update account set source = 'bookkeeping' where id = ?").param(bookkeeping.id()).update();
+        for (int month = 10; month <= 12; month++) {
+            String day = String.format("2026-%02d-02", month);
+            pay(everyday, day, -10000, TransactionStatus.BOOKED, "Example Energy", LANDLORD_IBAN); // outgoing
+            pay(everyday, day, 10000, TransactionStatus.PENDING, "Example Telecom", "NL53SHOP0000000103"); // pending
+            pay(business, day, 10000, TransactionStatus.BOOKED, "Example Client BV", CLIENT_IBAN); // business
+            pay(bookkeeping, day, 10000, TransactionStatus.BOOKED, "Example Insurance", "NL10SHOP0000000104"); // bookkeeping
+            pay(everyday, day, 10000, TransactionStatus.BOOKED, "Sam Voorbeeld savings", SAVINGS_IBAN); // a transfer to own savings
+            long chosen = receive(day, 10000, "Robin Example", "NL10SHOP0000000105"); // decided by the owner
+            income.unlink(chosen);
+        }
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void aPaymentOnAnArchivedPrivateAccountTakesPart() {
+        Account old = accounts.addManual("Old current", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
+        pay(old, "2026-10-02", 10000, TransactionStatus.BOOKED, "Example Client BV", CLIENT_IBAN);
+        pay(old, "2026-11-02", 10000, TransactionStatus.BOOKED, "Example Client BV", CLIENT_IBAN);
+        pay(old, "2026-12-02", 10000, TransactionStatus.BOOKED, "Example Client BV", CLIENT_IBAN);
+        accounts.archive(old.id());
+
+        proposals.detect();
+
+        assertThat(summary()).containsExactly("Example Client BV:monthly:€100.00");
+    }
+
+    // ----- what hides a proposal
+
+    private void clientPaysThreeTimes() {
+        receive("2026-10-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-11-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-02", 10000, "Example Client BV", CLIENT_IBAN);
+    }
+
+    @Test
+    void aPayerThatASourceAlreadyHasIsNotProposedAndCreatingTheSourceHidesAnOpenProposalAtOnce() {
+        clientPaysThreeTimes();
+        proposals.detect();
+        assertThat(summary()).hasSize(1);
+
+        income.create("Contract", IncomeKind.REPEATING, Money.parse("100.00"), Rhythm.MONTHLY, LocalDate.of(2026, 12, 2), null,
+                "Example Client BV", CLIENT_IBAN);
+
+        assertThat(proposals.proposals()).isEmpty();
+        proposals.detect();
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void aSourceWithoutAnIbanHidesTheProposalOfItsNameAndASourceWithoutAPayerHidesNothing() {
+        receive("2026-10-02", 10000, "Example Client BV", null);
+        receive("2026-11-02", 10000, "Example Client BV", null);
+        receive("2026-12-02", 10000, "Example Client BV", null);
+        income.create("Handmade", IncomeKind.IRREGULAR, null, null, null, null, "", "");
+        proposals.detect();
+        assertThat(summary()).hasSize(1);
+
+        income.create("Contract", IncomeKind.REPEATING, Money.parse("100.00"), Rhythm.MONTHLY, LocalDate.of(2026, 12, 2), null,
+                "example client bv", "");
+
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void aRejectedProposalStaysGoneAfterDetectionAndAnAmountBeyondTheToleranceIsProposedAgain() {
+        clientPaysThreeTimes();
+        proposals.detect();
+        long id = proposals.proposals().getFirst().id();
+
+        proposals.reject(id);
+
+        assertThat(proposals.proposals()).isEmpty();
+        assertThat(proposals.rejections()).singleElement().satisfies(r -> {
+            assertThat(r.name()).isEqualTo("Example Client BV");
+            assertThat(r.amount()).isEqualTo(Money.parse("100.00"));
+        });
+        proposals.detect();
+        assertThat(proposals.proposals()).isEmpty();
+
+        receive("2027-01-02", 11500, "Example Client BV", CLIENT_IBAN);
+        receive("2027-02-02", 11500, "Example Client BV", CLIENT_IBAN);
+        receive("2027-03-02", 11500, "Example Client BV", CLIENT_IBAN);
+        ((FixedDay) clock).set(LocalDate.of(2027, 3, 28));
+        proposals.detect();
+
+        assertThat(summary()).containsExactly("Example Client BV:monthly:€115.00");
+        assertThat(proposals.rejections()).hasSize(1);
+    }
+
+    @Test
+    void undoingARejectionDeletesItAndBringsTheProposalBackAtOnce() {
+        clientPaysThreeTimes();
+        proposals.detect();
+        proposals.reject(proposals.proposals().getFirst().id());
+        proposals.detect();
+        long rejection = proposals.rejections().getFirst().id();
+
+        proposals.undoRejection(rejection);
+
+        assertThat(proposals.rejections()).isEmpty();
+        assertThat(summary()).containsExactly("Example Client BV:monthly:€100.00");
+    }
+
+    @Test
+    void undoingARejectionThatDoesNotExistAndRejectingAClosedProposalAreRefused() {
+        refuse(Reason.REJECTION_NOT_FOUND, () -> proposals.undoRejection(99));
+        refuse(Reason.PROPOSAL_NOT_OPEN, () -> proposals.reject(99));
+        assertThat(proposals.open(99)).isEmpty();
+    }
+
+    // ----- what detection writes
+
+    @Test
+    void detectingTwiceStoresTheSameRowsWithTheSameIdsAndChangesNoTableOfTheOwner() {
+        clientPaysThreeTimes();
+        income.create("Other", IncomeKind.IRREGULAR, null, null, null, null, "", "");
+        proposals.detect();
+        proposals.reject(proposals.proposals().getFirst().id());
+        receive("2026-10-02", 20000, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-11-02", 20000, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-12-02", 20000, "Example Landlord", LANDLORD_IBAN);
+        proposals.detect();
+        long id = proposals.proposals().getFirst().id();
+        Map<String, Integer> owner = ownerTables();
+
+        proposals.detect();
+
+        assertThat(ownerTables()).isEqualTo(owner);
+        assertThat(proposals.proposals()).extracting(IncomeProposal::id).containsExactly(id);
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isEqualTo(1); // the rejected one is not stored
+        assertThat(jdbc.sql("select count(*) from income_proposal_charge").query(Integer.class).single()).isEqualTo(3);
+    }
+
+    @Test
+    void aProposalWhoseRunEndedIsRemovedByTheNextDetection() {
+        clientPaysThreeTimes();
+        proposals.detect();
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isEqualTo(1);
+
+        ((FixedDay) clock).set(LocalDate.of(2027, 6, 1));
+        proposals.detect();
+
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from income_proposal_charge").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void aProposalChangesNoFigureOfTheIncomePage() {
+        clientPaysThreeTimes();
+        IncomeMonth before = income.month(YearMonth.of(2026, 12));
+
+        proposals.detect();
+
+        IncomeMonth after = income.month(YearMonth.of(2026, 12));
+        assertThat(after.allIncome()).isEqualTo(before.allIncome());
+        assertThat(after.expectedTotal()).isEqualTo(before.expectedTotal());
+        assertThat(after.receivedFromSources()).isEqualTo(before.receivedFromSources());
+        assertThat(after.otherTotal()).isEqualTo(before.otherTotal());
+    }
+
+    private static final class FixedDay extends Clock {
+        private volatile Instant now;
+
+        FixedDay(LocalDate day) {
+            set(day);
+        }
+
+        void set(LocalDate day) {
+            now = day.atTime(12, 0).toInstant(ZoneOffset.UTC);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+}

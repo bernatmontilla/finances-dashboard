@@ -513,6 +513,27 @@ class TransactionSearchTest {
     }
 
     @Test
+    void aSplitRowWithANoCategoryPartMatchesTheNoCategoryFilterAndTotalsAddOnlyThatPart() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -10000, "Corner Grocery", "split", "X1"),
+                booked(LocalDate.of(2026, 10, 2), -2000, "Example Gym", "plain", "X2"),
+                booked(LocalDate.of(2026, 10, 3), -700, "Example Energy", "uncategorised", "X3"),
+                booked(LocalDate.of(2026, 10, 4), -500, "Example Telecom", "other split", "X4"));
+        split(idOf("X1"), -10000, 2, -6000, 5, -3000);
+        jdbc.sql("insert into split_no_category_part (transaction_id, position, amount_cents) values (?, 1, -1000)").param(idOf("X1")).update();
+        jdbc.sql("update transactions set rule_category_id = 2, rules_checked = 1 where id = ?").param(idOf("X2")).update();
+        split(idOf("X4"), -500, 2, -300, 5, -200);
+
+        TransactionFilter none = category(TransactionFilter.NO_CATEGORY);
+
+        assertThat(found(none)).containsExactlyInAnyOrder("split", "uncategorised");
+        assertThat(transactions.totals(none).outgoing()).as("only the part without a category of the split row, and the whole plain row")
+                .isEqualTo(Money.eur(-1700));
+        assertThat(transactions.totals(none).count()).isEqualTo(2);
+        assertThat(found(category(2))).containsExactlyInAnyOrder("split", "plain", "other split");
+        assertThat(transactions.totals(category(2)).outgoing()).isEqualTo(Money.eur(-8300));
+    }
+
+    @Test
     void theCategoryAndDateFilterWithASplitInTheDatabaseStillRunsOnTheDateIndexWithoutSorting() {
         deliver(everyday, booked(LocalDate.of(2026, 10, 1), -10000, "Corner Grocery", "split", "X1"));
         split(idOf("X1"), -10000, 2, -6000, 5, -4000);

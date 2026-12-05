@@ -6,6 +6,8 @@ import finances.accounts.IncomeException;
 import finances.accounts.IncomeException.Reason;
 import finances.accounts.IncomeKind;
 import finances.accounts.IncomeMonth;
+import finances.accounts.IncomeProposal;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
 import finances.money.AmountFormatException;
@@ -22,6 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -42,11 +45,13 @@ class IncomeController {
     private static final List<String> KIND_CODES = Arrays.stream(IncomeKind.values()).map(IncomeKind::code).toList();
 
     private final IncomeService income;
+    private final IncomeProposalService proposals;
     private final AccountService accounts;
     private final FreshnessService freshness;
 
-    IncomeController(IncomeService income, AccountService accounts, FreshnessService freshness) {
+    IncomeController(IncomeService income, IncomeProposalService proposals, AccountService accounts, FreshnessService freshness) {
         this.income = income;
+        this.proposals = proposals;
         this.accounts = accounts;
         this.freshness = freshness;
     }
@@ -71,6 +76,11 @@ class IncomeController {
         Map<Long, Freshness.Stale> stale = BudgetViews.staleOf(accounts, freshness);
         IncomeMonth result = income.month(month);
         model.addAttribute("view", IncomeViews.month(result, income.thisMonth(), accounts.zone(), accounts.today(), stale));
+        // Proposals count in no figure above: they are what the owner may still confirm (issue #167).
+        Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = proposals.charges();
+        model.addAttribute("proposals", proposals.proposals().stream()
+                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+        model.addAttribute("rejections", proposals.rejections().stream().map(IncomeViews::rejectionRow).toList());
         if (error != null) {
             return refused(response, model, error, "income");
         }
@@ -79,8 +89,20 @@ class IncomeController {
 
     // ----- one source: add, edit, remove
 
+    /** The empty form, or with {@code proposal} the form filled in from an open proposal (issue #167); posting it is the ordinary create. */
     @GetMapping("/income/new")
-    String newForm(Model model) {
+    String newForm(@RequestParam(required = false) Long proposal, Model model, HttpServletResponse response) {
+        if (proposal != null) {
+            Optional<IncomeProposal> open = proposals.open(proposal);
+            if (open.isPresent()) {
+                IncomeProposal p = open.get();
+                return form(model, null, p.name(), IncomeKind.REPEATING.code(), AccountsController.plainAmount(p.amount()), p.rhythm().code(),
+                        p.firstDue().toString(), "", p.counterpartyName() == null ? "" : p.counterpartyName(),
+                        p.counterpartyIban() == null ? "" : p.counterpartyIban());
+            }
+            return refused(response, model, new IncomeException(Reason.PROPOSAL_NOT_OPEN),
+                    form(model, null, "", IncomeKind.REPEATING.code(), "", Rhythm.MONTHLY.code(), "", "", "", ""));
+        }
         return form(model, null, "", IncomeKind.REPEATING.code(), "", Rhythm.MONTHLY.code(), "", "", "", "");
     }
 
@@ -162,6 +184,29 @@ class IncomeController {
     @PostMapping("/income/transactions/{transaction}/decide")
     String decide(@PathVariable long transaction, @RequestParam(defaultValue = "") String view, Model model, HttpServletResponse response) {
         return act(view, model, response, () -> income.decide(transaction));
+    }
+
+    // ----- proposals (issue #167)
+
+    /** "Not an income source": the proposal is hidden until the owner undoes it, or its amount changes beyond the matching tolerance. */
+    @PostMapping("/income/proposals/{id}/reject")
+    String rejectProposal(@PathVariable long id, Model model, HttpServletResponse response) {
+        try {
+            proposals.reject(id);
+            return "redirect:/income";
+        } catch (IncomeException e) {
+            return monthPage(null, model, response, e);
+        }
+    }
+
+    @PostMapping("/income/rejections/{id}/undo")
+    String undoRejection(@PathVariable long id, Model model, HttpServletResponse response) {
+        try {
+            proposals.undoRejection(id);
+            return "redirect:/income";
+        } catch (IncomeException e) {
+            return monthPage(null, model, response, e);
+        }
     }
 
     // ----- helpers

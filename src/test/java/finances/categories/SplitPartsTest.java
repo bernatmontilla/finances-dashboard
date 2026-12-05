@@ -222,4 +222,36 @@ class SplitPartsTest {
     void aPersonAloneWithNoAmountIsAPartThatCountsTowardsTheMinimumOfTwo() {
         assertThat(refusedWith(-1000, advanced("Robin Example", ""))).isEqualTo(Reason.SPLIT_TOO_FEW);
     }
+
+    // ----- a part without a category (issue #258)
+
+    @Test
+    void noneIsAPartWithoutACategoryAndCanTakeTheRemainder() {
+        List<SplitParts.Part> parts = SplitParts.build(-9000, List.of(row("1", "30.00"), new SplitParts.Row("none", "", "20.00", "cash"),
+                new SplitParts.Row("none", "", "", "")));
+
+        assertThat(parts).extracting(SplitParts.Part::isNoCategory).containsExactly(false, true, true);
+        assertThat(parts).extracting(SplitParts.Part::categoryId).containsExactly(1L, null, null);
+        assertThat(parts).extracting(SplitParts.Part::amountCents).containsExactly(-3000L, -2000L, -4000L);
+        assertThat(parts.get(1).note()).isEqualTo("cash");
+    }
+
+    @Test
+    void aSplitOfOnlyNoCategoryPartsIsAllowedAndNoneWithAPersonIsRefused() {
+        assertThat(SplitParts.build(-1000, List.of(new SplitParts.Row("none", "", "4.00", ""), new SplitParts.Row("none", "", "", ""))))
+                .extracting(SplitParts.Part::amountCents).containsExactly(-400L, -600L);
+        assertThatThrownBy(() -> SplitParts.build(-1000, List.of(new SplitParts.Row("none", "Robin Example", "4.00", ""), row("1", "6.00"))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.SPLIT_PART_BOTH));
+        assertThatThrownBy(() -> SplitParts.build(-1000, List.of(new SplitParts.Row("none", "", "4.00", ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.SPLIT_TOO_FEW));
+        assertThatThrownBy(() -> SplitParts.build(-1000, List.of(new SplitParts.Row("None", "", "4.00", ""), row("1", "6.00"))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.UNKNOWN_CATEGORY));
+    }
+
+    @Test
+    void aPartHasExactlyOneOfACategoryAPersonOrNoCategory() {
+        assertThatThrownBy(() -> new SplitParts.Part(null, null, false, -100, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new SplitParts.Part(1L, null, true, -100, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new SplitParts.Part(null, "Robin Example", true, -100, null)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

@@ -155,6 +155,26 @@ class BankSyncTest {
                 .noneMatch(m -> m.contains("Example") || m.contains("NL80") || m.contains("100"));
     }
 
+    @Test
+    void aRunLooksForIncomeProposalsAndAFailureThereDoesNotFailTheSyncAndLogsOnlyTheClass() {
+        linkBothAsNewAccounts();
+        h.jdbc.sql("drop table income_proposal_charge").update();
+        h.jdbc.sql("drop table income_proposal").update();
+        h.jdbc.sql("drop table income_rejection").update();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        Logger logger = (Logger) LoggerFactory.getLogger(BankSyncService.class);
+        logger.addAppender(logs);
+        try {
+            nextDay();
+            assertThat(h.sync.syncAll(SyncTrigger.SCHEDULED, Map.of())).isEqualTo(new SyncSummary(SyncSummary.State.DONE, 2, 0));
+        } finally {
+            logger.detachAppender(logs);
+        }
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage).anyMatch(m -> m.startsWith("Proposing income sources failed: "))
+                .noneMatch(m -> m.contains("Example") || m.contains("NL80") || m.contains("100"));
+    }
+
     // ----- link
 
     @Test

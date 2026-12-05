@@ -28,10 +28,17 @@ public class FixedCostException extends RuntimeException {
         ALREADY_PAUSED,
         NOT_PAUSED_OR_ENDED,
         NO_CHARGE_THIS_MONTH,
+        NO_CHARGE_NEXT_MONTH,
         NOT_FLAGGED,
         NOT_SKIPPED,
         PROPOSAL_NOT_OPEN,
-        REJECTION_NOT_FOUND
+        REJECTION_NOT_FOUND,
+        CHARGE_NOT_IN_PROPOSAL,
+        EXCLUSION_NOT_FOUND,
+        TRANSACTION_NOT_FOUND,
+        TRANSACTION_NOT_A_PAYMENT,
+        TRANSACTION_TAKEN,
+        CATEGORY_NOT_OFFERED
     }
 
     private final Reason reason;

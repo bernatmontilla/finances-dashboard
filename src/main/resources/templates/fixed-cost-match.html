@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{fixedcosts.payment.title(${cost})}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{fixedcosts.payment.title(${cost})}"></h1>
+    <p th:replace="~{fragments :: error}"></p>
+    <p><strong class="amount" th:text="${amount}"></strong> <span class="muted nowrap" th:text="#{fixedcosts.expected(${expected})}"></span></p>
+    <p class="muted" th:text="#{fixedcosts.payment.intro}"></p>
+    <p th:if="${choices.empty}" th:text="#{fixedcosts.payment.none}"></p>
+    <form th:unless="${choices.empty}" method="post" th:action="@{/fixed-costs/{id}/match(id=${id})}">
+      <ul class="list payments">
+        <li th:each="choice : ${choices}">
+          <label class="check">
+            <input type="radio" name="transaction" th:value="${choice.id}" th:checked="${choice.current}" th:disabled="${choice.marksOther}" required>
+            <span>
+              <strong class="amount" th:text="${choice.amount}"></strong>
+              <span class="muted nowrap" th:text="${choice.date}"></span>
+              <span class="muted" th:text="${choice.account}"></span>
+              <span th:if="${choice.counterparty != null}" th:text="${choice.counterparty}"></span>
+              <span class="muted" th:if="${!choice.description.isEmpty()}" th:text="${choice.description}"></span>
+              <strong class="balance" th:if="${choice.current}" th:text="#{fixedcosts.payment.current}"></strong>
+              <strong class="balance" th:if="${choice.likely and !choice.current}" th:text="#{fixedcosts.payment.likely}"></strong>
+              <strong class="muted" th:if="${choice.marksOther}" th:text="#{fixedcosts.payment.marksOther}"></strong>
+            </span>
+          </label>
+        </li>
+      </ul>
+      <p class="actions">
+        <button type="submit" th:text="#{fixedcosts.payment.submit}"></button>
+        <a th:href="@{/fixed-costs}" th:text="#{fixedcosts.payment.cancel}"></a>
+      </p>
+    </form>
+    <p th:if="${choices.empty}" class="actions"><a th:href="@{/fixed-costs}" th:text="#{fixedcosts.payment.cancel}"></a></p>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

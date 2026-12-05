@@ -73,7 +73,9 @@ class FixedCostsController {
     // ----- the list
 
     @GetMapping("/fixed-costs")
-    String list(@RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order, Model model) {
+    String list(@RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
+            @RequestParam(required = false) Integer categorised, Model model) {
+        model.addAttribute("categorised", categorised);
         return listPage(model, FixedCostSort.parse(sort, order));
     }
 
@@ -89,7 +91,8 @@ class FixedCostsController {
         for (Scope scope : Scope.values()) {
             FixedCostSummary summary = fixedCosts.summary(scope);
             FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
-                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort);
+                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope),
+                    fixedCosts.history(scope));
             if (!group.isEmpty()) {
                 groups.add(group);
             }
@@ -102,12 +105,14 @@ class FixedCostsController {
         }
         model.addAttribute("fromTool", fromTool);
         model.addAttribute("groups", groups);
+        model.addAttribute("categoryProposalCount", fixedCosts.categoryProposals().size());
         Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
         Map<Long, Long> proposedAccounts = proposals.proposedAccounts();
         model.addAttribute("proposals", proposals.proposals().stream()
                 .map(p -> FixedCostViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()),
                         proposedAccounts.containsKey(p.id()) ? accountName(proposedAccounts.get(p.id())) : null)).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(FixedCostViews::rejectionRow).toList());
+        model.addAttribute("exclusions", proposals.exclusions().stream().map(FixedCostViews::excludedRow).toList());
         return "fixed-costs";
     }
 
@@ -214,6 +219,100 @@ class FixedCostsController {
         return act(id, model, response, () -> fixedCosts.untick(id));
     }
 
+    /** Next month's charge was paid already (issue #67). */
+    @PostMapping("/fixed-costs/{id}/tick-next")
+    String tickNext(@PathVariable long id, Model model, HttpServletResponse response) {
+        return act(id, model, response, () -> fixedCosts.tickNext(id));
+    }
+
+    @PostMapping("/fixed-costs/{id}/untick-next")
+    String untickNext(@PathVariable long id, Model model, HttpServletResponse response) {
+        return act(id, model, response, () -> fixedCosts.untickNext(id));
+    }
+
+    // ----- a category for every uncategorised fixed cost in bulk (issue #387)
+
+    /** The categories proposed for the fixed costs that have none; the owner confirms them on this page, and only then are they stored. */
+    @GetMapping("/fixed-costs/categories")
+    String categoriesPage(Model model) {
+        List<FixedCostViews.CategoryProposalRow> rows = categoryProposalRows();
+        if (rows.isEmpty()) {
+            return "redirect:/fixed-costs";
+        }
+        model.addAttribute("rows", rows);
+        return "fixed-cost-categories";
+    }
+
+    /** Stores what was shown ({@code pick=<fixedCost>:<category>}); refused as a whole when a proposal changed since. */
+    @PostMapping("/fixed-costs/categories")
+    String acceptCategories(@RequestParam(name = "pick", required = false) List<String> pick, Model model, HttpServletResponse response) {
+        java.util.Map<Long, Long> picks = new java.util.LinkedHashMap<>();
+        try {
+            if (pick != null) {
+                for (String text : pick) {
+                    String[] parts = text.split(":", -1);
+                    try {
+                        picks.put(Long.parseLong(parts[0].strip()), Long.parseLong(parts[1].strip()));
+                    } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+                        throw new FixedCostException(FixedCostException.Reason.CATEGORY_NOT_OFFERED);
+                    }
+                }
+            }
+            int stored = fixedCosts.acceptCategoryProposals(picks);
+            return "redirect:/fixed-costs?categorised=" + stored + "#categorised";
+        } catch (FixedCostException e) {
+            List<FixedCostViews.CategoryProposalRow> rows = categoryProposalRows();
+            if (rows.isEmpty()) {
+                return refused(response, model, e, listPage(model));
+            }
+            model.addAttribute("rows", rows);
+            return refused(response, model, e, "fixed-cost-categories");
+        }
+    }
+
+    private List<FixedCostViews.CategoryProposalRow> categoryProposalRows() {
+        return fixedCosts.categoryProposals().stream()
+                .map(proposal -> FixedCostViews.categoryProposalRow(proposal, categoryName(proposal.categoryId()))).toList();
+    }
+
+    // ----- choosing the payment by hand (issue #68)
+
+    @GetMapping("/fixed-costs/{id}/match")
+    String paymentPage(@PathVariable long id, Model model, HttpServletResponse response) {
+        FixedCost cost = found(id);
+        try {
+            return paymentForm(model, cost);
+        } catch (FixedCostException e) {
+            return refused(response, model, e, listPage(model));
+        }
+    }
+
+    @PostMapping("/fixed-costs/{id}/match")
+    String choosePayment(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model,
+            HttpServletResponse response) {
+        FixedCost cost = found(id);
+        try {
+            fixedCosts.choosePayment(id, parseTransaction(transaction));
+            return "redirect:/fixed-costs";
+        } catch (FixedCostException e) {
+            try {
+                return refused(response, model, e, paymentForm(model, cost));
+            } catch (FixedCostException unavailable) {
+                return refused(response, model, e, listPage(model));
+            }
+        }
+    }
+
+    private String paymentForm(Model model, FixedCost cost) {
+        var choices = fixedCosts.paymentChoices(cost.id());
+        model.addAttribute("cost", cost.name());
+        model.addAttribute("amount", cost.amount().format());
+        model.addAttribute("expected", cost.schedule().chargeIn(YearMonth.from(accounts.today())).map(Object::toString).orElse(""));
+        model.addAttribute("id", cost.id());
+        model.addAttribute("choices", choices.stream().map(FixedCostViews::paymentRow).toList());
+        return "fixed-cost-match";
+    }
+
     // ----- the flags and the owner's answers (issue #22)
 
     /** The owner says the charge of a month flagged as missing was paid. */
@@ -252,6 +351,27 @@ class FixedCostsController {
         try {
             proposals.reject(id);
             return "redirect:/fixed-costs";
+        } catch (FixedCostException e) {
+            return refused(response, model, e, listPage(model));
+        }
+    }
+
+    /** "This charge is not part of it": the charge is left out of every proposal and the proposals are worked out again (issue #133). */
+    @PostMapping("/fixed-costs/proposals/{id}/charges/{transaction}/exclude")
+    String excludeCharge(@PathVariable long id, @PathVariable long transaction, Model model, HttpServletResponse response) {
+        try {
+            proposals.exclude(id, transaction);
+            return "redirect:/fixed-costs#proposals";
+        } catch (FixedCostException e) {
+            return refused(response, model, e, listPage(model));
+        }
+    }
+
+    @PostMapping("/fixed-costs/exclusions/{transaction}/undo")
+    String includeCharge(@PathVariable long transaction, Model model, HttpServletResponse response) {
+        try {
+            proposals.includeAgain(transaction);
+            return "redirect:/fixed-costs#proposals";
         } catch (FixedCostException e) {
             return refused(response, model, e, listPage(model));
         }

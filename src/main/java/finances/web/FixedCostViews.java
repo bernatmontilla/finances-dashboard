@@ -3,6 +3,7 @@ package finances.web;
 import finances.accounts.AccountService;
 import finances.accounts.FixedCost;
 import finances.accounts.FixedCostFlag;
+import finances.accounts.FixedCostHistoryEntry;
 import finances.accounts.FixedCostMonth;
 import finances.accounts.FixedCostSummary;
 import finances.accounts.Scope;
@@ -35,7 +36,35 @@ final class FixedCostViews {
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags, String category) {
+            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history) {
+
+        /** A row without next month's state (the overview, a paused or an ended one). */
+        Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account, String status,
+                String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount, List<FlagRow> flags,
+                String category) {
+            this(id, name, amount, rhythmKey, firstDue, counterparty, account, status, expected, nextDue, endedOn, overdue, paidOn,
+                    paidAmount, flags, category, null, List.of());
+        }
+
+        /** There are past charges to list (issue #183). */
+        public boolean hasHistory() {
+            return !history.isEmpty();
+        }
+
+        /** Next month has a charge that is still open: it can be ticked early (issue #67). */
+        public boolean nextOpen() {
+            return "open".equals(nextState);
+        }
+
+        /** The owner ticked next month's charge early (issue #67). */
+        public boolean nextTicked() {
+            return "ticked".equals(nextState);
+        }
+
+        /** A transaction is already matched to next month's charge (issue #67). */
+        public boolean nextMatched() {
+            return "matched".equals(nextState);
+        }
 
         /** The category the owner gave it (issue #194); null for none. */
         public boolean hasCategory() {
@@ -134,6 +163,27 @@ final class FixedCostViews {
     }
 
     /**
+     * One past charge of a fixed cost (issue #183): {@code kind} is the lower-case code of {@link FixedCostHistoryEntry.Kind}; {@code paidOn}
+     * and {@code paidAmount} and {@code transaction} are set only when a transaction paid it.
+     */
+    record HistoryRow(String month, String expected, String kind, String paidOn, String paidAmount, Long transaction) {
+
+        public String kindKey() {
+            return "fixedcosts.history." + kind;
+        }
+
+        public boolean hasPayment() {
+            return transaction != null;
+        }
+    }
+
+    private static HistoryRow historyRow(FixedCostHistoryEntry entry) {
+        return new HistoryRow(entry.month().toString(), entry.expected().toString(), entry.kind().name().toLowerCase(Locale.ROOT),
+                entry.payment().map(p -> p.booked().toString()).orElse(null), entry.payment().map(p -> p.amount().format()).orElse(null),
+                entry.payment().map(FixedCostHistoryEntry.Payment::transactionId).orElse(null));
+    }
+
+    /**
      * One flag of a fixed cost (issue #22): {@code kind} is {@code price_change} or {@code missing}; {@code month} is the occurrence's
      * month and {@code expected} its date; {@code transaction} and {@code charged} (the amount of the latest charge) and {@code booked}
      * (its booking date) are null for a missing charge.
@@ -171,6 +221,51 @@ final class FixedCostViews {
 
     /** One charge of a proposal's run (issue #74): the transaction (issue #131), its booking date, the amount paid and the account it was booked on. */
     record ChargeRow(long transactionId, String booked, String amount, String account) {
+    }
+
+    /**
+     * One payment the owner can choose for a fixed cost's charge this month (issue #68): {@code current} is the one linked now,
+     * {@code marksOther} one that already marks another fixed cost's month (shown, not selectable).
+     */
+    record PaymentRow(long id, String date, String account, String counterparty, String description, String amount, boolean likely,
+            boolean current, boolean marksOther) {
+    }
+
+    static PaymentRow paymentRow(finances.accounts.PaymentChoice choice) {
+        Transaction t = choice.transaction();
+        return new PaymentRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
+                paid(t), choice.likely(), choice.current(), choice.marksOther());
+    }
+
+    /** A charge the owner left out of proposals (issue #133), with what is needed to take it back. */
+    record ExcludedRow(long transactionId, String booked, String amount, String counterparty, String account) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+    }
+
+    static ExcludedRow excludedRow(finances.accounts.ExcludedCharge charge) {
+        return new ExcludedRow(charge.transactionId(), charge.booked().toString(), charge.amount().format(), charge.counterparty(), charge.account());
+    }
+
+    /** One fixed cost and the category proposed for it (issue #387); {@code pick} is what is posted back as {@code fixedCost:category}. */
+    record CategoryProposalRow(long id, String name, String scopeKey, String amount, String rhythmKey, String counterparty, String category,
+            long categoryId) {
+
+        public String pick() {
+            return id + ":" + categoryId;
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null;
+        }
+    }
+
+    static CategoryProposalRow categoryProposalRow(finances.accounts.FixedCostCategoryProposal proposal, String categoryName) {
+        FixedCost cost = proposal.cost();
+        return new CategoryProposalRow(cost.id(), cost.name(), "scope." + cost.scope().code(), cost.amount().format(), "rhythm." + cost.rhythm().code(),
+                cost.counterpartyName(), categoryName, proposal.categoryId());
     }
 
     /** A rejected proposal, kept until the owner undoes it. */
@@ -231,6 +326,18 @@ final class FixedCostViews {
     }
 
     static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags) {
+        return row(month, accountName, categoryName, flags, null);
+    }
+
+    /** {@code next} is where next month's charge stands (issue #67); null for none. */
+    static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
+            finances.accounts.FixedCostNext next) {
+        return row(month, accountName, categoryName, flags, next, List.of());
+    }
+
+    /** {@code history} are the past charges of issue #183, newest first. */
+    static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
+            finances.accounts.FixedCostNext next, List<FixedCostHistoryEntry> history) {
         FixedCost cost = month.cost();
         return new Row(cost.id(), cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.firstDue().toString(),
                 cost.counterpartyName(), cost.accountId() == null ? null : accountName.apply(cost.accountId()),
@@ -238,7 +345,9 @@ final class FixedCostViews {
                 month.nextDue().map(Object::toString).orElse(null), cost.endedOn() == null ? null : cost.endedOn().toString(), month.overdue(),
                 month.payment().map(t -> t.bookingDate().toString()).orElse(null), month.payment().map(FixedCostViews::paid).orElse(null),
                 flags.stream().map(FixedCostViews::flagRow).toList(),
-                cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()));
+                cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()),
+                next == null ? null : next.state().name().toLowerCase(Locale.ROOT),
+                history.stream().map(FixedCostViews::historyRow).toList());
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {
@@ -273,12 +382,28 @@ final class FixedCostViews {
     /** The same with the running costs in the order of {@code sort} (issue #431); the paused and the ended ones keep their order. */
     static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
             LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort) {
+        return group(scope, summary, months, accountName, categoryName, basis, flags, sort, Map.of());
+    }
+
+    /** {@code next} is where next month's charge stands for each fixed cost (issue #67). */
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
+            Map<Long, finances.accounts.FixedCostNext> next) {
+        return group(scope, summary, months, accountName, categoryName, basis, flags, sort, next, Map.of());
+    }
+
+    /** {@code history} are the past charges of each fixed cost, newest first (issue #183). */
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
+            Map<Long, finances.accounts.FixedCostNext> next, Map<Long, List<FixedCostHistoryEntry>> history) {
         List<Row> running = sort.apply(months).stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
-                && m.status() != FixedCostMonth.Status.ENDED).map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()))).toList();
+                && m.status() != FixedCostMonth.Status.ENDED)
+                .map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()), next.get(m.cost().id()),
+                        history.getOrDefault(m.cost().id(), List.of()))).toList();
         List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED)
-                .map(m -> row(m, accountName, categoryName, List.of())).toList();
+                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()))).toList();
         List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)
-                .map(m -> row(m, accountName, categoryName, List.of())).toList();
+                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()))).toList();
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(), running,
                 paused, ended, basis);
     }

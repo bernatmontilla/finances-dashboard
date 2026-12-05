@@ -2,6 +2,7 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.accounts.AccountService;
 import finances.sync.FakePrivateExpensesSource;
 import java.io.IOException;
 import java.net.URI;
@@ -327,5 +328,33 @@ class PrivateExpensesPagesTest {
             }
         }
         Files.delete(zipFile);
+    }
+
+    @Test
+    @Order(10)
+    void theAccountOfTheSourceCanBeRenamedAndOnlyItsNameChanges() throws Exception {
+        long id = bookkeepingAccountId();
+
+        assertThat(get("/accounts/" + id).body()).contains("Rename").contains("/accounts/" + id + "/rename");
+        String form = get("/accounts/" + id + "/rename").body();
+        assertThat(form).contains("Rename account").contains("name=\"name\"").doesNotContain("name=\"scope\"").doesNotContain("name=\"iban\"");
+
+        HttpResponse<String> empty = post("/accounts/" + id + "/rename", "name=+++");
+        assertThat(empty.statusCode()).isEqualTo(400);
+        HttpResponse<String> saved = post("/accounts/" + id + "/rename", "name=Company+card+purchases&scope=business&archived=1");
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(location(saved)).isEqualTo("/accounts/" + id);
+
+        assertThat(jdbc.sql("select name || '/' || scope || '/' || archived || '/' || source from account where id = ?").param(id).query(String.class).single())
+                .isEqualTo("Company card purchases/private/0/bookkeeping");
+        assertThat(get("/accounts/" + id).body()).contains("Company card purchases").contains("Corner Grocery");
+        assertThat(get("/transactions").body()).contains("Company card purchases");
+        assertThat(post("/accounts/" + id, "name=Renamed&scope=business&kind=current&iban=").statusCode()).as("the edit form stays refused").isEqualTo(400);
+        assertThat(get("/accounts/" + id + "/edit").statusCode()).isEqualTo(302);
+        long everyday = jdbc.sql("select id from account where source <> 'bookkeeping' order by id limit 1").query(Long.class).optional().orElse(-1L);
+        if (everyday > 0) {
+            assertThat(location(get("/accounts/" + everyday + "/rename"))).isEqualTo("/accounts/" + everyday + "/edit");
+        }
+        post("/accounts/" + id + "/rename", "name=" + URLEncoder.encode(AccountService.BOOKKEEPING_ACCOUNT_NAME, StandardCharsets.UTF_8));
     }
 }

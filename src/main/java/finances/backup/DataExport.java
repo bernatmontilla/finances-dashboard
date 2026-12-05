@@ -13,6 +13,8 @@ import finances.accounts.FixedCostTick;
 import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
 import finances.accounts.InvestmentFlow;
+import finances.accounts.OwnIbanService;
+import finances.accounts.StoredOwnIban;
 import finances.accounts.InvestmentService;
 import finances.accounts.SavingsGoal;
 import finances.accounts.SavingsGoalService;
@@ -43,6 +45,7 @@ import finances.categories.StoredAdvanceSettlement;
 import finances.categories.StoredBudget;
 import finances.categories.StoredNoCategoryPart;
 import finances.categories.StoredCategoryChoice;
+import finances.categories.StoredNoCategoryMark;
 import finances.categories.StoredReviewSkip;
 import finances.categories.StoredSplit;
 import finances.categories.StoredSplitPart;
@@ -124,6 +127,8 @@ public class DataExport {
     public static final String DEBT_LINK_REJECTIONS_ENTRY = "debt_link_rejections.csv";
     public static final String SPLIT_NO_CATEGORY_PARTS_ENTRY = "split_no_category_parts.csv";
     public static final String DEBT_FIXED_COSTS_ENTRY = "debt_fixed_costs.csv";
+    public static final String OWN_IBANS_ENTRY = "own_ibans.csv";
+    public static final String NO_CATEGORY_MARKS_ENTRY = "no_category_marks.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -133,7 +138,8 @@ public class DataExport {
             INCOME_EXPECTED_ENTRY, INCOME_CHOICES_ENTRY, BUDGETS_ENTRY, TRANSFER_CHOICES_ENTRY, TRANSFER_REJECTIONS_ENTRY, SPLITS_ENTRY,
             SPLIT_PARTS_ENTRY, CATEGORY_CHOICES_ENTRY, REVIEW_SKIPS_ENTRY, INVESTMENT_FLOWS_ENTRY, SAVINGS_GOALS_ENTRY, DEBTS_ENTRY, DEBT_TERMS_ENTRY, APPEARANCE_ENTRY, INBOX_START_ENTRY,
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
-            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY, DEBT_FIXED_COSTS_ENTRY);
+            FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY,
+            DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -165,7 +171,7 @@ public class DataExport {
     public static final List<String> FIXED_COST_REJECTION_COLUMNS = List.of("id", "scope", "name", "counterparty_iban", "amount",
             "amount_cents", "currency", "rejected_at");
     public static final List<String> INCOME_SOURCE_COLUMNS = List.of("id", "name", "kind", "amount", "amount_cents", "currency", "rhythm",
-            "first_due", "ended_on", "counterparty", "counterparty_iban", "created_at", "changed_at");
+            "first_due", "ended_on", "counterparty", "counterparty_iban", "created_at", "changed_at", "builtin");
     public static final List<String> INCOME_EXPECTED_COLUMNS = List.of("source_id", "source", "month", "amount", "amount_cents", "currency",
             "set_at");
     public static final List<String> INCOME_CHOICE_COLUMNS = List.of("transaction_id", "source_id", "source", "month", "chosen_at");
@@ -196,6 +202,8 @@ public class DataExport {
     public static final List<String> DEBT_LINK_COLUMNS = List.of("transaction_id", "account_id", "account", "linked_at");
     public static final List<String> DEBT_LINK_REJECTION_COLUMNS = List.of("account_id", "account", "transaction_id", "rejected_at");
     public static final List<String> DEBT_FIXED_COST_COLUMNS = List.of("account_id", "account", "fixed_cost_id", "fixed_cost", "linked_at");
+    public static final List<String> OWN_IBAN_COLUMNS = List.of("id", "iban", "name", "scope", "created_at");
+    public static final List<String> NO_CATEGORY_MARK_COLUMNS = List.of("transaction_id", "set_at");
     public static final List<String> DEBT_TERMS_COLUMNS = List.of("id", "account_id", "account", "applies_from", "rate_percent",
             "rate_thousandths", "monthly_amount", "monthly_amount_cents", "currency", "pause", "entered_at");
 
@@ -243,7 +251,9 @@ public class DataExport {
             Map.entry(DEBT_LINKS_ENTRY, DEBT_LINK_COLUMNS),
             Map.entry(DEBT_LINK_REJECTIONS_ENTRY, DEBT_LINK_REJECTION_COLUMNS),
             Map.entry(SPLIT_NO_CATEGORY_PARTS_ENTRY, SPLIT_NO_CATEGORY_PART_COLUMNS),
-            Map.entry(DEBT_FIXED_COSTS_ENTRY, DEBT_FIXED_COST_COLUMNS));
+            Map.entry(DEBT_FIXED_COSTS_ENTRY, DEBT_FIXED_COST_COLUMNS),
+            Map.entry(OWN_IBANS_ENTRY, OWN_IBAN_COLUMNS),
+            Map.entry(NO_CATEGORY_MARKS_ENTRY, NO_CATEGORY_MARK_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -271,13 +281,14 @@ public class DataExport {
     private final IncomeService income;
     private final BudgetService budgets;
     private final TransferService transfers;
+    private final OwnIbanService ownIbans;
     private final TransactionExport transactions;
     private final Clock clock;
     private final TransactionTemplate snapshot;
 
     public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
-            TransferService transfers, TransactionExport transactions, Clock clock, PlatformTransactionManager manager) {
+            TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, Clock clock, PlatformTransactionManager manager) {
         this.accounts = accounts;
         this.investments = investments;
         this.savingsGoals = savingsGoals;
@@ -293,6 +304,7 @@ public class DataExport {
         this.income = income;
         this.budgets = budgets;
         this.transfers = transfers;
+        this.ownIbans = ownIbans;
         this.transactions = transactions;
         this.clock = clock;
         this.snapshot = new TransactionTemplate(manager);
@@ -454,7 +466,8 @@ public class DataExport {
                 boolean amount = s.amount() != null;
                 csv.row(List.of(Long.toString(s.id()), s.name(), s.kind().code(), amount ? s.amount().plain() : "",
                         amount ? Long.toString(s.amount().cents()) : "", EUR, s.rhythm() == null ? "" : s.rhythm().code(), date(s.firstDue()),
-                        date(s.endedOn()), text(s.counterpartyName()), text(s.counterpartyIban()), moment(s.createdAt()), moment(s.changedAt())));
+                        date(s.endedOn()), text(s.counterpartyName()), text(s.counterpartyIban()), moment(s.createdAt()), moment(s.changedAt()),
+                        yesNo(s.builtIn())));
             }
         });
         table(zip, INCOME_EXPECTED_ENTRY, now, csv -> {
@@ -626,7 +639,6 @@ public class DataExport {
                 csv.row(List.of(Long.toString(r.accountId()), name(accountNames, r.accountId()), Long.toString(r.transactionId()), moment(r.rejectedAt())));
             }
         });
-
         // Parts of a split without a category (issue #258): the note is text, so the formula guard applies to it.
         table(zip, SPLIT_NO_CATEGORY_PARTS_ENTRY, now, csv -> {
             for (StoredNoCategoryPart n : categories.storedNoCategoryParts()) {
@@ -638,6 +650,18 @@ public class DataExport {
             for (StoredDebtFixedCost f : debts.storedFixedCostLinks()) {
                 csv.row(List.of(Long.toString(f.accountId()), name(accountNames, f.accountId()), Long.toString(f.fixedCostId()),
                         name(fixedCostNames, f.fixedCostId()), moment(f.linkedAt())));
+            }
+        });
+        // Own IBANs without an account (issue #234): the IBAN and the name are text, so the formula guard applies.
+        table(zip, OWN_IBANS_ENTRY, now, csv -> {
+            for (StoredOwnIban o : ownIbans.storedEntries()) {
+                csv.row(List.of(Long.toString(o.id()), o.iban(), o.name(), o.scope().code(), moment(o.createdAt())));
+            }
+        });
+        // "No category" marks (issue #256).
+        table(zip, NO_CATEGORY_MARKS_ENTRY, now, csv -> {
+            for (StoredNoCategoryMark m : categories.storedNoCategoryMarks()) {
+                csv.row(List.of(Long.toString(m.transactionId()), moment(m.setAt())));
             }
         });
 

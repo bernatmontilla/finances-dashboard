@@ -107,6 +107,38 @@ class BookkeepingStoreTest {
     }
 
     @Test
+    void theNameOfTheAccountCanBeChangedAndNothingElseOfIt() {
+        long id = bookkeeping.id();
+
+        Account renamed = accounts.renameBookkeeping(id, "  Company card purchases ");
+
+        assertThat(renamed.name()).isEqualTo("Company card purchases");
+        assertThat(renamed.scope()).isEqualTo(bookkeeping.scope());
+        assertThat(renamed.kind()).isEqualTo(bookkeeping.kind());
+        assertThat(renamed.source()).isEqualTo(Source.BOOKKEEPING);
+        assertThat(renamed.archived()).isFalse();
+        assertThat(renamed.iban()).isNull();
+        assertThat(accounts.bookkeepingAccount().orElseThrow().name()).isEqualTo("Company card purchases");
+        assertThat(accounts.ensureBookkeepingAccount().id()).as("the next answer finds the account by its source, not its name").isEqualTo(id);
+    }
+
+    @Test
+    void aRenameIsRefusedForAnEmptyOrTooLongNameAndForAnyOtherAccountAndStoresNothing() {
+        Account other = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+
+        assertThatThrownBy(() -> accounts.renameBookkeeping(bookkeeping.id(), "  ")).isInstanceOfSatisfying(AccountException.class,
+                e -> assertThat(e.reason()).isEqualTo(AccountException.Reason.NAME_REQUIRED));
+        assertThatThrownBy(() -> accounts.renameBookkeeping(bookkeeping.id(), "x".repeat(101))).isInstanceOfSatisfying(AccountException.class,
+                e -> assertThat(e.reason()).isEqualTo(AccountException.Reason.NAME_TOO_LONG));
+        assertThatThrownBy(() -> accounts.renameBookkeeping(other.id(), "Renamed")).isInstanceOfSatisfying(AccountException.class,
+                e -> assertThat(e.reason()).isEqualTo(AccountException.Reason.NOT_BOOKKEEPING));
+        assertThatThrownBy(() -> accounts.renameBookkeeping(9999, "Renamed")).isInstanceOfSatisfying(AccountException.class,
+                e -> assertThat(e.reason()).isEqualTo(AccountException.Reason.NOT_FOUND));
+        assertThat(accounts.get(other.id()).name()).isEqualTo("Everyday");
+        assertThat(accounts.bookkeepingAccount().orElseThrow().name()).isEqualTo(AccountService.BOOKKEEPING_ACCOUNT_NAME);
+    }
+
+    @Test
     void nothingAboutTheAccountCanBeChangedByHand() {
         long id = bookkeeping.id();
         Money amount = Money.parse("10.00");

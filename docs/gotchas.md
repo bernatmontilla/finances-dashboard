@@ -32,7 +32,7 @@ mention the test here.
 - Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`
   (`DataFolder.SCRATCH_FOLDER`), never in the system temporary folder.
 
-- Private expenses (#117): the `bookkeeping` source is one read-only account (`AccountService.bookkeepingAccount()`) that `AccountService.list` leaves out, so
+- Private expenses (#117): the `bookkeeping` source is one read-only account (only its name can be changed, `AccountService.renameBookkeeping`, #174; `AccountService.bookkeepingAccount()`) that `AccountService.list` leaves out, so
   it is in no headline, group, freshness list or fixed cost; a page that names or filters transactions uses `AccountService.everyAccount()`, and a new sum of
   spending must add `t.no_longer_reported_at is null` (a removed expense is kept, not counted) and must not read a bookkeeping row as income (a refund is stored
   positive). Expenses are stored only by `TransactionService.deliverFromBookkeeping` (one transaction, the removal guard inside it); never delete one. The

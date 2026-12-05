@@ -49,12 +49,13 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `delivered_description` | the description exactly as the source delivered it |
 | `advances` | empty unless the split of the transaction has parts advanced for a person (issue #156); then each as `<person>: <amount>`, joined by `; `, in order, e.g. `Robin Example: -30.00; Alex Sample: -30.00` |
 | `no_category_parts` | (written as it is, without the formula guard of the text columns: only digits, signs, points and `; ` can be in it) empty unless the split of the transaction has parts without a category (issue #258); then the amount of each, decimal euros with the sign of the transaction, joined by `; `, in order, e.g. `-12.00; -3.00` |
+| `removed` | `yes` when the source stopped reporting this transaction and the dashboard keeps it anyway (a pending row that has a note, a removed private expense; issue #172), else `no`. The row is listed like any other, but it is not counted on the page |
 
 ## Adding it up like the page
 
-Sum `amount_cents` over the rows with `status` = `booked` and `transfer` = `no`, separately for
-amounts above zero (the page's *in*) and below zero (the page's *out*). Pending rows and transfers
-are listed but never counted, as on the page.
+Sum `amount_cents` over the rows with `status` = `booked`, `transfer` = `no` and `removed` = `no` (a file without the `removed` column has none removed), separately for
+amounts above zero (the page's *in*) and below zero (the page's *out*). Pending rows, removed rows and
+transfers are listed but never counted, as on the page.
 
 With a *category* filter the page counts only the parts of a split transaction that have that
 category, while the file lists such a transaction whole: read the amounts of its parts from
@@ -69,6 +70,6 @@ transaction's amount, they may no longer add up to `amount`.
 ## Example
 
 ```
-id,booking_date,value_date,account,scope,status,amount,amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,delivered_counterparty,delivered_description,advances,no_category_parts
-42,2026-10-10,,Everyday,private,booked,-12.34,-1234,EUR,Corner Grocery,NL10SHOP0000000101,Weekly groceries,Groceries,,no,,CORNER GROCERY,Weekly groceries,,
+id,booking_date,value_date,account,scope,status,amount,amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,delivered_counterparty,delivered_description,advances,no_category_parts,removed
+42,2026-10-10,,Everyday,private,booked,-12.34,-1234,EUR,Corner Grocery,NL10SHOP0000000101,Weekly groceries,Groceries,,no,,CORNER GROCERY,Weekly groceries,,,no
 ```

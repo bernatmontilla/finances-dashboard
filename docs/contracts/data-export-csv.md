@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -51,7 +51,7 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
   `transaction_id` then `position`, not by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
@@ -333,6 +333,7 @@ worked out from the booked incoming transactions and belongs with its age on the
 | `counterparty_iban` | the IBAN of who pays it; may be empty |
 | `created_at` | when it was created (UTC) |
 | `changed_at` | when the owner last edited it (UTC); empty until then |
+| `builtin` | `yes` for the one source the dashboard keeps itself, "Paid by the business" (issue #296, #298), `no` for every source the owner entered. Added at the end later: a reader of version 1 files without it reads every source as `no` |
 
 ## income_expected.csv
 
@@ -690,3 +691,29 @@ there, holding the header line only. Added at the end of the zip, after `split_n
 | `fixed_cost_id` | the fixed cost, in `fixed_costs.csv` |
 | `fixed_cost` | the fixed cost's name |
 | `linked_at` | when it was linked (UTC) |
+
+## own_ibans.csv
+
+The IBANs of the owner that have no account in the dashboard (issue #234), entered by hand so that a move to or from one is recognised as a
+transfer. One row per entry, as stored. Added at the end of the zip, after `debt_fixed_costs.csv`, so every earlier entry is unchanged and the
+contract stays at version 1. Ordered by `id`. A file with no rows is still there, holding the header line only. Whether an account in the dashboard
+has the same IBAN now is not a column (it is worked out by the reader, from `accounts.csv`).
+
+| Column | Content |
+|---|---|
+| `id` | the entry's number |
+| `iban` | the IBAN, compact upper case (text) |
+| `name` | what a transfer to or from it shows (text) |
+| `scope` | `private` or `business` |
+| `created_at` | when the owner entered it (UTC) |
+
+## no_category_marks.csv
+
+The transactions the owner marked "No category (rules leave it alone)" by hand (issue #256), one row per mark, as stored. A marked transaction has
+an empty `category` in `transactions.csv`; this file says that the owner chose that, as opposed to no rule having matched. Added at the end of the zip,
+after `own_ibans.csv`. Ordered by `transaction_id`. A file with no rows is still there, holding the header line only.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `set_at` | when the owner marked it (UTC) |

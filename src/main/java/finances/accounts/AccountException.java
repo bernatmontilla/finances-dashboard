@@ -28,7 +28,9 @@ public class AccountException extends RuntimeException {
         KIND_CHANGE_HAS_GOALS,
         ALREADY_BANK,
         /** The account of the private-expenses source: read-only, nothing about it is changed by hand. */
-        BOOKKEEPING
+        BOOKKEEPING,
+        /** A rename of the private-expenses account (issue #174) was asked for an account that is not that one. */
+        NOT_BOOKKEEPING
     }
 
     private final Reason reason;

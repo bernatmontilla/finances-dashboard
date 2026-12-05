@@ -1093,6 +1093,13 @@ public class CategoryService {
                 .list();
     }
 
+    /** Every "no category" mark the owner set by hand, by transaction (the data export, issue #256). */
+    public List<StoredNoCategoryMark> storedNoCategoryMarks() {
+        return jdbc.sql("select transaction_id, set_at from transaction_no_category order by transaction_id")
+                .query((rs, row) -> new StoredNoCategoryMark(rs.getLong("transaction_id"), Instant.parse(rs.getString("set_at"))))
+                .list();
+    }
+
     /** Every stored split with the amount it was made for, by transaction (the CSV export, issue #213). */
     public List<StoredSplit> storedSplits() {
         return jdbc.sql("select transaction_id, amount_cents, set_at from transaction_split order by transaction_id")

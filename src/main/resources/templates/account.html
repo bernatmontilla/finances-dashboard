@@ -25,6 +25,7 @@
     <th:block th:if="${chart != null}"><th:block th:replace="~{fragments :: lineChart(${chart})}"></th:block></th:block>
     <p th:if="${chartNotEnough == true}" class="muted" th:text="#{balances.chart.notEnough}"></p>
 
+    <div class="actions" th:if="${bookkeeping}"><a class="button" th:href="@{/accounts/{id}/rename(id=${account.id})}" th:text="#{account.rename}"></a></div>
     <div class="actions" th:unless="${bookkeeping}">
       <a class="button" th:href="@{/accounts/{id}/edit(id=${account.id})}" th:text="#{account.edit}"></a>
       <form th:if="${!account.archived}" method="post" th:action="@{/accounts/{id}/archive(id=${account.id})}" class="inline">

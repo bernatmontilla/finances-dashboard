@@ -47,6 +47,14 @@ public class OwnIbanService {
                 .list();
     }
 
+    /** Every entry as stored, in id order (the data export, issue #234); "is an account now" is worked out, so it is not here. */
+    public List<StoredOwnIban> storedEntries() {
+        return jdbc.sql("select id, iban, name, scope, created_at from own_iban order by id")
+                .query((rs, n) -> new StoredOwnIban(rs.getLong("id"), rs.getString("iban"), rs.getString("name"), Scope.parse(rs.getString("scope")),
+                        Instant.parse(rs.getString("created_at"))))
+                .list();
+    }
+
     /**
      * Adds an entry and recognises transfers again, so the change shows at once. Spaces and case of the IBAN do not matter.
      *

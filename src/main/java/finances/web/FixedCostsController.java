@@ -173,10 +173,18 @@ class FixedCostsController {
             if (debtId != null) {
                 debts.fixedCostOffer(debtId); // the debt must still be one in use with a payment, before anything is stored (issue #288)
             }
-            FixedCost created = fixedCosts.create(name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty, iban,
-                    parseAccount(account), parseCategory(category));
-            if (debtId != null) {
-                debts.linkFixedCost(debtId, created.id());
+            Scope parsedScope = Scope.parse(scope);
+            Money parsedAmount = Money.parse(amount);
+            Rhythm parsedRhythm = parseRhythm(rhythm);
+            LocalDate parsedFirstDue = parseDate(firstDue);
+            Long parsedAccount = parseAccount(account);
+            Long parsedCategory = parseCategory(category);
+            if (debtId == null) {
+                fixedCosts.create(name, parsedScope, parsedAmount, parsedRhythm, parsedFirstDue, counterparty, iban, parsedAccount, parsedCategory);
+            } else {
+                // One transaction in the service: a link that fails leaves no fixed cost without it (issue #597).
+                debts.createFixedCostAndLink(debtId, () -> fixedCosts.create(name, parsedScope, parsedAmount, parsedRhythm, parsedFirstDue, counterparty,
+                        iban, parsedAccount, parsedCategory));
             }
             return "redirect:/fixed-costs";
         } catch (FixedCostException | AccountException | AmountFormatException | DebtException e) {

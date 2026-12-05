@@ -940,6 +940,50 @@ class IncomeServiceTest {
     }
 
     @Test
+    void aRenamedBuiltInSourceThatIsRemovedAndMadeAgainTakesTheChosenNameBack() {
+        IncomeSource paid = paidByTheBusiness();
+        income.renameBuiltIn(paid.id(), "Company card");
+        income.remove(paid.id());
+        assertThat(income.sources()).isEmpty();
+
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources().stream().filter(IncomeSource::builtIn)).singleElement().satisfies(source -> {
+            assertThat(source.name()).isEqualTo("Company card");
+            assertThat(source.kind()).isEqualTo(IncomeKind.IRREGULAR);
+            assertThat(source.hasPayer()).isFalse();
+        });
+    }
+
+    @Test
+    void theLastChosenNameWinsAndASourceThatWasNeverRenamedIsMadeAgainUnderTheDefaultName() {
+        IncomeSource first = paidByTheBusiness();
+        income.remove(first.id());
+        income.ensureBusinessPaidSource();
+        assertThat(income.sources().getFirst().name()).as("never renamed").isEqualTo(IncomeService.BUSINESS_PAID_NAME);
+
+        IncomeSource second = income.sources().getFirst();
+        income.renameBuiltIn(second.id(), "Company card");
+        income.renameBuiltIn(second.id(), "  Business card  ");
+        income.remove(second.id());
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources()).singleElement().satisfies(source -> assertThat(source.name()).isEqualTo("Business card"));
+    }
+
+    @Test
+    void aRefusedRenameKeepsTheStoredName() {
+        IncomeSource paid = paidByTheBusiness();
+        income.renameBuiltIn(paid.id(), "Company card");
+
+        refuse(Reason.NAME_REQUIRED, () -> income.renameBuiltIn(paid.id(), "  "));
+        income.remove(paid.id());
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources().getFirst().name()).isEqualTo("Company card");
+    }
+
+    @Test
     void theBuiltInSourceCannotBeRemovedWhileExpensesAreStoredAndCanBeWhenNoneAre() {
         IncomeSource paid = paidByTheBusiness();
         income.setExpected(paid.id(), month("2026-11"), eur("200.00"));

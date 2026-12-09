@@ -29,6 +29,9 @@ file, with the marks of [533](533-imported-balance-rows.md), [534](534-removed-i
   order or on the other rows of its day.
 - The newest value is `NOT_DETERMINABLE` when a refused row is on or after the newest date that has a value, as in 535.
 
+- A later file replaces an earlier import's value for a date even when that file is older: the file read last is taken as the more
+  correct one, and the report counts the replaced values (`import.report.valuesCorrected`); it does not list them. Typed values are safe.
+
 ## Compatible
 
 No migration, no property, no change to the transactions CSV, the data export or the backup. The new refusal reasons have messages.

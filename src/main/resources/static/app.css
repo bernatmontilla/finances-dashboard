@@ -33,7 +33,13 @@
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
   --radius: 0.5rem;
+  --radius-lg: 0.75rem;
+  --tap: 2.75rem;
+  --menu-width: 15rem;
+  --menu-clearance: 5.5rem;
   --card-padding: var(--space-3);
 }
 
@@ -134,17 +140,17 @@ a { color: var(--accent); }
    full-screen sheet through :target, no script; from 64rem it is the fixed sidebar. Every entry is at least 44 px tall. */
 .menu { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); }
 .menu ul { list-style: none; margin: 0; padding: 0; }
-.menu a, .menu-label { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 2.75rem; min-width: 2.75rem; padding: 0 var(--space-2); border-radius: 0.375rem; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; text-align: center; overflow-wrap: normal; }
+.menu a, .menu-label { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--tap); min-width: var(--tap); padding: 0 var(--space-2); border-radius: var(--radius-md); border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; text-align: center; overflow-wrap: normal; }
 .menu a:hover { background: var(--bg); }
 .menu a:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 /* The current page: a thick rule under it and a boxed background; its group label gets the rule too, so neither depends on colour. */
 .menu a[aria-current="page"] { border-bottom-color: var(--accent); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
 .menu [aria-current="true"] { border-bottom-color: var(--accent); font-weight: 600; }
-.menu-count { display: inline-block; min-width: 1.5rem; padding: 0 var(--space-2); border-radius: 0.75rem; background: var(--accent); color: var(--accent-fg); font-size: 0.875rem; line-height: 1.5rem; text-align: center; }
+.menu-count { display: inline-block; min-width: 1.5rem; padding: 0 var(--space-2); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-fg); font-size: 0.875rem; line-height: 1.5rem; text-align: center; }
 /* The skip link is the first link of the menu, inside the header (issue #317), so it is the first thing a keyboard reaches; the header has no box. */
 .skip-link { position: absolute; left: var(--space-2); top: var(--space-2); }
 .skip-link:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; overflow: hidden; }
-.skip-link:focus { z-index: 20; display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); border-radius: 0.375rem; background: var(--surface); color: var(--text); box-shadow: 0 0 0 3px var(--accent); }
+.skip-link:focus { z-index: 20; display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--surface); color: var(--text); box-shadow: 0 0 0 3px var(--accent); }
 .menu-close { display: none !important; }
 /* Below 64rem the menu is the bar at the bottom: a focused skip link goes to the top of the screen instead of covering the bar. */
 @media (max-width: 63.999rem) { .skip-link:focus { position: fixed; top: var(--space-2); left: var(--space-2); } }
@@ -155,9 +161,9 @@ a { color: var(--accent); }
 .menu-list > li { position: relative; min-width: 0; }
 .menu-list > li:not(.menu-bar):not(.menu-more) { display: none; }
 .menu-group > ul, .menu-group > .menu-label { display: none; }
-.menu-list a { min-width: 0; padding: 0 0 0.3125rem; align-items: flex-end; font-size: 0.75rem; line-height: 1.25; overflow-wrap: normal; }
+.menu-list a { min-width: 0; padding: 0 0 var(--space-1); align-items: flex-end; font-size: 0.75rem; line-height: 1.25; overflow-wrap: normal; }
 .menu-list .menu-count { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); min-width: 1rem; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1rem; }
-html { scroll-padding-bottom: 5.5rem; }
+html { scroll-padding-bottom: var(--menu-clearance); }
 
 /* The sheet: More or Plan in the bar open the whole menu over the page, through :target, below 64rem only. */
 @media (max-width: 63.999rem) {
@@ -176,9 +182,9 @@ html { scroll-padding-bottom: 5.5rem; }
 
 @media (min-width: 64rem) {
   html { scroll-padding-bottom: 0; }
-  body { padding-left: 15rem; }
+  body { padding-left: var(--menu-width); }
   .menu:target { outline: none; }
-  .menu { top: 0; right: auto; bottom: 0; width: 15rem; overflow-y: auto; padding: var(--space-3); border-top: 0; border-right: 1px solid var(--line); }
+  .menu { top: 0; right: auto; bottom: 0; width: var(--menu-width); overflow-y: auto; padding: var(--space-3); border-top: 0; border-right: 1px solid var(--line); }
   .menu-list { display: flex; flex-direction: column; min-height: 100%; }
   .menu-list > li { display: block !important; }
   .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); font-size: 1rem; align-items: center; line-height: 1.5; }
@@ -193,7 +199,7 @@ html { scroll-padding-bottom: 5.5rem; }
 }
 
 .hub { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
-.hub a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.hub a { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 
 h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 var(--space-4); }
 h2 { font-size: 1.125rem; margin: var(--space-5) 0 var(--space-2); }
@@ -201,13 +207,13 @@ h3 { font-size: 1rem; margin: var(--space-4) 0 var(--space-1); color: var(--mute
 .section-title { border-bottom: 1px solid var(--line); padding-bottom: var(--space-1); }
 /* The footer is the contentinfo landmark, after <main> (issue #317); below 64rem it leaves room for the fixed bar. */
 .footer { margin: var(--space-6) var(--space-4) 0; padding: var(--space-2) 0 var(--space-4); border-top: 1px solid var(--line); font-size: 0.875rem; overflow-wrap: anywhere; }
-@media (max-width: 63.999rem) { .footer { padding-bottom: 5.5rem; } }
+@media (max-width: 63.999rem) { .footer { padding-bottom: var(--menu-clearance); } }
 /* A form page keeps its reading width (main.narrow); the footer under it lines up with it. */
 main.narrow + .footer { width: calc(100% - 2 * var(--space-4)); max-width: calc(40rem - 2 * var(--space-4)); margin-left: auto; margin-right: auto; }
 .footer p { margin: 0; }
 
 .list { list-style: none; margin: 0; padding: 0; }
-.list li { padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
+.list li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .list .balance { display: block; }
 
 .amount { font-variant-numeric: tabular-nums; }
@@ -222,38 +228,38 @@ details.age { display: inline-block; vertical-align: top; max-width: 100%; }
 details.age summary { cursor: pointer; display: inline-block; list-style: none; text-decoration: underline dotted; }
 details.age summary::-webkit-details-marker { display: none; }
 details.age[open] { display: block; }
-details.age[open] > span { display: block; margin-top: 0.125rem; font-size: 0.875rem; }
+details.age[open] > span { display: block; margin-top: var(--space-1); font-size: 0.875rem; }
 details.age summary::after { content: " \25BE"; }
 details[data-badge] { vertical-align: middle; }
 details[data-badge] > summary, details.stale > summary, details.help > summary {
   position: relative; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-  min-height: 2.75rem; min-width: 2.75rem; margin: calc(-1 * var(--space-2)) 0; padding: 0 var(--space-3); text-decoration: none; font-size: 0.8125rem; line-height: 1.2; white-space: nowrap;
+  min-height: var(--tap); min-width: var(--tap); margin: calc(-1 * var(--space-2)) 0; padding: 0 var(--space-3); text-decoration: none; font-size: 0.8125rem; line-height: 1.2; white-space: nowrap;
 }
 details[data-badge] > summary::before, details.stale > summary::before, details.help > summary::before {
-  content: ""; position: absolute; inset: var(--space-2) 0.125rem; border: 1px solid var(--line); border-radius: 999px; pointer-events: none;
+  content: ""; position: absolute; inset: var(--space-2) var(--space-1); border: 1px solid var(--line); border-radius: 999px; pointer-events: none;
 }
 details[data-badge] > summary:focus-visible, details.stale > summary:focus-visible, details.help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 999px; }
 details[data-badge] > summary::after { content: ""; }
 /* An age the bank did not give (it is the fetch time): marked by a star on the badge, the note itself opens on tap or hover. */
 details[data-badge].fetched > summary::after { content: "\00A0*"; }
 details[data-badge][open] { display: block; }
-details[data-badge][open] > span { display: block; padding: 0 0.125rem; }
+details[data-badge][open] > span { display: block; padding: 0 var(--space-1); }
 /* A label and its badge on one line; an opened badge takes the whole line. */
-.age-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.375rem; font-size: 0.875rem; }
+.age-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); font-size: 0.875rem; }
 .age-line > details[open] { flex-basis: 100%; }
 
 label { display: block; font-weight: 600; margin-top: var(--space-3); }
 label.check { margin-top: var(--space-2); }
-input, select, textarea { width: 100%; font: inherit; padding: var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: 0.25rem; }
+input, select, textarea { width: 100%; font: inherit; padding: var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-sm); }
 
 button, .button {
   display: inline-block;
-  min-height: 2.75rem;
+  min-height: var(--tap);
   font: inherit;
   font-weight: 600;
   padding: var(--space-2) var(--space-4);
   border: 0;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--accent-fg);
   text-decoration: none;
@@ -285,9 +291,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .transactions .note { font-style: italic; }
 /* What the bank delivered, where it differs from the clean text shown; opens on tap, with the keyboard, no script. */
 .transactions details.as-delivered { font-size: 0.875rem; color: var(--muted); }
-.transactions details.as-delivered summary { cursor: pointer; padding: 0.625rem 0; }
+.transactions details.as-delivered summary { cursor: pointer; padding: var(--space-3) 0; }
 .transactions details.as-delivered[open] > span { display: block; overflow-wrap: anywhere; }
-.pending { border: 1px solid var(--line); border-radius: 0.25rem; padding: 0 0.375rem; }
+.pending { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 var(--space-2); }
 summary .pending { white-space: nowrap; }
 .pager { display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-4) 0; }
 .list .delivered { display: block; }
@@ -303,7 +309,7 @@ details.clip > summary { display: flex; align-items: flex-start; gap: var(--spac
 details.clip > summary::-webkit-details-marker { display: none; }
 details.clip > summary::after { content: "\25BE"; flex: none; }
 details.clip[open] > summary::after { content: "\25B4"; }
-.transactions details.clip > summary { padding: 0.625rem 0; }
+.transactions details.clip > summary { padding: var(--space-3) 0; }
 details.clip .clip-text { flex: 1 1 auto; min-width: 0; }
 details.clip:not([open]) .clip-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 details.clip[open] .clip-text { white-space: normal; overflow-wrap: anywhere; }
@@ -318,7 +324,7 @@ label.check input { width: auto; }
 .goal-block p { margin: var(--space-1) 0; }
 .goal-row { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
 .goal-row > strong:first-child { flex-basis: 100%; }
-.goal-mark { display: inline-block; border: 1px solid currentColor; border-radius: 0.25rem; padding: 0 0.375rem; font-weight: 600; }
+.goal-mark { display: inline-block; border: 1px solid currentColor; border-radius: var(--radius-sm); padding: 0 var(--space-2); font-weight: 600; }
 .goal-mark.under-water { border-color: var(--over); color: var(--over); }
 .goal-mark.past-date { border-color: var(--attention); color: var(--attention); }
 
@@ -349,14 +355,14 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .headline-negative::before { content: "\26A0\FE0E "; }
 .headline-age { margin: 0 0 var(--space-2); font-size: 0.875rem; }
 .headline-hidden { margin: 0 0 var(--space-2); }
-.headline-stale .stale-parts { margin: var(--space-1) 0 0; padding-left: 1.25rem; font-weight: 400; }
+.headline-stale .stale-parts { margin: var(--space-1) 0 0; padding-left: var(--space-5); font-weight: 400; }
 #wealth-investments .wealth-age { margin-top: var(--space-2); }
 .headline-stale > div { margin-top: var(--space-1); font-size: 0.875rem; }
 .headline-stale > div > p { margin: 0; }
 @media (max-width: 30rem) {
   .headlines { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
   .headline { padding: var(--space-2); }
-  main { padding: var(--space-3) var(--space-3) 5.5rem; }
+  main { padding: var(--space-3) var(--space-3) var(--menu-clearance); }
 }
 .buildup .balance { display: block; }
 .list.nested { margin-left: var(--space-4); }
@@ -401,20 +407,21 @@ ul.rows > li > .actions { margin-top: var(--space-1); }
 form.sync { margin: var(--space-2) 0; }
 .fixed-costs .proposal-charges { margin: var(--space-1) 0; }
 .fixed-costs .proposal-charges > summary { cursor: pointer; }
-.fixed-costs .proposal-charges ul { margin: var(--space-1) 0 var(--space-2); padding-left: 1.25rem; }
+.fixed-costs .proposal-charges ul { margin: var(--space-1) 0 var(--space-2); padding-left: var(--space-5); }
 .fixed-costs .proposal-charges .amount { font-variant-numeric: tabular-nums; }
 .fixed-costs .proposal-charges li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 
 
 /* Search, filters and the totals of the transactions page (issue #84). The search is always visible; the other filters fold away. */
 .filter-form .search { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: end; margin: 0; }
-.filter-form .search label { grid-column: 1 / -1; margin-top: var(--space-3); }
+.filter-form .search .field { min-width: 0; margin: var(--space-3) 0 0; }
+.filter-form .search .field input { max-width: none; }
 /* The local script hides the buttons it makes unnecessary (issue #373); a button's own display would otherwise win over the hidden attribute. */
 .filter-form button[hidden] { display: none; }
 details.filters { margin: var(--space-2) 0; }
-details.filters > summary { cursor: pointer; padding: 0.625rem 0; font-weight: 600; }
+details.filters > summary { cursor: pointer; padding: var(--space-3) 0; font-weight: 600; }
 details.filters .quick { display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-2) 0 0; }
-details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline-block; padding: 0.625rem 0; }
+details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline-block; padding: var(--space-3) 0; }
 .totals p { margin: var(--space-1) 0; overflow-wrap: anywhere; }
 .chip + .chip::before { content: ", "; }
 dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-4) 0; }
@@ -435,70 +442,70 @@ textarea { resize: vertical; }
 .categories .rename { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
 .categories .rename label { flex-basis: 100%; }
 .rules .who, .categories .who { overflow-wrap: anywhere; }
-.categories .rename-details > summary { cursor: pointer; padding: 0.625rem 0; }
+.categories .rename-details > summary { cursor: pointer; padding: var(--space-3) 0; }
 
 /* The review inbox (issue #92): a row is stacked, its category choice sits on one line with its button, and every control is at least 44 px tall. */
 .review li { row-gap: var(--space-1); }
 .review li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ul.digits, ul.digits ul { list-style: none; margin: 0; padding: 0; }
 ul.digits ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-ul.digits kbd { font-family: inherit; font-weight: 700; padding: 0 var(--space-1); border: 1px solid var(--line); border-radius: var(--space-1); }
+ul.digits kbd { font-family: inherit; font-weight: 700; padding: 0 var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .review li form { grid-column: 1 / -1; margin: 0; }
 .review .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
-.review .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: 2.75rem; }
-.review .pick button, .review .skip button { min-height: 2.75rem; }
+.review .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--tap); }
+.review .pick button, .review .skip button { min-height: var(--tap); }
 .review .pick button { flex: none; white-space: nowrap; }
 .review .skip { margin-top: var(--space-1); }
 .review .who a { display: inline-block; padding: var(--space-1) 0; }
 /* Category suggestions in the inbox (issue #310): the colour dot is never the only sign, the name is text next to it; every control is at least 44 px tall. */
 .dot { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--cat, currentColor); box-shadow: 0 0 0 1px currentColor; }
 .review .suggest { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
-.review .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: 2.75rem; max-width: 100%; overflow-wrap: anywhere; }
-.accept-all a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.review .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--tap); max-width: 100%; overflow-wrap: anywhere; }
+.accept-all a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .accept-rows .chosen { grid-column: 1 / -1; display: inline-flex; gap: var(--space-2); align-items: center; }
 .accept-form .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-3); }
-.accept-form .pick button, .accept-form .pick a.button { min-height: 2.75rem; display: inline-flex; align-items: center; }
+.accept-form .pick button, .accept-form .pick a.button { min-height: var(--tap); display: inline-flex; align-items: center; }
 /* Several rows of one counterparty on one page (issue #147): each row is one label with its box, so the whole row is the tap target; select and button share a line. */
-.review .several { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); justify-content: flex-start; min-height: 2.75rem; }
+.review .several { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); justify-content: flex-start; min-height: var(--tap); }
 .several-rows li { padding: 0; }
-.group-tick { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; cursor: pointer; }
+.group-tick { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
 .group-tick input { width: 1.5rem; height: 1.5rem; margin: 0; }
-.history-groups .several { align-self: center; display: inline-flex; align-items: center; min-height: 2.75rem; }
+.history-groups .several { align-self: center; display: inline-flex; align-items: center; min-height: var(--tap); }
 form.several-form.pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-block: var(--space-3); }
-form.several-form.pick select, form.several-form.pick button { min-height: 2.75rem; }
+form.several-form.pick select, form.several-form.pick button { min-height: var(--tap); }
 form.several-form.pick .hint { flex-basis: 100%; }
 form.undo { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-block: var(--space-3); }
-form.undo button { min-height: 2.75rem; }
-.several-rows .tick { grid-column: 1 / -1; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto; gap: 0 var(--space-2); align-items: center; min-height: 2.75rem; padding: var(--space-1) 0; cursor: pointer; }
+form.undo button { min-height: var(--tap); }
+.several-rows .tick { grid-column: 1 / -1; display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) auto; gap: 0 var(--space-2); align-items: center; min-height: var(--tap); padding: var(--space-1) 0; cursor: pointer; }
 .several-rows .tick input { grid-row: 1 / span 2; grid-column: 1; justify-self: center; width: 1.5rem; height: 1.5rem; margin: 0; }
 .several-rows .tick .meta { grid-column: 2 / -1; font-size: 0.875rem; }
 .several-rows .tick .what { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
 .several-rows .tick .amount { grid-column: 3; }
-.select-toggle a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.select-toggle a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .several-form .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-3); }
-.several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: 2.75rem; }
-.several-form .pick button { flex: 1 1 auto; min-height: 2.75rem; }
-.several-back a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: var(--tap); }
+.several-form .pick button { flex: 1 1 auto; min-height: var(--tap); }
+.several-back a { display: inline-flex; align-items: center; min-height: var(--tap); }
 h2.counterparty { overflow-wrap: anywhere; }
 /* Proposed transfers (issue #148): each pair is stacked, its two actions sit on one line, every control is at least 2.75rem high. */
 .proposals li { display: flex; flex-direction: column; gap: var(--space-1); }
-.proposals li a { display: flex; align-items: center; min-height: 2.75rem; overflow-wrap: anywhere; }
+.proposals li a { display: flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere; }
 .proposals .proposal-why { display: flex; flex-direction: column; font-size: 0.875rem; overflow-wrap: anywhere; }
 .proposals .proposal-actions, .candidates li form { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .proposals .proposal-actions form, .candidates li form { margin: 0; }
-.proposals button, .candidates button { min-height: 2.75rem; }
-.candidates li a { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-height: 2.75rem; overflow-wrap: anywhere; }
+.proposals button, .candidates button { min-height: var(--tap); }
+.candidates li a { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-height: var(--tap); overflow-wrap: anywhere; }
 /* The date and the amount stay on one line (issue #606); only the account name may wrap. */
 .candidates .candidate-date, .candidates .candidate-amount { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.transfer-proposals-link a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.transfer-proposals-link a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .offer { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 0 var(--card-padding) var(--card-padding); margin: var(--space-4) 0; }
-.offer select, .offer .actions button { min-height: 2.75rem; }
+.offer select, .offer .actions button { min-height: var(--tap); }
 .offer-source { overflow-wrap: anywhere; }
 .offer-count { font-weight: 600; }
 
 /* Splitting a transaction (issue #99): a row is stacked at phone width (category, advanced for, amount, note), four columns from 40 rem; every control is at least 44 px tall. */
 .split li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-3); }
-.split select, .split input, .split-form button { min-height: 2.75rem; }
+.split select, .split input, .split-form button { min-height: var(--tap); }
 .split-form .actions a, .split-parts a { display: inline-block; padding: var(--space-2) 0; }
 .split-parts li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .split-parts .note { font-style: italic; flex-basis: 100%; }
@@ -524,12 +531,12 @@ h2.counterparty { overflow-wrap: anywhere; }
 .income-sources li > .builtin-note { margin: var(--space-1) 0; }
 .income-sources li > .actions { margin-top: var(--space-1); }
 .income-sources .received { margin-top: var(--space-2); padding-left: var(--space-3); }
-.income-sources .received li { padding: 0.375rem 0; }
+.income-sources .received li { padding: var(--space-2) 0; }
 /* The transactions listed under a figure of the monthly review (issue #120). */
 ul.rows .received { margin-top: var(--space-2); padding-left: var(--space-3); }
-ul.rows .received li { padding: 0.375rem 0; }
+ul.rows .received li { padding: var(--space-2) 0; }
 .link-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-1); }
-.link-form select, .expected-form input { min-height: 2.75rem; }
+.link-form select, .expected-form input { min-height: var(--tap); }
 .month-nav { justify-content: space-between; }
 
 /* Budgets (issue #119): each part of a budget sits on its own line at phone width; controls are at least 2.75rem high. */
@@ -537,7 +544,7 @@ ul.rows .received li { padding: 0.375rem 0; }
 .budgets li > .fc-name, .budgets li > .balance, .budgets li > .budget-forms { display: block; }
 .budgets .balance > span, .budgets .balance > strong { margin-right: var(--space-2); }
 .budgets .budget-forms { margin-top: var(--space-1); }
-.budgets .budget-forms input, .budgets .budget-forms button, #budget-add select, #budget-add input, #budget-add button { min-height: 2.75rem; }
+.budgets .budget-forms input, .budgets .budget-forms button, #budget-add select, #budget-add input, #budget-add button { min-height: var(--tap); }
 .budgets .budget-forms .expected-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 /* The state of a budget is a word first; its colour only helps (issue #119). Both tokens have a dark-mode value. */
 .budget-state { font-weight: 600; }
@@ -548,7 +555,7 @@ ul.rows .received li { padding: 0.375rem 0; }
 #budget-list .budgets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-3); }
 #budget-list .budgets > li { min-width: 0; overflow-wrap: anywhere; }
 #budget-list .budgets .budget-head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; margin: 0; }
-#budget-list .budgets .budget-bar { margin: 0.375rem 0; height: 0.75rem; }
+#budget-list .budgets .budget-bar { margin: var(--space-2) 0; height: 0.75rem; }
 #budget-list .budgets .budget-bar .track { fill: var(--line); }
 #budget-list .budgets .budget-bar .fill { fill: var(--cat, var(--accent)); }
 #budget-list .budget-bar .committed { fill: var(--planned); }
@@ -558,7 +565,7 @@ ul.rows .received li { padding: 0.375rem 0; }
 #budget-list .budgets .balance { display: block; margin: 0; }
 #budget-list .budget-state.on-track { color: var(--in); border-color: var(--in); }
 #budget-list .budget-state.ahead { color: var(--attention); border-color: var(--attention); }
-#budget-list .budgets details.budget-change > summary, #budget-add details.details > summary { min-height: 2.75rem; }
+#budget-list .budgets details.budget-change > summary, #budget-add details.details > summary { min-height: var(--tap); }
 @media (min-width: 64rem) { #budget-list .budgets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 90rem) { #budget-list .budgets { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* The help marks of a page sit on a line of their own under the heading (issue #312). */
@@ -571,7 +578,7 @@ ul.rows .received li { padding: 0.375rem 0; }
 .line-chart .chart-cursor.shown { display: inline; }
 .line-chart .chart-mark.negative { stroke: var(--over); }
 /* The links to the months before and after are tap targets. */
-.month-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-2); }
+.month-nav a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-2); }
 
 /* Closing a yearly reservation (issue #60): two boxes with the same text, the one for a payment that already closes another
    reservation is unticked. The page has no script, so the picked payment decides which one is shown (the selectors are as specific
@@ -600,7 +607,7 @@ ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; marg
 
 /* Folded text (issue #304): Details and the ? help share one look. The summary is a 44 px tap target. */
 details.details { margin: var(--space-2) 0; }
-details.details > summary { cursor: pointer; display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; }
+details.details > summary { cursor: pointer; display: flex; align-items: center; min-height: var(--tap); font-weight: 600; }
 details.details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details.details > summary::marker { color: var(--accent); }
 details.help { display: inline-block; vertical-align: middle; max-width: 100%; }
@@ -636,17 +643,17 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .needs-list .sign { color: var(--attention); font-weight: 700; margin-right: var(--space-1); }
 .needs-list form p { margin: var(--space-1) 0 0; }
 .needs-none, .cards .card-links { margin: 0; }
-.cards .card-links a { display: inline-block; padding: 0.625rem var(--space-3) 0.625rem 0; }
+.cards .card-links a { display: inline-block; padding: var(--space-3) var(--space-3) var(--space-3) 0; }
 .wealth-figure { margin: 0 0 var(--space-1); }
 .wealth-amount { display: block; font-size: 1.5rem; font-weight: 700; text-decoration: none; }
 .wealth-amount.negative { color: var(--over); }
 .budget-rows > li { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; }
 .budget-percent { font-variant-numeric: tabular-nums; font-weight: 600; }
-.budget-bar { display: block; flex: 0 0 100%; width: 100%; height: 0.5rem; margin-top: 0.375rem; }
+.budget-bar { display: block; flex: 0 0 100%; width: 100%; height: 0.5rem; margin-top: var(--space-2); }
 .budget-bar .track { fill: var(--line); }
 .budget-bar .fill { fill: var(--accent); }
 .budget-rows .budget-bar .fill { fill: var(--cat); }
-.needs-list a, .cards h3 a { display: inline-block; padding: 0.375rem 0; }
+.needs-list a, .cards h3 a { display: inline-block; padding: var(--space-2) 0; }
 .cards .reservations-glance p { margin: var(--space-1) 0; }
 @media (min-width: 90rem) { .cards > #accounts-card { grid-column: span 2; } }
 
@@ -661,11 +668,11 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table thead:has(th.sortable) tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); padding: 0; border: 0; }
 .transactions-table thead:has(th.sortable) th { display: block; font-weight: 600; font-size: 0.875rem; text-align: left; }
 .transactions-table thead:has(th.sortable) th:not(.sortable) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.transactions-table th.sortable a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.transactions-table th.sortable a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .transactions-table th.sortable .sort-order { margin-left: var(--space-2); font-weight: 400; color: var(--muted); }
 .transactions-table tr {
   display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline;
-  padding: 0.625rem 0 0.625rem var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
+  padding: var(--space-3) 0 var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
 }
 .transactions-table tr.incoming { border-left-color: var(--in); }
 .transactions-table td { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
@@ -675,15 +682,15 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .transactions-table td.col-account { grid-column: 2 / 4; grid-row: 2; color: var(--muted); }
 .transactions-table td.col-description { grid-column: 1 / -1; grid-row: 3; }
 .transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 5; }
-.transactions-table td.col-pick label.check { min-height: 2.75rem; }
+.transactions-table td.col-pick label.check { min-height: var(--tap); }
 .transactions-table td.col-pick input { width: 1.5rem; height: 1.5rem; }
 .transactions-table td.col-category { grid-column: 1 / -1; grid-row: 4; }
 .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: none; }
-.transactions-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.transactions-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .transactions-table .note { display: block; font-style: italic; }
 .name-completed { font-size: 0.875rem; }
 .transactions-table .name-completed { display: block; }
-.transactions-table .cat-name { display: inline-flex; gap: 0.375rem; align-items: center; min-width: 0; }
+.transactions-table .cat-name { display: inline-flex; gap: var(--space-2); align-items: center; min-width: 0; }
 .transactions-table .category { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: center; }
 .transactions-table details.as-delivered { font-size: 0.875rem; color: var(--muted); }
 .transactions-table details.as-delivered summary { cursor: pointer; padding: var(--space-2) 0; }
@@ -700,7 +707,7 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .account-choice legend { padding: 0; font-weight: 600; }
 .account-choice p { margin: var(--space-1) 0 0; }
 .account-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 var(--space-4); }
-.account-options label.check { min-height: 2.75rem; margin: 0; }
+.account-options label.check { min-height: var(--tap); margin: 0; }
 .account-options input { width: 1.5rem; height: 1.5rem; flex: none; }
 @media (min-width: 40rem) { .filter-fields { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); } }
 @supports selector(::details-content) {
@@ -746,17 +753,17 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 /* The history clean-up (issue #311): a group is a card on a phone, a row of columns on a wide screen; every control is at least 44 px tall. */
 .progress-line { font-size: 1.125rem; margin: var(--space-2) 0 var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: baseline; }
 .sorting { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: center; }
-.sorting a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.sorting a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .sorting a[aria-current="true"] { font-weight: 600; text-decoration: none; border-bottom: 2px solid var(--accent); }
 .history-groups li { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); align-items: baseline; }
 .history-groups .who { overflow-wrap: anywhere; }
 .history-groups .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 .history-groups li form { grid-column: 1 / -1; margin: 0; }
 .history-groups .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
-.history-groups .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: 2.75rem; }
-.history-groups .pick button, .history-groups .skip button { min-height: 2.75rem; }
+.history-groups .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--tap); }
+.history-groups .pick button, .history-groups .skip button { min-height: var(--tap); }
 .history-groups .suggest { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
-.history-groups .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: 2.75rem; max-width: 100%; overflow-wrap: anywhere; }
+.history-groups .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--tap); max-width: 100%; overflow-wrap: anywhere; }
 @media (min-width: 64rem) {
   .history-groups li { grid-template-columns: minmax(14rem, 3fr) 10rem 2fr auto; }
   .history-groups .meta { grid-column: auto; flex-direction: column; }
@@ -769,13 +776,13 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
    reserved (--planned), green is money in (--in); the class is its own, so the budget rules do not apply to it. */
 .scope-total { margin: var(--space-1) 0 var(--space-2); }
 .scope-total .amount { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
-.progress-bar { display: block; grid-column: 1 / -1; width: 100%; height: 0.75rem; margin: 0.375rem 0; }
+.progress-bar { display: block; grid-column: 1 / -1; width: 100%; height: 0.75rem; margin: var(--space-2) 0; }
 .progress-bar .track { fill: var(--line); }
 .progress-bar.reserved .fill { fill: var(--planned); }
 .progress-bar.received .fill { fill: var(--in); }
 .reservations > li { overflow-wrap: anywhere; }
 details.reservation-menu > summary, details.fixed-cost-menu > summary, details.income-menu > summary,
-details.reservations-closed > summary, details.fixed-costs-paused > summary, details.fixed-costs-ended > summary, #proposals > summary, #other-income > summary { min-height: 2.75rem; }
+details.reservations-closed > summary, details.fixed-costs-paused > summary, details.fixed-costs-ended > summary, #proposals > summary, #other-income > summary { min-height: var(--tap); }
 .income-totals dt.main, .income-totals dd.main { font-size: 1.25rem; }
 .income-head { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; margin: 0; }
 .income-sources > li { overflow-wrap: anywhere; }
@@ -798,7 +805,7 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
 .fixed-costs-table tbody { display: block; }
 .fixed-costs-table tr {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline;
-  padding: 0.625rem 0 0.625rem var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
+  padding: var(--space-3) 0 var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
 }
 .fixed-costs-table tr.paid { border-left-color: var(--in); }
 .fixed-costs-table tr.planned { border-left-color: var(--planned); }
@@ -842,7 +849,7 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
 details.reservation-menu .actions, details.fixed-cost-menu .actions, details.income-menu .actions { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: center; }
 details.reservation-menu a, details.reservation-menu button, details.fixed-cost-menu a, details.fixed-cost-menu button,
 details.income-menu .actions a, details.income-menu .actions button, details.income-menu .received > li > a, details.reservations-closed button {
-  display: inline-flex; align-items: center; min-height: 2.75rem;
+  display: inline-flex; align-items: center; min-height: var(--tap);
 }
 details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }
 
@@ -855,7 +862,7 @@ details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }
 .review-detail { display: block; }
 .review-figure.negative .review-number, .review-figure.negative .review-detail.amount { color: var(--over); }
 @media (min-width: 40rem) { .review-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-ul.review-bars > li > svg.review-bar { grid-column: 1 / -1; display: block; width: 100%; height: 0.75rem; margin: 0.375rem 0; }
+ul.review-bars > li > svg.review-bar { grid-column: 1 / -1; display: block; width: 100%; height: 0.75rem; margin: var(--space-2) 0; }
 ul.review-bars > li > details.details { grid-column: 1 / -1; }
 .review-bar .track { fill: var(--line); }
 .review-bar .fill { fill: var(--cat, var(--accent)); }
@@ -868,9 +875,9 @@ ul.review-bars > li > details.details { grid-column: 1 / -1; }
 /* The months of the yearly review as columns: income on the left and spending on the right, both against the largest amount of the year. Six a row on a
    phone, twelve from 40rem. The month is a link to its monthly review; the figures are in the folded table under the chart. */
 .month-chart { list-style: none; margin: var(--space-2) 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-2) var(--space-1); }
-.month-chart > li { display: flex; flex-direction: column; align-items: stretch; text-align: center; min-width: 0; min-height: calc(6rem + 2.75rem + 1px); }
+.month-chart > li { display: flex; flex-direction: column; align-items: stretch; text-align: center; min-width: 0; min-height: calc(6rem + var(--tap) + 1px); }
 .month-chart > li > svg.bars { display: block; width: 100%; height: 6rem; border-bottom: 1px solid var(--line); }
-.month-chart > li > a, .month-chart > li > span { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; margin-top: auto; }
+.month-chart > li > a, .month-chart > li > span { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); margin-top: auto; }
 @media (min-width: 40rem) { .month-chart { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
 table.month-figures th[scope="row"] { font-weight: 400; }
 
@@ -879,14 +886,14 @@ table.month-figures th[scope="row"] { font-weight: 400; }
 .review-table { display: block; width: 100%; margin: var(--space-2) 0; }
 .review-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .review-table tbody { display: block; }
-.review-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline; padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
+.review-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .review-table td { display: block; min-width: 0; overflow-wrap: anywhere; }
 .review-table td.col-name { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: center; font-weight: 600; }
 .review-table td.col-spent { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; }
 .review-table td.col-months { grid-column: 1 / -1; grid-row: 2; }
 .review-table td.col-before { grid-column: 1 / -1; grid-row: 3; font-size: 0.875rem; color: var(--muted); }
 .review-table td.col-months:empty, .review-table td.col-before:not(:has(*)) { display: none; }
-.review-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.review-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .review-table svg.month-bars { display: block; width: 100%; height: 2rem; margin: var(--space-1) 0; border-bottom: 1px solid var(--line); }
 .review-table svg.month-bars rect { fill: var(--cat, var(--accent)); }
 .review-table tr.no-category svg.month-bars rect { fill: var(--muted); }
@@ -929,7 +936,7 @@ section > h2 + .purpose, section > h3 + .purpose { margin-top: 0; }
 .field-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); }
 .field-head > label { margin-top: 0; }
 .field-head > details.help[open] { flex-basis: 100%; }
-.field input:not([type="checkbox"]):not([type="radio"]), .field select, .field textarea { min-height: 2.75rem; box-sizing: border-box; }
+.field input:not([type="checkbox"]):not([type="radio"]), .field select, .field textarea { min-height: var(--tap); box-sizing: border-box; }
 .field input[type="text"], .field input:not([type]), .field input[type="search"] { max-width: 30rem; }
 .field input[inputmode="decimal"] { max-width: 10rem; }
 .field input[type="date"], .field input[type="time"] { width: auto; max-width: 100%; }
@@ -938,6 +945,9 @@ section > h2 + .purpose, section > h3 + .purpose { margin-top: 0; }
 .field input[type="file"] { width: 100%; max-width: 100%; }
 .field [aria-invalid="true"] { border-color: var(--over); border-width: 2px; }
 /* An error beside its field: a sign and the words, never colour alone. */
+/* A control without a visible label inside a row (the category pickers): its field sits in the pick line without the field's own margin (#474). */
+.pick > .field { flex: 1 1 auto; min-width: 0; margin: 0; }
+.pick > .field select { width: 100%; }
 .field-error { margin: var(--space-1) 0 0; color: var(--over); font-weight: 600; }
 .field-error-sign { display: inline-block; min-width: 1.25rem; border: 1px solid currentColor; border-radius: 50%; text-align: center; line-height: 1.125rem; font-size: 0.875rem; }
 .error a.error-link { margin-left: var(--space-2); color: inherit; text-decoration: underline; }
@@ -947,7 +957,7 @@ section > h2 + .purpose, section > h3 + .purpose { margin-top: 0; }
 .categories .row-head, .rules .row-head { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
 .categories .row-head > .dot, .rules .dot { align-self: center; }
 .categories .who, .rules .who { display: flex; flex-direction: column; min-width: 0; }
-details.category-menu > summary { display: inline-flex; align-items: center; min-height: 2.75rem; cursor: pointer; }
+details.category-menu > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
 details.category-menu > .category-changes { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) 0 var(--space-2); }
 details.category-menu .rename { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
 details.category-menu .rename .field { margin: 0; }
@@ -965,7 +975,7 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-table tbody { display: block; }
 .advances-table tr {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline;
-  padding: 0.625rem 0 0.625rem var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
+  padding: var(--space-3) 0 var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
 }
 .advances-table tr.partly { border-left-color: var(--planned); }
 .advances-table td { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
@@ -975,11 +985,11 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-table td.col-open .of { display: block; font-size: 0.875rem; white-space: nowrap; }
 .advances-table td.col-what { grid-column: 1; grid-row: 2; }
 .advances-table td.col-since { grid-column: 2; grid-row: 2; text-align: right; color: var(--muted); white-space: nowrap; }
-.advances-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.advances-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .advances-repaid-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
-.advances-repaid-list a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.advances-repaid-list a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .advances-repaid-list .amount { margin-left: auto; white-space: nowrap; }
-details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: 2.75rem; cursor: pointer; }
+details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
 @media (min-width: 64rem) {
   .advances-table { display: table; border-collapse: collapse; table-layout: fixed; }
   .advances-table th.col-person { width: 25%; }
@@ -1000,9 +1010,9 @@ details.advances-repaid > summary { display: inline-flex; align-items: center; m
 }
 
 /* Linking the money that came back (issue #156): a row is stacked (what it pays back, then the amount); every control is at least 2.75 rem tall. */
-.payback li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.125rem var(--space-3); padding: var(--space-2) 0; }
-.payback input[type="text"], .payback-form button { min-height: 2.75rem; }
-.payback-form .actions a, .payback-links a, .split-advances a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.payback li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; }
+.payback input[type="text"], .payback-form button { min-height: var(--tap); }
+.payback-form .actions a, .payback-links a, .split-advances a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .payback-links li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 @media (min-width: 40rem) {
   .payback li { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: end; }
@@ -1013,11 +1023,11 @@ details.advances-repaid > summary { display: inline-flex; align-items: center; m
 
 /* Tap targets (issue #317): a control, a summary and a link that stands on its own (a row, a cell, an action) is at least 44 px tall; a link inside
    a sentence is left alone. The age badges, the ? and the menu already are (see above). */
-input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select { min-height: 2.75rem; }
-summary { min-height: 2.75rem; padding-block: 0.625rem; }
-label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select { min-height: var(--tap); }
+summary { min-height: var(--tap); padding-block: var(--space-3); }
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
 .needs-list a, .attention a, .reservations-glance h3 a, a.amount, .who a, .category a, .cat-name a, td a, th a, .actions a, .pager a, a.row-name, .row-name a,
-button.link { display: inline-flex; align-items: center; min-height: 2.75rem; }
+button.link { display: inline-flex; align-items: center; min-height: var(--tap); }
 /* A link that is the whole line (a heading, a paragraph, a list item) gets its 44 px from padding, which grows the target without moving the text; a link
    in the middle of a sentence is exempt and the padding only reaches into the line gaps. */
 main p > a, main h2 > a, main h3 > a, main li > a { padding-block: var(--space-3); }
@@ -1039,9 +1049,9 @@ main p > a, main h2 > a, main h3 > a, main li > a { padding-block: var(--space-3
 .reservation-standing { margin: var(--space-3) 0; }
 .reservation-standing .reservation-due { margin: 0; }
 ul.choices > li { padding: 0; border-bottom: 0; margin-bottom: var(--space-2); }
-label.check.choice { margin: 0; align-items: flex-start; padding: var(--space-3); min-height: 2.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+label.check.choice { margin: 0; align-items: flex-start; padding: var(--space-3); min-height: var(--tap); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 label.check.choice:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-top: 0.125rem; }
+label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-top: var(--space-1); }
 .choice-body { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; min-width: 0; }
 .choice-amount { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
 .choice-detail { flex: 1 1 100%; font-size: 0.875rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
@@ -1053,7 +1063,7 @@ label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-t
 
 /* The older balances of a long history sit in a fold under the newest ones (issue #267). */
 details#balance-history-older { margin: var(--space-2) 0; }
-#balance-history-older > summary { min-height: 2.75rem; }
+#balance-history-older > summary { min-height: var(--tap); }
 
 /* The Settings entry holds its sections as a group, like Plan (issue #353): on a laptop it stays at the bottom of the menu; on a phone it is one of the
    entries of the sheet that More opens. */

@@ -22,7 +22,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  * photographed without anyone's real data. Test scope: it is not in the jar. Started by {@code scripts/dev/demo.sh}.
  *
  * <p>Arguments: the data folder (it must exist and be empty: this refuses any folder that holds anything, so it can never fill or open
- * an installation) and the port. Everything the application is told is a command-line argument, which beats the environment, so a
+ * an installation), the port and, optionally, the scenario (issue #189, {@link DemoScenario}; {@code full} when it is left out). Everything the application is told is a command-line argument, which beats the environment, so a
  * {@code FINANCES_DATA_DIR} of the caller never reaches it. Nothing is reached outside this machine (AGENTS.md hard rule 7): the sync
  * is off, the bank is a fake on this machine with fictional secrets (issue #187), and the after-tax, business-fixed-costs and private-expenses sources are fakes on this machine, and so is the notification server.
  */
@@ -36,9 +36,17 @@ public final class DemoApplication {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) {
-            System.err.println("Usage: DemoApplication <new empty data folder> <port>");
+        if (args.length < 2 || args.length > 3) {
+            System.err.println("Usage: DemoApplication <new empty data folder> <port> [full|empty|negative|stale]");
             System.exit(REFUSED);
+        }
+        DemoScenario scenario;
+        try {
+            scenario = args.length == 3 ? DemoScenario.parse(args[2]) : DemoScenario.FULL;
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(REFUSED);
+            return;
         }
         Path folder = Path.of(args[0]).toAbsolutePath().normalize();
         try {
@@ -51,6 +59,17 @@ public final class DemoApplication {
         Files.writeString(folder.resolve("secrets").resolve("after-tax-token"), TOKEN + "\n");
         FakeEnableBanking bank = new FakeEnableBanking();
         bank.install(folder, false);
+        // Issue #619: the bank's own page, on this machine, where "Link a bank" and "Renew" send the browser.
+        DemoBankPage bankPage;
+        try {
+            bankPage = DemoBankPage.start(bank);
+        } catch (Exception e) {
+            // The fake's server thread would keep the process alive after the message.
+            bank.close();
+            System.err.println("The demo's bank page could not be started: " + e);
+            System.exit(REFUSED);
+            return;
+        }
         FakeAfterTaxSource source = new FakeAfterTaxSource();
         FakeNtfy ntfy = new FakeNtfy();
         FakeBusinessFixedCostsSource costs = new FakeBusinessFixedCostsSource();
@@ -66,30 +85,17 @@ public final class DemoApplication {
             costs.close();
             expenses.close();
             bank.close();
+            bankPage.close();
             throw e;
         }
         try {
-            DemoData.fill(context);
-            AfterTaxService afterTax = context.getBean(AfterTaxService.class);
-            // About 60 days of history, one answer per day, oldest first, with a stretch of five days without a value (a visible break).
-            java.time.Instant now = java.time.Instant.now();
-            for (int ago = 60; ago >= 1; ago--) {
-                if (ago <= 30 && ago > 25) {
-                    continue;
-                }
-                source.answer(FakeAfterTaxSource.available(now.minus(java.time.Duration.ofDays(ago)), 1_000_000L + (60 - ago) * 12_345L));
-                afterTax.test();
+            if (scenario != DemoScenario.EMPTY) {
+                fillEverything(context, source, costs, expenses, bank, bankPage);
+                scenario.arrange(context, source, costs, expenses, bank);
+            } else {
+                // A fresh installation can still walk the link flow: the bank answers, and its page is the one on this machine.
+                DemoBank.prepare(context, bank, bankPage.url());
             }
-            source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
-            afterTax.test();
-            fillAvailableHistory(context);
-            costs.answerCosts(java.time.Instant.now(), demoCosts());
-            context.getBean(BusinessFixedCostsService.class).test();
-            // Issue #188: the same expenses the fill stored, now fetched from the fake bookkeeping tool, so the source status has a fetch and an age.
-            expenses.answerExpenses(java.time.Instant.now(), demoExpenses());
-            context.getBean(PrivateExpensesService.class).test();
-            // Issue #187: last, because a bank account takes no balance typed in by hand and the fill adds its history that way.
-            DemoBank.link(context, bank);
         } catch (RuntimeException e) {
             // A demo that is only half filled is worse than none: stop it (the web server's threads would keep it alive).
             System.err.println("The demo data could not be filled: " + e);
@@ -99,17 +105,45 @@ public final class DemoApplication {
             costs.close();
             expenses.close();
             bank.close();
+            bankPage.close();
             System.exit(REFUSED);
         }
         String port = context.getEnvironment().getProperty("local.server.port", args[1]);
-        System.out.println("Demo ready: http://127.0.0.1:" + port + " (data folder " + folder + ")");
+        System.out.println("Demo ready: http://127.0.0.1:" + port + " (data folder " + folder + ", scenario " + scenario.label() + ")");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             source.close();
             ntfy.close();
             costs.close();
             expenses.close();
             bank.close();
+            bankPage.close();
         }));
+    }
+
+    /** The full set (issue #111 and what followed): the fill, then every source fetched once, then the bank. */
+    private static void fillEverything(ConfigurableApplicationContext context, FakeAfterTaxSource source, FakeBusinessFixedCostsSource costs,
+            FakePrivateExpensesSource expenses, FakeEnableBanking bank, DemoBankPage bankPage) {
+        DemoData.fill(context);
+        AfterTaxService afterTax = context.getBean(AfterTaxService.class);
+        // About 60 days of history, one answer per day, oldest first, with a stretch of five days without a value (a visible break).
+        java.time.Instant now = java.time.Instant.now();
+        for (int ago = 60; ago >= 1; ago--) {
+            if (ago <= 30 && ago > 25) {
+                continue;
+            }
+            source.answer(FakeAfterTaxSource.available(now.minus(java.time.Duration.ofDays(ago)), 1_000_000L + (60 - ago) * 12_345L));
+            afterTax.test();
+        }
+        source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
+        afterTax.test();
+        fillAvailableHistory(context);
+        costs.answerCosts(java.time.Instant.now(), demoCosts());
+        context.getBean(BusinessFixedCostsService.class).test();
+        // Issue #188: the same expenses the fill stored, now fetched from the fake bookkeeping tool, so the source status has a fetch and an age.
+        expenses.answerExpenses(java.time.Instant.now(), demoExpenses());
+        context.getBean(PrivateExpensesService.class).test();
+        // Issue #187: last, because a bank account takes no balance typed in by hand and the fill adds its history that way.
+        DemoBank.link(context, bank, bankPage.url());
     }
 
     /**

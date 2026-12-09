@@ -37,6 +37,11 @@ public final class FakeEnableBanking implements AutoCloseable {
     public static final String SAVINGS_UID = "aaaaaaaa-0000-4000-8000-000000000002";
     public static final String RENEWED_CURRENT_UID = "bbbbbbbb-0000-4000-8000-000000000001";
     public static final String RENEWED_SAVINGS_UID = "bbbbbbbb-0000-4000-8000-000000000002";
+    /** The business consent of the demo (issue #617): its own session, account uid and identification hash, and a renewed one with new ids and the same hash. */
+    public static final String BUSINESS_UID = "cccccccc-0000-4000-8000-000000000004";
+    public static final String RENEWED_BUSINESS_UID = "dddddddd-0000-4000-8000-000000000004";
+    public static final String BUSINESS_SESSION_ID = "44444444-4444-4444-8444-444444444444";
+    public static final String RENEWED_BUSINESS_SESSION_ID = "55555555-5555-4555-8555-555555555555";
     public static final String SESSION_ID = "11111111-1111-4111-8111-111111111111";
     public static final String RENEWED_SESSION_ID = "22222222-2222-4222-8222-222222222222";
 
@@ -70,6 +75,9 @@ public final class FakeEnableBanking implements AutoCloseable {
     private volatile String transactionsBody;
     private volatile Instant sessionValidUntil;
     private volatile String authorisationUrl;
+    private final Map<String, List<String>> sessionFixtures = Collections.synchronizedMap(new HashMap<>());
+    private final Map<String, AtomicInteger> sessionsByCode = Collections.synchronizedMap(new HashMap<>());
+    private volatile boolean followRequestedValidity;
     private final Map<String, String> balancesBodies = Collections.synchronizedMap(new HashMap<>());
     private volatile boolean failSecondPage;
     private volatile boolean renewedSession;
@@ -143,6 +151,43 @@ public final class FakeEnableBanking implements AutoCloseable {
     /** The next {@code POST /sessions} answers this instant as {@code access.valid_until}, instead of the fixture's (issue #187, the demo). */
     public void sessionValidUntil(Instant validUntil) {
         this.sessionValidUntil = validUntil;
+    }
+
+    /**
+     * {@code POST /sessions} with this code answers the session fixture of this name, instead of the one {@link #renewedSession} picks (issue #617,
+     * the demo: one bank, two consents, told apart by the code the bank's page sent the browser back with). With several names, the first answer is
+     * the first name, the next the second and so on; the last name answers every answer after it (a renewal gets the renewed session).
+     */
+    public void sessionFor(String code, String... fixtures) {
+        sessionFixtures.put(code, List.of(fixtures));
+        sessionsByCode.put(code, new AtomicInteger());
+    }
+
+    /**
+     * The next {@code POST /sessions} answers the {@code valid_until} the last {@code POST /auth} asked for, as a bank does, unless {@link #sessionValidUntil}
+     * named one (issue #619, the demo: a consent renewed in the browser lasts as long as the app asked for).
+     */
+    public void followRequestedValidity(boolean follow) {
+        this.followRequestedValidity = follow;
+    }
+
+    /** The {@code redirect_url} the last authorisation was started with, as this server saw it: where the bank sends the browser back to. */
+    public String lastRedirectUrl() {
+        var auths = requests("POST", "/auth");
+        java.util.regex.Matcher url = java.util.regex.Pattern.compile("\"redirect_url\"\\s*:\\s*\"([^\"]*)\"").matcher(auths.getLast().body());
+        if (!url.find()) {
+            throw new IllegalStateException("The last authorisation has no redirect_url.");
+        }
+        return url.group(1);
+    }
+
+    private Instant requestedValidity() {
+        var auths = requests("POST", "/auth");
+        if (auths.isEmpty()) {
+            return null;
+        }
+        java.util.regex.Matcher until = java.util.regex.Pattern.compile("\"valid_until\"\\s*:\\s*\"([^\"]*)\"").matcher(auths.getLast().body());
+        return until.find() ? java.time.OffsetDateTime.parse(until.group(1)).toInstant() : null;
     }
 
     /** {@code POST /auth} answers this address as the bank's page, instead of the fixture's (issue #187, the demo). */
@@ -249,13 +294,13 @@ public final class FakeEnableBanking implements AutoCloseable {
             return;
         }
         try {
-            route(exchange, method, path, query);
+            route(exchange, method, path, query, body);
         } catch (RuntimeException e) {
             respond(exchange, 500, "{\"message\":\"fake server\",\"code\":500,\"error\":\"FAKE\"}");
         }
     }
 
-    private void route(HttpExchange exchange, String method, String path, Map<String, String> query) throws IOException {
+    private void route(HttpExchange exchange, String method, String path, Map<String, String> query, String requestBody) throws IOException {
         if (method.equals("GET") && path.equals("/aspsps")) {
             String country = query.get("country");
             String all = fixture("aspsps-nl");
@@ -269,8 +314,11 @@ public final class FakeEnableBanking implements AutoCloseable {
             if (emptySession) {
                 respond(exchange, 200, "{\"session_id\":\"" + SESSION_ID + "\",\"access\":{\"valid_until\":\"2027-05-24T10:00:00.000000+00:00\"},\"accounts\":[]}");
             } else {
-                String session = fixture(renewedSession ? "session-renewed" : "session-authorized");
-                Instant validUntil = sessionValidUntil;
+                String code = codeOf(requestBody);
+                List<String> byCode = sessionFixtures.get(code);
+                String chosen = byCode == null ? null : byCode.get(Math.min(sessionsByCode.get(code).getAndIncrement(), byCode.size() - 1));
+                String session = fixture(chosen != null ? chosen : renewedSession ? "session-renewed" : "session-authorized");
+                Instant validUntil = sessionValidUntil != null ? sessionValidUntil : followRequestedValidity ? requestedValidity() : null;
                 respond(exchange, 200, validUntil == null ? session
                         : session.replace("2027-05-24T10:00:00.000000+00:00", VALID_UNTIL_FORMAT.format(validUntil)));
             }
@@ -299,6 +347,12 @@ public final class FakeEnableBanking implements AutoCloseable {
         } else {
             respond(exchange, 404, "{\"message\":\"unknown\",\"code\":404,\"error\":\"NOT_FOUND\"}");
         }
+    }
+
+    /** The {@code code} of a {@code POST /sessions} body, or null. */
+    private static String codeOf(String body) {
+        java.util.regex.Matcher code = java.util.regex.Pattern.compile("\"code\"\\s*:\\s*\"([^\"]*)\"").matcher(body == null ? "" : body);
+        return code.find() ? code.group(1) : null;
     }
 
     private void transactions(HttpExchange exchange, String uid, String key) throws IOException {

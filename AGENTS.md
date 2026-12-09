@@ -80,7 +80,9 @@ under three minutes; say so in the PR if a change makes it slower. (Both exist f
 To look at the app (the `ui-checker`, the owner): `bash scripts/dev/demo.sh [port]` starts it on
 `http://127.0.0.1:8090` (default) on a new, empty, **temporary** data folder filled with the
 fictional set only (all pages have content, plus a stale figure, a proposal, a transfer and a very
-long name). Ctrl-C stops it and deletes the folder. It never takes a folder from you or from the
+long name). Ctrl-C stops it and deletes the folder. `--keep` keeps that new folder and prints its
+path; a scenario name (`full` default, `empty`, `negative`, `stale`) picks the state to look at
+(`docs/decisions/189-demo-scenarios.md`). It never takes a folder from you or from the
 environment. The code is test scope (`src/test/java/finances/dev`), not in the jar.
 
 If your environment cannot download the dependencies, push, mark the PR ready (a draft gets no CI)

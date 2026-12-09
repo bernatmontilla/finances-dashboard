@@ -58,6 +58,13 @@ public final class DemoData {
     public static final String OTHER_OWN_IBAN = "NL12XMPL0000000005";
     /** The IBAN of the gym, so that its proposal carries one (issue #567); the same pattern as the counterparty IBANs of the table, no fixed cost owns it. */
     public static final String GYM_IBAN = "NL25SHOP0000000104";
+    /**
+     * The IBAN the everyday account's row carries for the investments account, which has no IBAN in the dashboard (issue #612): the same pattern as
+     * the own IBANs of the table, and none of the owner's own IBANs here, so the move is proposed by the name and never recognised.
+     */
+    public static final String INVESTMENTS_IBAN = "NL36XMPL0000000006";
+    /** The name of the investments account, which the move to it carries as the counterparty name (issue #612). */
+    static final String INVESTMENTS_NAME = "Investments (Sample Savings Bank)";
     public static final String LANDLORD_IBAN = "NL10SHOP0000000101";
     public static final String ENERGY_IBAN = "NL80SHOP0000000102";
     public static final String TELECOM_IBAN = "NL53SHOP0000000103";
@@ -70,11 +77,11 @@ public final class DemoData {
 
     /** Every counterparty name the demo may use: the fictional table of AGENTS.md (a fictional bank too: the lender of the demo loan, issue #287). */
     public static final Set<String> NAMES = Set.of(OWNER, "Robin Example", "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
-            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank", CUT_OFF_NAME);
+            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank", CUT_OFF_NAME, INVESTMENTS_NAME);
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
-            OTHER_OWN_IBAN, GYM_IBAN, LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
+            OTHER_OWN_IBAN, INVESTMENTS_IBAN, GYM_IBAN, LANDLORD_IBAN, ENERGY_IBAN, TELECOM_IBAN);
 
     /** A counterparty with more than eighty characters in its name, for the pages that must cope with it. */
     static final String LONG_NAME = "Example Insurance " + "Example Insurance Policy Premium ".repeat(4).strip();
@@ -111,6 +118,7 @@ public final class DemoData {
     private final List<DeliveredTransaction> savings = new ArrayList<>();
     private final List<DeliveredTransaction> business = new ArrayList<>();
     private final List<DeliveredTransaction> bookkeeping = new ArrayList<>();
+    private final List<DeliveredTransaction> investmentRows = new ArrayList<>();
     private int counter;
 
     DemoData(ApplicationContext context) {
@@ -149,6 +157,7 @@ public final class DemoData {
         all.addAll(data.savings);
         all.addAll(data.business);
         all.addAll(data.bookkeeping);
+        all.addAll(data.investmentRows);
         return all;
     }
 
@@ -157,7 +166,7 @@ public final class DemoData {
         Account saving = accounts.add("Savings (Sample Savings Bank)", Scope.PRIVATE, Kind.SAVINGS, PRIVATE_SAVINGS_IBAN, Source.CSV);
         Account company = accounts.add("Business (Example Bank)", Scope.BUSINESS, Kind.CURRENT, BUSINESS_CURRENT_IBAN, Source.CSV);
         Account loan = accounts.add("Loan (Sample Savings Bank)", Scope.PRIVATE, Kind.DEBT, LOAN_IBAN, Source.MANUAL);
-        Account investments = accounts.add("Investments (Sample Savings Bank)", Scope.PRIVATE, Kind.INVESTMENT, "", Source.MANUAL);
+        Account investments = accounts.add(INVESTMENTS_NAME, Scope.PRIVATE, Kind.INVESTMENT, "", Source.MANUAL);
         Account student = accounts.add("Student loan (Sample Savings Bank)", Scope.PRIVATE, Kind.DEBT, "", Source.MANUAL);
 
         categorise();
@@ -165,6 +174,7 @@ public final class DemoData {
         transactions.deliver(current.id(), Source.CSV, everyday);
         transactions.deliver(saving.id(), Source.CSV, savings);
         transactions.deliver(company.id(), Source.CSV, business);
+        transactions.deliver(investments.id(), Source.CSV, investmentRows);
         // Issue #299: what the bookkeeping tool booked as private expenses of the business account, on the read-only account of that source.
         transactions.deliverFromBookkeeping(accounts.ensureBookkeepingAccount().id(), bookkeeping, today.minusDays(90), Removal.GUARDED);
         income.ensureBusinessPaidSource();
@@ -432,6 +442,10 @@ public final class DemoData {
         // A move between two own accounts that neither bank labelled with an IBAN: no pair is recognised, so the demo shows a proposed transfer (#148).
         everyday.add(row(today.minusDays(6), -7_500, OWNER, null, "Move to the holiday pot"));
         savings.add(row(today.minusDays(5), 7_500, OWNER, null, "Move from the current account"));
+        // Issue #612: a move to the investments account, which has no IBAN here: the everyday row carries the account's real IBAN and its name, the
+        // other row has neither. It is proposed by the name (issue #229), never recognised, so it waits for the owner to confirm.
+        everyday.add(row(today.minusDays(8), -15_000, INVESTMENTS_NAME, INVESTMENTS_IBAN, "Monthly investment"));
+        investmentRows.add(row(today.minusDays(7), 15_000, OWNER, null, "From the current account"));
         for (int i = 0; i < 60; i++) {
             everyday.add(row(today.minusDays(1 + (i * 3) / 2), -GROCERY_CENTS[i % GROCERY_CENTS.length], "Corner Grocery", null,
                     "Groceries"));

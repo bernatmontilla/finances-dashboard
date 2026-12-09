@@ -100,7 +100,7 @@ class DemoDataTest {
     }
 
     private static boolean filled;
-    private static finances.sync.LinkOutcome linked;
+    private static DemoBank.Linked linked;
     private static long everydayTransactionsBeforeLink;
 
     @LocalServerPort
@@ -214,7 +214,8 @@ class DemoDataTest {
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets",
                 "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
-                "/transfers/proposals", "/transfers/own-ibans", "/settings", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.consentId());
+                "/transfers/proposals", "/transfers/own-ibans", "/settings", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
+                "/settings/bank/consents/" + linked.business().consentId());
         List<String> found = new ArrayList<>();
         for (String path : paths) {
             found.addAll(PageStructure.problems(path, page(path)));
@@ -233,25 +234,71 @@ class DemoDataTest {
         assertThat(page("/settings/bank/link")).contains("Netherlands").doesNotContain("not set up")
                 .doesNotContain("The address the bank sends you back to is not set");
         assertThat(page("/settings/bank/link?country=NL")).contains("Example Bank").contains("Sample Savings Bank");
-        String consent = page("/settings/bank/consents/" + linked.consentId());
+        String consent = page("/settings/bank/consents/" + linked.personal().consentId());
         assertThat(consent).contains("Example Bank").contains("Accounts of this bank").contains("Everyday (Example Bank)")
                 .contains("Accounts waiting for your confirmation").contains("NL24XMPL0000000002").contains("Create a new account").contains("Or attach to an existing account").contains("Not supported")
                 .contains("currency XXX is not supported and is not linked");
-        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is not null").param(linked.consentId())
+        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is not null").param(linked.personal().consentId())
                 .query(Long.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and account_id is null and currency = 'EUR'")
-                .param(linked.consentId()).query(Long.class).single()).isEqualTo(1);
-        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and currency = 'XXX'").param(linked.consentId())
+                .param(linked.personal().consentId()).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and currency = 'XXX'").param(linked.personal().consentId())
                 .query(Long.class).single()).isEqualTo(1);
         assertThat(page("/")).containsPattern("The consent for Example Bank ends on .* \\(in (9|10) days\\)");
         assertThat(jdbc.sql("select source from account where name = 'Everyday (Example Bank)'").query(String.class).single()).isEqualTo("bank");
         assertThat(jdbc.sql("select b.amount_cents || ' ' || b.balance_date from balance b join account a on a.id = b.account_id "
                 + "where a.name = 'Everyday (Example Bank)' order by b.balance_date desc, b.id desc limit 1").query(String.class).single())
                 .isEqualTo("245067 " + java.time.LocalDate.now());
+        // Issue #618: the bank reported three items for the everyday account at its first sync (and nothing else was stored or removed).
         assertThat(jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.iban = ?")
-                .param(DemoData.PRIVATE_CURRENT_IBAN).query(Long.class).single()).isEqualTo(everydayTransactionsBeforeLink);
+                .param(DemoData.PRIVATE_CURRENT_IBAN).query(Long.class).single()).isEqualTo(everydayTransactionsBeforeLink + 3);
         assertThat(bank.requests()).isNotEmpty().allMatch(FakeEnableBanking.Request::tokenValid)
                 .noneMatch(request -> request.path().contains("payments"));
+    }
+
+    /**
+     * Issue #618: what the bank synced is stored with the dates of today, only names and IBANs of the demo set, one pending item, a refund and a transfer
+     * the dashboard recognised by IBAN; and syncing the same answer again stores nothing twice (hard rule 10).
+     */
+    @Test
+    void theBankSyncedThreeItemsForTheEverydayAccountAndReadingThemAgainStoresNothingTwice() throws Exception {
+        fillOnce();
+        String sql = "select t.booking_date || '|' || t.amount_cents || '|' || t.status || '|' || coalesce(t.counterparty_name, '') || '|' || t.is_transfer"
+                + " from transactions t where t.source = 'bank' and t.account_id = (select id from account where iban = ?) order by t.amount_cents";
+        java.time.LocalDate today = java.time.LocalDate.now();
+        List<String> rows = jdbc.sql(sql).param(DemoData.PRIVATE_CURRENT_IBAN).query(String.class).list();
+        assertThat(rows).containsExactly(
+                today.minusDays(3) + "|-5000|booked|Sam Voorbeeld|1",
+                today + "|-750|pending|Example Gym|0",
+                today.minusDays(1) + "|1250|booked|Corner Grocery|0");
+        long before = jdbc.sql("select count(*) from transactions").query(Long.class).single();
+        context.getBean(finances.sync.BankSyncService.class).syncAll(finances.sync.SyncTrigger.USER, java.util.Map.of());
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql(sql).param(DemoData.PRIVATE_CURRENT_IBAN).query(String.class).list()).isEqualTo(rows);
+        assertThat(page("/transactions")).contains("Gym day pass").contains("Refund, returned items").contains("Extra saving");
+    }
+
+    /** Issue #617: a second consent with the same bank has ended, with its own session; its account keeps its history and the page offers Renew. */
+    @Test
+    void theDemoHasASecondConsentThatHasEndedWithRenew() throws Exception {
+        fillOnce();
+        long business = linked.business().consentId();
+        assertThat(business).isNotEqualTo(linked.personal().consentId());
+        assertThat(jdbc.sql("select status from bank_consent where id = ?").param(business).query(String.class).single()).isEqualTo("expired");
+        assertThat(jdbc.sql("select status from bank_consent where id = ?").param(linked.personal().consentId()).query(String.class).single())
+                .isEqualTo("authorized");
+        String page = page("/settings/bank/consents/" + business);
+        assertThat(page).contains("Example Bank").contains("Consent expired.").contains("Business (Example Bank)")
+                .containsPattern("<button[^>]*>Renew</button>").contains("action=\"/settings/bank/consents/" + business + "/renew\"");
+        assertThat(jdbc.sql("select source from account where iban = ?").param(DemoData.BUSINESS_CURRENT_IBAN).query(String.class).single())
+                .isEqualTo("bank");
+        // The history of the business account stays: the ended consent only stops new data.
+        assertThat(jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.iban = ?")
+                .param(DemoData.BUSINESS_CURRENT_IBAN).query(Long.class).single()).isGreaterThan(40L);
+        assertThat(page("/")).contains("consent expired");
+        // The personal consent still ends soon, and the two sessions have nothing in common (other uids, other hashes).
+        assertThat(jdbc.sql("select count(distinct uid) from bank_account where consent_id in (?, ?)").params(business, linked.personal().consentId())
+                .query(Long.class).single()).isEqualTo(4L);
     }
 
     @Test
@@ -264,10 +311,27 @@ class DemoDataTest {
                 .isGreaterThanOrEqualTo(1);
         assertThat(proposals.proposals()).extracting(proposal -> proposal.name()).contains("Example Gym");
         assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Long.class).single()).isGreaterThanOrEqualTo(2);
-        assertThat(transfers.proposals()).extracting(proposal -> proposal.amount().cents()).containsExactly(7_500L);
-        assertThat(page("/")).contains("1 possible transfer to confirm");
-        assertThat(page("/transfers/proposals")).contains("€75.00");
+        // Issue #612 added the proposal by name (15,000 to the investments account, which has no IBAN here) to the one without any IBAN (7,500).
+        assertThat(transfers.proposals()).extracting(proposal -> proposal.amount().cents()).containsExactlyInAnyOrder(7_500L, 15_000L);
+        assertThat(page("/")).contains("2 possible transfers to confirm");
+        assertThat(page("/transfers/proposals")).contains("€75.00").contains("€150.00");
         assertThat(source.requests(FakeAfterTaxSource.PATH)).isNotEmpty();
+    }
+
+    /** Issue #612: the by-name proposal of issue #229 is a proposal, never a recognition: neither row is a transfer until the owner confirms. */
+    @Test
+    void theDemoHasAProposalByNameForAMoveToAnAccountWithoutAnIbanAndRecognisesNothingOfIt() throws Exception {
+        fillOnce();
+        var byName = transfers.proposals().stream().filter(proposal -> proposal.amount().cents() == 15_000L).toList();
+        assertThat(byName).hasSize(1);
+        assertThat(byName.getFirst().outAccountName()).isEqualTo("Everyday (Example Bank)");
+        assertThat(byName.getFirst().inAccountName()).isEqualTo(DemoData.INVESTMENTS_NAME);
+        assertThat(jdbc.sql("select count(*) from account where name = ? and coalesce(iban, '') = ''").param(DemoData.INVESTMENTS_NAME)
+                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1 and abs(amount_cents) = 15000").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select counterparty_iban from transactions where amount_cents = -15000").query(String.class).single())
+                .isEqualTo(DemoData.INVESTMENTS_IBAN);
+        assertThat(page("/transfers/proposals")).contains(DemoData.INVESTMENTS_NAME);
     }
 
     @Test

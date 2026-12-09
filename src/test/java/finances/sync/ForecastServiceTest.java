@@ -678,6 +678,34 @@ class ForecastServiceTest {
         assertThat(events(estimate(), Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.date().getMonthValue() == 3).isEmpty();
     }
 
+    // ----- what the page says about what the forecast rests on (issues #481, #505, #506)
+
+    @Test
+    void aFixedCostBetweenTwoCountedAccountsIsNamedAsLeftOutAndOneThatLeavesOrComesInIsNot() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account b = withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        monthlyTransfer(a.id(), CURRENT_B, null);
+        h.fixedCosts.create("Move without account", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, day("2027-03-16"), "Own account", CURRENT_A, null, null);
+        h.fixedCosts.create("Saving", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, day("2027-03-17"), "Own account", "NL24XMPL0000000002",
+                b.id(), null);
+        h.fixedCosts.create("Money back", Scope.PRIVATE, eur("40.00"), Rhythm.MONTHLY, day("2027-03-18"), "Own account", CURRENT_A, savings.id(), null);
+        fixed("Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-19");
+
+        assertThat(estimate().notes().leftOutTransfers()).containsExactly("Monthly move", "Move without account");
+    }
+
+    @Test
+    void aTransferBetweenCountedAccountsThatIsPausedIsNotNamedAsLeftOut() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        monthlyTransfer(a.id(), CURRENT_B, null);
+        h.fixedCosts.pause(h.fixedCosts.create("Paused move", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, day("2027-03-16"), "Own account", CURRENT_B,
+                a.id(), null).id());
+
+        assertThat(estimate().notes().leftOutTransfers()).containsExactly("Monthly move");
+    }
+
     @Test
     void theFigureFollowsTheNextReadAndNothingIsStored() {
         Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);

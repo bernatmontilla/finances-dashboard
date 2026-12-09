@@ -284,6 +284,24 @@ class ForecastPagesTest {
     }
 
     @Test
+    void aFixedCostBetweenTwoCountedAccountsIsNamedAsLeftOutOnThePage() throws Exception {
+        long a = everyday(100_000, today());
+        long b = accounts.addManual("Second current", Scope.PRIVATE, Kind.CURRENT, "NL12XMPL0000000005").id();
+        accounts.addBalance(b, Money.eur(30_000), today());
+        fixedCosts.create("Monthly move", Scope.PRIVATE, Money.eur(2_500), Rhythm.MONTHLY, today().plusDays(1), "Own account", "NL12XMPL0000000005", a);
+
+        assertThat(get("/forecast").body()).contains("id=\"forecast-left-out\"")
+                .contains("Left out of the forecast, because they only move money between accounts of this balance: Monthly move.");
+    }
+
+    @Test
+    void withoutALeftOutTransferOrAnAveragePageHasNoSuchNote() throws Exception {
+        everyday(100_000, today());
+
+        assertThat(get("/forecast").body()).doesNotContain("id=\"forecast-left-out\"").doesNotContain("id=\"forecast-average\"");
+    }
+
+    @Test
     void aBudgetSaysWhatItLeavesAfterTheFixedCostsOfItsCategory() throws Exception {
         everyday(100_000, today());
         long sport = categories.add("Sport", Scope.PRIVATE).id();

@@ -59,6 +59,7 @@
           <p class="muted" th:text="#{forecast.period.free(${period.free})}"></p>
         </details>
       </section>
+      <p id="forecast-left-out" class="muted" th:if="${page.hasLeftOut()}" th:text="#{forecast.leftOut(${page.leftOutNames})}"></p>
       <section id="forecast-budgets" th:if="${page.hasTakes()}">
         <h2 th:text="#{forecast.budgets}"></h2>
         <details class="details">

@@ -108,7 +108,8 @@ public class ForecastService {
      * 0: there is no full month of history yet and that spending is not included).
      */
     public record Estimate(LocalDate today, Money start, Forecast.Result result, BuildUp.Hidden hidden, List<String> hiddenLabels,
-            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths, List<BudgetTake> budgetTakes) {
+            HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths, List<BudgetTake> budgetTakes,
+            Notes notes) {
 
         public Estimate {
             budgetTakes = List.copyOf(budgetTakes);
@@ -117,7 +118,7 @@ public class ForecastService {
         /** An estimate that takes nothing out of a budget (the forecast is hidden, or no fixed cost is in a budget's category). */
         public Estimate(LocalDate today, Money start, Forecast.Result result, BuildUp.Hidden hidden, List<String> hiddenLabels,
                 HeadlineService.PrivateNumber number, Optional<FixedCostBasis> basis, int averageMonths) {
-            this(today, start, result, hidden, hiddenLabels, number, basis, averageMonths, List.of());
+            this(today, start, result, hidden, hiddenLabels, number, basis, averageMonths, List.of(), Notes.NONE);
         }
 
         /** Whether there is a forecast to show (it is hidden when the start balance is unknown or a sum does not fit). */
@@ -143,6 +144,19 @@ public class ForecastService {
      * charge in the month has one.
      */
     public record BudgetTake(String category, YearMonth month, Money left, Money fixedCosts) {
+    }
+
+    /**
+     * What the page says about what the forecast rests on, beyond the lines: {@code leftOutTransfers} are the names of the fixed costs that
+     * only move money between counted accounts and so are left out (issue #481). Empty when there is nothing to say.
+     */
+    public record Notes(List<String> leftOutTransfers) {
+
+        static final Notes NONE = new Notes(List.of());
+
+        public Notes {
+            leftOutTransfers = List.copyOf(leftOutTransfers);
+        }
     }
 
     /** The threshold below which the overview warns, in cents (zero: only below zero): the owner's, else the configured one. */
@@ -198,7 +212,8 @@ public class ForecastService {
             number.counted().stream().map(AccountSummary::account).forEach(a -> countedIds.add(a.id()));
             List<Forecast.Event> events = new ArrayList<>();
             incomeEvents(events, today, thisMonth);
-            List<FixedCostMonth> counted = fixedCostEvents(events, today, horizon, countedIds);
+            Map<Long, String> leftOut = new java.util.TreeMap<>();
+            List<FixedCostMonth> counted = fixedCostEvents(events, today, horizon, countedIds, leftOut);
             reservationEvents(events, today, horizon);
             Map<YearMonth, List<BudgetService.Limit>> limits = new HashMap<>();
             for (int i = 1; i <= MONTHS_AHEAD; i++) {
@@ -210,7 +225,9 @@ public class ForecastService {
             if (!result.shown()) {
                 return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
             }
-            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes);
+            List<String> leftOutNames = leftOut.values().stream().distinct()
+                    .sorted(Comparator.comparing((String name) -> name.toLowerCase(java.util.Locale.ROOT)).thenComparing(Comparator.naturalOrder())).toList();
+            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes, new Notes(leftOutNames));
         } catch (ArithmeticException | AmountFormatException e) {
             return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
         }
@@ -263,9 +280,11 @@ public class ForecastService {
      * an own account that is not counted still leaves in full. A fixed cost of an active account that is not counted, paid to a counted
      * account, is money coming into the counted total: it is a {@code TRANSFER_IN} event of its full amount (issue #480), and takes
      * nothing out of a budget. Returns the charges that became a {@code FIXED_COST} event, so that {@link #budgetEvents} takes out of a
-     * budget only what is counted here.
+     * budget only what is counted here. {@code leftOut} gets the id and name of each fixed cost that only moves money between counted
+     * accounts and has a charge to come, so that the page can say it was left out (issue #481).
      */
-    private List<FixedCostMonth> fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted) {
+    private List<FixedCostMonth> fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted,
+            Map<Long, String> leftOut) {
         List<FixedCostMonth> kept = new ArrayList<>();
         Set<Long> withinCounted = fixedCosts.transfersWithin(counted);
         Set<Long> active = new HashSet<>();
@@ -275,6 +294,9 @@ public class ForecastService {
             boolean fromUncounted = account != null && !counted.contains(account);
             boolean comesIn = withinCounted.contains(charge.cost().id()) && fromUncounted && active.contains(account);
             if (!comesIn && (fromUncounted || withinCounted.contains(charge.cost().id()))) {
+                if (!fromUncounted) {
+                    leftOut.put(charge.cost().id(), charge.cost().name());
+                }
                 continue;
             }
             LocalDate due = charge.expected().orElseThrow();

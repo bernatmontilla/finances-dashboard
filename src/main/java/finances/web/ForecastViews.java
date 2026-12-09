@@ -60,7 +60,18 @@ final class ForecastViews {
      */
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
             List<PeriodView> periods, LowestView lowestFree, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold,
-            int averageMonths, List<TakeView> takes) {
+            int averageMonths, List<TakeView> takes, List<String> leftOutTransfers) {
+
+        /** Whether fixed costs that only move money between the counted accounts were left out (issue #481). */
+        public boolean hasLeftOut() {
+            return !leftOutTransfers.isEmpty();
+        }
+
+        /** The names of those fixed costs, one text for the line. */
+        public String leftOutNames() {
+            return String.join(", ", leftOutTransfers);
+        }
+
 
         /** Whether some budget has a fixed cost of its category taken out (issue #383). */
         public boolean hasTakes() {
@@ -112,7 +123,7 @@ final class ForecastViews {
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
             return new Page(today.toString(), null, headline, basis, null, List.of(), null, null, tooLarge ? null : headline.hidden(), tooLarge, false,
-                    threshold, estimate.averageMonths(), List.of());
+                    threshold, estimate.averageMonths(), List.of(), List.of());
         }
         Forecast.Result result = estimate.result();
         Forecast.Point lowest = result.lowest();
@@ -123,7 +134,8 @@ final class ForecastViews {
                 lowestFree(result), LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold,
                 estimate.averageMonths(),
                 estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), t.month().toString(), t.left().format(),
-                        t.fixedCosts().format())).toList());
+                        t.fixedCosts().format())).toList(),
+                estimate.notes().leftOutTransfers());
     }
 
     /** The lowest free-to-spend point (issue #209); its period is the one that holds that day, as for the balance. */

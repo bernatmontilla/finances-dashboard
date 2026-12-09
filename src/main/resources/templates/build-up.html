@@ -49,14 +49,15 @@
           <p th:if="${grossChartNotEnough == true}" class="muted" th:text="#{buildup.afterTax.grossChart.notEnough}"></p>
           <p th:if="${grossChart != null}" class="muted" th:text="#{buildup.afterTax.grossChart.note}"></p>
         </div>
-        <div id="buildup-available-history" th:if="${availableHistoryStart != null or availableHistoryNone == true}">
-          <h3 th:text="#{buildup.availableHistory.title}"></h3>
-          <p th:if="${availableHistoryNone == true}" class="muted" th:text="#{buildup.availableHistory.none}"></p>
-          <p th:if="${availableHistoryNotEnough == true}" class="muted" th:text="#{buildup.availableHistory.notEnough(${availableHistoryStart})}"></p>
-          <th:block th:if="${availableHistoryChart != null}"><th:block th:replace="~{fragments :: lineChart(${availableHistoryChart})}"></th:block></th:block>
-          <p th:if="${availableHistoryChart != null}" class="muted" th:text="#{buildup.availableHistory.note(${availableHistoryStart})}"></p>
-        </div>
       </th:block>
+
+      <div id="buildup-available-history" th:if="${figureHistory != null}">
+        <h3 th:text="#{${figureHistory.keyPrefix + '.title'}}"></h3>
+        <p th:if="${figureHistory.none}" class="muted" th:text="#{${figureHistory.keyPrefix + '.none'}}"></p>
+        <p th:if="${figureHistory.notEnough}" class="muted" th:text="#{${figureHistory.keyPrefix + '.notEnough'}(${figureHistory.start})}"></p>
+        <th:block th:if="${figureHistory.chart != null}"><th:block th:replace="~{fragments :: lineChart(${figureHistory.chart})}"></th:block></th:block>
+        <p th:if="${figureHistory.chart != null}" class="muted" th:text="#{${figureHistory.keyPrefix + '.note'}(${figureHistory.start})}"></p>
+      </div>
 
       <h2 th:text="#{buildup.reservations}"></h2>
       <p th:unless="${page.hasReservations()}" class="muted" th:text="#{buildup.noReservations}"></p>

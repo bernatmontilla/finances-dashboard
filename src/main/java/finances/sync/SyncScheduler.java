@@ -56,6 +56,7 @@ class SyncScheduler {
     private ScheduledExecutorService executor;
     private int queued;
     private BusinessAvailableHistory history;
+    private PrivateFreeToSpendHistory privateHistory;
 
     /** How much longer than the slowest source's own time limit the run waits for a fetch to end. */
     private static final Duration WAIT_EXTRA = Duration.ofSeconds(60);
@@ -150,16 +151,26 @@ class SyncScheduler {
         this.history = history;
     }
 
-    /** Records today's Business available; a failure is logged by its class only and never stops anything else. */
+    /** Set by Spring (issue #601); a test that builds the scheduler by hand records nothing. */
+    @Autowired(required = false)
+    void setPrivateHistory(PrivateFreeToSpendHistory privateHistory) {
+        this.privateHistory = privateHistory;
+    }
+
+    /** Records today's Business available and Private free to spend; a failure is logged by its class only and never stops anything else. */
     private void recordHistory(String when) {
-        BusinessAvailableHistory recorder = history;
+        record(history, "Business available", when);
+        record(privateHistory, "Private free to spend", when);
+    }
+
+    private static void record(DailyHistory recorder, String figure, String when) {
         if (recorder == null) {
             return;
         }
         try {
             recorder.record();
         } catch (RuntimeException e) {
-            LOG.warn("Recording Business available {} failed ({}).", when, e.getClass().getSimpleName());
+            LOG.warn("Recording {} {} failed ({}).", figure, when, e.getClass().getSimpleName());
         }
     }
 
@@ -231,7 +242,7 @@ class SyncScheduler {
                 LOG.warn("The daily bank sync failed ({}).", e.getClass().getSimpleName());
             }
             catchUpFixedCosts(summary);
-            if (history != null && waitUntil(() -> afterTax.idle() && privateExpenses.idle() && (businessFixedCosts == null || businessFixedCosts.idle()), waitCap, poll)) {
+            if ((history != null || privateHistory != null) && waitUntil(() -> afterTax.idle() && privateExpenses.idle() && (businessFixedCosts == null || businessFixedCosts.idle()), waitCap, poll)) {
                 recordHistory("in the daily run");
             }
             try {

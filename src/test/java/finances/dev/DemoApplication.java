@@ -164,6 +164,18 @@ public final class DemoApplication {
                     .update();
         }
         context.getBean(finances.sync.BusinessAvailableHistory.class).record();
+        // The same for Private free to spend (issue #601): a break at the same missing day and one stale day.
+        for (int ago = 30; ago >= 1; ago--) {
+            if (ago == 15) {
+                continue;
+            }
+            long reserved = 10_000L + (ago % 5) * 2_500L;
+            jdbc.sql("insert into private_free_day (day, free_cents, reserved_cents, stale, recorded_at) values (?, ?, ?, ?, ?)")
+                    .params(today.minusDays(ago).toString(), 250_000L + (ago % 9) * 12_000L - reserved, reserved, ago == 8 ? 1 : 0,
+                            java.time.Instant.now().minus(java.time.Duration.ofDays(ago)).toString())
+                    .update();
+        }
+        context.getBean(finances.sync.PrivateFreeToSpendHistory.class).record();
     }
 
     /**

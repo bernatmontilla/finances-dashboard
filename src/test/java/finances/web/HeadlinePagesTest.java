@@ -122,7 +122,7 @@ class HeadlinePagesTest {
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account",
-                "bank_consent", "transactions", "balance", "account", "reservation", "business_available_day"}) {
+                "bank_consent", "transactions", "balance", "account", "reservation", "business_available_day", "private_free_day"}) {
             jdbc.sql("delete from " + table).update();
         }
         now = Instant.now(clock);
@@ -888,6 +888,101 @@ class HeadlinePagesTest {
             assertThat(storedDays()).as("a row of today after " + change[0]).isEqualTo(1);
         }
         assertThat(jdbc.sql("select reserved_cents from business_available_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
+    }
+
+    // ----- Private free to spend over time (issue #601)
+
+    private void privateDay(int daysAgo, long cents, boolean stale) {
+        jdbc.sql("insert into private_free_day values (?, ?, 0, ?, ?)")
+                .params(LocalDate.now(clock).minusDays(daysAgo).toString(), cents, stale ? 1 : 0, now.toString()).update();
+    }
+
+    private int storedPrivateDays() {
+        return jdbc.sql("select count(*) from private_free_day").query(Integer.class).single();
+    }
+
+    @Test
+    void withoutARecordedDayThePrivateBuildUpSaysRecordingStartsWithTheNextDailyRunAndDrawsNoChart() throws Exception {
+        theUsualAccounts();
+
+        String section = availableHistory(get("/build-up/private"));
+
+        assertThat(section).contains("Private free to spend over time").contains("recorded once a day from the next daily run")
+                .doesNotContain("<svg").doesNotContain("Business available");
+    }
+
+    @Test
+    void onePrivateDayGivesTheNotEnoughSentenceAndSeveralDaysAChartWithABreakAtAStaleDay() throws Exception {
+        theUsualAccounts();
+        privateDay(1, 130_000, false);
+
+        String one = availableHistory(get("/build-up/private"));
+
+        assertThat(one).contains("A chart needs Private free to spend from two different days.")
+                .contains("started on " + LocalDate.now(clock).minusDays(1)).doesNotContain("<svg");
+
+        privateDay(6, 120_000, false);
+        privateDay(5, 121_000, false);
+        privateDay(4, 125_000, true);
+        privateDay(3, 126_000, false);
+        privateDay(2, 128_000, false);
+        String several = get("/build-up/private");
+        String chart = several.substring(several.indexOf("id=\"buildup-available-history\""));
+        chart = chart.substring(chart.indexOf("<figure"), chart.indexOf("</figure>"));
+
+        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €1,200.00, highest €1,300.00").doesNotContain("style=");
+        assertThat(chart.split("<path ", -1).length - 1).as("the stale day is a break: two lines").isEqualTo(2);
+        assertThat(several).contains("Private free to spend over time").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(several.indexOf("<svg")).isGreaterThan(several.indexOf("Private free to spend over time"));
+    }
+
+    @Test
+    void thePrivateHistoryIsOnlyOnThePrivateBuildUpAndTheBusinessOneOnlyOnTheBusinessBuildUp() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        privateDay(2, 130_000, false);
+        day(2, 1_200_000, false);
+
+        String privatePage = get("/build-up/private");
+        String businessPage = get("/build-up/business");
+
+        assertThat(privatePage).contains("Private free to spend over time").doesNotContain("Business available over time");
+        assertThat(businessPage).contains("Business available over time").doesNotContain("Private free to spend over time");
+        assertThat(get("/")).doesNotContain("over time");
+    }
+
+    @Test
+    void withoutAPrivateNumberThePrivateBuildUpShowsNoHistory() throws Exception {
+        privateDay(2, 130_000, false);
+
+        assertThat(get("/build-up/private")).doesNotContain("Private free to spend over time");
+    }
+
+    @Test
+    void everySuccessfulReservationChangeRecordsPrivateFreeToSpendForAPrivateReservationAndRefusedOnesRecordNothing() throws Exception {
+        theUsualAccounts();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+
+        assertThat(formPost("/reservations", "name=&scope=private&amount=300.00&due=" + due)).isEqualTo(400);
+        assertThat(storedPrivateDays()).isZero();
+
+        assertThat(formPost("/reservations", "name=Example+Insurance+premium&scope=private&amount=300.00&reserved=100.00&due=" + due)).isEqualTo(302);
+        assertThat(jdbc.sql("select free_cents, reserved_cents, stale from private_free_day where day = ?")
+                .param(LocalDate.now(clock).toString()).query().singleRow())
+                .containsEntry("free_cents", 123_456).containsEntry("reserved_cents", 10_000).containsEntry("stale", 0);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        String[][] changes = {
+            {"/reservations/" + id, "name=Example+Insurance+premium&scope=private&amount=400.00&due=" + due},
+            {"/reservations/" + id + "/reserved", "reserved=150.00"},
+            {"/reservations/" + id + "/close", ""},
+            {"/reservations/" + id + "/reopen", ""},
+            {"/reservations/" + id + "/remove", ""}};
+        for (String[] change : changes) {
+            jdbc.sql("delete from private_free_day").update();
+            assertThat(formPost(change[0], change[1])).as(change[0]).isEqualTo(302);
+            assertThat(storedPrivateDays()).as("a row of today after " + change[0]).isEqualTo(1);
+        }
+        assertThat(jdbc.sql("select reserved_cents from private_free_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
     }
 
     private int formPost(String path, String body) throws Exception {

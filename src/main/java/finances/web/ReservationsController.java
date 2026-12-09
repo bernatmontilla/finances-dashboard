@@ -12,7 +12,9 @@ import finances.accounts.Scope;
 import finances.money.AmountFormatException;
 import finances.money.Money;
 import finances.sync.BusinessAvailableHistory;
+import finances.sync.DailyHistory;
 import finances.sync.HeadlineService;
+import finances.sync.PrivateFreeToSpendHistory;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -45,24 +47,31 @@ class ReservationsController {
     private final AccountService accounts;
     private final HeadlineService headlines;
     private final BusinessAvailableHistory history;
+    private final PrivateFreeToSpendHistory privateHistory;
 
     ReservationsController(ReservationService reservations, AccountService accounts, HeadlineService headlines,
-            BusinessAvailableHistory history) {
+            BusinessAvailableHistory history, PrivateFreeToSpendHistory privateHistory) {
         this.reservations = reservations;
         this.accounts = accounts;
         this.headlines = headlines;
         this.history = history;
+        this.privateHistory = privateHistory;
     }
 
     /**
-     * Records today's Business available after a change that went through (issue #276). A failure never changes the answer: only the class of
-     * the exception is logged (hard rule 11), and the daily run records the day anyway.
+     * Records today's Business available and Private free to spend after a change that went through (issues #276, #601). A failure never
+     * changes the answer: only the class of the exception is logged (hard rule 11), and the daily run records the day anyway.
      */
     private void record() {
+        record(history, "Business available");
+        record(privateHistory, "Private free to spend");
+    }
+
+    private static void record(DailyHistory recorder, String figure) {
         try {
-            history.record();
+            recorder.record();
         } catch (RuntimeException e) {
-            LOG.warn("Recording Business available after a reservation change failed ({}).", e.getClass().getSimpleName());
+            LOG.warn("Recording {} after a reservation change failed ({}).", figure, e.getClass().getSimpleName());
         }
     }
 

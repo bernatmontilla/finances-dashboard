@@ -14,3 +14,4 @@ Planning round 5, answer 3 (and round 6 on this issue): the daily run catches up
 - **Hard rule 10:** the step only adds (see #378); a second run stores nothing twice.
 - **The test build** sets `finances.sync.enabled=false` in many page tests: the daily thread now exists there too, but it only wakes at
   the configured time (04:30) and does the idempotent catch-up, so no test depends on it.
+- **Supersedes** the line "No new property. The daily step follows `finances.sync.enabled`" of `378-fixed-costs-at-start-up.md`.

@@ -15,7 +15,11 @@
       <a th:href="@{/categories}" th:text="#{rules.categories}"></a>
     </p>
     <p th:if="${rules.empty}" th:text="#{rules.none}"></p>
-    <p th:if="${contradicting != 0}" class="notice warning" role="status" th:text="#{rules.contradicts.count(${contradicting})}"></p>
+    <p th:if="${cleared != null}" class="notice" role="status" th:text="#{rules.clearLimits.done(${cleared})}"></p>
+    <p th:if="${contradicting != 0}" class="notice warning" role="status">
+      <span th:text="#{rules.contradicts.count(${contradicting})}"></span>
+      <a th:href="@{/rules/clear-limits}" th:text="#{rules.clearLimits.link}"></a>
+    </p>
     <ol th:unless="${rules.empty}" class="list rules">
       <li th:each="row : ${rules}" th:id="${'rule-' + row.id}">
         <span class="who">

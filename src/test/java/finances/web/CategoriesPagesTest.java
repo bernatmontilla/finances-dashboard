@@ -85,6 +85,12 @@ class CategoriesPagesTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> postRaw(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -374,5 +380,39 @@ class CategoriesPagesTest {
         assertThat(post("/rules/" + rule, Map.of("counterparty", "flagrule shop", "iban", "", "words", "", "account", "", "scope", "", "direction", "",
                 "category", String.valueOf(categoryId("Groceries")))).statusCode()).isEqualTo(302);
         assertThat(get("/rules").body()).doesNotContain("Never matches");
+    }
+    // ----- removing the account limit of the rules that never match (issue #537)
+
+    @Test
+    void theClearLimitsPageListsTheFlaggedRulesWritesNothingOnGetAndThePostRemovesTheirLimitOnlyWhenTheListIsTheOneShown() throws Exception {
+        long account = accounts.addManual("Clear Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long rule = categories.addRule(new CategoryService.RuleInput("clearrule shop", null, null, account, null, null, categoryId("Groceries"))).id();
+        assertThat(get("/rules/clear-limits").body()).doesNotContain("clearrule shop");
+        accounts.update(account, "Clear Account", Scope.BUSINESS, Kind.CURRENT, "");
+
+        assertThat(get("/rules").body()).contains("Remove their account limit");
+        String page = get("/rules/clear-limits").body();
+        assertThat(page).contains("Remove the account limit of the rules that never match").contains("clearrule shop").contains("Clear Account")
+                .contains("Remove the account limit of these rules").contains("so it can catch more than before");
+        assertThat(categories.rule(rule).accountId()).isEqualTo(account);
+
+        HttpResponse<String> stale = postRaw("/rules/clear-limits", "ids=" + rule + "&ids=999999");
+        assertThat(stale.statusCode()).isEqualTo(200);
+        assertThat(stale.body()).contains("The flagged rules changed since this page was shown");
+        assertThat(categories.rule(rule).accountId()).isEqualTo(account);
+
+        java.util.regex.Matcher ids = java.util.regex.Pattern.compile("name=\"ids\" value=\"(\\d+)\"").matcher(page);
+        StringBuilder body = new StringBuilder();
+        while (ids.find()) {
+            body.append(body.length() == 0 ? "" : "&").append("ids=").append(ids.group(1));
+        }
+        HttpResponse<String> done = postRaw("/rules/clear-limits", body.toString());
+
+        assertThat(done.statusCode()).isEqualTo(302);
+        assertThat(done.headers().firstValue("Location").orElse("")).contains("/rules?cleared=");
+        assertThat(categories.rule(rule).accountId()).isNull();
+        assertThat(categories.rule(rule).counterparty()).isEqualTo("clearrule shop");
+        assertThat(get("/rules?cleared=1").body()).contains("The account limit of 1 rule was removed.");
+        assertThat(get("/rules/clear-limits").body()).contains("Nothing to remove");
     }
 }

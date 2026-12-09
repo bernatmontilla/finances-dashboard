@@ -234,6 +234,10 @@ final class CategoryViews {
         }
     }
 
+    /** One rule the clear-limits page lists (issue #537): its parts, with the account it is limited to, and the category it sets. */
+    record ClearLimitRow(long id, List<Part> parts, String categoryName) {
+    }
+
     static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName,
             Function<Long, Scope> accountScope) {
         List<RuleRow> rows = new ArrayList<>();

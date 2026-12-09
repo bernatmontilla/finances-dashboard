@@ -16,7 +16,12 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -179,14 +184,54 @@ class CategoriesController {
     // ----- rules
 
     @GetMapping("/rules")
-    String rules(Model model) {
+    String rules(@RequestParam(required = false) Integer cleared, Model model) {
         List<CategoryRule> rules = categories.rules();
         List<Account> accounts = everyAccount();
         List<CategoryViews.RuleRow> rows = CategoryViews.ruleRows(rules, CategoryViews.categoryNames(categories.categories()),
                 CategoryViews.accountNames(accounts), CategoryViews.accountScopes(accounts));
         model.addAttribute("rules", rows);
         model.addAttribute("contradicting", rows.stream().filter(CategoryViews.RuleRow::contradicts).count());
+        model.addAttribute("cleared", cleared == null || cleared < 1 ? null : cleared);
         return "rules";
+    }
+
+    /** What removing the account limit of every rule that never matches would do (issue #537): the rules listed, nothing written. */
+    @GetMapping("/rules/clear-limits")
+    String clearLimitsForm(Model model) {
+        return clearLimitsPage(model, null);
+    }
+
+    /** Removes the account limit of exactly the rules the page listed; when they are not the flagged ones any more, nothing is changed and the page shows the new list. */
+    @PostMapping("/rules/clear-limits")
+    String clearLimits(@RequestParam(name = "ids", required = false) List<String> ids, Model model) {
+        Set<Long> shown = new LinkedHashSet<>();
+        if (ids != null) {
+            for (String text : ids) {
+                try {
+                    shown.add(Long.parseLong(text.strip()));
+                } catch (NumberFormatException e) {
+                    return clearLimitsPage(model, "rules.clearLimits.stale");
+                }
+            }
+        }
+        CategoryService.LimitsCleared result = categories.clearAccountLimits(shown);
+        if (!result.cleared()) {
+            return clearLimitsPage(model, "rules.clearLimits.stale");
+        }
+        return "redirect:/rules?cleared=" + result.count();
+    }
+
+    private String clearLimitsPage(Model model, String error) {
+        List<CategoryRule> flagged = categories.neverMatchingRules();
+        Map<Long, String> names = CategoryViews.categoryNames(categories.categories());
+        Function<Long, String> accountName = CategoryViews.accountNames(everyAccount());
+        List<CategoryViews.ClearLimitRow> rows = new ArrayList<>();
+        for (CategoryRule rule : flagged) {
+            rows.add(new CategoryViews.ClearLimitRow(rule.id(), CategoryViews.parts(rule, accountName), names.getOrDefault(rule.categoryId(), "")));
+        }
+        model.addAttribute("flagged", rows);
+        model.addAttribute("error", error);
+        return "rules-clear-limits";
     }
 
     /**

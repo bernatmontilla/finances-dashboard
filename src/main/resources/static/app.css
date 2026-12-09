@@ -215,6 +215,9 @@ main.narrow + .footer { width: calc(100% - 2 * var(--space-4)); max-width: calc(
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .list .balance { display: block; }
+/* A refused row of an import is a box: it keeps the error's padding and border, and its detail has the box's colour (#475). */
+.list li.error { padding: var(--space-2) var(--space-3); border: 1px solid var(--over); }
+.list li.error .row-detail { color: inherit; }
 
 .amount { font-variant-numeric: tabular-nums; }
 .amount.owed { color: var(--attention); }

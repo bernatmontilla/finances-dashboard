@@ -764,6 +764,28 @@ public class CategoryService {
     }
 
     /**
+     * Runs {@code save} in one transaction, but refuses with {@link ScopeChangeRefused}, saving nothing, when it ends with a row that was a transfer
+     * and is not one any more while that row carries a hand choice or split part of another scope than its own account's (issue #603, as #531 does for
+     * an account's scope): it would count as spending of that account under a category of the other scope. For the changes of the list of own IBANs
+     * that run the transfer recognition (removing an entry, changing its scope); the accounts package stays free of category knowledge, so the caller
+     * hands the save in. {@code synchronized} like the writers of the owner's choices, so a choice cannot slip in between. {@code limit} is how many
+     * blocking rows the refusal carries.
+     */
+    public synchronized <T> T saveUnlessItFreesChoices(int limit, java.util.function.Supplier<T> save) {
+        return inTransaction.execute(status -> {
+            Set<Long> transfersBefore = flaggedTransfers();
+            T saved = save.get();
+            transfersBefore.removeAll(flaggedTransfers());
+            List<Long> freed = transfers.withChoiceOfAnotherScope(transfersBefore);
+            if (!freed.isEmpty()) {
+                // No account is being changed: the rows are all judged against the scope of their own account.
+                throw new ScopeChangeRefused(outOfScopeChoices(-1L, Scope.PRIVATE, limit, freed));
+            }
+            return saved;
+        });
+    }
+
+    /**
      * The rows that would block a change of the account's scope to {@code newScope}, worked out on the database as it is now: the recognition of
      * transfers of the new scope has to have run (the scope decides which rows are transfers), so the caller calls this inside a transaction after
      * the account has the new scope. The rows are those {@link #outOfScopeChoices} finds on the account plus those of any account that the

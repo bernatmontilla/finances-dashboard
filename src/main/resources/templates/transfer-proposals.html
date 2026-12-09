@@ -17,6 +17,9 @@
         <strong class="amount" th:text="${p.amount}"></strong>
         <a th:href="@{/transactions/{id}(id=${p.outId})}" th:text="#{transfers.proposals.out(${p.outAccount}, ${p.outDate})}"></a>
         <a th:href="@{/transactions/{id}(id=${p.inId})}" th:text="#{transfers.proposals.in(${p.inAccount}, ${p.inDate})}"></a>
+        <span class="muted proposal-why">
+          <span th:each="w : ${p.why}" th:text="#{${w.key}(${w.account})}"></span>
+        </span>
         <span class="proposal-actions">
           <form method="post" th:action="@{/transfers/proposals/pair}">
             <input type="hidden" name="out" th:value="${p.outId}">

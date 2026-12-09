@@ -14,6 +14,7 @@ import finances.accounts.TransferService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
 import finances.accounts.Removal;
+import finances.accounts.OwnIbanService;
 import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.TransactionFilter;
@@ -3490,6 +3491,84 @@ class CategoryServiceTest {
         recognition.markNotTransfer(txId("U2"));
 
         assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Integer.class).single()).isZero();
+    }
+
+    // ----- an own IBAN entry that is removed or changes scope must not free a row that shows a category of the other scope (issue #603)
+
+    private OwnIbanService ownIbans() {
+        return new OwnIbanService(jdbc, CLOCK, manager, new TransferService(jdbc, CLOCK, manager));
+    }
+
+    private void handChoiceWithoutChecks(long transactionId, long categoryId) {
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)").params(transactionId, categoryId, "2026-06-01T10:00:00Z").update();
+    }
+
+    @Test
+    void removingAnOwnIbanIsRefusedWhileARowItFreesCarriesAChoiceOfAnotherScopeThanItsAccountAndWorksAfterItIsRemoved() {
+        OwnIbanService ownIbans = ownIbans();
+        long entry = ownIbans.add("NL24XMPL0000000002", "Old savings", Scope.PRIVATE).id();
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "O1", "raw"));
+        new TransferService(jdbc, CLOCK, manager).recognise();
+        handChoiceWithoutChecks(txId("O1"), businessCosts); // the choice sits under the transfer: it shows no category
+        assertThat(isTransfer("O1")).isTrue();
+
+        assertThatThrownBy(() -> categories.saveUnlessItFreesChoices(20, () -> {
+            ownIbans.remove(entry);
+            return null;
+        })).isInstanceOfSatisfying(CategoryService.ScopeChangeRefused.class, e -> {
+            assertThat(e.choices().total()).isEqualTo(1);
+            assertThat(e.choices().rows()).extracting(CategoryService.OutOfScopeRow::transactionId).containsExactly(txId("O1"));
+            assertThat(e.choices().rows().get(0).categories()).containsExactly("Business costs");
+        });
+        assertThat(ownIbans.list()).as("the entry is still there").hasSize(1);
+        assertThat(isTransfer("O1")).as("and the row is still a transfer").isTrue();
+
+        categories.removeHand(txId("O1"));
+        categories.saveUnlessItFreesChoices(20, () -> {
+            ownIbans.remove(entry);
+            return null;
+        });
+
+        assertThat(ownIbans.list()).isEmpty();
+        assertThat(isTransfer("O1")).isFalse();
+    }
+
+    @Test
+    void changingTheScopeOfAnOwnIbanIsRefusedWhileARowItFreesCarriesAChoiceOfAnotherScopeThanItsAccount() {
+        OwnIbanService ownIbans = ownIbans();
+        long entry = ownIbans.add("NL24XMPL0000000002", "Old savings", Scope.BUSINESS).id();
+        deliver(company, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "O2", "raw"));
+        new TransferService(jdbc, CLOCK, manager).recognise();
+        handChoiceWithoutChecks(txId("O2"), groceries); // a private category under a business account's transfer
+        assertThat(isTransfer("O2")).isTrue();
+
+        assertThatThrownBy(() -> categories.saveUnlessItFreesChoices(20, () -> ownIbans.update(entry, "Old savings", Scope.PRIVATE)))
+                .isInstanceOfSatisfying(CategoryService.ScopeChangeRefused.class, e -> assertThat(e.choices().total()).isEqualTo(1));
+        assertThat(ownIbans.list().get(0).scope()).as("nothing was saved").isEqualTo(Scope.BUSINESS);
+        assertThat(isTransfer("O2")).isTrue();
+
+        // A change of the name only frees nothing, so it is never refused.
+        assertThat(categories.saveUnlessItFreesChoices(20, () -> ownIbans.update(entry, "Renamed", Scope.BUSINESS)).name()).isEqualTo("Renamed");
+    }
+
+    @Test
+    void removingAnOwnIbanThatFreesRowsWithoutAChoiceOfAnotherScopeIsNotRefused() {
+        OwnIbanService ownIbans = ownIbans();
+        long entry = ownIbans.add("NL24XMPL0000000002", "Old savings", Scope.PRIVATE).id();
+        deliver(everyday, new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL24XMPL0000000002", "move", TransactionStatus.BOOKED, "O3", "raw"));
+        new TransferService(jdbc, CLOCK, manager).recognise();
+        handChoiceWithoutChecks(txId("O3"), groceries); // of the account's own scope: fits once the row counts again
+
+        categories.saveUnlessItFreesChoices(20, () -> {
+            ownIbans.remove(entry);
+            return null;
+        });
+
+        assertThat(ownIbans.list()).isEmpty();
+    }
+
+    private boolean isTransfer(String reference) {
+        return jdbc.sql("select is_transfer from transactions where reference = ?").param(reference).query(Integer.class).single() == 1;
     }
 
     @Test

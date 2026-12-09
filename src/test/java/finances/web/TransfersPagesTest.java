@@ -132,7 +132,7 @@ class TransfersPagesTest {
 
         String page = get("/transactions/" + out).body();
 
-        assertThat(page).contains("id=\"transfer-candidates\"").contains("Pair Savings").contains("€100.00").contains("2026-10-12")
+        assertThat(page).contains("id=\"transfer-candidates\"").contains("class=\"candidate-date\"").contains("class=\"candidate-amount\"").contains("Pair Savings").contains("€100.00").contains("2026-10-12")
                 .contains("action=\"/transactions/" + out + "/transfer/pair\"").contains("name=\"with\" value=\"" + in + "\"")
                 .doesNotContain("2026-10-15");
 
@@ -217,6 +217,8 @@ class TransfersPagesTest {
 
         String proposals = get("/transfers/proposals").body();
         assertThat(proposals).contains("From Pair Current, 2026-10-10").contains("To Pocket Fund, 2026-10-12").contains("action=\"/transfers/proposals/pair\"");
+        assertThat(proposals).as("why it is proposed (issue #611)").contains("The name on the outgoing row says Pocket Fund.")
+                .doesNotContain("only the amount and the dates match");
         assertThat(count(get("/transactions").body(), "class=\"pending possible-transfer\"")).isEqualTo(2);
 
         assertThat(post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
@@ -265,6 +267,7 @@ class TransfersPagesTest {
                 .contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
                 .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains("Not a pair")
                 .doesNotContain("€50.00").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(page).contains("Neither row shows an IBAN or a name of an account; only the amount and the dates match.");
         assertThat(get("/transactions?category=transfers").body()).contains("href=\"/transfers/proposals\"");
 
         HttpResponse<String> rejected = post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in)));
@@ -328,6 +331,33 @@ class TransfersPagesTest {
         assertThat(get("/transfers/own-ibans").body()).contains("No own IBANs yet.");
         assertThat(get("/transactions/" + out).body()).doesNotContain("Transfer to Old savings");
         assertThat(post("/transfers/own-ibans/" + id + "/remove", Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void removingOrChangingAnEntryThatWouldFreeARowWithAChoiceOfAnotherScopeIsRefusedWithTheRowsListed() throws Exception {
+        post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", "Old savings", "scope", "business"));
+        transactions.deliver(company, Source.CSV, List.of(new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL67XMPL0000000004",
+                "Move B-OUT", TransactionStatus.BOOKED, "B-OUT", "raw")));
+        transfers.recognise();
+        long row = idOf("B-OUT");
+        long entry = jdbc.sql("select id from own_iban").query(Long.class).single();
+        long privateCategory = jdbc.sql("select id from category where scope = 'private' limit 1").query(Long.class).single();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-10-11T10:00:00Z')").params(row, privateCategory).update();
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(row).query(Integer.class).single()).isEqualTo(1);
+
+        HttpResponse<String> changed = post("/transfers/own-ibans/" + entry, Map.of("name", "Old savings", "scope", "private"));
+        HttpResponse<String> removed = post("/transfers/own-ibans/" + entry + "/remove", Map.of());
+
+        for (HttpResponse<String> refused : List.of(changed, removed)) {
+            assertThat(refused.statusCode()).isEqualTo(400);
+            assertThat(refused.body()).contains("Nothing was changed").contains("id=\"own-iban-block\"").contains("href=\"/transactions/" + row + "\"");
+        }
+        assertThat(jdbc.sql("select scope from own_iban where id = ?").param(entry).query(String.class).single()).isEqualTo("business");
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(row).query(Integer.class).single()).isEqualTo(1);
+
+        jdbc.sql("delete from transaction_category").update();
+        assertThat(post("/transfers/own-ibans/" + entry + "/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Integer.class).single()).isZero();
     }
 
     @Test

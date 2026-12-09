@@ -10,6 +10,18 @@
     <p class="purpose" th:text="#{transfers.ownIbans.purpose}"></p>
     <details th:replace="~{fragments :: help('transfers.ownIbans.title', 'transfers.ownIbans.intro')}"></details>
     <p th:replace="~{fragments :: error}"></p>
+    <section th:if="${ownIbanBlock != null}" class="notice warning" role="alert" aria-labelledby="own-iban-block-title" id="own-iban-block">
+      <h2 id="own-iban-block-title" th:text="#{transfers.ownIbans.block.title}"></h2>
+      <p th:text="#{transfers.ownIbans.block.text(${ownIbanBlock.total})}"></p>
+      <ul>
+        <li th:each="row : ${ownIbanBlock.rows}">
+          <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
+          <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
+          <span th:if="${row.split}" class="muted" th:text="#{account.scopeBlock.split}"></span>
+        </li>
+      </ul>
+      <p th:if="${ownIbanBlockMore != 0}" class="muted" th:text="#{account.scopeBlock.more(${ownIbanBlockMore})}"></p>
+    </section>
 
     <p th:if="${entries.empty}" th:text="#{transfers.ownIbans.none}"></p>
     <ul th:unless="${entries.empty}" class="list rows" id="own-ibans">

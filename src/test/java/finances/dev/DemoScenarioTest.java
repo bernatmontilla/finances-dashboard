@@ -59,6 +59,19 @@ class DemoScenarioTest {
         assertThat(overview).doesNotContain("Everyday (Example Bank)").doesNotContain("Corner Grocery");
     }
 
+    /** Issue #619: even on a fresh installation "Link a bank" leads to the bank's page on this machine, never to another host. */
+    @Test
+    void aFreshInstallationCanStartTheLinkFlowAndTheBankPageIsOnThisMachine() throws Exception {
+        String location = inDemo("empty", address -> {
+            HttpResponse<String> start = CLIENT.send(HttpRequest.newBuilder(URI.create(address + "/settings/bank/link"))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString("country=NL&bank=Example+Bank")).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(start.statusCode()).isIn(302, 303);
+            return start.headers().firstValue("Location").orElseThrow();
+        });
+        assertThat(location).startsWith("https://127.0.0.1:").endsWith("/ais/start").doesNotContain("example.com");
+    }
+
     @Test
     void theNegativeScenarioShowsPrivateFreeToSpendBelowZero() throws Exception {
         String overview = overviewOf("negative");
@@ -163,6 +176,19 @@ class DemoScenarioTest {
 
     /** Starts the demo in this scenario, waits until it says it is ready, and returns the overview page. */
     private static String overviewOf(String scenario) throws Exception {
+        return inDemo(scenario, address -> {
+            HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create(address + "/")).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).doesNotContain("Something went wrong");
+            return response.body();
+        });
+    }
+
+    private interface Visit<T> {
+        T at(String address) throws Exception;
+    }
+
+    private static <T> T inDemo(String scenario, Visit<T> visit) throws Exception {
         Path folder = Files.createTempDirectory("finances-test-scenario-" + scenario);
         try {
             Process process = start(folder, scenario);
@@ -180,11 +206,7 @@ class DemoScenarioTest {
                     ready = null;
                 }
                 assertThat(ready).as(seen.toString()).isNotNull();
-                HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create(ready.group(1) + "/")).build(),
-                        HttpResponse.BodyHandlers.ofString());
-                assertThat(response.statusCode()).isEqualTo(200);
-                assertThat(response.body()).doesNotContain("Something went wrong");
-                return response.body();
+                return visit.at(ready.group(1));
             } finally {
                 process.destroy();
                 process.waitFor();

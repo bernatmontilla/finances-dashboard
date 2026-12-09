@@ -75,7 +75,9 @@ public final class FakeEnableBanking implements AutoCloseable {
     private volatile String transactionsBody;
     private volatile Instant sessionValidUntil;
     private volatile String authorisationUrl;
-    private final Map<String, String> sessionFixtures = Collections.synchronizedMap(new HashMap<>());
+    private final Map<String, List<String>> sessionFixtures = Collections.synchronizedMap(new HashMap<>());
+    private final Map<String, AtomicInteger> sessionsByCode = Collections.synchronizedMap(new HashMap<>());
+    private volatile boolean followRequestedValidity;
     private final Map<String, String> balancesBodies = Collections.synchronizedMap(new HashMap<>());
     private volatile boolean failSecondPage;
     private volatile boolean renewedSession;
@@ -153,10 +155,39 @@ public final class FakeEnableBanking implements AutoCloseable {
 
     /**
      * {@code POST /sessions} with this code answers the session fixture of this name, instead of the one {@link #renewedSession} picks (issue #617,
-     * the demo: one bank, two consents, told apart by the code the bank's page sent the browser back with).
+     * the demo: one bank, two consents, told apart by the code the bank's page sent the browser back with). With several names, the first answer is
+     * the first name, the next the second and so on; the last name answers every answer after it (a renewal gets the renewed session).
      */
-    public void sessionFor(String code, String fixture) {
-        sessionFixtures.put(code, fixture);
+    public void sessionFor(String code, String... fixtures) {
+        sessionFixtures.put(code, List.of(fixtures));
+        sessionsByCode.put(code, new AtomicInteger());
+    }
+
+    /**
+     * The next {@code POST /sessions} answers the {@code valid_until} the last {@code POST /auth} asked for, as a bank does, unless {@link #sessionValidUntil}
+     * named one (issue #619, the demo: a consent renewed in the browser lasts as long as the app asked for).
+     */
+    public void followRequestedValidity(boolean follow) {
+        this.followRequestedValidity = follow;
+    }
+
+    /** The {@code redirect_url} the last authorisation was started with, as this server saw it: where the bank sends the browser back to. */
+    public String lastRedirectUrl() {
+        var auths = requests("POST", "/auth");
+        java.util.regex.Matcher url = java.util.regex.Pattern.compile("\"redirect_url\"\\s*:\\s*\"([^\"]*)\"").matcher(auths.getLast().body());
+        if (!url.find()) {
+            throw new IllegalStateException("The last authorisation has no redirect_url.");
+        }
+        return url.group(1);
+    }
+
+    private Instant requestedValidity() {
+        var auths = requests("POST", "/auth");
+        if (auths.isEmpty()) {
+            return null;
+        }
+        java.util.regex.Matcher until = java.util.regex.Pattern.compile("\"valid_until\"\\s*:\\s*\"([^\"]*)\"").matcher(auths.getLast().body());
+        return until.find() ? java.time.OffsetDateTime.parse(until.group(1)).toInstant() : null;
     }
 
     /** {@code POST /auth} answers this address as the bank's page, instead of the fixture's (issue #187, the demo). */
@@ -283,9 +314,11 @@ public final class FakeEnableBanking implements AutoCloseable {
             if (emptySession) {
                 respond(exchange, 200, "{\"session_id\":\"" + SESSION_ID + "\",\"access\":{\"valid_until\":\"2027-05-24T10:00:00.000000+00:00\"},\"accounts\":[]}");
             } else {
-                String byCode = sessionFixtures.get(codeOf(requestBody));
-                String session = fixture(byCode != null ? byCode : renewedSession ? "session-renewed" : "session-authorized");
-                Instant validUntil = sessionValidUntil;
+                String code = codeOf(requestBody);
+                List<String> byCode = sessionFixtures.get(code);
+                String chosen = byCode == null ? null : byCode.get(Math.min(sessionsByCode.get(code).getAndIncrement(), byCode.size() - 1));
+                String session = fixture(chosen != null ? chosen : renewedSession ? "session-renewed" : "session-authorized");
+                Instant validUntil = sessionValidUntil != null ? sessionValidUntil : followRequestedValidity ? requestedValidity() : null;
                 respond(exchange, 200, validUntil == null ? session
                         : session.replace("2027-05-24T10:00:00.000000+00:00", VALID_UNTIL_FORMAT.format(validUntil)));
             }

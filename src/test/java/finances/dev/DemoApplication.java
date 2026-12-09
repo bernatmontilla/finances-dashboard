@@ -59,6 +59,8 @@ public final class DemoApplication {
         Files.writeString(folder.resolve("secrets").resolve("after-tax-token"), TOKEN + "\n");
         FakeEnableBanking bank = new FakeEnableBanking();
         bank.install(folder, false);
+        // Issue #619: the bank's own page, on this machine, where "Link a bank" and "Renew" send the browser.
+        DemoBankPage bankPage = DemoBankPage.start(bank);
         FakeAfterTaxSource source = new FakeAfterTaxSource();
         FakeNtfy ntfy = new FakeNtfy();
         FakeBusinessFixedCostsSource costs = new FakeBusinessFixedCostsSource();
@@ -74,12 +76,16 @@ public final class DemoApplication {
             costs.close();
             expenses.close();
             bank.close();
+            bankPage.close();
             throw e;
         }
         try {
             if (scenario != DemoScenario.EMPTY) {
-                fillEverything(context, source, costs, expenses, bank);
+                fillEverything(context, source, costs, expenses, bank, bankPage);
                 scenario.arrange(context, source, costs, expenses, bank);
+            } else {
+                // A fresh installation can still walk the link flow: the bank answers, and its page is the one on this machine.
+                DemoBank.prepare(context, bank, bankPage.url());
             }
         } catch (RuntimeException e) {
             // A demo that is only half filled is worse than none: stop it (the web server's threads would keep it alive).
@@ -90,6 +96,7 @@ public final class DemoApplication {
             costs.close();
             expenses.close();
             bank.close();
+            bankPage.close();
             System.exit(REFUSED);
         }
         String port = context.getEnvironment().getProperty("local.server.port", args[1]);
@@ -100,12 +107,13 @@ public final class DemoApplication {
             costs.close();
             expenses.close();
             bank.close();
+            bankPage.close();
         }));
     }
 
     /** The full set (issue #111 and what followed): the fill, then every source fetched once, then the bank. */
     private static void fillEverything(ConfigurableApplicationContext context, FakeAfterTaxSource source, FakeBusinessFixedCostsSource costs,
-            FakePrivateExpensesSource expenses, FakeEnableBanking bank) {
+            FakePrivateExpensesSource expenses, FakeEnableBanking bank, DemoBankPage bankPage) {
         DemoData.fill(context);
         AfterTaxService afterTax = context.getBean(AfterTaxService.class);
         // About 60 days of history, one answer per day, oldest first, with a stretch of five days without a value (a visible break).
@@ -126,7 +134,7 @@ public final class DemoApplication {
         expenses.answerExpenses(java.time.Instant.now(), demoExpenses());
         context.getBean(PrivateExpensesService.class).test();
         // Issue #187: last, because a bank account takes no balance typed in by hand and the fill adds its history that way.
-        DemoBank.link(context, bank);
+        DemoBank.link(context, bank, bankPage.url());
     }
 
     /**

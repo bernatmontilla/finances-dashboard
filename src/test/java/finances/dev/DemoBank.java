@@ -30,7 +30,7 @@ public final class DemoBank {
     /** The newest balance of the demo's Everyday account, in the fake's answer: the figure the demo already shows, now dated today. */
     static final String BALANCE = "2450.67";
     static final String BANK_NAME = "Example Bank";
-    /** A closed local port: pressing "Link a bank" or "Renew" in the demo reaches nothing, example.com included (hard rule 7). */
+    /** A closed local port, for a test that has no bank page: pressing "Link a bank" or "Renew" reaches nothing, example.com included (hard rule 7). */
     static final String AUTHORISATION_URL = "https://127.0.0.1:9/ais/start";
 
     private DemoBank() {
@@ -74,52 +74,67 @@ public final class DemoBank {
     public record Linked(LinkOutcome personal, LinkOutcome business) {
     }
 
-    /** Links the demo bank. Run it after {@link DemoData#fill}: a bank account takes no balance typed in by hand. */
-    public static Linked link(ApplicationContext context, FakeEnableBanking bank) {
+    /**
+     * What the fake bank answers, for every way the demo reaches it, in the setup and later in the browser (issues #617 to #619): the two sessions
+     * and their renewals (told apart by the code the bank's page sends the browser back with), the balances of every account uid, the transactions
+     * of the everyday account, the address of the bank's page, and a consent that lasts as long as the application asked for.
+     */
+    static void prepare(ApplicationContext context, FakeEnableBanking bank, String authorisationUrl) {
         Instant now = Instant.now();
-        bank.sessionValidUntil(now.plus(CONSENT_ENDS_IN));
-        bank.transactionsBody(transactionsBody(LocalDate.now(context.getBean(Clock.class))));
-        bank.balancesBody(FakeEnableBanking.CURRENT_UID, "{\"balances\":[{\"name\":\"Booked balance\",\"balance_amount\":{\"currency\":\"EUR\","
-                + "\"amount\":\"" + BALANCE + "\"},\"balance_type\":\"CLBD\",\"last_change_date_time\":\"" + now + "\",\"reference_date\":\""
-                + LocalDate.now(context.getBean(Clock.class)) + "\"}]}");
-        bank.authorisationUrl(AUTHORISATION_URL);
-        BankLinkService links = context.getBean(BankLinkService.class);
-        links.start("NL", BANK_NAME, null);
-        LinkOutcome outcome = links.complete(bank.lastState(), CODE_PERSONAL, null, Map.of());
-        BankAccountLink everyday = context.getBean(BankStatus.class).links(outcome.consentId()).stream()
-                .filter(link -> DemoData.PRIVATE_CURRENT_IBAN.equals(link.iban())).findFirst().orElseThrow();
-        Account account = context.getBean(AccountService.class).everyAccount().stream()
-                .filter(a -> DemoData.PRIVATE_CURRENT_IBAN.equals(a.iban())).findFirst().orElseThrow();
-        SyncSummary first = links.attach(outcome.consentId(), everyday.id(), account.id(), Map.of());
-        if (first.state() != SyncSummary.State.DONE || first.failed() > 0) {
-            throw new IllegalStateException("The first sync of the demo bank did not run well: " + first);
+        LocalDate today = LocalDate.now(context.getBean(Clock.class));
+        bank.sessionFor(CODE_PERSONAL, "session-authorized", "session-renewed");
+        bank.sessionFor(CODE_BUSINESS, "session-business", "session-business-renewed");
+        bank.transactionsBody(transactionsBody(today));
+        for (String uid : new String[] {FakeEnableBanking.CURRENT_UID, FakeEnableBanking.RENEWED_CURRENT_UID}) {
+            bank.balancesBody(uid, balances(BALANCE, now, today));
         }
-        return new Linked(outcome, linkEndedBusinessConsent(context, bank, links));
+        for (String uid : new String[] {FakeEnableBanking.BUSINESS_UID, FakeEnableBanking.RENEWED_BUSINESS_UID}) {
+            bank.balancesBody(uid, balances(BUSINESS_BALANCE, now, today));
+        }
+        bank.authorisationUrl(authorisationUrl);
+        bank.followRequestedValidity(true);
+    }
+
+    private static String balances(String amount, Instant now, LocalDate today) {
+        return "{\"balances\":[{\"name\":\"Booked balance\",\"balance_amount\":{\"currency\":\"EUR\",\"amount\":\"" + amount
+                + "\"},\"balance_type\":\"CLBD\",\"last_change_date_time\":\"" + now + "\",\"reference_date\":\"" + today + "\"}]}";
+    }
+
+    /** Links the demo bank; the bank's page is a closed local port, so a click on it reaches nothing. */
+    public static Linked link(ApplicationContext context, FakeEnableBanking bank) {
+        return link(context, bank, AUTHORISATION_URL);
     }
 
     /**
-     * Issue #617: a second consent with the same bank, for the business account, with a session of its own (other hashes and uids), linked and
-     * synced once, and then ended: the bank says the session has expired, and the next sync marks it. The account keeps its history and shows
-     * "consent expired"; the consent page offers Renew.
+     * Links the demo bank. Run it after {@link DemoData#fill}: a bank account takes no balance typed in by hand. {@code authorisationUrl} is the
+     * bank's page that "Link a bank" and "Renew" send the browser to: {@link DemoBankPage#url()}, or an address that reaches nothing.
      */
-    private static LinkOutcome linkEndedBusinessConsent(ApplicationContext context, FakeEnableBanking bank, BankLinkService links) {
-        Instant now = Instant.now();
-        bank.sessionFor(CODE_BUSINESS, "session-business");
-        bank.balancesBody(FakeEnableBanking.BUSINESS_UID, "{\"balances\":[{\"name\":\"Booked balance\",\"balance_amount\":{\"currency\":\"EUR\","
-                + "\"amount\":\"" + BUSINESS_BALANCE + "\"},\"balance_type\":\"CLBD\",\"last_change_date_time\":\"" + now + "\",\"reference_date\":\""
-                + LocalDate.now(context.getBean(Clock.class)) + "\"}]}");
-        links.start("NL", BANK_NAME, null);
-        LinkOutcome outcome = links.complete(bank.lastState(), CODE_BUSINESS, null, Map.of());
-        BankAccountLink business = context.getBean(BankStatus.class).links(outcome.consentId()).stream()
-                .filter(link -> DemoData.BUSINESS_CURRENT_IBAN.equals(link.iban())).findFirst().orElseThrow();
-        Account account = context.getBean(AccountService.class).everyAccount().stream()
-                .filter(a -> DemoData.BUSINESS_CURRENT_IBAN.equals(a.iban())).findFirst().orElseThrow();
-        SyncSummary first = links.attach(outcome.consentId(), business.id(), account.id(), Map.of());
-        if (first.state() != SyncSummary.State.DONE || first.failed() > 0) {
-            throw new IllegalStateException("The first sync of the demo's business consent did not run well: " + first);
-        }
+    public static Linked link(ApplicationContext context, FakeEnableBanking bank, String authorisationUrl) {
+        prepare(context, bank, authorisationUrl);
+        // The personal consent of the setup ends in ten days; a consent made later, in the browser, lasts as long as the application asked for.
+        bank.sessionValidUntil(Instant.now().plus(CONSENT_ENDS_IN));
+        BankLinkService links = context.getBean(BankLinkService.class);
+        LinkOutcome personal = linkAndSync(context, bank, links, CODE_PERSONAL, DemoData.PRIVATE_CURRENT_IBAN);
+        LinkOutcome business = linkAndSync(context, bank, links, CODE_BUSINESS, DemoData.BUSINESS_CURRENT_IBAN);
+        // Issue #617: the second consent has ended: the bank says its session has expired, and the next sync marks it. The account keeps its history
+        // and shows "consent expired"; the consent page offers Renew.
         bank.sessionStatus(FakeEnableBanking.BUSINESS_SESSION_ID, "EXPIRED");
         context.getBean(BankSyncService.class).syncAll(SyncTrigger.USER, Map.of());
+        bank.sessionValidUntil(null);
+        return new Linked(personal, business);
+    }
+
+    /** One consent: starts the authorisation, comes back with this code, and attaches the account of this IBAN, which syncs once at once. */
+    private static LinkOutcome linkAndSync(ApplicationContext context, FakeEnableBanking bank, BankLinkService links, String code, String iban) {
+        links.start("NL", BANK_NAME, null);
+        LinkOutcome outcome = links.complete(bank.lastState(), code, null, Map.of());
+        BankAccountLink link = context.getBean(BankStatus.class).links(outcome.consentId()).stream()
+                .filter(l -> iban.equals(l.iban())).findFirst().orElseThrow();
+        Account account = context.getBean(AccountService.class).everyAccount().stream().filter(a -> iban.equals(a.iban())).findFirst().orElseThrow();
+        SyncSummary first = links.attach(outcome.consentId(), link.id(), account.id(), Map.of());
+        if (first.state() != SyncSummary.State.DONE || first.failed() > 0) {
+            throw new IllegalStateException("The first sync of the demo bank did not run well: " + first);
+        }
         return outcome;
     }
 }

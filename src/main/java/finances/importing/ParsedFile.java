@@ -20,7 +20,15 @@ public record ParsedFile(int rows, List<DeliveredTransaction> transactions, List
         List<List<String>> head, int columns, Balance balance, boolean balanceUndeterminable,
         List<Balance> dailyBalances) {
 
-    /** The balance at the end of a booking date (the balance after its last row) and that date. */
-    public record Balance(long cents, LocalDate date) {
+    /**
+     * The balance at the end of a booking date (the balance after its last row) and that date.
+     *
+     * @param partial the date is the oldest or the newest of the file, so the file may hold only part of that day
+     */
+    public record Balance(long cents, LocalDate date, boolean partial) {
+
+        public Balance(long cents, LocalDate date) {
+            this(cents, date, true);
+        }
     }
 }

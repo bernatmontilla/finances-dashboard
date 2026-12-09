@@ -311,7 +311,7 @@ public final class CsvFile {
                         end = null;
                     }
                     if (end != null) {
-                        days.add(new ParsedFile.Balance(end, day.getKey()));
+                        days.add(new ParsedFile.Balance(end, day.getKey(), day.getKey().equals(balancesByDay.firstKey()) || day.getKey().equals(balancesByDay.lastKey())));
                     } else if (day.getKey().equals(newestDay)) {
                         undeterminable = true;
                     }

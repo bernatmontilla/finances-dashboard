@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -474,7 +475,7 @@ public class AccountService {
         // What the owner corrects is theirs from then on: it no longer counts as something a bank reported (hard rule 10), so thinning
         // (issue #123) and the bank figures never take it for a bank row.
         jdbc.sql("""
-                        update balance set amount_cents = ?, currency = ?, balance_date = ?, balance_type = null, as_of = null, as_of_basis = null
+                        update balance set amount_cents = ?, currency = ?, balance_date = ?, balance_type = null, as_of = null, as_of_basis = null, imported = 0
                         where id = ? and account_id = ?
                         """)
                 .params(amount.cents(), amount.currency(), date.toString(), entryId, accountId)
@@ -518,34 +519,51 @@ public class AccountService {
         if (days.stream().anyMatch(d -> d.date().isAfter(today) || (debt && d.amount().isNegative()))) {
             return new ImportedBalances(ImportedBalance.REFUSED, 0, 0);
         }
-        Map<String, Set<Long>> existing = new HashMap<>();
-        jdbc.sql("select balance_date, amount_cents from balance where account_id = ?")
+        // What the history holds per date: the amounts, and the id and mark of every row (an imported row is the only kind that may be replaced).
+        record Row(long id, long cents, boolean imported) {
+        }
+        Map<String, List<Row>> existing = new HashMap<>();
+        jdbc.sql("select id, balance_date, amount_cents, imported from balance where account_id = ?")
                 .param(accountId)
                 .query((rs, n) -> {
-                    existing.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getLong(2));
+                    existing.computeIfAbsent(rs.getString(2), k -> new ArrayList<>()).add(new Row(rs.getLong(1), rs.getLong(3), rs.getInt(4) == 1));
                     return 0;
                 })
                 .list();
         String entered = Instant.now(clock).toString();
         int added = 0;
         int kept = 0;
+        int completed = 0;
         ImportedBalance newest = ImportedBalance.UPDATED;
         for (int i = 0; i < days.size(); i++) {
             ImportedBalances.Day day = days.get(i);
-            Set<Long> there = existing.get(day.date().toString());
+            List<Row> there = existing.get(day.date().toString());
+            boolean last = i == days.size() - 1;
             if (there == null) {
-                jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, ?, ?, ?, ?)")
+                jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at, imported) values (?, ?, ?, ?, ?, 1)")
                         .params(accountId, day.amount().cents(), day.amount().currency(), day.date().toString(), entered)
                         .update();
                 added++;
+            } else if (there.stream().anyMatch(r -> r.cents() == day.amount().cents())) {
+                kept++;
+                if (last) {
+                    newest = ImportedBalance.UNCHANGED;
+                }
+            } else if (!day.partial() && there.stream().allMatch(Row::imported)) {
+                // Only imported rows are on this date and the file holds the whole day: its end-of-day value is the day's (issue #533).
+                long id = there.stream().mapToLong(Row::id).max().orElseThrow();
+                jdbc.sql("update balance set amount_cents = ?, entered_at = ? where id = ? and account_id = ? and imported = 1")
+                        .params(day.amount().cents(), entered, id, accountId)
+                        .update();
+                completed++;
             } else {
                 kept++;
-                if (i == days.size() - 1) {
-                    newest = there.contains(day.amount().cents()) ? ImportedBalance.UNCHANGED : ImportedBalance.OLDER;
+                if (last) {
+                    newest = ImportedBalance.OLDER;
                 }
             }
         }
-        return new ImportedBalances(newest, added, kept);
+        return new ImportedBalances(newest, added, kept, completed);
     }
 
     // ----- rules

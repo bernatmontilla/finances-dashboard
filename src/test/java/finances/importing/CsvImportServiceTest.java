@@ -714,6 +714,75 @@ class CsvImportServiceTest {
         assertThat(accounts.dailyHistory(csv.id())).hasSize(3);
     }
 
+    // ----- an imported day a later file completes (#533)
+
+    private static final String ENDS_ON_THE_2ND = M + "01-06-2026;-1,00;99,00\n02-06-2026;-1,00;97,00\n";
+    private static final String HOLDS_THE_WHOLE_2ND = M + "01-06-2026;-1,00;99,00\n02-06-2026;-1,00;97,00\n02-06-2026;-1,00;95,00\n03-06-2026;-1,00;90,00\n";
+
+    @Test
+    void aDayAnEarlierFileMayHaveEndedInTheMiddleOfIsCompletedByALaterFileThatHoldsItInTheMiddle() {
+        importing.importFile(csv.id(), text(ENDS_ON_THE_2ND), balanceMapping());
+
+        ImportReport report = importing.importFile(csv.id(), text(HOLDS_THE_WHOLE_2ND), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-02=9500", "2026-06-03=9000");
+        assertThat(accounts.history(csv.id())).hasSize(3);
+        assertThat(report.balance()).isEqualTo(BalanceResult.UPDATED);
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept, ImportReport::balanceDaysCompleted)
+                .containsExactly(1, 1, 1);
+    }
+
+    @Test
+    void aDayAtTheEdgeOfALaterFileDoesNotReplaceAnImportedOneBecauseThatFileMayEndInTheMiddleOfItToo() {
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;99,00\n02-06-2026;-1,00;95,00\n"), balanceMapping());
+
+        ImportReport report = importing.importFile(csv.id(), text(ENDS_ON_THE_2ND), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-02=9500");
+        assertThat(report.balance()).isEqualTo(BalanceResult.OLDER);
+        assertThat(report.balanceDaysCompleted()).isZero();
+    }
+
+    @Test
+    void aTypedOrCorrectedBalanceIsNeverReplacedByTheCompletionOfAnImportedDay() {
+        accounts.addBalance(csv.id(), finances.money.Money.eur(1200), LocalDate.of(2026, 6, 2));
+        importing.importFile(csv.id(), text(M + "01-06-2026;-1,00;99,00\n"), balanceMapping());
+        importing.importFile(csv.id(), text(HOLDS_THE_WHOLE_2ND), balanceMapping());
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-02=1200", "2026-06-03=9000");
+
+        // an imported day the owner corrected is theirs from then on
+        Account other = accounts.addCsv("Corrected", Scope.PRIVATE, Kind.CURRENT, null);
+        importing.importFile(other.id(), text(ENDS_ON_THE_2ND), balanceMapping());
+        BalanceEntry imported = accounts.history(other.id()).get(0);
+        accounts.correctBalance(other.id(), imported.id(), finances.money.Money.eur(1300), imported.date());
+
+        ImportReport report = importing.importFile(other.id(), text(HOLDS_THE_WHOLE_2ND), balanceMapping());
+
+        assertThat(days(other.id())).containsExactly("2026-06-01=9900", "2026-06-02=1300", "2026-06-03=9000");
+        assertThat(report.balanceDaysCompleted()).isZero();
+    }
+
+    @Test
+    void aDayStoredBeforeRowsWereMarkedImportedIsNeverReplaced() {
+        // a row of an older version: not marked, so it cannot be told from a typed one
+        jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, 9700, 'EUR', '2026-06-02', '2026-06-10T10:00:00Z')")
+                .param(csv.id()).update();
+
+        importing.importFile(csv.id(), text(HOLDS_THE_WHOLE_2ND), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9900", "2026-06-02=9700", "2026-06-03=9000");
+    }
+
+    @Test
+    void anImportedRowIsMarkedAndATypedOrBankRowIsNot() {
+        accounts.addBalance(csv.id(), finances.money.Money.eur(5000), LocalDate.of(2026, 5, 1));
+        importing.importFile(csv.id(), text(ENDS_ON_THE_2ND), balanceMapping());
+
+        assertThat(jdbc.sql("select balance_date, imported from balance where account_id = ? order by balance_date")
+                .param(csv.id()).query((rs, n) -> rs.getString(1) + "=" + rs.getInt(2)).list())
+                .containsExactly("2026-05-01=0", "2026-06-01=1", "2026-06-02=1");
+    }
+
     // ----- accounts
 
     @Test

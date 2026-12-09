@@ -78,10 +78,12 @@
           <input type="hidden" name="counterparty" th:value="${group.key}">
           <input type="hidden" name="sort" th:value="${sort}">
           <input type="hidden" name="page" th:value="${page}">
-          <select name="category" required th:aria-label="#{history.choose(${group.name})}">
-            <option value="" th:text="#{transaction.category.placeholder}"></option>
-            <option th:each="o : ${group.options}" th:value="${o.id}" th:text="${o.name}"></option>
-          </select>
+          <div class="field">
+            <select name="category" required th:aria-label="#{history.choose(${group.name})}">
+              <option value="" th:text="#{transaction.category.placeholder}"></option>
+              <option th:each="o : ${group.options}" th:value="${o.id}" th:text="${o.name}"></option>
+            </select>
+          </div>
           <button type="submit" th:text="#{history.set(${group.count})}"></button>
         </form>
         <form method="post" th:action="@{/history-cleanup/leave}" class="skip">
@@ -97,10 +99,12 @@
     <form th:unless="${groups.empty}" id="several" method="post" th:action="${severalAction}" class="several-form pick">
       <input type="hidden" name="sort" th:value="${sort}">
       <input type="hidden" name="page" th:value="${page}">
-      <select name="category" required th:aria-label="#{history.several.choose}">
-        <option value="" th:text="#{transaction.category.placeholder}"></option>
-        <option th:each="o : ${severalOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
-      </select>
+      <div class="field">
+        <select name="category" required th:aria-label="#{history.several.choose}">
+          <option value="" th:text="#{transaction.category.placeholder}"></option>
+          <option th:each="o : ${severalOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
+        </select>
+      </div>
       <button type="submit" th:text="#{history.several.set}"></button>
       <span class="muted hint" th:text="#{history.several.hint}"></span>
     </form>

@@ -8,7 +8,7 @@
   <main id="content">
     <h1 th:text="#{buildup.title(#{${page.headline.titleKey}})}"></h1>
     <p><a th:href="@{/}" th:text="#{buildup.back}"></a></p>
-    <p class="muted" th:text="${page.headline.slug == 'private'} ? #{buildup.private.intro} : #{buildup.business.intro}"></p>
+    <details th:replace="~{fragments :: help('buildup.counted', ${page.headline.slug == 'private'} ? 'buildup.private.intro' : 'buildup.business.intro')}"></details>
     <section class="headlines single">
       <div th:replace="~{fragments :: headline(${page.headline}, false)}"></div>
     </section>
@@ -17,23 +17,27 @@
 
     <section th:if="${page.hasLines()}">
       <h2 th:text="#{buildup.counted}"></h2>
-      <ul class="list buildup">
+      <ul class="list rows buildup">
         <li th:each="line : ${page.lines}">
-          <a th:if="${line.linked()}" th:href="@{/accounts/{id}(id=${line.accountId})}" th:text="${line.name}"></a>
-          <strong th:if="${!line.linked() and line.hasName()}" th:text="${line.name}"></strong>
-          <strong th:if="${!line.hasName()}" th:text="#{${line.nameKey}}"></strong>
-          <span th:replace="~{fragments :: balance(${line.balance}, false)}"></span>
-          <th:block th:replace="~{fragments :: stale(${line.stale})}"></th:block>
+          <span class="row-name">
+            <a th:if="${line.linked()}" th:href="@{/accounts/{id}(id=${line.accountId})}" th:text="${line.name}"></a>
+            <strong th:if="${!line.linked() and line.hasName()}" th:text="${line.name}"></strong>
+            <strong th:if="${!line.hasName()}" th:text="#{${line.nameKey}}"></strong>
+          </span>
+          <span class="row-amount">
+            <span th:replace="~{fragments :: balance(${line.balance}, false)}"></span>
+            <th:block th:replace="~{fragments :: stale(${line.stale})}"></th:block>
+          </span>
         </li>
       </ul>
       <th:block th:if="${page.hasAfterTax()}">
         <p th:if="${page.afterTax.mismatch}" class="notice" th:text="#{aftertax.mismatch}"></p>
         <p th:if="${page.afterTax.hasGross()}" class="muted" th:text="#{aftertax.gross(${page.afterTax.gross})}"></p>
         <p th:if="${page.afterTax.hasReserved()}" class="muted" th:text="#{aftertax.reserved}"></p>
-        <ul class="list nested" th:if="${page.afterTax.hasReserved()}">
+        <ul class="list rows nested" th:if="${page.afterTax.hasReserved()}">
           <li th:each="line : ${page.afterTax.reserved}">
-            <span th:text="${line.label}"></span>
-            <span class="muted" th:text="${line.amount}"></span>
+            <span class="row-name" th:text="${line.label}"></span>
+            <span class="row-amount muted" th:text="${line.amount}"></span>
           </li>
         </ul>
         <h3 th:text="#{buildup.afterTax.history}"></h3>
@@ -56,11 +60,13 @@
 
       <h2 th:text="#{buildup.reservations}"></h2>
       <p th:unless="${page.hasReservations()}" class="muted" th:text="#{buildup.noReservations}"></p>
-      <ul class="list buildup" th:if="${page.hasReservations()}">
+      <ul class="list rows buildup" th:if="${page.hasReservations()}">
         <li th:each="reservation : ${page.reservations}">
-          <a th:href="@{/reservations}" th:text="${reservation.label}"></a>
-          <strong th:if="${reservation.zero}" class="amount" th:text="${reservation.amount}"></strong>
-          <strong th:unless="${reservation.zero}" class="amount" th:text="#{buildup.minus(${reservation.amount})}"></strong>
+          <a class="row-name" th:href="@{/reservations}" th:text="${reservation.label}"></a>
+          <span class="row-amount">
+            <strong th:if="${reservation.zero}" class="amount" th:text="${reservation.amount}"></strong>
+            <strong th:unless="${reservation.zero}" class="amount" th:text="#{buildup.minus(${reservation.amount})}"></strong>
+          </span>
         </li>
       </ul>
       <p th:if="${page.hasReservations()}" class="muted" th:text="#{buildup.reserved(${page.reserved})}"></p>
@@ -73,12 +79,14 @@
 
     <section th:if="${page.hasNotCounted()}">
       <h2 th:text="#{buildup.notCounted}"></h2>
-      <p class="muted" th:text="#{buildup.notCounted.intro}"></p>
-      <ul class="list buildup notcounted">
+      <details th:replace="~{fragments :: help('buildup.notCounted', 'buildup.notCounted.intro')}"></details>
+      <ul class="list rows buildup notcounted">
         <li th:each="line : ${page.notCounted}">
-          <a th:href="@{/accounts/{id}(id=${line.accountId})}" th:text="${line.name}"></a>
-          <span th:replace="~{fragments :: balance(${line.balance}, false)}"></span>
-          <th:block th:replace="~{fragments :: stale(${line.stale})}"></th:block>
+          <a class="row-name" th:href="@{/accounts/{id}(id=${line.accountId})}" th:text="${line.name}"></a>
+          <span class="row-amount">
+            <span th:replace="~{fragments :: balance(${line.balance}, false)}"></span>
+            <th:block th:replace="~{fragments :: stale(${line.stale})}"></th:block>
+          </span>
         </li>
       </ul>
     </section>

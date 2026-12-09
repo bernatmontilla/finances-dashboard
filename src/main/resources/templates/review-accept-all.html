@@ -11,17 +11,17 @@
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="@{/review/accept-all}" class="accept-form">
       <input type="hidden" name="page" th:value="${view.page}">
-      <ul class="list transactions review accept-rows">
+      <ul class="list rows transactions review accept-rows">
         <li th:each="row : ${view.rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'">
           <input type="hidden" name="pick" th:value="${row.pick}">
-          <span class="meta muted">
+          <span class="who row-name">
+            <strong th:if="${row.counterparty != null and !row.counterparty.isBlank()}" th:text="${row.counterparty}"></strong>
+          </span>
+          <span class="amount row-amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+          <span class="meta row-detail">
             <span th:text="${row.date}"></span>
             <span th:text="${row.accountName}"></span>
           </span>
-          <span class="who">
-            <strong th:if="${row.counterparty != null and !row.counterparty.isBlank()}" th:text="${row.counterparty}"></strong>
-          </span>
-          <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
           <span class="chosen" th:classappend="${row.suggestion.colour}">
             <span class="dot" aria-hidden="true"></span>
             <span th:text="${row.suggestion.name}"></span>

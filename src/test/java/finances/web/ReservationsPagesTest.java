@@ -516,6 +516,17 @@ class ReservationsPagesTest {
     }
 
     @Test
+    void aRefusedDateIsMarkedBesideItsFieldOfTheCloseSearch() throws Exception {
+        long id = premiumId();
+
+        String badFrom = get("/reservations/" + id + "/close?from=soon").body();
+        String badTo = get("/reservations/" + id + "/close?to=2026-13-45").body();
+
+        assertThat(badFrom).contains("id=\"close-from-error\"").contains("aria-describedby=\"close-from-error\"").doesNotContain("id=\"close-to-error\"");
+        assertThat(badTo).contains("id=\"close-to-error\"").doesNotContain("id=\"close-from-error\"");
+    }
+
+    @Test
     void aBadDateOrDatesTheWrongWayRoundGive400WithTheMessageNoListAndTheTypedInputKept() throws Exception {
         long id = premiumId();
         payment(everyday(), today().minusDays(1), -3_002, TransactionStatus.BOOKED, "REF-1");

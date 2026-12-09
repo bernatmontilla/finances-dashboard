@@ -21,5 +21,11 @@
 
 - **Field errors next to the field and linked from the top box (#316's second part) for these forms.** That needs each controller to
   say which field a refusal belongs to (`FieldErrors`, `errorField`), a Java change per form with its own tests. The top box with the
-  unchanged text stays. Filed as a new issue without labels. Reservation close already had it and keeps it.
+  unchanged text stays. Filed as a new issue without labels. The controller of the reservation close search already named the field (`errorField`); its template now shows the error beside `close-from` / `close-to` with `aria-invalid` (test added).
 - Screenshots at 360 and 1440 px: see the PR description (the `ui-checker`).
+
+## Assertions
+
+No assertion was removed. `ReservationsPagesTest` (the labelled search form of the close page): the three label-then-input patterns allow the
+`</div>` of the field head between label and input, because the spec changes this markup. `AdvancesPagesTest`: the stylesheet check reads
+`min-height: var(--tap)` instead of `min-height: 2.75rem` (#513). `SpacingGuardTest`: see `511-off-step-spacing-rounded.md`.

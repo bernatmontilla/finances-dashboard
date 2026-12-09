@@ -18,4 +18,4 @@
 
 ## Not changed
 
-No calculation, route, form field, message text or stored row. No assertion was changed.
+No calculation, route, form field, message text or stored row. No assertion of this part was changed (the ones the bundle changed are in `474-form-style-everywhere.md`).

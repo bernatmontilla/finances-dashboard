@@ -179,7 +179,55 @@ Acceptance:
       restores.
 - [ ] A pull request touching a risky path always gets the full review.
 
-Plan issue: #478 (starts beside the last rows of plan #323).
+Plan issue: #478 (built; waits for the acceptance check).
+
+## M8: loose ends
+**Delivers**: the open follow-ups of M3 to M7, wrong numbers first: own IBAN changes that move a row
+to the other scope, the forecast's double-counted and missed fixed costs, fixed-cost links after an
+end date; *Yours in total* below the headline numbers and *Private free to spend* over time; every
+form and list in the new style; checks and the daily run that catch up without a sync; sorting and
+filters on the transactions page; advances written off and larger repayments; income proposals that
+are counted and irregular ones proposed; a complete data export; debt suggestions that can be asked
+again; balance and investment values from CSV; investment deposits from transactions; source address
+changes for every source; and a demo that shows the bank link flow.
+
+After this I can see what is mine in total without adding it up myself, trust that the forecast and
+the transfers match my own sums, and find nothing half finished on any page.
+
+Planned in round 6; the choices are in `docs/decisions/plan-round-6.md`.
+
+Acceptance:
+- [ ] Below the headline numbers, folded, *Yours in total* adds them up, with the older age, and is
+      stale when either is; the private build-up shows *Private free to spend* over time.
+- [ ] Removing an own IBAN entry or changing its scope never leaves a row counted under a category
+      of the other scope.
+- [ ] The forecast counts a booked fixed-cost payment once, counts a fixed cost paid into a counted
+      account as money coming in, and says when it left a transfer out or when its averaged months
+      may be incomplete.
+- [ ] Every form and list, the review inbox, build-up and import pages included, is in the new style.
+- [ ] After *Sync now* a money warning arrives without waiting for the night; with sync switched off
+      the daily run still matches fixed costs.
+- [ ] Transactions sort by category, account or description; the account page sorts too; *Choose
+      several rows* can tick the whole page.
+- [ ] An advance can be written off, and a repayment larger than the advances is linked with the
+      rest counted as income.
+- [ ] An irregular income is proposed with an expected amount; open income proposals count on the
+      overview.
+- [ ] The data export holds the income proposals and the business fixed costs from the tool; an
+      older backup still restores.
+- [ ] A dismissed debt suggestion can be asked again; the wealth page names the assumed debt months.
+- [ ] A CSV of investment values fills the value history; a later file completes a part-day
+      balance; a removed imported day does not come back.
+- [ ] A transfer to an investment account is proposed as a deposit.
+- [ ] Changing the address of the private-expenses or business-fixed-costs source asks *Same source*
+      or *Remove the old history*, and keeps everything I entered.
+- [ ] `scripts/dev/demo.sh --keep` keeps its folder; the demo walks the bank link flow to the callback.
+
+Plan issue: #647.
 
 ## Later
-- Nothing yet: what the acceptance checks of M3 to M7 turn up.
+- What the acceptance checks of M3 to M8 turn up.
+- Left open in round 6: the calculated debt balance in net worth and the payoff (#558, #559),
+  debt payments linked without a confirm (#562), a fixed cost's schedule history (#483), an index
+  for the sorts (#490), notes on the tool's business fixed costs (#495), a rule on the hint alone
+  (#588), extra names per account (#610).

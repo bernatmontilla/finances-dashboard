@@ -669,7 +669,9 @@ class ForecastServiceTest {
         ForecastService.Estimate estimate = estimate();
 
         // Its date has passed and the savings account shows no payment: the credit may already be in the counted balance, so it adds nothing.
-        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).doesNotContain("Overdue move");
+        // Its later months still come in (it is a monthly one); only the March charge, whose day has passed, is left out.
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.label().equals("Overdue move"))
+                .extracting(Forecast.Event::date).isNotEmpty().allMatch(d -> d.isAfter(day("2027-03-10")));
         assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).doesNotContain("Paused move");
         h.fixedCosts.tick(overdue.id());
         assertThat(events(estimate(), Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.date().getMonthValue() == 3).isEmpty();

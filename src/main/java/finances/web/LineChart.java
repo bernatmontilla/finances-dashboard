@@ -28,14 +28,16 @@ import java.util.function.LongFunction;
  *        on hover and focus; oldest first
  * @param mark one marked day (issue #312: the lowest day of the forecast), or null
  * @param thinnedBefore the day before which the table has one row per month instead of one per change (issue #374), or null when every row is there
- * @param second what the second line is, for the words of the caption and the table: {@value #PUT_IN} (the default) or {@value #RESERVED}
- *        (issue #277: the gross balance as the line and what was held back as the second one)
+ * @param second what the second line is, for the words of the caption and the table: {@value #PUT_IN} (the default), {@value #RESERVED}
+ *        (issue #277: the gross balance as the line and what was held back as the second one) or {@value #AVAILABLE_RESERVED} (issue #598:
+ *        Business available as the line and the reserved amount it used as the second one)
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
         String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore, String second) {
 
     public static final String PUT_IN = "putIn";
     public static final String RESERVED = "reserved";
+    public static final String AVAILABLE_RESERVED = "availableReserved";
 
     /**
      * A marked day on the same scale as the line: {@code x} is the day counted from the first day and {@code y} the height of its value
@@ -66,9 +68,14 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         points = List.copyOf(points);
     }
 
-    /** Whether the second line is what was held back (issue #277) and not the amount put in. */
+    /** Whether the second line is what was held back (issues #277 and #598) and not the amount put in. */
     public boolean secondIsReserved() {
-        return RESERVED.equals(second);
+        return RESERVED.equals(second) || AVAILABLE_RESERVED.equals(second);
+    }
+
+    /** Whether the line is Business available and the second line the reserved amount it used (issue #598): the caption says so in its own words. */
+    public boolean secondIsReservedOfAvailable() {
+        return AVAILABLE_RESERVED.equals(second);
     }
 
     public boolean hasPutIn() {
@@ -118,6 +125,14 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      */
     public static Optional<LineChart> ofGrossAndReserved(List<Segment> gross, List<Segment> reserved) {
         return of(gross, reserved, false, null, 0L, cents -> Money.eur(cents).format(), RESERVED);
+    }
+
+    /**
+     * Draws Business available as the line and the reserved amount it used on the same scale (issue #598); the second line alone is never
+     * drawn. The caption says "Business available" and "reserved", not "gross balance".
+     */
+    public static Optional<LineChart> ofAvailableAndReserved(List<Segment> available, List<Segment> reserved) {
+        return of(available, reserved, false, null, 0L, cents -> Money.eur(cents).format(), AVAILABLE_RESERVED);
     }
 
     /**

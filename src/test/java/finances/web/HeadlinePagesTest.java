@@ -813,8 +813,9 @@ class HeadlinePagesTest {
         String section = availableHistory(buildUp);
 
         assertThat(section).contains("<svg").contains("Recording started on " + LocalDate.now(clock).minusDays(6))
-                .contains("not guessed from the reservations of today").contains("lowest €10,000.00, highest €12,000.00").doesNotContain("chart-zero");
-        assertThat(section.split("<path ", -1).length - 1).as("two separate lines: a break where a day has no record").isEqualTo(2);
+                .contains("not guessed from the reservations of today").contains("lowest €0.00, highest €12,000.00").doesNotContain("chart-zero");
+        // Issue #598 adds the dashed reserved line (here 0 every day), so the scale reaches 0 and the paths are counted by kind.
+        assertThat(solidPaths(section)).as("two separate lines: a break where a day has no record").isEqualTo(2);
         assertThat(storedDays()).as("a GET records nothing").isEqualTo(before);
     }
 
@@ -830,9 +831,9 @@ class HeadlinePagesTest {
 
         String section = availableHistory(get("/build-up/business"));
 
-        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €10,000.00, highest €11,000.00");
+        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €0.00, highest €11,000.00");
         assertThat(section).contains("to " + LocalDate.now(clock).minusDays(1) + ":");
-        assertThat(section.split("<path ", -1).length - 1).isEqualTo(2);
+        assertThat(solidPaths(section)).isEqualTo(2);
     }
 
     @Test
@@ -983,6 +984,58 @@ class HeadlinePagesTest {
             assertThat(storedPrivateDays()).as("a row of today after " + change[0]).isEqualTo(1);
         }
         assertThat(jdbc.sql("select reserved_cents from private_free_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
+    }
+
+    // ----- the reserved amount on the Business available history (issue #598)
+
+    private void dayReserved(int daysAgo, long cents, long reserved, boolean stale) {
+        jdbc.sql("insert into business_available_day values (?, ?, ?, ?, ?)")
+                .params(LocalDate.now(clock).minusDays(daysAgo).toString(), cents, reserved, stale ? 1 : 0, now.toString()).update();
+    }
+
+    @Test
+    void theBusinessAvailableChartDrawsTheReservedAmountAsADashedLineWithItsOwnWordsAndAColumn() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        dayReserved(3, 1_000_000, 20_000, false);
+        dayReserved(2, 1_010_000, 20_000, false);
+        dayReserved(1, 990_000, 30_000, false);
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(section).contains("class=\"put-in\"").contains("Solid line: Business available. Dashed line: the amount reserved that day")
+                .doesNotContain("gross balance").doesNotContain("amount put in");
+        assertThat(section).contains("<th scope=\"col\">Reserved</th>").contains("reserved €200.00").contains("reserved €300.00")
+                .contains("lowest €200.00, highest €10,100.00");
+        assertThat(solidPaths(section)).isEqualTo(1);
+    }
+
+    @Test
+    void aStaleDayBreaksTheReservedLineWhereItBreaksTheAvailableLine() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        dayReserved(6, 1_000_000, 20_000, false);
+        dayReserved(5, 1_010_000, 20_000, false);
+        dayReserved(4, 900_000, 90_000, true);
+        dayReserved(3, 1_020_000, 25_000, false);
+        dayReserved(2, 1_030_000, 25_000, false);
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(solidPaths(section)).as("two solid lines").isEqualTo(2);
+        assertThat(java.util.regex.Pattern.compile("<path class=\"put-in\"").matcher(section).results().count()).as("two dashed lines").isEqualTo(2);
+        assertThat(section).doesNotContain("900.00").doesNotContain("9,000.00");
+    }
+
+    @Test
+    void thePrivateHistoryChartStaysASingleLine() throws Exception {
+        theUsualAccounts();
+        privateDay(3, 120_000, false);
+        privateDay(2, 125_000, false);
+
+        String section = availableHistory(get("/build-up/private"));
+
+        assertThat(section).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("Dashed line").doesNotContain("<th scope=\"col\">Reserved</th>");
     }
 
     private int formPost(String path, String body) throws Exception {

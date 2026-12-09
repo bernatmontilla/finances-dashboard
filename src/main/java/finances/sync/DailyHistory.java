@@ -70,6 +70,11 @@ public abstract class DailyHistory {
         return jdbc.sql("select min(day) from " + table).query(LocalDate.class).optional().orElse(null);
     }
 
+    /** The reserved amounts of the same days, for the second line (issue #598): a stale day is left out here too, so both lines break together. */
+    public static List<BalanceSeries.DayValue> reservedSeries(List<Day> days) {
+        return days.stream().filter(d -> !d.stale()).map(d -> new BalanceSeries.DayValue(d.day(), d.reservedCents())).toList();
+    }
+
     /** The days that go into the line: a stale day is left out, so it is a break (hard rule 9). */
     public static List<BalanceSeries.DayValue> series(List<Day> days) {
         return days.stream().filter(d -> !d.stale()).map(d -> new BalanceSeries.DayValue(d.day(), d.availableCents())).toList();

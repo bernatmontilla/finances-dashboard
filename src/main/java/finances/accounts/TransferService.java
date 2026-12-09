@@ -831,7 +831,7 @@ public class TransferService {
             for (Cand in : matches) {
                 if (proposable(out, in, rejected)) {
                     found.add(new TransferProposal(out.side().id(), in.side().id(), out.side().accountName(), in.side().accountName(), out.side().day(),
-                            in.side().day(), Money.eur(-cents)));
+                            in.side().day(), Money.eur(-cents), basis(out, in)));
                 }
             }
         });
@@ -856,6 +856,19 @@ public class TransferService {
             return false;
         }
         return (out.kind() == Kind.NONE && in.kind() == Kind.NONE) || out.kind() == Kind.NAME || in.kind() == Kind.NAME;
+    }
+
+    /** What each side of a pair that {@link #proposable} accepted says about the other's account (issue #611): a name, an IBAN, or nothing. */
+    private static TransferProposal.Basis basis(Cand out, Cand in) {
+        return new TransferProposal.Basis(evidence(out), evidence(in));
+    }
+
+    private static TransferProposal.Evidence evidence(Cand row) {
+        if (row.kind() == Kind.IBAN) {
+            return TransferProposal.Evidence.IBAN;
+        }
+        // A row without an IBAN names an account only by its name (issue #609), and one with an unknown IBAN only by its name (issue #229).
+        return row.names() >= 0 ? TransferProposal.Evidence.NAME : TransferProposal.Evidence.NOTHING;
     }
 
     /**

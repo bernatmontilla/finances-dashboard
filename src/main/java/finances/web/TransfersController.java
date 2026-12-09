@@ -150,12 +150,40 @@ class TransfersController {
     }
 
     /** A proposed or rejected pair as the page shows it. */
-    record ProposalView(long outId, long inId, String outAccount, String inAccount, String outDate, String inDate, String amount) {
+    record ProposalView(long outId, long inId, String outAccount, String inAccount, String outDate, String inDate, String amount, List<Why> why) {
+    }
+
+    /** One sentence of "why this pair": the message key of the evidence and the account name it says (issue #611). */
+    record Why(String key, String account) {
     }
 
     private static ProposalView view(TransferProposal p) {
         return new ProposalView(p.outId(), p.inId(), p.outAccountName(), p.inAccountName(), p.outDate().toString(), p.inDate().toString(),
-                p.amount().format());
+                p.amount().format(), why(p));
+    }
+
+    /**
+     * The reasons of a proposal, one sentence per side that says something, or the single "only amount and dates" sentence when neither does. A
+     * rejected pair has none. The name of an account is on the page already; an IBAN never is.
+     */
+    private static List<Why> why(TransferProposal p) {
+        TransferProposal.Basis basis = p.basis();
+        if (basis == null) {
+            return List.of();
+        }
+        List<Why> found = new java.util.ArrayList<>();
+        side(found, "out", basis.out(), p.inAccountName());
+        side(found, "in", basis.in(), p.outAccountName());
+        return found.isEmpty() ? List.of(new Why("transfers.proposals.why.nothing", "")) : found;
+    }
+
+    private static void side(List<Why> found, String side, TransferProposal.Evidence evidence, String otherAccount) {
+        switch (evidence) {
+            case NAME -> found.add(new Why("transfers.proposals.why." + side + ".name", otherAccount));
+            case IBAN -> found.add(new Why("transfers.proposals.why." + side + ".iban", otherAccount));
+            case NOTHING -> {
+            }
+        }
     }
 
     @GetMapping(PATH)

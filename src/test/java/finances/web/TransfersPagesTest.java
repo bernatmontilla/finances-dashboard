@@ -217,6 +217,8 @@ class TransfersPagesTest {
 
         String proposals = get("/transfers/proposals").body();
         assertThat(proposals).contains("From Pair Current, 2026-10-10").contains("To Pocket Fund, 2026-10-12").contains("action=\"/transfers/proposals/pair\"");
+        assertThat(proposals).as("why it is proposed (issue #611)").contains("The name on the outgoing row says Pocket Fund.")
+                .doesNotContain("only the amount and the dates match");
         assertThat(count(get("/transactions").body(), "class=\"pending possible-transfer\"")).isEqualTo(2);
 
         assertThat(post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", Long.toString(in))).statusCode()).isEqualTo(302);
@@ -265,6 +267,7 @@ class TransfersPagesTest {
                 .contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
                 .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains("Not a pair")
                 .doesNotContain("€50.00").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(page).contains("Neither row shows an IBAN or a name of an account; only the amount and the dates match.");
         assertThat(get("/transactions?category=transfers").body()).contains("href=\"/transfers/proposals\"");
 
         HttpResponse<String> rejected = post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in)));

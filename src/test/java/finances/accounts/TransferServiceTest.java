@@ -989,6 +989,33 @@ class TransferServiceTest {
         assertThat(transfers.proposals()).hasSize(1);
     }
 
+    // ----- why a pair is proposed (issue #611)
+
+    @Test
+    void aProposalSaysWhatEachSideSaysAboutTheOther() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        assertThat(transfers.proposals().getFirst().basis())
+                .isEqualTo(new TransferProposal.Basis(TransferProposal.Evidence.NOTHING, TransferProposal.Evidence.NOTHING));
+
+        named(1, "Savings"); // a no-IBAN row whose name names the other side (issue #609)
+        assertThat(transfers.proposals().getFirst().basis())
+                .isEqualTo(new TransferProposal.Basis(TransferProposal.Evidence.NAME, TransferProposal.Evidence.NOTHING));
+        assertThat(transfers.rejections()).as("a rejected pair has no basis").isEmpty();
+    }
+
+    @Test
+    void anUnknownIbanWithTheNameAndARecognisedOneSidedTransferAreSaidApart() {
+        savingsWithoutIban();
+        tx(1, 1, "2026-03-10", -10000, OTHER);
+        named(1, "Savings");
+        tx(2, 2, "2026-03-12", 10000, P);
+        transfers.recognise();
+
+        assertThat(transfers.proposals().getFirst().basis())
+                .isEqualTo(new TransferProposal.Basis(TransferProposal.Evidence.NAME, TransferProposal.Evidence.IBAN));
+    }
+
     @Test
     void aOneSidedTransferIsNeverProposedWithARowThatHasNoIban() {
         // Recognition decides this pair (the IBAN names the account); proposals never reach for it, even before recognition has run.

@@ -508,6 +508,11 @@ class AccountsController {
         return linkAction(id, model, response, () -> debts.reject(id, transactionId));
     }
 
+    @PostMapping("/accounts/{id}/debt-links/{transactionId}/ask-again")
+    String askAgain(@PathVariable long id, @PathVariable long transactionId, Model model, HttpServletResponse response) {
+        return linkAction(id, model, response, () -> debts.askAgain(id, transactionId));
+    }
+
     @PostMapping("/accounts/{id}/debt-links/{transactionId}/remove")
     String removePayment(@PathVariable long id, @PathVariable long transactionId, Model model, HttpServletResponse response) {
         return linkAction(id, model, response, () -> debts.unlink(id, transactionId));
@@ -600,7 +605,7 @@ class AccountsController {
         if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
             var days = accounts.dailyHistory(account.id());
             model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today,
-                    debts.lender(account.id()).orElse(null), debts.proposals(account.id()), debts.links(account.id())));
+                    debts.lender(account.id()).orElse(null), debts.proposals(account.id()), debts.links(account.id()), debts.dismissed(account.id())));
             // The monthly payment as a fixed cost (issue #288): the link when there is one, else an offer when the terms have a payment in force.
             var fixedCost = debts.fixedCost(account.id());
             var inForce = debts.paymentInForce(account.id());

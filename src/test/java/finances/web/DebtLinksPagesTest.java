@@ -168,6 +168,30 @@ class DebtLinksPagesTest {
     }
 
     @Test
+    void aDismissedPaymentIsListedFoldedAndAskingAgainSuggestsItAgain() throws Exception {
+        String iban = "NL95XMPL" + String.format("%010d", System.nanoTime() % 10_000_000_000L);
+        long loan = loan(70, iban);
+        long other = loan(70, "");
+        long row = payOn(current(), 10, 20_000, iban);
+        assertThat(get("/accounts/" + loan).body()).doesNotContain("id=\"debt-dismissed\"");
+
+        assertThat(post("/accounts/" + loan + "/debt-links/" + row + "/reject", Map.of()).statusCode()).isEqualTo(302);
+        String dismissed = get("/accounts/" + loan).body();
+        assertThat(dismissed).contains("id=\"debt-dismissed\"").contains("Dismissed suggestions (1)").contains("Ask again")
+                .contains("/accounts/" + loan + "/debt-links/" + row + "/ask-again").doesNotContain("id=\"debt-proposals\"");
+
+        assertThat(post("/accounts/" + other + "/debt-links/" + row + "/ask-again", Map.of()).statusCode()).isEqualTo(404);
+        long rejections = count("debt_link_rejection");
+        assertThat(get("/accounts/" + loan).statusCode()).isEqualTo(200);
+        assertThat(count("debt_link_rejection")).as("a page read stores nothing").isEqualTo(rejections);
+
+        assertThat(post("/accounts/" + loan + "/debt-links/" + row + "/ask-again", Map.of()).statusCode()).isEqualTo(302);
+        String again = get("/accounts/" + loan).body();
+        assertThat(again).contains("id=\"debt-proposals\"").doesNotContain("id=\"debt-dismissed\"");
+        assertThat(post("/accounts/" + loan + "/debt-links/" + row + "/ask-again", Map.of()).statusCode()).as("nothing left to take back").isEqualTo(404);
+    }
+
+    @Test
     void aRowThatNoLongerFitsIsRefusedNextToTheSuggestionsAndNothingIsStored() throws Exception {
         String iban = "NL93XMPL" + String.format("%010d", System.nanoTime() % 10_000_000_000L);
         long loan = loan(70, iban);

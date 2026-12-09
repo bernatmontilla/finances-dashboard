@@ -376,4 +376,48 @@ class DebtLinksTest {
         debts.addTerms(student.id(), DebtKind.STUDENT, LocalDate.of(2026, 1, 1), 0, Money.parse("0.00"));
         assertThat(debts.paymentInForce(student.id())).as("a pause has no payment").isEmpty();
     }
+
+    // ----- asking again about a dismissed suggestion (issue #560)
+
+    @Test
+    void aDismissedSuggestionIsListedAndAskingAgainSuggestsItAgainAndKeepsEverythingElse() {
+        long row = pay("2026-03-02", "210.00");
+        long other = pay("2026-04-02", "200.00");
+        debts.reject(loan.id(), row);
+        debts.reject(loan.id(), other);
+
+        assertThat(debts.dismissed(loan.id())).extracting(DebtProposal::transactionId).containsExactly(other, row);
+        assertThat(debts.dismissed(loan.id()).getLast().amount()).isEqualTo(Money.parse("210.00"));
+        assertThat(proposed()).isEmpty();
+
+        debts.askAgain(loan.id(), row);
+
+        assertThat(proposed()).containsExactly(row);
+        assertThat(debts.dismissed(loan.id())).extracting(DebtProposal::transactionId).containsExactly(other);
+        assertThat(count("debt_link_rejection")).isEqualTo(1);
+        assertThat(count("debt_link")).isZero();
+    }
+
+    @Test
+    void askingAgainAboutARowThatWasNotDismissedIsNotFoundAndAnArchivedDebtRefuses() {
+        long row = pay("2026-03-02", "210.00");
+        refuse(Reason.NOT_FOUND, () -> debts.askAgain(loan.id(), row));
+
+        debts.reject(loan.id(), row);
+        accounts.archive(loan.id());
+        refuse(Reason.ARCHIVED, () -> debts.askAgain(loan.id(), row));
+        assertThat(count("debt_link_rejection")).isEqualTo(1);
+    }
+
+    @Test
+    void aDismissalOfAnotherDebtIsNotListedNorTakenBack() {
+        long row = pay("2026-03-02", "210.00");
+        Account second = accounts.addManual("Second loan", Scope.PRIVATE, Kind.DEBT, null);
+        debts.addTerms(second.id(), DebtKind.GENERAL, LocalDate.of(2026, 1, 1), 6_000, Money.parse("200.00"));
+        debts.reject(loan.id(), row);
+
+        assertThat(debts.dismissed(second.id())).isEmpty();
+        refuse(Reason.NOT_FOUND, () -> debts.askAgain(second.id(), row));
+        assertThat(debts.dismissed(loan.id())).hasSize(1);
+    }
 }

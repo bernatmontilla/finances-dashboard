@@ -184,7 +184,7 @@ mention the test here.
   (#148) is two `transfer_choice` rows of choice `transfer` that point at each other, and `transfer_rejection` is the owner's too: no delivery, sync, import or
   recognition writes either (`docs/decisions/148-hand-pairing-and-proposals.md`). A row of a *recognised* pair can be paired by hand in one step (#227): the pair ends, the old partner is freed and recognised again; a hand pair is
   never taken apart in passing, also when only the partner row carries the choice (`TransferService.pair`, `partnerHasChoice`, `docs/decisions/227-re-pair-in-one-step.md`, `608-transfers-follow-ups.md`); recognition after a commit uses `recogniseAfterChange()`. The "possible transfer" mark of a list row (#228) is
-  `TransferService.inProposals(ids)`, which shares `proposable` with `proposals()`: a change to the proposal rule goes there, once (`docs/decisions/228-possible-transfer-mark.md`).
+  `TransferService.inProposals(ids)`, which shares `proposable` with `proposals()`: a change to the proposal rule goes there, once (`docs/decisions/228-possible-transfer-mark.md`); a row that names an own account by its counterparty name (#229) is classified in `TransferService.candidate`, also once (`docs/decisions/229-proposals-by-name.md`).
   The list of own IBANs without an account (#149) is `own_iban`, written only by `OwnIbanService`; recognition reads it, an account's IBAN wins over an
   entry, and a row naming an entry is never paired (`docs/decisions/149-own-ibans.md`). The account form (add and edit, not a bank link) refuses an
   IBAN that is an entry (#236, `docs/decisions/236-account-form-and-own-ibans.md`). An entry's name and scope are edited in place (#237, `OwnIbanService.update`); only a changed scope recognises again.

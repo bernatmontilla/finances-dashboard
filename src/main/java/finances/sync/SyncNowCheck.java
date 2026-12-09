@@ -19,6 +19,9 @@ import org.springframework.stereotype.Component;
  * start-up (the owner's decision). The data-problem check runs first, then the money-warning check, then the fixed-cost and goal check, the
  * order of the daily run; each one is tried on its own, so one that fails does not stop the others.
  *
+ * <p>After a bank link's first sync (issue #486, {@link #afterLinkSync()}) only the data-problem check runs, the same way; never after a
+ * source's *Test* button, which shows its own result.
+ *
  * <p>{@link #afterSyncNow()} returns at once: the check runs on its own thread, after the same bounded wait as the daily run for the two fetches
  * <em>Sync now</em> started, and it runs even when that wait ran out (a fetch still running is judged later). At most one check is pending: a
  * second <em>Sync now</em> while one is still waiting queues nothing, because the pending check polls {@code idle()} and so covers its fetches too; once the wait is over and the check itself is running, the next *Sync now* queues the next check.
@@ -40,6 +43,7 @@ public class SyncNowCheck {
     private final Duration poll;
     private BusinessAvailableHistory history;
     private final AtomicBoolean pending = new AtomicBoolean();
+    private final AtomicBoolean pendingLink = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "sync-now-check");
         thread.setDaemon(true);
@@ -85,6 +89,17 @@ public class SyncNowCheck {
     /** Queues the check and returns at once; does nothing when one is already pending or the application is stopping. */
     public void afterSyncNow() {
         queue(pending, true);
+    }
+
+    /**
+     * After a bank link's first sync (issue #486): queues the data-problem check alone, on the same thread and after the same wait. A pending
+     * <em>Sync now</em> check covers it (it runs that check too), so nothing is queued then.
+     */
+    public void afterLinkSync() {
+        if (pending.get()) {
+            return;
+        }
+        queue(pendingLink, false);
     }
 
     private void queue(AtomicBoolean flag, boolean everything) {
@@ -147,7 +162,7 @@ public class SyncNowCheck {
 
     /** Whether a check is waiting or running (a test waits for it to end). */
     boolean pending() {
-        return pending.get();
+        return pending.get() || pendingLink.get();
     }
 
     @PreDestroy

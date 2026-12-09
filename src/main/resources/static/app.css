@@ -359,6 +359,11 @@ ul.attention li:not(:last-child)::after { content: ","; }
 /* Yours in total (issue #631): one folded line below the two numbers; the sum, its age and a stale word are on the line, the rest inside. */
 .yours-total { margin: calc(-1 * var(--space-2)) 0 var(--space-4); border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); }
 .yours-total-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); cursor: pointer; min-height: 44px; padding: var(--space-2) var(--card-padding); }
+/* A flex summary loses the native marker, so the fold gets its own, like details.clip: the line must look tappable. */
+.yours-total-fold > summary { list-style: none; }
+.yours-total-fold > summary::-webkit-details-marker { display: none; }
+.yours-total-fold > summary::after { content: "\25BE"; margin-left: auto; color: var(--accent); }
+.yours-total-fold[open] > summary::after { content: "\25B4"; }
 .yours-total-title { font-weight: 600; color: var(--muted); }
 .yours-total-amount { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .yours-total-amount.negative { color: var(--over); }

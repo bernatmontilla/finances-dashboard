@@ -236,6 +236,7 @@ public class CsvImportService {
         int daysAdded = 0;
         int daysKept = 0;
         int daysCompleted = 0;
+        int daysRemoved = 0;
         if (mapping.balance() >= 0) {
             if (!parsed.dailyBalances().isEmpty()) {
                 ImportedBalances recorded = accounts.recordImportedBalances(accountId, parsed.dailyBalances().stream()
@@ -244,6 +245,7 @@ public class CsvImportService {
                 daysAdded = recorded.added();
                 daysKept = recorded.kept();
                 daysCompleted = recorded.completed();
+                daysRemoved = recorded.removed();
             }
             if (parsed.balanceUndeterminable()) {
                 balance = BalanceResult.NOT_DETERMINABLE; // the newest day cannot be told, whatever the older days gave
@@ -252,7 +254,7 @@ public class CsvImportService {
         List<RefusedRow> refused = parsed.refused();
         int refusedTotal = refused.size() + delivery.refused();
         return new ImportReport(parsed.rows(), delivery.added(), delivery.updated(), delivery.known(), refusedTotal,
-                refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance, daysAdded, daysKept, daysCompleted);
+                refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance, daysAdded, daysKept, daysCompleted, daysRemoved);
     }
 
     /**

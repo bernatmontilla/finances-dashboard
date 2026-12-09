@@ -19,6 +19,7 @@
     <p th:if="${view.hasBalanceResult()}" th:text="#{${view.balanceKey}}"></p>
     <p th:if="${view.hasBalanceDays()}" th:text="#{import.report.balanceDays(${view.report.balanceDaysAdded}, ${view.report.balanceDaysKept})}"></p>
     <p th:if="${view.hasCompletedDays()}" th:text="#{import.report.balanceDaysCompleted(${view.report.balanceDaysCompleted})}"></p>
+    <p th:if="${view.hasRemovedDays()}" th:text="#{import.report.balanceDaysRemoved(${view.report.balanceDaysRemoved})}"></p>
     <th:block th:if="${view.hasRefused()}">
       <h2 th:text="#{import.report.refusedRows}"></h2>
       <ul class="list rows">

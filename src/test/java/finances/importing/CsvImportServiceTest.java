@@ -783,6 +783,77 @@ class CsvImportServiceTest {
                 .containsExactly("2026-05-01=0", "2026-06-01=1", "2026-06-02=1");
     }
 
+    // ----- an imported day the owner removed stays removed (#534)
+
+    private long idOfDay(long accountId, String date) {
+        return accounts.history(accountId).stream().filter(e -> e.date().toString().equals(date)).findFirst().orElseThrow().id();
+    }
+
+    @Test
+    void anImportedDayTheOwnerRemovedIsNotBroughtBackByTheSameFile() {
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+        accounts.removeBalance(csv.id(), idOfDay(csv.id(), "2026-06-02"));
+
+        ImportReport again = importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-03=9600");
+        assertThat(again).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept, ImportReport::balanceDaysRemoved)
+                .containsExactly(0, 2, 1);
+    }
+
+    @Test
+    void aRemovedDayStaysRemovedWhenALaterFileOverlapsItButItsOtherNewDaysAreAdded() {
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+        accounts.removeBalance(csv.id(), idOfDay(csv.id(), "2026-06-03"));
+
+        // 03-06 is the newest day of the file: the report says it was removed; 04-06 and 05-06 are new
+        ImportReport next = importing.importFile(csv.id(),
+                text(M + "02-06-2026;-1,00;97,00\n03-06-2026;-1,00;96,00\n04-06-2026;-1,00;95,00\n05-06-2026;-1,00;94,00\n"), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-02=9700", "2026-06-04=9500", "2026-06-05=9400");
+        assertThat(next.balanceDaysRemoved()).isEqualTo(1);
+        assertThat(next.balance()).isEqualTo(BalanceResult.UPDATED);
+    }
+
+    @Test
+    void whenTheNewestDayWasRemovedTheReportSaysSo() {
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+        accounts.removeBalance(csv.id(), idOfDay(csv.id(), "2026-06-03"));
+
+        ImportReport again = importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(again.balance()).isEqualTo(BalanceResult.REMOVED);
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-02=9700");
+    }
+
+    @Test
+    void removingATypedBalanceLeavesNoMarkAndANewTypedOneIsAlwaysAllowed() {
+        accounts.addBalance(csv.id(), finances.money.Money.eur(5000), LocalDate.of(2026, 6, 2));
+        accounts.removeBalance(csv.id(), idOfDay(csv.id(), "2026-06-02"));
+
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(days(csv.id())).containsExactly("2026-06-01=9800", "2026-06-02=9700", "2026-06-03=9600");
+        assertThat(jdbc.sql("select count(*) from balance_import_removal").query(Integer.class).single()).isZero();
+
+        // the owner can still type a balance on a removed day
+        accounts.removeBalance(csv.id(), idOfDay(csv.id(), "2026-06-02"));
+        accounts.addBalance(csv.id(), finances.money.Money.eur(5000), LocalDate.of(2026, 6, 2));
+        assertThat(days(csv.id())).contains("2026-06-02=5000");
+    }
+
+    @Test
+    void anImportedDayTheOwnerCorrectedIsTheirsSoRemovingItLeavesNoMark() {
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+        BalanceEntry second = accounts.history(csv.id()).stream().filter(e -> e.date().toString().equals("2026-06-02")).findFirst().orElseThrow();
+        accounts.correctBalance(csv.id(), second.id(), finances.money.Money.eur(1000), second.date());
+        accounts.removeBalance(csv.id(), second.id());
+
+        importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
+
+        assertThat(days(csv.id())).contains("2026-06-02=9700");
+    }
+
     // ----- accounts
 
     @Test

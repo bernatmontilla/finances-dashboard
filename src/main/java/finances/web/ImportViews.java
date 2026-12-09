@@ -84,12 +84,17 @@ final class ImportViews {
 
         /** Some days of the file's balances were looked at: the report says how many were added and how many left alone. */
         public boolean hasBalanceDays() {
-            return report.balanceDaysAdded() + report.balanceDaysKept() + report.balanceDaysCompleted() > 0;
+            return report.balanceDaysAdded() + report.balanceDaysKept() + report.balanceDaysCompleted() + report.balanceDaysRemoved() > 0;
         }
 
         /** An earlier file had stored some days only in part and this one holds them whole (issue #533). */
         public boolean hasCompletedDays() {
             return report.balanceDaysCompleted() > 0;
+        }
+
+        /** The owner removed some imported days earlier: this file did not bring them back (issue #534). */
+        public boolean hasRemovedDays() {
+            return report.balanceDaysRemoved() > 0;
         }
 
         public boolean hasMoreRefused() {

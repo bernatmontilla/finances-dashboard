@@ -762,22 +762,40 @@ class DataExportTest {
     @Test
     void afterTaxValuesAndTheirReservedLinesKeepTheSourcesOrder() throws IOException {
         Instant received = Instant.parse("2026-11-14T08:00:00Z");
-        Mockito.when(afterTax.history()).thenReturn(List.of(
-                new AfterTaxValue(1, received, Instant.parse("2026-11-14T07:59:00Z"), 500000, 800000L, false,
-                        List.of(new AfterTaxValue.Reserved("VAT", 200000), new AfterTaxValue.Reserved("-tax", 100000))),
-                new AfterTaxValue(2, received.plusSeconds(3600), Instant.parse("2026-11-14T08:59:00Z"), 450000, null, true, List.of())));
+        Mockito.when(afterTax.everyValue()).thenReturn(List.of(
+                new AfterTaxService.StoredValue(new AfterTaxValue(1, received, Instant.parse("2026-11-14T07:59:00Z"), 500000, 800000L, false,
+                        List.of(new AfterTaxValue.Reserved("VAT", 200000), new AfterTaxValue.Reserved("-tax", 100000))), false),
+                new AfterTaxService.StoredValue(new AfterTaxValue(2, received.plusSeconds(3600), Instant.parse("2026-11-14T08:59:00Z"), 450000, null, true,
+                        List.of()), false)));
 
         List<Map<String, String>> values = rows("after_tax_values.csv");
         List<Map<String, String>> reserved = rows("after_tax_reserved.csv");
 
         assertThat(values).hasSize(2);
         assertThat(values.get(0)).containsEntry("available", "5000.00").containsEntry("available_cents", "500000")
-                .containsEntry("gross_balance", "8000.00").containsEntry("gross_balance_cents", "800000").containsEntry("mismatch", "no")
+                .containsEntry("gross_balance", "8000.00").containsEntry("gross_balance_cents", "800000").containsEntry("mismatch", "no").containsEntry("set_apart", "no")
                 .containsEntry("received_at", "2026-11-14T08:00:00Z").containsEntry("as_of", "2026-11-14T07:59:00Z");
         assertThat(values.get(1)).containsEntry("gross_balance", "").containsEntry("gross_balance_cents", "").containsEntry("mismatch", "yes");
         assertThat(reserved).extracting(r -> r.get("value_id") + "/" + r.get("position") + "/" + r.get("label"))
                 .containsExactly("1/0/VAT", "1/1/'-tax");
         assertThat(reserved.get(1)).containsEntry("amount", "1000.00").containsEntry("amount_cents", "100000").containsEntry("currency", "EUR");
+    }
+
+    /** Issue #45: set_apart is the last column, yes for a value of an earlier source, and that value and its lines are still in both files. */
+    @Test
+    void aSetApartAfterTaxValueIsMarkedYesAndStaysInBothFilesWithItsLines() throws IOException {
+        Instant received = Instant.parse("2026-11-14T08:00:00Z");
+        Mockito.when(afterTax.everyValue()).thenReturn(List.of(
+                new AfterTaxService.StoredValue(new AfterTaxValue(1, received, Instant.parse("2026-11-14T07:59:00Z"), 500000, 800000L, false,
+                        List.of(new AfterTaxValue.Reserved("VAT", 200000))), true),
+                new AfterTaxService.StoredValue(new AfterTaxValue(2, received.plusSeconds(3600), Instant.parse("2026-11-14T08:59:00Z"), 450000, null,
+                        false, List.of()), false)));
+
+        List<Map<String, String>> values = rows("after_tax_values.csv");
+
+        assertThat(DataExport.AFTER_TAX_VALUE_COLUMNS.getLast()).isEqualTo("set_apart");
+        assertThat(values).extracting(v -> v.get("set_apart")).containsExactly("yes", "no");
+        assertThat(rows("after_tax_reserved.csv")).extracting(r -> r.get("value_id") + "/" + r.get("label")).containsExactly("1/VAT");
     }
 
     // ----- format edges
@@ -852,6 +870,17 @@ class DataExportTest {
 
         assertThat(rows).extracting(r -> r.get("name") + "/" + r.get("builtin")).containsExactly("Example Client BV/no", IncomeService.BUSINESS_PAID_NAME + "/yes");
         assertThat(DataExport.INCOME_SOURCE_COLUMNS.getLast()).isEqualTo("builtin");
+    }
+
+    @Test
+    void aRenamedBuiltInSourceCarriesItsNewNameAndStaysBuiltinYes() throws IOException {
+        income.ensureBusinessPaidSource();
+        long id = income.sources().stream().filter(finances.accounts.IncomeSource::builtIn).findFirst().orElseThrow().id();
+        income.renameBuiltIn(id, "Company card");
+
+        List<Map<String, String>> rows = rows("income_sources.csv");
+
+        assertThat(rows).extracting(r -> r.get("name") + "/" + r.get("builtin")).containsExactly("Company card/yes");
     }
 
     @Test

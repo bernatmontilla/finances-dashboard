@@ -99,6 +99,7 @@
       <details th:replace="~{fragments :: help('aftertax.title', 'aftertax.intro')}"></details>
       <p th:if="${afterTax.hasNotice()}" class="notice" role="status" th:text="#{${afterTax.noticeKey}}"></p>
       <p th:unless="${afterTax.configured}" class="muted" th:text="#{aftertax.notConfigured}"></p>
+      <th:block th:replace="~{fragments :: afterTaxSourceChange(${afterTax.sourceChange}, true)}"></th:block>
       <th:block th:if="${afterTax.configured}">
         <p th:text="${afterTax.https} ? #{aftertax.configured.https} : #{aftertax.configured.http}"></p>
         <p th:text="${afterTax.tokenPresent} ? #{aftertax.token.present} : #{aftertax.token.absent}"></p>

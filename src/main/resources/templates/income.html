@@ -99,6 +99,9 @@
                   </span>
                 </li>
               </ul>
+              <span class="actions" th:if="${row.builtIn}">
+                <a th:href="@{/income/{id}/rename(id=${row.id})}" th:text="#{income.rename}"></a>
+              </span>
               <span class="actions" th:unless="${row.builtIn}">
                 <form method="post" th:if="${row.canPause()}" th:action="@{/income/{id}/pause(id=${row.id})}" class="inline">
                   <input type="hidden" name="view" th:value="${view.month}">

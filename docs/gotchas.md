@@ -234,8 +234,8 @@ mention the test here.
   The one built-in source "Paid by the business" (#296) is an `income_source` row with `builtin = 'business_paid'` (V30, unique), made only by
   `IncomeService.ensureBusinessPaidSource()` and the migration. What it received is a second, separate query of `IncomeService.month` (`paidByTheBusiness`): the bookkeeping
   rows booked in the month with `is_transfer = 0` and `no_longer_reported_at is null`, amount negated, minus what the owner paid back (an outgoing row of a private account to an own business IBAN, same method). It is never a bank row, so `INCOMING_ROWS`, `countedForASource`,
-  `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update` and `link` refuse it (`BUILT_IN`), and `remove` does
-  while expenses are stored (`HAS_EXPENSES`); the view reads `IncomeSource.builtIn()`, never the name. The income page uses `BudgetViews.staleOf`, so the private-expenses
+  `countedAsIncome` and `candidate()` must keep leaving the bookkeeping account out (the expenses stay in spending). `update`, `link` and `pause` refuse it (`BUILT_IN`); only its name can change, through `renameBuiltIn` and `/income/{id}/rename` (#300, as #174 for the private-expenses account), and `remove` is refused
+  while expenses are stored (`HAS_EXPENSES`); the owner's last chosen name is kept in `business_paid_name` (V57, written only by `renameBuiltIn`) and a source made again takes it back (#623, `docs/decisions/623-business-paid-name.md`); the view reads `IncomeSource.builtIn()`, never the name. The income page uses `BudgetViews.staleOf`, so the private-expenses
   source's age marks it.
 - Pausing an income source (#168): `income_pause` stretches are written only by `IncomeService.pause/resume`; a paused month expects nothing (`SourceMonth.paused`) but a payment from the
   payer still counts for the source, so never decide "expected" from the schedule alone: read `IncomeService.month` (`docs/decisions/168-pause-income-source.md`).
@@ -266,6 +266,7 @@ mention the test here.
 - After-tax history chart (#42): one value per local day is `AfterTaxService.days` (latest `as_of` instant of the day, then highest id; never the receipt order),
   the gaps use `AfterTaxService.limitDays()` (the freshness limit in whole days, at least 1) and the drawing is the chart of #123; the page only reads the stored
   history, never the source (`docs/decisions/42-after-tax-history-chart.md`).
+- After-tax source change (#45): every `after_tax_value` has a `source_fingerprint` (SHA-256 of scheme, host and path of `AfterTaxClient`'s address; never the port, never shown, exported or logged). Null reads as the current source, a different one is *set apart*; so `AfterTaxStore.current/history/holds/insertValue` always take the fingerprint (null with no address: nothing is set apart) and a new read of the values goes through them, never raw SQL on `after_tax_value`. Only "Remove the old history" (a confirmed POST in Settings) deletes a set-apart value; no fetch, sync, restore or migration does. `claimUnmarked()` runs at start and after a restore or undo (`docs/decisions/45-after-tax-source-change.md`).
 - Savings goals (#126): `savings_goal` is written only by `SavingsGoalService`; progress, still needed, the monthly amount, "past its date" and "under water" are worked out on read
   by `finances.money.Saving` (months as `Reserving.monthsLeft`), never stored, never in a template, and a goal never feeds a headline number. A share is checked only when it is saved,
   against the newest balance; a later drop flags the goals as under water and never changes a share. A goal without a share is the one open goal of its account. A new place that

@@ -104,6 +104,28 @@ class BackupServiceTest {
         assertThat(new finances.settings.ThemeService(restored.jdbc, BackupFixtures.CLOCK).current()).isEqualTo(finances.settings.Theme.DARK);
     }
 
+    /** The chosen name of the built-in income source (issue #623) is owner-entered data: a backup keeps it, a restore brings it back over a later change. */
+    @Test
+    void theChosenNameOfThePaidByTheBusinessSourceTravelsInABackupAndARestoreBringsItBack() throws Exception {
+        Path folder = folder("data");
+        BackupFixtures live = BackupFixtures.open(folder).fill();
+        finances.accounts.IncomeService income = new finances.accounts.IncomeService(live.jdbc, BackupFixtures.CLOCK, live.accounts, live.transactions);
+        income.ensureBusinessPaidSource();
+        income.renameBuiltIn(income.sources().getFirst().id(), "Company card");
+        Path file = backup(folder, temp.resolve("business-paid-name.zip"));
+        income.renameBuiltIn(income.sources().getFirst().id(), "Another name");
+
+        BackupService service = service(folder);
+        service.restore(service.stage(file).token(), "RESTORE");
+
+        BackupFixtures restored = BackupFixtures.open(folder);
+        finances.accounts.IncomeService after = new finances.accounts.IncomeService(restored.jdbc, BackupFixtures.CLOCK, restored.accounts, restored.transactions);
+        assertThat(after.sources().getFirst().name()).isEqualTo("Company card");
+        after.remove(after.sources().getFirst().id());
+        after.ensureBusinessPaidSource();
+        assertThat(after.sources().getFirst().name()).isEqualTo("Company card");
+    }
+
     /** The inbox start date (issue #309) is owner-entered data: a backup keeps it, a restore brings it back over a later change. */
     @Test
     void theInboxStartDateTravelsInABackupAndARestoreBringsItBack() throws Exception {

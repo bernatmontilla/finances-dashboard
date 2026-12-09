@@ -886,6 +886,104 @@ class IncomeServiceTest {
     }
 
     @Test
+    void theBuiltInSourceCanBeRenamedAndNothingElseChanges() {
+        IncomeSource paid = paidByTheBusiness();
+        income.setExpected(paid.id(), month("2026-11"), eur("200.00"));
+        bookkeepingRow("p1", "2026-11-05", -1234, "Corner Grocery", null);
+
+        IncomeSource renamed = income.renameBuiltIn(paid.id(), "  Company card  ");
+
+        assertThat(renamed.name()).isEqualTo("Company card");
+        assertThat(renamed.builtIn()).isTrue();
+        assertThat(renamed.kind()).isEqualTo(IncomeKind.IRREGULAR);
+        assertThat(renamed.hasPayer()).isFalse();
+        assertThat(renamed.createdAt()).isEqualTo(paid.createdAt());
+        assertThat(income.expectedOf(paid.id(), month("2026-11"))).contains(eur("200.00"));
+        assertThat(row(income.month(month("2026-11")), income.get(paid.id())).received()).isEqualTo(eur("12.34"));
+        assertThat(income.month(month("2026-11")).sources()).extracting(r -> r.source().name()).contains("Company card");
+    }
+
+    @Test
+    void renamingTheBuiltInSourceRefusesABlankOrTooLongNameAnOrdinarySourceAndAnUnknownIdAndChangesNothing() {
+        IncomeSource paid = paidByTheBusiness();
+        IncomeSource subsidy = subsidy();
+
+        refuse(Reason.NAME_REQUIRED, () -> income.renameBuiltIn(paid.id(), "   "));
+        refuse(Reason.NAME_REQUIRED, () -> income.renameBuiltIn(paid.id(), null));
+        refuse(Reason.NAME_TOO_LONG, () -> income.renameBuiltIn(paid.id(), "x".repeat(AccountService.MAX_NAME_LENGTH + 1)));
+        refuse(Reason.NOT_BUILT_IN, () -> income.renameBuiltIn(subsidy.id(), "Another name"));
+        refuse(Reason.NOT_FOUND, () -> income.renameBuiltIn(999_999L, "Another name"));
+
+        assertThat(income.get(paid.id()).name()).isEqualTo(IncomeService.BUSINESS_PAID_NAME);
+        assertThat(income.get(subsidy.id()).name()).isEqualTo("Monthly subsidy");
+        assertThat(income.renameBuiltIn(paid.id(), "x".repeat(AccountService.MAX_NAME_LENGTH)).name()).hasSize(AccountService.MAX_NAME_LENGTH);
+    }
+
+    @Test
+    void aRenamedBuiltInSourceKeepsItsNameWhenTheExpensesAreFetchedAgainAndStillRefusesEditsLinksAndPausing() {
+        IncomeSource paid = paidByTheBusiness();
+        income.renameBuiltIn(paid.id(), "Company card");
+        long bank = pay(everyday, "2026-11-15", "25.00", "Corner Grocery", null);
+
+        income.ensureBusinessPaidSource();
+        bookkeepingRow("p1", "2026-11-05", -1234, "Corner Grocery", null);
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources().stream().filter(IncomeSource::builtIn)).singleElement().satisfies(source -> {
+            assertThat(source.id()).isEqualTo(paid.id());
+            assertThat(source.name()).isEqualTo("Company card");
+        });
+        refuse(Reason.BUILT_IN, () -> income.update(paid.id(), "Another name", IncomeKind.IRREGULAR, null, null, null, null, null, null));
+        refuse(Reason.BUILT_IN, () -> income.link(bank, paid.id(), month("2026-11")));
+        refuse(Reason.BUILT_IN, () -> income.pause(paid.id()));
+        assertThat(income.get(paid.id()).name()).isEqualTo("Company card");
+    }
+
+    @Test
+    void aRenamedBuiltInSourceThatIsRemovedAndMadeAgainTakesTheChosenNameBack() {
+        IncomeSource paid = paidByTheBusiness();
+        income.renameBuiltIn(paid.id(), "Company card");
+        income.remove(paid.id());
+        assertThat(income.sources()).isEmpty();
+
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources().stream().filter(IncomeSource::builtIn)).singleElement().satisfies(source -> {
+            assertThat(source.name()).isEqualTo("Company card");
+            assertThat(source.kind()).isEqualTo(IncomeKind.IRREGULAR);
+            assertThat(source.hasPayer()).isFalse();
+        });
+    }
+
+    @Test
+    void theLastChosenNameWinsAndASourceThatWasNeverRenamedIsMadeAgainUnderTheDefaultName() {
+        IncomeSource first = paidByTheBusiness();
+        income.remove(first.id());
+        income.ensureBusinessPaidSource();
+        assertThat(income.sources().getFirst().name()).as("never renamed").isEqualTo(IncomeService.BUSINESS_PAID_NAME);
+
+        IncomeSource second = income.sources().getFirst();
+        income.renameBuiltIn(second.id(), "Company card");
+        income.renameBuiltIn(second.id(), "  Business card  ");
+        income.remove(second.id());
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources()).singleElement().satisfies(source -> assertThat(source.name()).isEqualTo("Business card"));
+    }
+
+    @Test
+    void aRefusedRenameKeepsTheStoredName() {
+        IncomeSource paid = paidByTheBusiness();
+        income.renameBuiltIn(paid.id(), "Company card");
+
+        refuse(Reason.NAME_REQUIRED, () -> income.renameBuiltIn(paid.id(), "  "));
+        income.remove(paid.id());
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.sources().getFirst().name()).isEqualTo("Company card");
+    }
+
+    @Test
     void theBuiltInSourceCannotBeRemovedWhileExpensesAreStoredAndCanBeWhenNoneAre() {
         IncomeSource paid = paidByTheBusiness();
         income.setExpected(paid.id(), month("2026-11"), eur("200.00"));

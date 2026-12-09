@@ -152,6 +152,8 @@ class OverviewController {
         // answer only and are null when nothing is stored, so an unconfigured source shows nothing.
         model.addAttribute("staleAfterTax", AccountViews.stale(afterTax.standing().orElse(null)));
         model.addAttribute("stalePrivateExpenses", PrivateExpensesViews.stale(privateExpenses));
+        // Values of an earlier after-tax source that are set apart (issue #45): a count and dates, no figure, so no age; null when none.
+        model.addAttribute("afterTaxSourceChanged", afterTax.sourceChange().isPresent());
         // The splits whose transaction has another amount now than the one they were made for (issue #154): a count of rows, no age either.
         model.addAttribute("splitReview", categories.splitReviewCount());
         // The budgets of this month that are near or over their limit (issue #119), with the age of what they rest on (hard rule 9).
@@ -210,6 +212,10 @@ class OverviewController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         model.addAttribute("page", page);
+        if ("business".equals(page.headline().slug())) {
+            // Outside the branch below: after a change of source there is no current value, so that branch is not taken (issue #45).
+            model.addAttribute("afterTaxSourceChange", AfterTaxViews.sourceChange(afterTax, accounts.zone()));
+        }
         if ("business".equals(page.headline().slug()) && page.hasAfterTax()) {
             // Only what is stored is read: no GET asks the source (issue #42). A stretch longer than the freshness limit is a break.
             var days = afterTax.dailyHistory(accounts.zone());

@@ -27,6 +27,8 @@ public class IncomeException extends RuntimeException {
         NOT_INCOME,
         NO_CHOICE,
         BUILT_IN,
+        /** Only the built-in source can be renamed through {@code renameBuiltIn} (issue #300); an ordinary one is edited. */
+        NOT_BUILT_IN,
         HAS_EXPENSES,
         /** The transaction is linked as the repayment of an advance (issue #156): it is no income, so no source can take it. */
         REPAYMENT,

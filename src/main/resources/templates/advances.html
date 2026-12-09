@@ -17,6 +17,17 @@
       </section>
     </div>
 
+    <section th:if="${view.hasOpen()}" id="persons" aria-labelledby="persons-heading">
+      <h2 id="persons-heading" th:text="#{advances.persons.heading}"></h2>
+      <ul class="list advances-persons">
+        <li th:each="row : ${view.persons}">
+          <strong th:text="${row.person}"></strong>
+          <span class="muted" th:text="#{advances.persons.count(${row.advances})}"></span>
+          <span class="amount" th:text="${row.owed}"></span>
+        </li>
+      </ul>
+    </section>
+
     <p th:unless="${view.hasOpen()}" id="none" th:text="#{advances.none}"></p>
 
     <section th:if="${view.hasOpen()}" id="open">

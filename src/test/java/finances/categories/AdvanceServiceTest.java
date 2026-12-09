@@ -167,6 +167,31 @@ class AdvanceServiceTest {
         assertThat(advances.openAdvance(advanceOf(dinner, 2))).isPresent();
     }
 
+    // ----- totals per person (issue #520)
+
+    @Test
+    void theTotalsPerPersonAddUpTheOpenRestsLargestFirstAndAddUpToTheTotalOwed() {
+        long first = dinner("2026-11-10"); // Robin Example 30.00, Alex Sample 30.00
+        long second = deliver(everyday, "2026-11-12", -4000, "Corner Grocery", "NL10SHOP0000000101");
+        categories.setSplit(second, List.of(advanced(" robin example ", "25.00"), advanced("Alex Sample", "15.00")));
+        long closed = deliver(everyday, "2026-11-14", -1000, "Corner Grocery", "NL10SHOP0000000101");
+        categories.setSplit(closed, List.of(advanced("Sam Friend", "6.00"), advanced("Sam Friend", "")));
+        assertThat(closed).isPositive();
+        long back = payback("2026-11-15", 600);
+        advances.link(back, entries(advanceOf(closed, 1), "6.00"));
+        long partly = payback("2026-11-16", 1000);
+        advances.link(partly, entries(advanceOf(first, 2), "10.00"));
+
+        List<AdvanceService.PersonTotal> totals = AdvanceService.totalsPerPerson(advances.advances());
+
+        assertThat(totals).extracting(AdvanceService.PersonTotal::person).as("one person whatever the case, the oldest spelling, the largest first")
+                .containsExactly("Robin Example", "Alex Sample", "Sam Friend");
+        assertThat(totals).extracting(AdvanceService.PersonTotal::openCents).containsExactly(5500L, 3500L, 400L);
+        assertThat(totals).extracting(AdvanceService.PersonTotal::advances).containsExactly(2, 2, 1);
+        assertThat(totals.stream().mapToLong(AdvanceService.PersonTotal::openCents).sum()).isEqualTo(advances.totalOwedCents()).isEqualTo(9400);
+        assertThat(AdvanceService.totalsPerPerson(List.of())).isEmpty();
+    }
+
     // ----- the list
 
     @Test

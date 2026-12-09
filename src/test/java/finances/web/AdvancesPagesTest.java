@@ -327,6 +327,31 @@ class AdvancesPagesTest {
         assertThat(get("/transactions/" + split).body()).doesNotContain("This pays back an advance");
     }
 
+    // ----- totals per person (issue #520)
+
+    @Test
+    void thePageShowsWhatEachPersonStillOwesLargestFirstAndLeavesOutSomeoneWhoPaidBackInFull() throws Exception {
+        long dinner = dinner(); // Robin Example 30.00 and Alex Sample 30.00
+        long second = book(account, today().minusDays(1), -4000, "Corner Grocery", "NL10SHOP0000000101");
+        categories.setSplit(second, List.of(new SplitParts.Row("", "robin example", "25.00", ""), new SplitParts.Row("", "Alex Sample", "", "")));
+        assertThat(link(paidBack(3000), advanceOf(dinner, 2), "30.00").statusCode()).isEqualTo(302);
+
+        String page = get("/advances").body();
+
+        assertThat(page).contains("id=\"persons\"").contains("Per person");
+        String persons = page.substring(page.indexOf("id=\"persons\""), page.indexOf("id=\"open\""));
+        assertThat(persons).contains("Robin Example").contains("2 advances").contains("€55.00").contains("Alex Sample").contains("1 advance")
+                .contains("€15.00").doesNotContain("robin example");
+        assertThat(persons.indexOf("Robin Example")).as("the largest first").isLessThan(persons.indexOf("Alex Sample"));
+        assertThat(page).as("the total is the sum of the persons").contains(">€70.00<");
+        assertThat(get("/advances").body().indexOf("id=\"owed\"")).as("the total still comes first").isLessThan(page.indexOf("id=\"persons\""));
+    }
+
+    @Test
+    void withNothingOwedThereIsNoPerPersonSection() throws Exception {
+        assertThat(get("/advances").body()).doesNotContain("id=\"persons\"").doesNotContain("Per person");
+    }
+
     // ----- linking from an advance (issue #519)
 
     @Test

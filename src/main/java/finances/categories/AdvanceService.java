@@ -108,6 +108,34 @@ public class AdvanceService {
         return total;
     }
 
+    /** What one person still owes: the sum of the open rests of their advances and how many advances that is (issue #520). */
+    public record PersonTotal(String person, long openCents, int advances) {
+    }
+
+    /**
+     * The open total per person, the largest first (equal totals: whose advance is the oldest first): the one place that adds the open rests per person, so the figures here always add up
+     * to {@link #totalOwed}. A name is the same person when it reads the same ignoring case and the spaces around it; the spelling of the oldest
+     * advance is the one shown. An advance with nothing open is not counted.
+     */
+    public static List<PersonTotal> totalsPerPerson(List<Advance> advances) {
+        Map<String, String> shown = new java.util.LinkedHashMap<>();
+        Map<String, Long> owed = new HashMap<>();
+        Map<String, Integer> counts = new HashMap<>();
+        for (Advance advance : advances) {
+            if (!advance.hasOpenRest()) {
+                continue;
+            }
+            String key = advance.person().strip().toLowerCase(java.util.Locale.ROOT);
+            shown.putIfAbsent(key, advance.person().strip());
+            owed.merge(key, advance.openCents(), Math::addExact);
+            counts.merge(key, 1, Integer::sum);
+        }
+        List<PersonTotal> totals = new ArrayList<>();
+        shown.forEach((key, name) -> totals.add(new PersonTotal(name, owed.get(key), counts.get(key))));
+        totals.sort(java.util.Comparator.comparingLong(PersonTotal::openCents).reversed()); // stable: equal totals keep the oldest advance first
+        return List.copyOf(totals);
+    }
+
     /** The advances of one transaction in the order of the split, also when it no longer counts (it is a transfer now). */
     public List<Advance> ofTransaction(long transactionId) {
         return load(" where a.transaction_id = :tx", Map.of("tx", transactionId), -1);

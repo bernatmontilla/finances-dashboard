@@ -50,8 +50,12 @@ final class AdvanceViews {
         }
     }
 
-    /** The page: what is owed in all, the open advances oldest first, the ones paid back in full, and what the figures rest on. */
-    record Page(String owed, List<Row> open, List<Row> repaid, IncomeViews.Basis basis) {
+    /** What one person still owes in all (issue #520), with how many open advances that is. */
+    record PersonRow(String person, String owed, int advances) {
+    }
+
+    /** The page: what is owed in all and per person, the open advances oldest first, the ones paid back in full, and what the figures rest on. */
+    record Page(String owed, List<PersonRow> persons, List<Row> open, List<Row> repaid, IncomeViews.Basis basis) {
 
         public boolean hasOpen() {
             return !open.isEmpty();
@@ -69,7 +73,9 @@ final class AdvanceViews {
     static Page page(List<Advance> advances, IncomeViews.Basis basis) {
         List<Row> open = advances.stream().filter(Advance::hasOpenRest).map(AdvanceViews::row).toList();
         List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest()).map(AdvanceViews::row).toList();
-        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), open, repaid, basis);
+        List<PersonRow> persons = AdvanceService.totalsPerPerson(advances).stream()
+                .map(p -> new PersonRow(p.person(), Money.eur(p.openCents()).format(), p.advances())).toList();
+        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), persons, open, repaid, basis);
     }
 
     private static Row row(Advance advance) {

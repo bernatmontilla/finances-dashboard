@@ -74,7 +74,11 @@ class SyncSchedulerFixedCostsTest {
     }
 
     private SyncScheduler scheduler(FixedCostCatchUp fixedCosts, FixedCostGoalNotifier goals) {
-        return h.own(new SyncScheduler(bank, afterTax(), h.privateExpenses, null, null, goals, fixedCosts, h.clock, true, "04:30", Duration.ofSeconds(5),
+        return scheduler(fixedCosts, goals, true);
+    }
+
+    private SyncScheduler scheduler(FixedCostCatchUp fixedCosts, FixedCostGoalNotifier goals, boolean enabled) {
+        return h.own(new SyncScheduler(bank, afterTax(), h.privateExpenses, null, null, goals, fixedCosts, h.clock, enabled, "04:30", Duration.ofSeconds(5),
                 Duration.ofMillis(20)));
     }
 
@@ -157,5 +161,55 @@ class SyncSchedulerFixedCostsTest {
         scheduler(null, goalCheck()).runOnce();
 
         assertThat(events).containsExactly("goals");
+    }
+
+    @Test
+    void withTheSyncSwitchedOffTheRunStillCatchesUpTheFixedCostsAndDoesNothingElse() {
+        SyncScheduler off = scheduler(catchUp, goalCheck(), false);
+
+        off.runOnce();
+
+        verify(catchUp, times(1)).afterChange();
+        verify(bank, never()).syncAll(any(), anyMap());
+        assertThat(events).as("no fixed-cost and goal check either").isEmpty();
+        assertThat(h.jdbc.sql("select count(*) from after_tax_fetch").query(Integer.class).single()).as("no source was asked").isZero();
+    }
+
+    @Test
+    void withTheSyncSwitchedOffTheDailyThreadStartsAndEveryRunQueuesTheNextOne() throws Exception {
+        SyncScheduler off = scheduler(catchUp, null, false);
+        off.start();
+        try {
+            assertThat(off.queuedRuns()).as("a run is queued although the sync is off").isEqualTo(1);
+
+            off.runOnce();
+
+            assertThat(off.queuedRuns()).isEqualTo(2);
+        } finally {
+            assertThat(off.stopAndAwait(Duration.ofSeconds(5))).isTrue();
+        }
+    }
+
+    @Test
+    void withTheSyncSwitchedOffAndNoCatchUpNothingStarts() {
+        SyncScheduler off = scheduler(null, null, false);
+
+        off.start();
+
+        assertThat(off.queuedRuns()).isZero();
+    }
+
+    @Test
+    void aCatchUpThatThrowsWithTheSyncSwitchedOffStillQueuesTheNextRun() {
+        doThrow(new IllegalStateException("Example Energy 12.34")).when(catchUp).afterChange();
+        SyncScheduler off = scheduler(catchUp, null, false);
+        off.start();
+        try {
+            off.runOnce();
+
+            assertThat(off.queuedRuns()).isEqualTo(2);
+        } finally {
+            off.stop();
+        }
     }
 }

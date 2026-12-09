@@ -343,7 +343,7 @@ class AdvancesPagesTest {
         }
         String css = Files.readString(Path.of("src/main/resources/static/app.css"));
         assertThat(css).contains(".advances-table { display: block; width: 100%;").contains("@media (min-width: 64rem)")
-                .contains(".advances-table td a { display: inline-flex; align-items: center; min-height: 2.75rem; }");
+                .contains(".advances-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }");
     }
 
     @Test

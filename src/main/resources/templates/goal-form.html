@@ -18,24 +18,32 @@
     <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
 
     <form th:if="${open}" method="post" th:action="@{/goals/{id}(id=${goal.id})}">
-      <p>
-        <label for="name" th:text="#{goals.field.name}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{goals.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
-      <p>
-        <label for="target" th:text="#{goals.field.target}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="target" th:text="#{goals.field.target}"></label>
+        </div>
         <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}">
-      </p>
-      <p>
-        <label for="date" th:text="#{goals.field.date}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="date" th:text="#{goals.field.date}"></label>
+          <details th:replace="~{fragments :: help('goals.field.date', 'goals.field.date.hint')}"></details>
+        </div>
         <input id="date" name="date" type="date" th:value="${date}">
-        <span class="muted" th:text="#{goals.field.date.hint}"></span>
-      </p>
-      <p>
-        <label for="share" th:text="#{goals.field.share}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="share" th:text="#{goals.field.share}"></label>
+          <details th:replace="~{fragments :: help('goals.field.share', 'goals.field.share.hint')}"></details>
+        </div>
         <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}">
-        <span class="muted" th:text="#{goals.field.share.hint}"></span>
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{goals.save}"></button>
         <a th:href="@{/goals}" th:text="#{goals.cancel}"></a>

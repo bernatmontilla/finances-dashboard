@@ -30,10 +30,12 @@
         </li>
       </ul>
       <div class="pick">
-        <select name="category" required th:aria-label="#{review.several.choose}">
-          <option value="" th:text="#{transaction.category.placeholder}"></option>
-          <option th:each="o : ${view.options}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
-        </select>
+        <div class="field">
+          <select name="category" required th:aria-label="#{review.several.choose}">
+            <option value="" th:text="#{transaction.category.placeholder}"></option>
+            <option th:each="o : ${view.options}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
+          </select>
+        </div>
         <button type="submit" th:text="#{review.several.set}"></button>
       </div>
       <p>

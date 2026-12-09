@@ -14,30 +14,40 @@
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${accountsToChoose.empty}" class="muted" th:text="#{goals.noAccounts}"></p>
     <form th:unless="${accountsToChoose.empty}" method="post" th:action="@{/goals}">
-      <p>
-        <label for="account" th:text="#{goals.field.account}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="account" th:text="#{goals.field.account}"></label>
+        </div>
         <select id="account" name="account">
           <option th:each="a : ${accountsToChoose}" th:value="${a.id}" th:selected="${#strings.toString(a.id) == account}" th:text="${a.name}"></option>
         </select>
-      </p>
-      <p>
-        <label for="name" th:text="#{goals.field.name}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{goals.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
-      <p>
-        <label for="target" th:text="#{goals.field.target}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="target" th:text="#{goals.field.target}"></label>
+        </div>
         <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}">
-      </p>
-      <p>
-        <label for="date" th:text="#{goals.field.date}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="date" th:text="#{goals.field.date}"></label>
+          <details th:replace="~{fragments :: help('goals.field.date', 'goals.field.date.hint')}"></details>
+        </div>
         <input id="date" name="date" type="date" th:value="${date}">
-        <span class="muted" th:text="#{goals.field.date.hint}"></span>
-      </p>
-      <p>
-        <label for="share" th:text="#{goals.field.share}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="share" th:text="#{goals.field.share}"></label>
+          <details th:replace="~{fragments :: help('goals.field.share', 'goals.field.share.hint')}"></details>
+        </div>
         <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}">
-        <span class="muted" th:text="#{goals.field.share.hint}"></span>
-      </p>
+      </div>
       <p><button type="submit" th:text="#{goals.add}"></button></p>
     </form>
     </details>

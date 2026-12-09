@@ -10,58 +10,76 @@
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}">
       <input type="hidden" name="debt" th:if="${debt != null}" th:value="${debt}">
-      <p>
-        <label for="name" th:text="#{fixedcost.field.name}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{fixedcost.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
-      <p>
-        <label for="scope" th:text="#{fixedcost.field.scope}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="scope" th:text="#{fixedcost.field.scope}"></label>
+        </div>
         <select id="scope" name="scope">
           <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="amount" th:text="#{fixedcost.field.amount}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="amount" th:text="#{fixedcost.field.amount}"></label>
+        </div>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
-      </p>
-      <p>
-        <label for="rhythm" th:text="#{fixedcost.field.rhythm}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="rhythm" th:text="#{fixedcost.field.rhythm}"></label>
+        </div>
         <select id="rhythm" name="rhythm">
           <option th:each="code : ${rhythms}" th:value="${code}" th:selected="${code == rhythm}" th:text="#{'rhythm.' + ${code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="firstDue" th:text="#{fixedcost.field.firstDue}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="firstDue" th:text="#{fixedcost.field.firstDue}"></label>
+          <details th:replace="~{fragments :: help('fixedcost.field.firstDue', 'fixedcost.firstDueHint')}"></details>
+        </div>
         <input id="firstDue" name="firstDue" type="date" required th:value="${firstDue}">
-        <span class="muted" th:text="#{fixedcost.firstDueHint}"></span>
-      </p>
-      <p>
-        <label for="counterparty" th:text="#{fixedcost.field.counterparty}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="counterparty" th:text="#{fixedcost.field.counterparty}"></label>
+        </div>
         <input id="counterparty" name="counterparty" type="text" maxlength="100" th:value="${counterparty}">
-      </p>
-      <p>
-        <label for="iban" th:text="#{fixedcost.field.iban}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="iban" th:text="#{fixedcost.field.iban}"></label>
+        </div>
         <input id="iban" name="iban" type="text" autocomplete="off" th:value="${iban}">
-      </p>
-      <p>
-        <label for="account" th:text="#{fixedcost.field.account}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="account" th:text="#{fixedcost.field.account}"></label>
+          <details th:replace="~{fragments :: help('fixedcost.field.account', 'fixedcost.accountHint')}"></details>
+        </div>
         <select id="account" name="account">
           <option value="" th:selected="${account == ''}" th:text="#{fixedcost.noAccount}"></option>
           <option th:each="option : ${accountOptions}" th:value="${option.value}" th:selected="${option.value == account}"
                   th:text="${option.archived} ? #{fixedcost.accountOptionArchived(${option.name}, #{${option.scopeKey}})} : #{fixedcost.accountOption(${option.name}, #{${option.scopeKey}})}"></option>
         </select>
-        <span class="muted" th:text="#{fixedcost.accountHint}"></span>
-      </p>
-      <p>
-        <label for="category" th:text="#{fixedcost.field.category}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="category" th:text="#{fixedcost.field.category}"></label>
+          <details th:replace="~{fragments :: help('fixedcost.field.category', 'fixedcost.categoryHint')}"></details>
+        </div>
         <select id="category" name="category">
           <option value="" th:selected="${category == ''}" th:text="#{fixedcost.noCategory}"></option>
           <option th:each="option : ${categoryOptions}" th:value="${option.value}" th:selected="${option.value == category}"
                   th:text="${option.archived} ? #{fixedcost.categoryOptionArchived(${option.name}, #{${option.scopeKey}})} : #{fixedcost.categoryOption(${option.name}, #{${option.scopeKey}})}"></option>
         </select>
-        <span class="muted" th:text="#{fixedcost.categoryHint}"></span>
-        <span th:if="${categoryOffered}" class="muted" id="category-offered" th:text="#{fixedcost.categoryOffered}"></span>
-      </p>
+      </div>
+      <p th:if="${categoryOffered}" class="muted" id="category-offered" th:text="#{fixedcost.categoryOffered}"></p>
       <p class="muted" th:text="#{fixedcost.tickHint}"></p>
       <p class="actions">
         <button type="submit" th:text="#{fixedcost.save}"></button>

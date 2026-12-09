@@ -9,11 +9,15 @@
     <h1 id="transactions-heading" th:text="#{transactions.all.title}"></h1>
     <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
     <form method="get" th:action="@{/transactions}" class="filter-form" role="search">
-      <p class="search">
-        <label for="q" th:text="#{transactions.filter.q}"></label>
-        <input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${form.q}">
+      <div class="search">
+        <div class="field">
+          <div class="field-head">
+            <label for="q" th:text="#{transactions.filter.q}"></label>
+          </div>
+          <input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${form.q}">
+        </div>
         <button type="submit" th:text="#{transactions.filter.apply}"></button>
-      </p>
+      </div>
       <th:block th:if="${sortInForm}">
         <input type="hidden" name="sort" th:value="${sortCode}">
         <input type="hidden" name="order" th:value="${orderCode}">
@@ -32,7 +36,9 @@
             <p class="muted" th:text="#{transactions.filter.accounts.hint}"></p>
           </fieldset>
           <div class="field">
-            <label for="scope" th:text="#{transactions.filter.scope}"></label>
+            <div class="field-head">
+              <label for="scope" th:text="#{transactions.filter.scope}"></label>
+            </div>
             <select id="scope" name="scope">
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:value="'private'" th:selected="${form.scope == 'private'}" th:text="#{scope.private}"></option>
@@ -40,18 +46,24 @@
             </select>
           </div>
           <div class="field">
-            <label for="from" th:text="#{transactions.filter.from}"></label>
+            <div class="field-head">
+              <label for="from" th:text="#{transactions.filter.from}"></label>
+            </div>
             <input id="from" name="from" type="date" th:value="${form.from}">
           </div>
           <div class="field">
-            <label for="to" th:text="#{transactions.filter.to}"></label>
+            <div class="field-head">
+              <label for="to" th:text="#{transactions.filter.to}"></label>
+            </div>
             <input id="to" name="to" type="date" th:value="${form.to}">
           </div>
           <p class="quick">
             <a th:each="choice : ${quick}" th:href="${choice.href}" th:text="#{${choice.key}}"></a>
           </p>
           <div class="field">
-            <label for="direction" th:text="#{transactions.filter.direction}"></label>
+            <div class="field-head">
+              <label for="direction" th:text="#{transactions.filter.direction}"></label>
+            </div>
             <select id="direction" name="direction">
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:value="'in'" th:selected="${form.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
@@ -59,7 +71,9 @@
             </select>
           </div>
           <div class="field">
-            <label for="category" th:text="#{transactions.filter.category}"></label>
+            <div class="field-head">
+              <label for="category" th:text="#{transactions.filter.category}"></label>
+            </div>
             <select id="category" name="category">
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:value="'none'" th:selected="${form.category == 'none'}" th:text="#{transactions.filter.noCategory}"></option>
@@ -69,18 +83,24 @@
             </select>
           </div>
           <div class="field" th:unless="${incomeOptions.empty}">
-            <label for="income" th:text="#{transactions.filter.income}"></label>
+            <div class="field-head">
+              <label for="income" th:text="#{transactions.filter.income}"></label>
+            </div>
             <select id="income" name="income">
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:each="o : ${incomeOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
             </select>
           </div>
           <div class="field">
-            <label for="min" th:text="#{transactions.filter.min}"></label>
+            <div class="field-head">
+              <label for="min" th:text="#{transactions.filter.min}"></label>
+            </div>
             <input id="min" name="min" type="text" inputmode="decimal" autocomplete="off" th:value="${form.min}">
           </div>
           <div class="field">
-            <label for="max" th:text="#{transactions.filter.max}"></label>
+            <div class="field-head">
+              <label for="max" th:text="#{transactions.filter.max}"></label>
+            </div>
             <input id="max" name="max" type="text" inputmode="decimal" autocomplete="off" th:value="${form.max}">
           </div>
         </div>
@@ -156,10 +176,15 @@
         </th:block>
         <th:block th:replace="~{fragments :: transactionsTable(${transactions}, 'transactions-heading', true)}"></th:block>
         <div class="pick" th:if="${selecting and !transactions.empty}">
-          <select name="pick" required th:aria-label="#{transactions.select.choose}">
-            <option value="" th:text="#{transaction.category.placeholder}"></option>
-            <option th:each="o : ${pickOptions}" th:value="${o.id}" th:text="${o.name}"></option>
-          </select>
+          <div class="field">
+            <div class="field-head">
+              <label for="pick" class="visually-hidden" th:text="#{transactions.select.choose}"></label>
+            </div>
+            <select id="pick" name="pick" required>
+              <option value="" th:text="#{transaction.category.placeholder}"></option>
+              <option th:each="o : ${pickOptions}" th:value="${o.id}" th:text="${o.name}"></option>
+            </select>
+          </div>
           <button type="submit" th:text="#{transactions.select.set}"></button>
         </div>
       </form>

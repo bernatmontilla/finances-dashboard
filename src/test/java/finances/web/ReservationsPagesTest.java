@@ -411,9 +411,9 @@ class ReservationsPagesTest {
         String page = get("/reservations/" + id + "/close").body();
 
         assertThat(page).contains("<form method=\"get\" action=\"/reservations/" + id + "/close\"")
-                .containsPattern("<label for=\"close-q\">[^<]+</label>\\s*<input id=\"close-q\" name=\"q\"")
-                .containsPattern("<label for=\"close-from\">[^<]+</label>\\s*<input id=\"close-from\" name=\"from\" type=\"date\"")
-                .containsPattern("<label for=\"close-to\">[^<]+</label>\\s*<input id=\"close-to\" name=\"to\" type=\"date\"");
+                .containsPattern("<label for=\"close-q\">[^<]+</label>\\s*(?:</div>\\s*)?<input id=\"close-q\" name=\"q\"")
+                .containsPattern("<label for=\"close-from\">[^<]+</label>\\s*(?:</div>\\s*)?<input id=\"close-from\" name=\"from\" type=\"date\"")
+                .containsPattern("<label for=\"close-to\">[^<]+</label>\\s*(?:</div>\\s*)?<input id=\"close-to\" name=\"to\" type=\"date\"");
         assertThat(page).as("the empty picker says so and the other forms stay")
                 .contains("There is no recent booked payment of this scope to pick from.").contains("Close without a payment")
                 .doesNotContain("Show the recent payments").doesNotContain("Newer transactions");
@@ -513,6 +513,17 @@ class ReservationsPagesTest {
 
         assertThat(page).contains("Likely match").contains("Already closes another reservation")
                 .containsSubsequence("value=\"" + likely + "\"", "value=\"" + taken + "\"");
+    }
+
+    @Test
+    void aRefusedDateIsMarkedBesideItsFieldOfTheCloseSearch() throws Exception {
+        long id = premiumId();
+
+        String badFrom = get("/reservations/" + id + "/close?from=soon").body();
+        String badTo = get("/reservations/" + id + "/close?to=2026-13-45").body();
+
+        assertThat(badFrom).contains("id=\"close-from-error\"").contains("aria-describedby=\"close-from-error\"").doesNotContain("id=\"close-to-error\"");
+        assertThat(badTo).contains("id=\"close-to-error\"").doesNotContain("id=\"close-from-error\"");
     }
 
     @Test

@@ -36,13 +36,9 @@
     <p th:if="${rows.empty and hasPrevious}" th:text="#{transactions.noMore}"></p>
     <p th:if="${anySuggestion}" class="accept-all"><a th:href="${acceptAllHref}" th:text="#{review.acceptAll.link}"></a></p>
     <p th:unless="${rows.empty}" class="several-page"><a th:href="${severalHref}" th:text="#{review.many.link}"></a></p>
-    <ul th:unless="${rows.empty}" class="list transactions review">
+    <ul th:unless="${rows.empty}" class="list rows transactions review">
       <li th:each="row : ${rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'" tabindex="0" th:attr="data-digits=${row.digits}">
-        <span class="meta muted">
-          <span th:text="${row.date}"></span>
-          <span th:text="${row.accountName}"></span>
-        </span>
-        <span class="who">
+        <span class="who row-name">
           <a th:href="@{/transactions/{id}(id=${row.id})}">
             <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
@@ -50,7 +46,11 @@
           <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
           <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
         </span>
-        <span class="amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+        <span class="amount row-amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
+        <span class="meta row-detail">
+          <span th:text="${row.date}"></span>
+          <span th:text="${row.accountName}"></span>
+        </span>
         <form th:if="${row.hasSuggestion()}" method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="suggest">
           <input type="hidden" name="page" th:value="${page}">
           <input type="hidden" name="category" th:value="${row.suggestion.categoryId}">
@@ -62,11 +62,13 @@
         </form>
         <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">
           <input type="hidden" name="page" th:value="${page}">
-          <select name="category" required th:aria-label="#{review.choose}">
-            <option value="" th:text="#{transaction.category.placeholder}"></option>
-            <option th:each="o : ${row.options}" th:value="${o.id}" th:text="${o.name}"></option>
-            <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
-          </select>
+          <div class="field">
+            <select name="category" required th:aria-label="#{review.choose}">
+              <option value="" th:text="#{transaction.category.placeholder}"></option>
+              <option th:each="o : ${row.options}" th:value="${o.id}" th:text="${o.name}"></option>
+              <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
+            </select>
+          </div>
           <button type="submit" th:text="#{review.set}"></button>
         </form>
         <form method="post" th:action="@{/review/{id}/skip(id=${row.id})}" class="skip">

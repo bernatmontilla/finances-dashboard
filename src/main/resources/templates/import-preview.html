@@ -49,10 +49,10 @@
         <span th:text="#{import.warning.duplicates.count(${view.storedInRange})}"></span>
       </p>
       <p th:if="${view.allIncoming}" class="notice warning" role="alert" th:text="#{import.warning.income}"></p>
-      <ul class="list" th:if="${view.hasRefused()}">
+      <ul class="list rows" th:if="${view.hasRefused()}">
         <li th:each="r : ${view.refused}" class="error">
-          <span th:text="#{import.refusedRow(${r.row})}"></span>
-          <span th:text="#{${r.reasonKey}}"></span>
+          <span class="row-name" th:text="#{import.refusedRow(${r.row})}"></span>
+          <span class="row-detail" th:text="#{${r.reasonKey}}"></span>
         </li>
       </ul>
       <p th:if="${view.refusedCount gt view.refused.size()}" class="muted" th:text="#{import.moreRefused}"></p>
@@ -62,41 +62,51 @@
       <input type="hidden" name="token" th:value="${view.token}">
 
       <h2 th:text="#{import.settings}"></h2>
-      <p>
-        <label for="delimiter" th:text="#{import.setting.delimiter}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="delimiter" th:text="#{import.setting.delimiter}"></label>
+        </div>
         <select id="delimiter" name="delimiter">
           <option th:each="code : ${delimiters}" th:value="${code}" th:selected="${code == view.delimiter}" th:text="#{'import.delimiter.' + ${code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="encoding" th:text="#{import.setting.encoding}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="encoding" th:text="#{import.setting.encoding}"></label>
+        </div>
         <select id="encoding" name="encoding">
           <option th:each="code : ${encodings}" th:value="${code}" th:selected="${code == view.encoding}" th:text="#{'import.encoding.' + ${code}}"></option>
         </select>
-      </p>
+      </div>
       <p>
         <label for="header" class="check">
           <input id="header" name="header" type="checkbox" th:value="true" th:checked="${view.header}">
           <span th:text="#{import.setting.header}"></span>
         </label>
       </p>
-      <p>
-        <label for="dateFormat" th:text="#{import.setting.dateFormat}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="dateFormat" th:text="#{import.setting.dateFormat}"></label>
+        </div>
         <select id="dateFormat" name="dateFormat">
           <option th:each="format : ${dateFormats}" th:value="${format}" th:selected="${format == view.dateFormat}" th:text="${format}"></option>
         </select>
-      </p>
-      <p>
-        <label for="decimal" th:text="#{import.setting.decimal}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="decimal" th:text="#{import.setting.decimal}"></label>
+        </div>
         <select id="decimal" name="decimal">
           <option th:each="code : ${decimals}" th:value="${code}" th:selected="${code == view.decimal}" th:text="#{'import.decimal.' + ${code}}"></option>
         </select>
-      </p>
+      </div>
 
       <h2 th:text="#{import.columns}"></h2>
       <p class="muted" th:text="#{import.columns.hint}"></p>
-      <p th:each="field : ${view.fields}">
-        <label th:for="${field.name}" th:text="#{'import.field.' + ${field.name}}"></label>
+      <div class="field" th:each="field : ${view.fields}">
+        <div class="field-head">
+          <label th:for="${field.name}" th:text="#{'import.field.' + ${field.name}}"></label>
+        </div>
         <select th:id="${field.name}" th:name="${field.name}">
           <option th:value="-1" th:selected="${field.value == -1}" th:text="#{import.none}"></option>
           <th:block th:if="${view.columns gt 0}">
@@ -104,7 +114,7 @@
                     th:text="${view.header} ? #{import.columnNamed(${i + 1}, ${view.headers[i]})} : #{import.column(${i + 1})}"></option>
           </th:block>
         </select>
-      </p>
+      </div>
 
       <p th:if="${view.needsConfirmation()}">
         <label for="confirmDuplicates" class="check">

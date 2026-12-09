@@ -10,20 +10,26 @@
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="@{/accounts/{id}/flows/{flow}(id=${account.id}, flow=${flow.id})}">
-      <p>
-        <label for="direction" th:text="#{investment.flow.field.direction}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="direction" th:text="#{investment.flow.field.direction}"></label>
+        </div>
         <select id="direction" name="direction">
           <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == direction}" th:text="#{${'investment.flow.' + code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="amount" th:text="#{investment.flow.field.amount}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="amount" th:text="#{investment.flow.field.amount}"></label>
+        </div>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
-      </p>
-      <p>
-        <label for="date" th:text="#{investment.flow.field.date}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="date" th:text="#{investment.flow.field.date}"></label>
+        </div>
         <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}">
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{account.save}"></button>
         <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>

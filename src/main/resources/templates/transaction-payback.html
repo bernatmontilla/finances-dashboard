@@ -24,10 +24,14 @@
         <ul class="list payback">
           <li th:each="row, n : ${form.rows}">
             <input type="hidden" name="advance" th:value="${row.advanceId}">
-            <label th:for="${'amount-' + n.count}"
-                   th:text="#{payback.field.amount(${row.person}, ${row.since}, ${row.open})}"></label>
-            <span class="muted" th:if="${row.hasWhatFor()}" th:text="#{payback.what(${row.whatFor})}"></span>
-            <input th:id="${'amount-' + n.count}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.typed}">
+            <div class="field">
+              <div class="field-head">
+                <label th:for="${'amount-' + n.count}"
+                       th:text="#{payback.field.amount(${row.person}, ${row.since}, ${row.open})}"></label>
+              </div>
+              <input th:id="${'amount-' + n.count}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.typed}">
+            </div>
+            <p class="muted" th:if="${row.hasWhatFor()}" th:text="#{payback.what(${row.whatFor})}"></p>
           </li>
         </ul>
         <p class="actions">

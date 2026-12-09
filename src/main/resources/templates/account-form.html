@@ -19,7 +19,7 @@
             <a th:href="@{/rules/{id}/edit(id=${rule.ruleId})}" th:text="#{account.scopeWarning.rule(${rule.number}, ${rule.categoryName})}"></a>
           </li>
         </ul>
-        <p><button type="submit" th:text="#{account.scopeWarning.confirm}"></button></p>
+        <p><button type="submit" class="secondary" th:text="#{account.scopeWarning.confirm}"></button></p>
         <input type="hidden" name="confirmScope" th:value="${confirmScope}">
       </section>
       <section th:if="${scopeBlock != null}" class="notice warning" role="alert" aria-labelledby="scope-block-title">
@@ -37,34 +37,44 @@
           <a class="button secondary" th:href="${scopeBlockClearHref}" th:text="#{account.scopeBlock.clear}"></a>
         </p>
       </section>
-      <p>
-        <label for="name" th:text="#{account.field.name}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{account.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
-      <p>
-        <label for="scope" th:text="#{account.field.scope}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="scope" th:text="#{account.field.scope}"></label>
+        </div>
         <select id="scope" name="scope">
           <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="kind" th:text="#{account.field.kind}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="kind" th:text="#{account.field.kind}"></label>
+          <details th:replace="~{fragments :: help('account.field.kind', 'account.debtHint')}"></details>
+        </div>
         <select id="kind" name="kind">
           <option th:each="code : ${kinds}" th:value="${code}" th:selected="${code == kind}" th:text="#{'kind.' + ${code}}"></option>
         </select>
-        <span class="muted" th:text="#{account.debtHint}"></span>
-      </p>
-      <p th:if="${account == null}">
-        <label for="source" th:text="#{account.field.source}"></label>
+      </div>
+      <div class="field" th:if="${account == null}">
+        <div class="field-head">
+          <label for="source" th:text="#{account.field.source}"></label>
+          <details th:replace="~{fragments :: help('account.field.source', 'account.sourceHint')}"></details>
+        </div>
         <select id="source" name="source">
           <option th:each="code : ${sources}" th:value="${code}" th:selected="${code == source}" th:text="#{'source.' + ${code}}"></option>
         </select>
-        <span class="muted" th:text="#{account.sourceHint}"></span>
-      </p>
-      <p>
-        <label for="iban" th:text="#{account.field.iban}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="iban" th:text="#{account.field.iban}"></label>
+        </div>
         <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" th:value="${iban}">
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{account.save}"></button>
         <a th:href="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>

@@ -19,9 +19,12 @@ class FormStyleGuardTest {
 
     private static final Path TEMPLATES = Path.of("src/main/resources/templates");
 
-    /** The templates the style is applied to so far. */
-    static final List<String> IN_SCOPE = List.of("settings", "categories", "category-merge", "rules", "rule-form", "rule-delete", "rules-apply", "own-ibans",
-            "transfer-proposals", "bank-link", "bank-consent", "restore-confirm");
+    /** Every template: the style applies to all forms (#474), the Settings group first (#316). `fragments` holds the rule offer form. */
+    static List<String> inScope() throws IOException {
+        try (var all = Files.list(TEMPLATES)) {
+            return all.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".html")).map(n -> n.substring(0, n.length() - ".html".length())).sorted().toList();
+        }
+    }
 
     private static final Pattern TOKEN = Pattern.compile("(?is)<(/?)(div|form|label|input|select|textarea|button|span)\\b([^>]*)>");
 
@@ -77,7 +80,8 @@ class FormStyleGuardTest {
                 default -> {
                     if (!closing && isVisibleControl(tag, attrs)) {
                         var f = field(divs);
-                        if (f.isEmpty() || !f.get()[1]) {
+                        boolean named = attrs.matches("(?is).*\\b(th:)?aria-label=.*");
+                        if (f.isEmpty() || !(f.get()[1] || named)) {
                             found.add(name + ": a control is not in a div.field after a label for it: <" + tag + attrs.strip() + ">");
                         }
                     }
@@ -106,12 +110,12 @@ class FormStyleGuardTest {
     }
 
     @Test
-    void everyFormOfTheSettingsGroupFollowsTheFormStyle() throws IOException {
+    void everyFormFollowsTheFormStyle() throws IOException {
         List<String> found = new ArrayList<>();
-        for (String name : IN_SCOPE) {
+        for (String name : inScope()) {
             found.addAll(problems(name, Files.readString(TEMPLATES.resolve(name + ".html"))));
         }
-        assertThat(found).as("forms that break the form style (issue #316)").isEmpty();
+        assertThat(found).as("forms that break the form style (issues #316, #474)").isEmpty();
     }
 
     @Test
@@ -123,6 +127,12 @@ class FormStyleGuardTest {
         assertThat(problems("bad", "<form><button type=\"submit\">One</button><button type=\"submit\">Two</button></form>")).as("two primary buttons").hasSize(1);
         assertThat(problems("bad", "<form><div class=\"field\"><label for=\"a\">A</label><select id=\"a\"></select></div><div class=\"field\"><select id=\"b\"></select></div></form>"))
                 .as("the second field has no label of its own").hasSize(1);
+    }
+
+    @Test
+    void aControlWithItsOwnAriaLabelInAFieldIsLabelled() {
+        assertThat(problems("good", "<form><div class=\"field\"><select name=\"c\" th:aria-label=\"#{x}\"></select></div></form>")).isEmpty();
+        assertThat(problems("bad", "<form><select name=\"c\" th:aria-label=\"#{x}\"></select></form>")).as("still has to be in a field").hasSize(1);
     }
 
     @Test

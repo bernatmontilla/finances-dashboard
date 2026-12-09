@@ -135,7 +135,7 @@
         <ul class="list candidates">
           <li th:each="c : ${transferCandidates}">
             <a th:href="@{/transactions/{id}(id=${c.id})}">
-              <span th:text="${c.date}"></span> <strong th:text="${c.accountName}"></strong> <span th:text="${c.amount}"></span>
+              <span class="candidate-date" th:text="${c.date}"></span> <strong th:text="${c.accountName}"></strong> <span class="candidate-amount" th:text="${c.amount}"></span>
             </a>
             <form method="post" th:action="@{/transactions/{id}/transfer/pair(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">

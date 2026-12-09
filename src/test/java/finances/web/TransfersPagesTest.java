@@ -132,7 +132,7 @@ class TransfersPagesTest {
 
         String page = get("/transactions/" + out).body();
 
-        assertThat(page).contains("id=\"transfer-candidates\"").contains("Pair Savings").contains("€100.00").contains("2026-10-12")
+        assertThat(page).contains("id=\"transfer-candidates\"").contains("class=\"candidate-date\"").contains("class=\"candidate-amount\"").contains("Pair Savings").contains("€100.00").contains("2026-10-12")
                 .contains("action=\"/transactions/" + out + "/transfer/pair\"").contains("name=\"with\" value=\"" + in + "\"")
                 .doesNotContain("2026-10-15");
 

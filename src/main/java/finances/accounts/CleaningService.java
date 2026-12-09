@@ -6,8 +6,6 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -237,22 +235,5 @@ public class CleaningService {
         }
         String name = row.counterpartyName();
         return name == null || name.isBlank() ? null : name.strip().replaceAll("\\s+", " ");
-    }
-
-    /** Once at start-up, on a thread of its own, so installing this version never delays the pages. */
-    @EventListener(ApplicationReadyEvent.class)
-    void start() {
-        Thread thread = new Thread(() -> {
-            try {
-                int count = rederive();
-                if (count > 0) {
-                    LOG.info("Derived the clean fields of {} transactions", count);
-                }
-            } catch (RuntimeException e) {
-                LOG.warn("Deriving the clean fields failed: {}", e.getClass().getSimpleName());
-            }
-        }, "clean-transactions");
-        thread.setDaemon(true);
-        thread.start();
     }
 }

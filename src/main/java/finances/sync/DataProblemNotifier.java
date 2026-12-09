@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Tells the owner about a data problem that would otherwise go unnoticed (issue #319, covers #43), after the daily sync run and after *Sync now* (issue #413, never at start-up): a bank consent
- * that ends within {@value #CONSENT_DAYS} days, and a source (the bank sync of an account, the after-tax source, the private-expenses source)
+ * that ends within {@value #CONSENT_DAYS} days, and a source (the bank sync of an account, the after-tax source, the private-expenses source, the business-fixed-costs source, issue #491)
  * that failed two days in a row. Every message goes through {@link NotificationService#send}, which never throws, checks the owner's switch
  * and sends an event once; the subject of an event is ids and moments only, so a name never reaches a table. This class decides nothing about
  * the channel and stores nothing of its own.
@@ -55,6 +55,9 @@ public class DataProblemNotifier {
 
         /** The fetches of the private-expenses source, newest first; a guarded fetch counts as a failure. */
         List<Attempt> privateExpenses();
+
+        /** The fetches of the business-fixed-costs source, newest first (empty without a source). */
+        List<Attempt> businessFixedCosts();
     }
 
     private final NotificationService notifications;
@@ -82,6 +85,7 @@ public class DataProblemNotifier {
         step("bank", this::bank);
         step("after-tax", () -> source(NotificationMessages.Source.AFTER_TAX, "after_tax", facts.afterTax()));
         step("private-expenses", () -> source(NotificationMessages.Source.PRIVATE_EXPENSES, "private_expenses", facts.privateExpenses()));
+        step("business-fixed-costs", () -> source(NotificationMessages.Source.BUSINESS_FIXED_COSTS, "business_fixed_costs", facts.businessFixedCosts()));
     }
 
     private void step(String name, Runnable work) {

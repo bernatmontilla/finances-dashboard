@@ -28,7 +28,8 @@ public final class NotificationMessages {
 
     /** The sources whose failure is announced (issue #319). */
     public enum Source {
-        BANK("bank", "/settings#bank"), AFTER_TAX("afterTax", "/settings#after-tax"), PRIVATE_EXPENSES("privateExpenses", "/settings#private-expenses");
+        BANK("bank", "/settings#bank"), AFTER_TAX("afterTax", "/settings#after-tax"), PRIVATE_EXPENSES("privateExpenses", "/settings#private-expenses"),
+        BUSINESS_FIXED_COSTS("businessFixedCosts", "/settings#business-fixed-costs");
 
         private final String key;
         private final String pagePath;

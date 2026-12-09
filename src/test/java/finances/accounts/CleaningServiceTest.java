@@ -135,19 +135,12 @@ class CleaningServiceTest {
     }
 
     @Test
-    void theStartUpHookFillsInTheRowsOnAThreadOfItsOwn() throws Exception {
-        insert(1, null, CARD);
-        insert(2, "Example Gym via Example Pay", "Membership");
-
-        new CleaningService(jdbc, manager).start();
-
-        long deadline = System.nanoTime() + 10_000_000_000L;
-        while (System.nanoTime() < deadline
-                && jdbc.sql("select count(*) from transactions where clean_version is null").query(Integer.class).single() > 0) {
-            Thread.sleep(50);
+    void theServiceStartsNoThreadOfItsOwn() {
+        // The one ordered start-up pass (finances.sync.StartUpCatchUp, issue #378) derives the clean fields before transfers, categories and
+        // fixed costs read them; a second start-up thread here would run beside it (issue #510).
+        for (var method : CleaningService.class.getDeclaredMethods()) {
+            assertThat(method.getAnnotations()).as(method.getName()).noneMatch(a -> a.annotationType().getSimpleName().equals("EventListener"));
         }
-        assertThat(clean(1)).isEqualTo("Corner Grocery||" + CleanText.VERSION);
-        assertThat(clean(2)).isEqualTo("Example Gym|Membership|" + CleanText.VERSION);
     }
 
     @Test
@@ -416,13 +409,7 @@ class CleaningServiceTest {
         try {
             insertOn(1, "SecretGymName", "NL10SHOP0000000101", "Membership", "2026-06-01");
             insertOn(2, "SecretGymNameLong", "NL10SHOP0000000101", "Membership", "2026-06-02");
-            new CleaningService(jdbc, manager).start();
-            long deadline = System.nanoTime() + 10_000_000_000L;
-            while (System.nanoTime() < deadline && !shownName(1).equals("SecretGymNameLong")) {
-                Thread.sleep(50);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            new CleaningService(jdbc, manager).rederive();
         } finally {
             log.detachAppender(appender);
         }

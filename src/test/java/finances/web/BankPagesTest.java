@@ -1,9 +1,13 @@
 package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import finances.accounts.AccountService;
 import finances.sync.FakeEnableBanking;
+import finances.sync.SyncNowCheck;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -24,6 +28,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * The bank link through the real application on a temporary data folder and a fake Enable Banking server:
@@ -73,6 +78,10 @@ class BankPagesTest {
 
     @LocalServerPort
     int port;
+
+    /** The data-problem check after a link's first sync (issue #486) is asked for by the link flow, never by the callback that only offers accounts. */
+    @MockitoSpyBean
+    SyncNowCheck syncNowCheck;
 
     @Autowired
     AccountService accounts;
@@ -140,6 +149,7 @@ class BankPagesTest {
         String consentPath = location(back).replaceFirst("\\?.*", "");
         assertThat(consentPath).startsWith("/settings/bank/consents/");
         assertThat(accounts.list(false)).as("nothing created without confirmation").isEmpty();
+        verify(syncNowCheck, never()).afterLinkSync(); // no sync ran yet
         String consent = get(consentPath).body();
         assertThat(consent).contains("Example Bank").contains("Accounts waiting for your confirmation").contains("Create and sync")
                 .contains("Not supported").contains("currency XXX").contains("Consent valid until 2027-05-24")
@@ -150,6 +160,7 @@ class BankPagesTest {
         HttpResponse<String> created = post(linkPath + "1/create", Map.of("name", "Everyday", "scope", "private", "kind", "current"));
         assertThat(location(created)).isEqualTo(consentPath + "?sync=done");
         assertThat(get(consentPath + "?sync=done").body()).contains("The first sync ran");
+        verify(syncNowCheck, times(1)).afterLinkSync();
         long everyday = accounts.list(false).getFirst().account().id();
 
         String account = get("/accounts/" + everyday).body();
@@ -163,6 +174,7 @@ class BankPagesTest {
         assertThat(overview).contains("Sync now");
         HttpResponse<String> syncNow = post("/sync", Map.of());
         assertThat(location(syncNow)).startsWith("/?sync=done");
+        verify(syncNowCheck, times(1)).afterLinkSync(); // Sync now has its own check
         assertThat(get(location(syncNow)).body()).contains("Accounts synced: 1.");
         // The test's own client is on the loopback address, which is no address of a person (issue #39): the bank lists
         // Psu-Ip-Address as required, so the fetch goes without any of the headers.
@@ -189,6 +201,7 @@ class BankPagesTest {
         HttpResponse<String> renewed = get("/settings/bank/callback?code=fictional-code&state=" + lastState());
         assertThat(location(renewed)).contains("reattached=1");
         assertThat(accounts.list(false)).as("no new account").hasSize(1);
+        verify(syncNowCheck, times(2)).afterLinkSync(); // the renewed consent's accounts were synced
         assertThat(get(location(renewed)).body()).contains("Accounts re-attached to this consent and synced: 1");
         assertThat(get("/accounts/" + everyday).body()).doesNotContain("Consent expired");
 

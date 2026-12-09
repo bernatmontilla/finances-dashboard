@@ -57,6 +57,7 @@ class DataProblemNotifierTest {
         List<DataProblemNotifier.BankFact> banks = List.of();
         List<DataProblemNotifier.Attempt> afterTax = List.of();
         List<DataProblemNotifier.Attempt> privateExpenses = List.of();
+        List<DataProblemNotifier.Attempt> businessFixedCosts = List.of();
         boolean consentsFail;
 
         @Override
@@ -80,6 +81,11 @@ class DataProblemNotifierTest {
         @Override
         public List<DataProblemNotifier.Attempt> privateExpenses() {
             return privateExpenses;
+        }
+
+        @Override
+        public List<DataProblemNotifier.Attempt> businessFixedCosts() {
+            return businessFixedCosts;
         }
     }
 
@@ -343,6 +349,32 @@ class DataProblemNotifierTest {
         facts.privateExpenses = List.of(failed("2026-12-20T04:30:00Z"));
         notifier.check();
         assertThat(ntfy.requests()).as("an ok between two failures, and one failure alone, send nothing more").hasSize(1);
+    }
+
+    @Test
+    void theBusinessFixedCostsSourceFailedOnTwoDaysSendsOneMessageAndAnOkBetweenOrOneDaySendsNothing() {
+        facts.businessFixedCosts = List.of(failed("2026-11-26T04:30:00Z"), failed("2026-11-25T04:30:00Z"));
+        notifier.check();
+        notifier.check();
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("The business-fixed-costs source failed two days in a row");
+        assertThat(ntfy.requests().getFirst().body()).doesNotContain("NL94XMPL").doesNotContain("Example");
+
+        facts.businessFixedCosts = List.of(failed("2026-12-10T04:30:00Z"), ok("2026-12-09T04:30:00Z"), failed("2026-12-08T04:30:00Z"));
+        notifier.check();
+        facts.businessFixedCosts = List.of(failed("2026-12-20T04:30:00Z"));
+        notifier.check();
+        assertThat(ntfy.requests()).as("an ok between two failures, and one failure alone, send nothing more").hasSize(1);
+    }
+
+    @Test
+    void aNewStreakOfTheBusinessFixedCostsSourceSendsAgain() {
+        facts.businessFixedCosts = List.of(failed("2026-11-26T04:30:00Z"), failed("2026-11-25T04:30:00Z"));
+        notifier.check();
+        facts.businessFixedCosts = List.of(failed("2026-12-03T04:30:00Z"), failed("2026-12-02T04:30:00Z"), ok("2026-12-01T04:30:00Z"));
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("each streak is its own episode").hasSize(2);
     }
 
     @Test

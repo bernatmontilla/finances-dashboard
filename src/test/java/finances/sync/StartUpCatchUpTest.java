@@ -130,6 +130,17 @@ class StartUpCatchUpTest {
     }
 
     @Test
+    void theCleanFieldsAreDerivedByTheOnePassAndNotByAThreadOfTheCleaningService() {
+        long paid = pay(lastMonth15, "C1", -1234, "Example Energy", ENERGY_IBAN);
+        assertThat(h.jdbc.sql("select clean_version from transactions where id = ?").params(paid).query(Integer.class).optional())
+                .as("a restored row has no clean fields yet").isEmpty();
+
+        real().runOnce();
+
+        assertThat(h.jdbc.sql("select clean_version from transactions where id = ?").params(paid).query(Integer.class).single()).isNotNull();
+    }
+
+    @Test
     void aSecondPassStoresNothingTwice() {
         energy();
         pay(lastMonth15, "D1", -1234, "Example Energy", ENERGY_IBAN);

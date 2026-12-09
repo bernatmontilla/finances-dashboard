@@ -23,6 +23,8 @@ import org.springframework.stereotype.Component;
 /**
  * The daily sync, once a day at {@code finances.sync.time} (HH:mm in the owner's time zone, default 04:30).
  * It is a background run: no PSU headers. It does nothing when no Enable Banking application is configured.
+ * With {@code finances.sync.enabled=false} there is no sync, no fetch and no check, but the run still matches the fixed costs and proposes
+ * new ones (issue #508): a new day opens the match window of a charge that is already booked whatever the switch says.
  * A run missed because the application was not running is not made up: the next run fetches from the last
  * success, so nothing is lost.
  *
@@ -63,12 +65,17 @@ class SyncScheduler {
         return afterTax.timeout().compareTo(privateExpenses.timeout()) >= 0 ? afterTax.timeout().plus(WAIT_EXTRA) : privateExpenses.timeout().plus(WAIT_EXTRA);
     }
 
+    /** The same with the business-fixed-costs source (issue #491). */
+    static Duration fetchWaitCap(AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts) {
+        return slowest(fetchWaitCap(afterTax, privateExpenses), businessFixedCosts.timeout().plus(WAIT_EXTRA));
+    }
+
     @Autowired
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
             DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, FixedCostCatchUp fixedCosts, Clock clock,
             @Value("${finances.sync.enabled:true}") boolean enabled, @Value("${finances.sync.time:04:30}") String time) {
         this(sync, afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarnings, fixedCostGoals, fixedCosts, clock, enabled, time,
-                slowest(fetchWaitCap(afterTax, privateExpenses), businessFixedCosts.timeout().plus(WAIT_EXTRA)), Duration.ofSeconds(1));
+                fetchWaitCap(afterTax, privateExpenses, businessFixedCosts), Duration.ofSeconds(1));
     }
 
     private static Duration slowest(Duration first, Duration second) {
@@ -158,10 +165,12 @@ class SyncScheduler {
 
     @EventListener(ApplicationReadyEvent.class)
     synchronized void start() {
-        if (!enabled || executor != null) {
+        if (executor != null || (!enabled && fixedCosts == null)) {
             return;
         }
-        recordHistory("at start-up");
+        if (enabled) {
+            recordHistory("at start-up");
+        }
         executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "bank-sync");
             thread.setDaemon(true);
@@ -194,6 +203,10 @@ class SyncScheduler {
 
     void runOnce() {
         try {
+            if (!enabled) {
+                catchUpFixedCosts(null); // the switch is for the sync, the fetches and the checks; a new day still moves the match windows (issue #508)
+                return;
+            }
             try {
                 afterTax.start(AfterTaxService.Trigger.SCHEDULED); // on its own thread: a slow source never delays the bank sync
             } catch (RuntimeException e) {

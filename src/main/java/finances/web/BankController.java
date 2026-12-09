@@ -125,6 +125,9 @@ class BankController {
             if (outcome.empty()) {
                 return "redirect:/settings?bank=empty";
             }
+            if (outcome.firstSync() != null) {
+                syncNowCheck.afterLinkSync(); // the first sync of the accounts the renewed consent took over; in the background
+            }
             return "redirect:/settings/bank/consents/" + outcome.consentId() + "?reattached=" + outcome.reattached();
         } catch (LinkException e) {
             return settingsRefused(e);
@@ -185,6 +188,7 @@ class BankController {
             HttpServletRequest request, Model model, HttpServletResponse response) {
         try {
             SyncSummary summary = links.create(id, linkId, name, Scope.parse(scope), Kind.parse(kind), BankViews.userHeaders(request));
+            syncNowCheck.afterLinkSync(); // the link's first sync ran: look for data problems, in the background
             return "redirect:/settings/bank/consents/" + id + "?sync=" + syncParam(summary);
         } catch (LinkException e) {
             return consentRefused(model, response, id, e.messageKey());
@@ -198,6 +202,7 @@ class BankController {
             HttpServletRequest request, Model model, HttpServletResponse response) {
         try {
             SyncSummary summary = links.attach(id, linkId, account, BankViews.userHeaders(request));
+            syncNowCheck.afterLinkSync(); // the same
             return "redirect:/settings/bank/consents/" + id + "?sync=" + syncParam(summary);
         } catch (LinkException e) {
             return consentRefused(model, response, id, e.messageKey());

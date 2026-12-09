@@ -13,10 +13,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * The checks after *Sync now*: the data-problem check (issue #413) and the fixed-cost and goal check (issue #460). The daily run checks once a
- * day; the owner's own sync checks too, so a source that failed for the second day in a row, a fixed cost that changed price or a goal that went
- * under water is told at once instead of at the next run. Never at start-up (the owner's decision). The data-problem check runs first, then the
- * fixed-cost and goal check, the order of the daily run; each one is tried on its own, so one that fails does not stop the other.
+ * The checks after *Sync now*: the data-problem check (issue #413), the money-warning check (issue #485) and the fixed-cost and goal check
+ * (issue #460). The daily run checks once a day; the owner's own sync checks too, so a source that failed for the second day in a row, a budget
+ * that passed its limit, a fixed cost that changed price or a goal that went under water is told at once instead of at the next run. Never at
+ * start-up (the owner's decision). The data-problem check runs first, then the money-warning check, then the fixed-cost and goal check, the
+ * order of the daily run; each one is tried on its own, so one that fails does not stop the others.
+ *
+ * <p>After a bank link's first sync (issue #486, {@link #afterLinkSync()}) only the data-problem check runs, the same way; never after a
+ * source's *Test* button, which shows its own result.
  *
  * <p>{@link #afterSyncNow()} returns at once: the check runs on its own thread, after the same bounded wait as the daily run for the two fetches
  * <em>Sync now</em> started, and it runs even when that wait ran out (a fetch still running is judged later). At most one check is pending: a
@@ -32,12 +36,15 @@ public class SyncNowCheck {
 
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final BusinessFixedCostsService businessFixedCosts;
     private final DataProblemNotifier notifier;
+    private final MoneyWarningNotifier moneyWarningNotifier;
     private final FixedCostGoalNotifier fixedCostGoalNotifier;
     private final Duration waitCap;
     private final Duration poll;
     private BusinessAvailableHistory history;
     private final AtomicBoolean pending = new AtomicBoolean();
+    private final AtomicBoolean pendingLink = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "sync-now-check");
         thread.setDaemon(true);
@@ -45,9 +52,10 @@ public class SyncNowCheck {
     });
 
     @Autowired
-    public SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
-            FixedCostGoalNotifier fixedCostGoalNotifier) {
-        this(afterTax, privateExpenses, notifier, fixedCostGoalNotifier, SyncScheduler.fetchWaitCap(afterTax, privateExpenses), Duration.ofSeconds(1));
+    public SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier) {
+        this(afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarningNotifier, fixedCostGoalNotifier,
+                SyncScheduler.fetchWaitCap(afterTax, privateExpenses, businessFixedCosts), Duration.ofSeconds(1));
     }
 
     /** With the wait for the fetches given (a test makes it short) and no fixed-cost and goal check. */
@@ -58,9 +66,24 @@ public class SyncNowCheck {
     /** With the wait for the fetches given; a {@code null} fixed-cost and goal notifier is skipped. */
     SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
             FixedCostGoalNotifier fixedCostGoalNotifier, Duration waitCap, Duration poll) {
+        this(afterTax, privateExpenses, notifier, null, fixedCostGoalNotifier, waitCap, poll);
+    }
+
+    /** With everything given; a {@code null} money-warning or fixed-cost and goal notifier is skipped. */
+    SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
+            MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier, Duration waitCap, Duration poll) {
+        this(afterTax, privateExpenses, null, notifier, moneyWarningNotifier, fixedCostGoalNotifier, waitCap, poll);
+    }
+
+    /** With the business-fixed-costs source too (issue #491); {@code null} means there is none to wait for. */
+    SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier, Duration waitCap,
+            Duration poll) {
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.businessFixedCosts = businessFixedCosts;
         this.notifier = notifier;
+        this.moneyWarningNotifier = moneyWarningNotifier;
         this.fixedCostGoalNotifier = fixedCostGoalNotifier;
         this.waitCap = waitCap;
         this.poll = poll;
@@ -74,54 +97,82 @@ public class SyncNowCheck {
 
     /** Queues the check and returns at once; does nothing when one is already pending or the application is stopping. */
     public void afterSyncNow() {
-        if (!pending.compareAndSet(false, true)) {
+        queue(pending, true);
+    }
+
+    /**
+     * After a bank link's first sync (issue #486): queues the data-problem check alone, on the same thread and after the same wait. A pending
+     * <em>Sync now</em> check covers it (it runs that check too), so nothing is queued then.
+     */
+    public void afterLinkSync() {
+        if (pending.get()) {
+            return;
+        }
+        queue(pendingLink, false);
+    }
+
+    private void queue(AtomicBoolean flag, boolean everything) {
+        if (!flag.compareAndSet(false, true)) {
             return;
         }
         try {
-            executor.execute(this::run);
+            executor.execute(() -> run(flag, everything));
         } catch (RejectedExecutionException e) {
-            pending.set(false);
+            flag.set(false);
         }
     }
 
-    private void run() {
+    private void run(AtomicBoolean flag, boolean everything) {
         boolean waited = false;
         try {
-            waited = SyncScheduler.waitUntil(() -> afterTax.idle() && privateExpenses.idle(), waitCap, poll);
+            waited = SyncScheduler.waitUntil(
+                    () -> afterTax.idle() && privateExpenses.idle() && (businessFixedCosts == null || businessFixedCosts.idle()), waitCap, poll);
         } finally {
             // Cleared before the check runs, not after: a Sync now that starts a fetch while the check is running queues the next check, which
             // judges that fetch (the single thread keeps the checks one after the other).
-            pending.set(false);
+            flag.set(false);
         }
         if (!waited) {
             return;
         }
-        BusinessAvailableHistory recorder = history;
-        if (recorder != null) {
-            try {
-                recorder.record();
-            } catch (RuntimeException e) {
-                LOG.warn("Recording Business available after Sync now failed ({}).", e.getClass().getSimpleName());
+        if (everything) {
+            BusinessAvailableHistory recorder = history;
+            if (recorder != null) {
+                try {
+                    recorder.record();
+                } catch (RuntimeException e) {
+                    LOG.warn("Recording Business available after Sync now failed ({}).", e.getClass().getSimpleName());
+                }
             }
         }
+        String after = everything ? "Sync now" : "a bank link's first sync";
         try {
             notifier.check();
         } catch (RuntimeException e) {
-            LOG.warn("The data-problem check after Sync now failed ({}).", e.getClass().getSimpleName());
+            LOG.warn("The data-problem check after {} failed ({}).", after, e.getClass().getSimpleName());
         }
-        if (fixedCostGoalNotifier == null) {
+        if (!everything) {
             return;
         }
-        try {
-            fixedCostGoalNotifier.check();
-        } catch (RuntimeException e) {
-            LOG.warn("The fixed-cost and goal check after Sync now failed ({}).", e.getClass().getSimpleName());
+        if (moneyWarningNotifier != null) {
+            try {
+                moneyWarningNotifier.check();
+            } catch (RuntimeException e) {
+                LOG.warn("The money-warning check after Sync now failed ({}).", e.getClass().getSimpleName());
+            }
+        }
+        if (fixedCostGoalNotifier != null) {
+            try {
+                fixedCostGoalNotifier.check();
+            } catch (RuntimeException e) {
+                LOG.warn("The fixed-cost and goal check after Sync now failed ({}).", e.getClass().getSimpleName());
+            }
         }
     }
 
     /** Whether a check is waiting or running (a test waits for it to end). */
     boolean pending() {
-        return pending.get();
+        return pending.get() || pendingLink.get();
     }
 
     @PreDestroy

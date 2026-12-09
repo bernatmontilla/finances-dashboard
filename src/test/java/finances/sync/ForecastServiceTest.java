@@ -920,6 +920,31 @@ class ForecastServiceTest {
     }
 
     @Test
+    void aBookedPaymentOfAFixedCostThatWasNeverMatchedIsNotAveragedEitherButAnUntickedOneIs() {
+        long groceries = category("Groceries");
+        h.fixedCosts.create("Example Energy", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Energy",
+                "NL10SHOP0000000101", null);
+        for (String month : new String[] {"2026-12", "2027-01", "2027-02", "2027-03"}) {
+            book(everyday, month + "-05", -2_000, groceries);
+            book(everyday, month + "-11", -9_800, groceries, "NL10SHOP0000000101");
+        }
+        h.fixedCosts.matchPayments();
+        assertThat(h.fixedCosts.matchedTransactions()).as("98.00 is more than a tenth off 80.00: nothing is matched").isEmpty();
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 4))).as("the 98.00 payments are the fixed cost's, not everyday shopping")
+                .isEqualTo(-2_000);
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 3))).as("March's 98.00 is not spent either").isZero();
+
+        h.jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-12', '2026-12-20T08:00:00Z')")
+                .param(h.fixedCosts.all().getFirst().id()).update();
+
+        assertThat(averageCents(estimate(), "Groceries", YearMonth.of(2027, 4))).as("December's unticked 98.00 is spending again: (118 + 20 + 20) / 3")
+                .isEqualTo(-5_267);
+    }
+
+    @Test
     void refundsLargerThanTheSpendingGiveNoAverageAndNoHistoryGivesNone() {
         long eatingOut = category("Eating out");
         book(everyday, "2026-12-05", -1_000, eatingOut);

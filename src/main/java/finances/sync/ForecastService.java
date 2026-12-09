@@ -356,7 +356,10 @@ public class ForecastService {
         if (months == 0) {
             return;
         }
-        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCosts.matchedTransactions(), countedIds);
+        // A payment that was matched, and one that only arrived in the window of a charge without a match (issue #504), is the fixed cost's.
+        Set<Long> fixedCostPayments = new HashSet<>(fixedCosts.matchedTransactions());
+        fixedCostPayments.addAll(fixedCosts.arrivedPayments(thisMonth.minusMonths(months), thisMonth));
+        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCostPayments, countedIds);
         // The key null is spending without a category; its label is empty, which no category name is (the page says "No category").
         Map<Long, String> labels = new HashMap<>();
         Set<Long> budgetedNow = new HashSet<>();

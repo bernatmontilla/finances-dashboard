@@ -490,6 +490,52 @@ public class FixedCostService {
                 .query(Long.class).list());
     }
 
+    /**
+     * The transactions that have arrived as the payment of a fixed cost without being matched (issue #504), for the occurrences of the
+     * months {@code from} to {@code to}: the same newest booked charge of the counterparty in the window that {@link #standing} counts as
+     * paid (issue #384, any amount), for an occurrence that no link marks, that the owner did not untick or skip, whose window has begun,
+     * of a fixed cost that is not paused and {@link #canBeMatched}. Together with {@link #matchedTransactions()} these are the rows the
+     * forecast does not average, because the fixed cost already leaves as an event of its own. Read only; nothing is stored.
+     */
+    public Set<Long> arrivedPayments(YearMonth from, YearMonth to) {
+        LocalDate today = accounts.today();
+        Set<String> marked = new HashSet<>();
+        for (String table : List.of("fixed_cost_match", "fixed_cost_unpaid", "fixed_cost_skipped")) {
+            marked.addAll(jdbc.sql("select fixed_cost_id || ' ' || month from " + table).query(String.class).list());
+        }
+        Set<Long> arrived = new HashSet<>();
+        for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where paused_at is null").query(FixedCostService::map).list()) {
+            if (!canBeMatched(cost)) {
+                continue;
+            }
+            List<LocalDate> occurrences = new ArrayList<>();
+            for (YearMonth month = from; !month.isAfter(to); month = month.plusMonths(1)) {
+                Optional<LocalDate> expected = cost.schedule().chargeIn(month);
+                if (expected.isPresent() && !marked.contains(cost.id() + " " + month) && !expected.get().minusDays(MATCH_DAYS).isAfter(today)) {
+                    occurrences.add(expected.get());
+                }
+            }
+            if (occurrences.isEmpty()) {
+                continue;
+            }
+            List<Charge> charges = chargesBetween(cost, java.util.Collections.min(occurrences).minusDays(MATCH_DAYS),
+                    java.util.Collections.max(occurrences).plusDays(MATCH_DAYS));
+            for (LocalDate expected : occurrences) {
+                Charge newest = null;
+                for (Charge candidate : charges) {
+                    if (Math.abs(ChronoUnit.DAYS.between(candidate.bookingDate(), expected)) <= MATCH_DAYS
+                            && (newest == null || isLater(candidate, newest))) {
+                        newest = candidate;
+                    }
+                }
+                if (newest != null) {
+                    arrived.add(newest.id());
+                }
+            }
+        }
+        return arrived;
+    }
+
     private boolean rowExists(String table, long id, YearMonth month) {
         return jdbc.sql("select count(*) from " + table + " where fixed_cost_id = ? and month = ?").params(id, month.toString())
                 .query(Integer.class).single() > 0;

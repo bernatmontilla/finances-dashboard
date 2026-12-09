@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -122,7 +123,7 @@ class HeadlinePagesTest {
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account",
-                "bank_consent", "transactions", "balance", "account", "reservation", "business_available_day", "private_free_day"}) {
+                "bank_consent", "reservation", "transactions", "balance", "account", "business_available_day", "private_free_day"}) {
             jdbc.sql("delete from " + table).update();
         }
         now = Instant.now(clock);
@@ -1036,6 +1037,82 @@ class HeadlinePagesTest {
         String section = availableHistory(get("/build-up/private"));
 
         assertThat(section).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("Dashed line").doesNotContain("<th scope=\"col\">Reserved</th>");
+    }
+
+    // ----- every way a reservation is closed records the day (issue #600)
+
+    /** A booked payment of {@code cents} from the business current account, as a bank sync or an import would leave it. */
+    private long businessPayment(String reference, long cents) {
+        long business = jdbc.sql("select id from account where scope = 'business' and kind = 'current'").query(Long.class).single();
+        return jdbc.sql("insert into transactions (account_id, booking_date, amount_cents, counterparty_name, description, status, source, fingerprint, "
+                + "occurrence, reference, raw, first_seen_at, last_seen_at) values (?, ?, ?, 'Example Telecom', 'Fictional payment', 'booked', 'csv', ?, 1, ?, "
+                + "'raw line', ?, ?) returning id")
+                .params(business, LocalDate.now(clock).minusDays(1).toString(), -cents, "f" + reference, reference, now.toString(), now.toString())
+                .query(Long.class).single();
+    }
+
+    private Map<String, Object> todaysBusinessRow() {
+        return jdbc.sql("select available_cents, reserved_cents, stale from business_available_day where day = ?")
+                .param(LocalDate.now(clock).toString()).query().singleRow();
+    }
+
+    @Test
+    void closingAReservationAgainstAPaymentRecordsBusinessAvailableLikeEveryOtherWayOfClosingIt() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        long payment = businessPayment("REF-600", 30_000);
+        jdbc.sql("delete from business_available_day").update();
+
+        assertThat(formPost("/reservations/" + id + "/close", "transaction=" + payment)).isEqualTo(302);
+
+        assertThat(jdbc.sql("select count(*) from reservation where closed_at is not null and transaction_id = ?").param(payment)
+                .query(Integer.class).single()).as("closed against the payment").isEqualTo(1);
+        assertThat(todaysBusinessRow()).as("the row of today, with nothing reserved any more")
+                .containsEntry("available_cents", 1_234_500).containsEntry("reserved_cents", 0).containsEntry("stale", 0);
+    }
+
+    @Test
+    void closingAYearlyReservationAgainstAPaymentRecordsTheNextRoundToo() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&yearly=on&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        long payment = businessPayment("REF-600Y", 36_000);
+        jdbc.sql("delete from business_available_day").update();
+
+        assertThat(formPost("/reservations/" + id + "/close", "transaction=" + payment + "&usePaid=on")).isEqualTo(302);
+
+        assertThat(jdbc.sql("select count(*) from reservation where closed_at is null").query(Integer.class).single()).as("next year's round is open").isEqualTo(1);
+        long nextRound = jdbc.sql("select amount_cents from reservation where closed_at is null").query(Long.class).single();
+        assertThat(nextRound).as("it takes the paid amount").isEqualTo(36_000);
+        assertThat(storedDays()).isEqualTo(1);
+        Map<String, Object> row = todaysBusinessRow();
+        assertThat(((Number) row.get("available_cents")).longValue()).as("the figure of the headline now")
+                .isEqualTo(1_234_500 - ((Number) row.get("reserved_cents")).longValue());
+    }
+
+    @Test
+    void movingOrRemovingThePaymentOfAClosedReservationChangesNothingThatNeedsRecording() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        long first = businessPayment("REF-600A", 30_000);
+        long second = businessPayment("REF-600B", 30_000);
+        formPost("/reservations/" + id + "/close", "transaction=" + first);
+        String before = amountOf(headline(get("/"), BUSINESS));
+        jdbc.sql("delete from business_available_day").update();
+
+        assertThat(formPost("/reservations/" + id + "/link", "transaction=" + second)).isEqualTo(302);
+        assertThat(formPost("/reservations/" + id + "/link", "transaction=")).isEqualTo(302);
+
+        assertThat(amountOf(headline(get("/"), BUSINESS))).as("the number does not move, so there is nothing to record").isEqualTo(before);
+        assertThat(storedDays()).isZero();
     }
 
     private int formPost(String path, String body) throws Exception {

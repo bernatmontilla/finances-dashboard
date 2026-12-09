@@ -1,6 +1,6 @@
 # What is there (before planning round 6)
 
-Facts only, checked against the code at the start of round 6 (2026-12-09, `main` at 24ca8fa). No proposals: those go in
+Facts only, checked against the code at the start of round 6 (2026-12-09, `main` at 24ca8fa, plus #229 merged the same day). No proposals: those go in
 `PRODUCT.md` and `ROADMAP.md`. Solidity: **tested** = unit and page tests, **accepted** = the owner
 tried it on a running installation, **untried** = tested but not yet tried by the owner. Nothing of M7 (plan #478) is accepted yet.
 
@@ -31,7 +31,7 @@ tried it on a running installation, **untried** = tested but not yet tried by th
 | Categories | History clean-up (`/history-cleanup`): rows before the start date grouped by counterparty; one category for several groups at once, or tick rows inside a group; *Undo* right after a write | tested, untried |
 | Categories | Split a transaction over categories, with a part marked *no category* or advanced for a person; `/splits/review` lists splits whose amount changed since | tested, untried |
 | Advances | Plan, Advances (`/advances`): *Owed to you* with its age, open advances oldest first, repaid ones folded; money paid back is linked from the incoming transaction's page and is neither income nor a refund | tested, untried |
-| Transfers | Transfers between own accounts proposed, paired, rejected, paired by hand; a row of a recognised pair can be paired with another row in one step; a list of own IBANs whose name and scope can be edited | tested, untried |
+| Transfers | Transfers between own accounts proposed, paired, rejected, paired by hand; a move to an own account that has no IBAN in the dashboard is proposed when the counterparty name is that account's name (#229); a row of a recognised pair can be paired with another row in one step; a list of own IBANs whose name and scope can be edited | tested, untried |
 | Reservations | Create, edit, set the reserved amount, close against a payment (a private expense included), reopen; yearly repeat; total per scope and a progress bar | untried |
 | Reservations | A proposed payment on the reservations page (one tap to close); the close page searches and pages beyond its 60-day window and keeps its boxes after a refusal; change or remove the payment of a closed reservation | tested, untried |
 | Fixed costs | Proposed from repeating charges, confirmed, edited, paused, ended; ticked, matched, skipped; price-change and missing flags; one state word per row in a table, sortable by name, amount per year or date | partly accepted (sorting untried) |
@@ -113,10 +113,10 @@ the local script makes no requests. `deploy/update.sh` (outside the app) asks Gi
 
 ## Half built or missing
 
-- Every M3 to M7 acceptance box in `ROADMAP.md` is still open; plans #323 and #478 have all rows done except #229.
-- Not on `main`: transfer proposals by counterparty name when the IBAN is unknown (#229, PR #613 open). Investment values from a
+- Every M3 to M7 acceptance box in `ROADMAP.md` is still open; plans #323 and #478 have all rows done.
+- Investment values from a
   CSV (#280) and investment flows from transactions (#279) were left out of M7. The demo keeps no folder and has no fixed
-  scenario (#189, waits for the owner).
+  scenario (#189, in M8).
 - Business fixed costs: not in the export, no notification when the source fails, not matched against own fixed costs, not in
   forecast, budgets or runway. *Business available* history: no reserved line (#598), not exported (#599), no Private free to
   spend history (#601). An address change is handled for the after-tax source only (#626), not for a port change (#624).

@@ -42,6 +42,34 @@ public final class DemoBank {
     /** The balance of the business account in the fake's answer: the figure the demo already shows. */
     static final String BUSINESS_BALANCE = "12345.67";
 
+    /**
+     * What the bank reports for the everyday account (issue #618), as the bank's own JSON: dates counted back from the clock, only names and IBANs of the
+     * demo set, an entry reference each (so reading the same answer twice stores nothing twice), and a pending item. Three items, none in a budgeted
+     * category except as a refund (which only lowers what a budget counts), and none that a fixed cost or a reservation would claim:
+     * a refund of 12.50 by Corner Grocery, a gym day pass of 7.50 still pending, and 50.00 moved to the owner's own savings account (a transfer the
+     * dashboard recognises by the IBAN, with no partner row: the savings account is not synced).
+     */
+    static String transactionsBody(LocalDate today) {
+        return "{\"transactions\":[" + String.join(",",
+                item("DEMO-B-1", "BOOK", "CRDT", "12.50", "debtor", "Corner Grocery", null, "booking_date", today.minusDays(1), "Refund, returned items"),
+                item("DEMO-B-2", "PDNG", "DBIT", "7.50", "creditor", "Example Gym", DemoData.GYM_IBAN, "transaction_date", today, "Gym day pass"),
+                item("DEMO-B-3", "BOOK", "DBIT", "50.00", "creditor", DemoData.OWNER, DemoData.PRIVATE_SAVINGS_IBAN, "booking_date", today.minusDays(3),
+                        "Extra saving")) + "]}";
+    }
+
+    private static String item(String reference, String status, String direction, String amount, String party, String name, String iban, String dateField,
+            LocalDate date, String description) {
+        String own = "\"debtor_account\":{\"iban\":\"" + DemoData.PRIVATE_CURRENT_IBAN + "\"}";
+        String other = iban == null ? "" : "\"" + party + "_account\":{\"iban\":\"" + iban + "\"},";
+        if (party.equals("debtor")) {
+            // Money coming in: the other party is the debtor and the owner's account is the creditor account.
+            own = "\"creditor_account\":{\"iban\":\"" + DemoData.PRIVATE_CURRENT_IBAN + "\"}";
+        }
+        return "{\"entry_reference\":\"" + reference + "\",\"transaction_amount\":{\"currency\":\"EUR\",\"amount\":\"" + amount + "\"},\""
+                + party + "\":{\"name\":\"" + name + "\"}," + other + own + ",\"credit_debit_indicator\":\"" + direction + "\",\"status\":\"" + status
+                + "\",\"" + dateField + "\":\"" + date + "\",\"remittance_information\":[\"" + description + "\"]}";
+    }
+
     /** The two consents of the demo: the one that is still valid, and the one that has ended. */
     public record Linked(LinkOutcome personal, LinkOutcome business) {
     }
@@ -50,7 +78,7 @@ public final class DemoBank {
     public static Linked link(ApplicationContext context, FakeEnableBanking bank) {
         Instant now = Instant.now();
         bank.sessionValidUntil(now.plus(CONSENT_ENDS_IN));
-        bank.transactionsBody("{\"transactions\":[]}");
+        bank.transactionsBody(transactionsBody(LocalDate.now(context.getBean(Clock.class))));
         bank.balancesBody(FakeEnableBanking.CURRENT_UID, "{\"balances\":[{\"name\":\"Booked balance\",\"balance_amount\":{\"currency\":\"EUR\","
                 + "\"amount\":\"" + BALANCE + "\"},\"balance_type\":\"CLBD\",\"last_change_date_time\":\"" + now + "\",\"reference_date\":\""
                 + LocalDate.now(context.getBean(Clock.class)) + "\"}]}");

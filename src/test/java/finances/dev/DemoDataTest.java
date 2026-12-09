@@ -249,10 +249,33 @@ class DemoDataTest {
         assertThat(jdbc.sql("select b.amount_cents || ' ' || b.balance_date from balance b join account a on a.id = b.account_id "
                 + "where a.name = 'Everyday (Example Bank)' order by b.balance_date desc, b.id desc limit 1").query(String.class).single())
                 .isEqualTo("245067 " + java.time.LocalDate.now());
+        // Issue #618: the bank reported three items for the everyday account at its first sync (and nothing else was stored or removed).
         assertThat(jdbc.sql("select count(*) from transactions t join account a on a.id = t.account_id where a.iban = ?")
-                .param(DemoData.PRIVATE_CURRENT_IBAN).query(Long.class).single()).isEqualTo(everydayTransactionsBeforeLink);
+                .param(DemoData.PRIVATE_CURRENT_IBAN).query(Long.class).single()).isEqualTo(everydayTransactionsBeforeLink + 3);
         assertThat(bank.requests()).isNotEmpty().allMatch(FakeEnableBanking.Request::tokenValid)
                 .noneMatch(request -> request.path().contains("payments"));
+    }
+
+    /**
+     * Issue #618: what the bank synced is stored with the dates of today, only names and IBANs of the demo set, one pending item, a refund and a transfer
+     * the dashboard recognised by IBAN; and syncing the same answer again stores nothing twice (hard rule 10).
+     */
+    @Test
+    void theBankSyncedThreeItemsForTheEverydayAccountAndReadingThemAgainStoresNothingTwice() throws Exception {
+        fillOnce();
+        String sql = "select t.booking_date || '|' || t.amount_cents || '|' || t.status || '|' || coalesce(t.counterparty_name, '') || '|' || t.is_transfer"
+                + " from transactions t where t.source = 'bank' and t.account_id = (select id from account where iban = ?) order by t.amount_cents";
+        java.time.LocalDate today = java.time.LocalDate.now();
+        List<String> rows = jdbc.sql(sql).param(DemoData.PRIVATE_CURRENT_IBAN).query(String.class).list();
+        assertThat(rows).containsExactly(
+                today.minusDays(3) + "|-5000|booked|Sam Voorbeeld|1",
+                today + "|-750|pending|Example Gym|0",
+                today.minusDays(1) + "|1250|booked|Corner Grocery|0");
+        long before = jdbc.sql("select count(*) from transactions").query(Long.class).single();
+        context.getBean(finances.sync.BankSyncService.class).syncAll(finances.sync.SyncTrigger.USER, java.util.Map.of());
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql(sql).param(DemoData.PRIVATE_CURRENT_IBAN).query(String.class).list()).isEqualTo(rows);
+        assertThat(page("/transactions")).contains("Gym day pass").contains("Refund, returned items").contains("Extra saving");
     }
 
     /** Issue #617: a second consent with the same bank has ended, with its own session; its account keeps its history and the page offers Renew. */

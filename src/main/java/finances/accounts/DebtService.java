@@ -512,6 +512,33 @@ public class DebtService {
                 .update();
     }
 
+    /**
+     * The suggestions the owner dismissed for this debt, newest booking first: what "Not this debt" hid, so it can be asked about again. A
+     * dismissed row that is no longer booked spending is kept but not listed (as with {@link #links}).
+     */
+    public List<DebtProposal> dismissed(long accountId) {
+        accounts.get(accountId);
+        return jdbc.sql("""
+                        select t.id, t.booking_date, t.amount_cents, a.name as account_name
+                        from debt_link_rejection r join transactions t on t.id = r.transaction_id join account a on a.id = t.account_id
+                        where r.account_id = ? and t.status = 'booked' and t.amount_cents < 0 order by t.booking_date desc, t.id desc
+                        """)
+                .param(accountId)
+                .query((rs, row) -> new DebtProposal(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), rs.getString("account_name"),
+                        Money.eur(Math.negateExact(rs.getLong("amount_cents")))))
+                .list();
+    }
+
+    /** Takes a dismissal back: the row is suggested again when it still fits. Nothing else changes; a row that was not dismissed is not found. */
+    @Transactional
+    public void askAgain(long accountId, long transactionId) {
+        requireEditable(accountId);
+        int removed = jdbc.sql("delete from debt_link_rejection where account_id = ? and transaction_id = ?").params(accountId, transactionId).update();
+        if (removed == 0) {
+            throw new DebtException(DebtException.Reason.NOT_FOUND);
+        }
+    }
+
     private void requireTransaction(long transactionId) {
         boolean exists = jdbc.sql("select count(*) from transactions where id = ?").param(transactionId).query(Integer.class).single() > 0;
         if (!exists) {

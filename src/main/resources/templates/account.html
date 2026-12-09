@@ -162,6 +162,22 @@
         </ul>
         <p th:if="${debtTerms.olderProposals gt 0}" class="muted" th:text="#{debt.proposals.older(${debtTerms.olderProposals})}"></p>
       </div>
+      <details class="details" th:if="${!debtTerms.dismissed.empty}" id="debt-dismissed">
+        <summary th:text="#{debt.dismissed.title(${debtTerms.dismissed.size()})}"></summary>
+        <p class="muted" th:text="#{debt.dismissed.hint}"></p>
+        <ul class="list rows">
+          <li th:each="d : ${debtTerms.dismissed}">
+            <span class="row-name nowrap" th:text="${d.date}"></span>
+            <span class="row-amount"><span class="amount" th:text="${d.amount}"></span></span>
+            <span class="row-detail" th:text="${d.account}"></span>
+            <div class="actions" th:if="${termsAllowed}">
+              <form method="post" th:action="@{/accounts/{id}/debt-links/{transaction}/ask-again(id=${account.id}, transaction=${d.id})}" class="inline">
+                <button type="submit" class="secondary" th:text="#{debt.dismissed.askAgain}" th:attr="aria-label=#{debt.dismissed.askAgain.label(${d.date}, ${d.amount})}"></button>
+              </form>
+            </div>
+          </li>
+        </ul>
+      </details>
       <details class="details" th:if="${!debtTerms.links.empty}" id="debt-links">
         <summary th:text="#{debt.links.title(${debtTerms.links.size()})}"></summary>
         <p class="muted" th:text="#{debt.links.hint}"></p>

@@ -10,6 +10,7 @@ import finances.money.Money;
 import finances.money.NetWorth;
 import finances.sync.NetWorthService;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -129,11 +130,22 @@ final class WealthViews {
     }
 
     /** One debt in the details: the interest of both years, this year first, and the payoff month ({@code payoffMonth}) or the key of why there is none ({@code payoffKey}). */
-    record DebtRow(long id, String name, List<YearCell> years, String payoffMonth, String payoffKey) {
+    record DebtRow(long id, String name, List<YearCell> years, String payoffMonth, String payoffKey, Assumed assumed) {
 
         public boolean hasPayoffMonth() {
             return payoffMonth != null;
         }
+
+        public boolean hasAssumed() {
+            return assumed != null;
+        }
+    }
+
+    /**
+     * The months of a debt that took the monthly payment of the terms because no payment was linked (issue #563), the newest
+     * {@link DebtViews#SHOWN_ASSUMED} named and the rest counted: {@code key} is {@code debt.assumed} or {@code debt.assumedMore}.
+     */
+    record Assumed(String key, String months, int earlier) {
     }
 
     /** The interest added up over a year: a figure or the key of why there is none, with how many debts it covers. */
@@ -345,7 +357,7 @@ final class WealthViews {
         return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1), toPay(outcome.toPay()),
                 free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
-                outcome.debts().stream().map(debt -> debtRow(debt, today.getYear())).toList(),
+                outcome.debts().stream().map(debt -> debtRow(debt, today.getYear(), wealth.debtsAssumed().getOrDefault(debt.id(), List.of()))).toList(),
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
                 wealth.debtsLinked());
     }
@@ -368,12 +380,21 @@ final class WealthViews {
         return new ToPay(figure, year.counted(), year.debts());
     }
 
-    private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear) {
+    private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear, List<YearMonth> assumedMonths) {
         DebtTotal.Payoff payoff = debt.payoff();
         String month = payoff.hasEnd() && !payoff.owesNothing() ? payoff.month().toString() : null;
         String key = payoff.hasEnd() ? (payoff.owesNothing() ? "wealth.debts.paid" : null) : reasonKey(payoff.reason());
         return new DebtRow(debt.id(), debt.name(), List.of(new YearCell(Integer.toString(thisYear), cell(debt.thisYear())),
-                new YearCell(Integer.toString(thisYear - 1), cell(debt.lastYear()))), month, key);
+                new YearCell(Integer.toString(thisYear - 1), cell(debt.lastYear()))), month, key, assumed(assumedMonths));
+    }
+
+    private static Assumed assumed(List<YearMonth> months) {
+        if (months.isEmpty()) {
+            return null;
+        }
+        int earlier = Math.max(0, months.size() - DebtViews.SHOWN_ASSUMED);
+        String named = String.join(", ", months.subList(earlier, months.size()).stream().map(YearMonth::toString).toList());
+        return new Assumed(earlier == 0 ? "debt.assumed" : "debt.assumedMore", named, earlier);
     }
 
     private static Cell cell(DebtTotal.Interest interest) {

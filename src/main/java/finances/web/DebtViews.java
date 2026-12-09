@@ -28,9 +28,10 @@ import java.util.List;
  * @param proposals the payments suggested for confirming (issue #287), newest first, at most {@link #SHOWN_PROPOSALS}
  * @param olderProposals how many more suggestions are not shown
  * @param links the confirmed payments, newest first
+ * @param dismissed the suggestions the owner dismissed for this debt (issue #560), newest first, which can be asked about again
  */
 public record DebtViews(String kindKey, String kindCode, String kindHintKey, List<TermsRow> terms, List<Line> lines, LenderRow lender,
-        List<ProposalRow> proposals, int olderProposals, List<LinkRow> links) {
+        List<ProposalRow> proposals, int olderProposals, List<LinkRow> links, List<ProposalRow> dismissed) {
 
     /**
      * The fixed cost that stands for the monthly payment (issue #288), with the amount it has. {@code termsAmount} is the monthly payment the
@@ -82,6 +83,11 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
 
     static DebtViews of(DebtKind kind, List<DebtTerms> terms, List<BalanceEntry> days, LocalDate today, DebtLender lender, List<DebtProposal> proposals,
             List<DebtLink> links) {
+        return of(kind, terms, days, today, lender, proposals, links, List.of());
+    }
+
+    static DebtViews of(DebtKind kind, List<DebtTerms> terms, List<BalanceEntry> days, LocalDate today, DebtLender lender, List<DebtProposal> proposals,
+            List<DebtLink> links, List<DebtProposal> dismissed) {
         List<TermsRow> rows = terms.reversed().stream()
                 .map(t -> new TermsRow(t.id(), t.appliesFrom().toString(), t.rateText(), t.isPause() ? "" : t.payment().format(), t.isPause()))
                 .toList();
@@ -107,7 +113,8 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
                 .map(l -> new LinkRow(l.transactionId(), l.bookingDate().toString(), l.accountName(), l.amount().format())).toList();
         return new DebtViews(kind == null ? null : "debt.kind." + kind.code(), kind == null ? "" : kind.code(),
                 kind == null ? null : kind == DebtKind.STUDENT ? "debt.kind.hintStudent" : "debt.kind.hintGeneral", rows, lines, lenderRow, shown,
-                Math.max(0, proposals.size() - SHOWN_PROPOSALS), linkRows);
+                Math.max(0, proposals.size() - SHOWN_PROPOSALS), linkRows,
+                dismissed.stream().map(p -> new ProposalRow(p.transactionId(), p.bookingDate().toString(), p.accountName(), p.amount().format())).toList());
     }
 
     private static void figures(List<Line> lines, List<DebtTerms> terms, List<BalanceEntry> days, LocalDate today, List<DebtSchedule.Paid> paid) {

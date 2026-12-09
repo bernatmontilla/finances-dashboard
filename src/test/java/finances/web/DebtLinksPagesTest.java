@@ -168,6 +168,30 @@ class DebtLinksPagesTest {
     }
 
     @Test
+    void aDismissedPaymentIsListedFoldedAndAskingAgainSuggestsItAgain() throws Exception {
+        String iban = "NL95XMPL" + String.format("%010d", System.nanoTime() % 10_000_000_000L);
+        long loan = loan(70, iban);
+        long other = loan(70, "");
+        long row = payOn(current(), 10, 20_000, iban);
+        assertThat(get("/accounts/" + loan).body()).doesNotContain("id=\"debt-dismissed\"");
+
+        assertThat(post("/accounts/" + loan + "/debt-links/" + row + "/reject", Map.of()).statusCode()).isEqualTo(302);
+        String dismissed = get("/accounts/" + loan).body();
+        assertThat(dismissed).contains("id=\"debt-dismissed\"").contains("Dismissed suggestions (1)").contains("Ask again")
+                .contains("/accounts/" + loan + "/debt-links/" + row + "/ask-again").doesNotContain("id=\"debt-proposals\"");
+
+        assertThat(post("/accounts/" + other + "/debt-links/" + row + "/ask-again", Map.of()).statusCode()).isEqualTo(404);
+        long rejections = count("debt_link_rejection");
+        assertThat(get("/accounts/" + loan).statusCode()).isEqualTo(200);
+        assertThat(count("debt_link_rejection")).as("a page read stores nothing").isEqualTo(rejections);
+
+        assertThat(post("/accounts/" + loan + "/debt-links/" + row + "/ask-again", Map.of()).statusCode()).isEqualTo(302);
+        String again = get("/accounts/" + loan).body();
+        assertThat(again).contains("id=\"debt-proposals\"").doesNotContain("id=\"debt-dismissed\"");
+        assertThat(post("/accounts/" + loan + "/debt-links/" + row + "/ask-again", Map.of()).statusCode()).as("nothing left to take back").isEqualTo(404);
+    }
+
+    @Test
     void aRowThatNoLongerFitsIsRefusedNextToTheSuggestionsAndNothingIsStored() throws Exception {
         String iban = "NL93XMPL" + String.format("%010d", System.nanoTime() % 10_000_000_000L);
         long loan = loan(70, iban);
@@ -259,5 +283,23 @@ class DebtLinksPagesTest {
 
         post("/accounts/" + loan + "/debt-links", Map.of("transaction", Long.toString(row)));
         assertThat(get("/wealth").body()).contains("follow the payments you linked to transactions").doesNotContain("They are not read from payments");
+    }
+
+    @Test
+    void theWealthPageNamesTheAssumedMonthsOfADebtInItsDetails() throws Exception {
+        String iban = "NL98XMPL" + String.format("%010d", System.nanoTime() % 10_000_000_000L);
+        long loan = createAccount("Assumed Loan " + System.nanoTime(), "private", "debt", iban);
+        post("/accounts/" + loan + "/balances", Map.of("amount", "10.000,00", "date", days(100)));
+        post("/accounts/" + loan + "/terms", Map.of("kind", "general", "from", days(400), "rate", "6", "payment", "200,00"));
+        long row = payOn(current(), 75, 20_000, iban); // 75 days is more than two months back: the month before this one has no link
+        assertThat(get("/wealth").body()).doesNotContain("wealth-debts-assumed");
+
+        post("/accounts/" + loan + "/debt-links", Map.of("transaction", Long.toString(row)));
+
+        String wealth = get("/wealth").body();
+        String details = wealth.substring(wealth.indexOf("class=\"wealth-debts-details\""));
+        assertThat(details).contains("wealth-debts-assumed").contains("No payment linked for ")
+                .contains(java.time.YearMonth.now().minusMonths(1).toString());
+        assertThat(get("/accounts/" + loan).body()).contains(java.time.YearMonth.now().minusMonths(1).toString());
     }
 }

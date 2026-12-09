@@ -803,6 +803,43 @@ class ReviewPagesTest {
     }
 
     @Test
+    void theRuleOfferedFromABookkeepingRowWithAHintShowsTheHintAndSavesItAndEmptyingItDropsIt() throws Exception {
+        long tool = accounts.ensureBookkeepingAccount().id();
+        transactions.deliverFromBookkeeping(tool, List.of(
+                new DeliveredTransaction(DAY, null, -1234, "EUR", "Hint Shop", null, "one", TransactionStatus.BOOKED, "HB1",
+                        "{\"reference\":\"HB1\",\"category_hint\":\"Fresh Food\"}"),
+                new DeliveredTransaction(DAY, null, -500, "EUR", "Hint Shop", null, "two", TransactionStatus.BOOKED, "HB2",
+                        "{\"reference\":\"HB2\",\"category_hint\":\"pet food\"}")),
+                DAY.withDayOfMonth(1), finances.accounts.Removal.GUARDED);
+        long first = idOf("HB1");
+        long groceries = categoryByName("Groceries");
+        categories.setHand(first, groceries);
+
+        String page = get("/review?page=0&offer=" + first).body();
+
+        assertThat(page).contains("Remember this as a rule?").contains("id=\"offer-hint\"").contains("value=\"Fresh Food\"")
+                .contains("It would not catch any other transaction");
+        HttpResponse<String> saved = post("/review/rule", Map.of("source", String.valueOf(first), "counterparty", "Hint Shop", "iban", "", "direction", "out",
+                "category", String.valueOf(groceries), "hint", "Fresh Food", "action", "save", "page", "0"));
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(categories.rules()).singleElement().satisfies(r -> assertThat(r.categoryHint()).isEqualTo("fresh food"));
+        jdbc.sql("delete from category_rule").update();
+        HttpResponse<String> without = post("/review/rule", Map.of("source", String.valueOf(first), "counterparty", "Hint Shop", "iban", "", "direction", "out",
+                "category", String.valueOf(groceries), "hint", "", "action", "save", "page", "0"));
+        assertThat(without.statusCode()).isEqualTo(302);
+        assertThat(categories.rules()).singleElement().satisfies(r -> assertThat(r.categoryHint()).isNull());
+    }
+
+    @Test
+    void theRuleOfferedFromARowWithoutAHintHasNoHintField() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Setter Shop", "one", "NH1", DAY));
+        long id = idOf("NH1");
+        categories.setHand(id, categoryByName("Groceries"));
+
+        assertThat(get("/review?page=0&offer=" + id).body()).contains("Remember this as a rule?").doesNotContain("offer-hint");
+    }
+
+    @Test
     void postingTheSuggestionButtonStoresTheHandChoiceAndRedirectsToTheRuleOfferLikeTheSelectDoes() throws Exception {
         history("Corner Grocery", "PB-H1", DAY.minusDays(40), "Groceries");
         deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "PB-A", DAY));

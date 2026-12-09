@@ -2125,7 +2125,8 @@ public class CategoryService {
                 .param(transactionId)
                 .query(CategoryService::row)
                 .optional()
-                .flatMap(row -> RuleOffer.of(row.subject().counterparty(), row.subject().iban(), row.subject().amountCents(), hand.get()));
+                .flatMap(row -> RuleOffer.of(row.subject().counterparty(), row.subject().iban(), row.subject().amountCents(), hand.get(),
+                        row.subject().categoryHint()));
     }
 
     /**

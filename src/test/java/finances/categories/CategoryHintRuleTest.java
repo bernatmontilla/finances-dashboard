@@ -269,4 +269,36 @@ class CategoryHintRuleTest {
         assertThat(shown("K1")).isEqualTo("Groceries|RULE");
         assertThat(shown("K2")).isEqualTo("-|NONE");
     }
+    // ----- the hint pre-filled in an offered rule (issue #589)
+
+    @Test
+    void aRuleOfferedFromABookkeepingRowWithAHintCarriesTheHintAndCatchesOnlyRowsWithThatHint() {
+        expense("K1", "Corner Grocery", "Fresh Food");
+        expense("K2", "Corner Grocery", "fresh food");
+        expense("K3", "Corner Grocery", "pet food");
+        expense("K4", "Corner Grocery", null);
+        categories.setHand(txId("K1"), groceries);
+
+        RuleOffer offer = categories.offer(txId("K1")).orElseThrow();
+
+        assertThat(offer.hint()).isEqualTo("Fresh Food");
+        assertThat(offer.counterparty()).isEqualTo("Corner Grocery");
+        assertThat(categories.countCaught(offer.toInput(), txId("K1")).count()).isEqualTo(1);
+        assertThat(categories.rememberRule(offer.toInput(), txId("K1"))).isEqualTo(1);
+        assertThat(categories.rules()).singleElement().satisfies(r -> assertThat(r.categoryHint()).isEqualTo("fresh food"));
+        assertThat(shown("K2")).isEqualTo("Groceries|RULE");
+        assertThat(shown("K3")).isEqualTo("-|NONE");
+        assertThat(shown("K4")).isEqualTo("-|NONE");
+    }
+
+    @Test
+    void aRuleOfferedFromARowWithoutAHintHasNoHint() {
+        expense("K1", "Corner Grocery", null);
+        csvRow("C1", "Corner Grocery");
+        categories.setHand(txId("K1"), groceries);
+        categories.setHand(txId("C1"), groceries);
+
+        assertThat(categories.offer(txId("K1")).orElseThrow().hint()).isNull();
+        assertThat(categories.offer(txId("C1")).orElseThrow().hint()).isNull();
+    }
 }

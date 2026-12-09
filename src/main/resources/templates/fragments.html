@@ -809,6 +809,13 @@
           <option th:value="'out'" th:selected="${offer.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
         </select>
       </div>
+      <div class="field" th:if="${offer.hasHint()}">
+        <div class="field-head">
+          <label for="offer-hint" th:text="#{rule.field.hint}"></label>
+          <details th:replace="~{fragments :: help('rule.field.hint', 'offer.hint.hint')}"></details>
+        </div>
+        <input id="offer-hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${offer.hint}">
+      </div>
       <p class="offer-count" th:if="${offer.hasCaught()}" th:text="#{offer.caught(${offer.caught})}"></p>
       <p class="muted" th:if="${offer.hasOthers()}">
         <span th:text="#{offer.others}"></span>

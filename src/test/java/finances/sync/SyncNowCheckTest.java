@@ -480,4 +480,83 @@ class SyncNowCheckTest {
         assertThat(events).containsExactly("record", "check, after-tax idle: true, private expenses idle: true");
         check.stop();
     }
+
+    // ----- the money-warning check (issue #485)
+
+    private MoneyWarningNotifier recordingMoneyWarnings() {
+        return new MoneyWarningNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("money-warning check");
+            }
+        };
+    }
+
+    @Test
+    void theMoneyWarningCheckRunsBetweenTheDataProblemAndTheFixedCostAndGoalCheck() throws Exception {
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), recordingMoneyWarnings(),
+                recordingFixedCostGoal(), Duration.ofSeconds(5), Duration.ofMillis(20)));
+
+        check.afterSyncNow();
+        awaitEvents(3);
+
+        assertThat(events).containsExactly("data-problem check", "money-warning check", "fixed-cost and goal check");
+        check.stop();
+    }
+
+    @Test
+    void aMoneyWarningCheckThatThrowsStopsNeitherTheOtherChecksNorTheNextCallAndLogsOnlyTheClass() throws Exception {
+        MoneyWarningNotifier throwing = new MoneyWarningNotifier(null, null) {
+            @Override
+            public void check() {
+                events.add("money-warning check");
+                throw new IllegalStateException("Going out Corner Grocery NL51XMPL0000000001 1,234.56");
+            }
+        };
+        SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), throwing,
+                recordingFixedCostGoal(), Duration.ofSeconds(5), Duration.ofMillis(20)));
+
+        LogCapture logs = LogCapture.open();
+        try (logs) {
+            check.afterSyncNow();
+            awaitEvents(3);
+            waitUntilNotPending(check);
+            check.afterSyncNow();
+            awaitEvents(6);
+
+            assertThat(events).containsExactly("data-problem check", "money-warning check", "fixed-cost and goal check", "data-problem check",
+                    "money-warning check", "fixed-cost and goal check");
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(message -> message.contains("NL51") || message.contains("Corner") || message.contains("1,234"))
+                    .anyMatch(message -> message.contains("money-warning check after Sync now") && message.contains("IllegalStateException"));
+        }
+        check.stop();
+    }
+
+    @Test
+    void aMoneyWarningAfterSyncNowAndTheDailyCheckSendTheEventOnce() throws Exception {
+        try (FakeNtfy ntfy = new FakeNtfy()) {
+            Clock clock = Clock.fixed(NOW, ZoneId.of("Europe/Amsterdam"));
+            NotificationService notifications = new NotificationService(h.jdbc, new NtfyClient(new NtfyToken(h.dataFolder), ntfy.url(), "", Duration.ofSeconds(5)),
+                    clock, h.manager);
+            MoneyWarningNotifierTest.FakeFacts facts = new MoneyWarningNotifierTest.FakeFacts();
+            facts.budgets = List.of(new MoneyWarningNotifier.PassedBudget(7, "Going out", Money.eur(1234), false));
+            MoneyWarningNotifier notifier = new MoneyWarningNotifier(notifications, facts);
+            SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, recordingDataProblems(), notifier, null,
+                    Duration.ofSeconds(5), Duration.ofMillis(20)));
+
+            check.afterSyncNow();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (ntfy.requests().isEmpty() && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            waitUntilNotPending(check);
+            check.afterSyncNow(); // a second Sync now, same episode
+            waitUntilNotPending(check);
+            notifier.check(); // the daily run, same event
+
+            assertThat(ntfy.requests()).as("one budget passed its limit: one message, never repeated").hasSize(1);
+            check.stop();
+        }
+    }
 }

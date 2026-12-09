@@ -113,7 +113,8 @@ public class IncomeService {
         Set<Long> shownAccounts = new TreeSet<>();
         List<IncomeMonth.Received> other = new ArrayList<>();
         List<IncomeMonth.Received> categorised = new ArrayList<>();
-        jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,"
+        jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents - " + TransactionService.SETTLED_CENTS
+                        + " as counted_cents, t.currency, t.counterparty_name,"
                         + " t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month,"
                         + " " + CATEGORISED + " as categorised " + INCOMING_ROWS
                         + " and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?) order by t.booking_date, t.id")
@@ -128,7 +129,7 @@ public class IncomeService {
                     boolean derived = rs.getString("clean_description") != null;
                     IncomeMonth.Received received = new IncomeMonth.Received(row.id(), booked,
                             derived ? rs.getString("clean_counterparty") : rs.getString("counterparty_name"), rs.getLong("account_id"),
-                            rs.getString("account_name"), Money.of(rs.getLong("amount_cents"), rs.getString("currency")), result.month(),
+                            rs.getString("account_name"), Money.of(rs.getLong("counted_cents"), rs.getString("currency")), result.month(),
                             result.byHand());
                     if (result.isOther() && rs.getInt("categorised") == 1) {
                         // Rule 1 (issue #120): incoming money with a split or a category that counts for no source is a refund, not income. It is
@@ -260,15 +261,16 @@ public class IncomeService {
     /**
      * The one {@code from} and {@code where} of every query for income: booked incoming rows of the private accounts that are not transfers,
      * the bookkeeping account left out (a positive row there is a refund, never income, #170), and a row that is linked as the repayment of an
-     * advance left out (issue #156: it is not income and not a refund either). {@link #month} and the two methods below share it, so "is this
-     * row income" is answered in one place.
+     * advance left out (issue #156: it is not income and not a refund either), unless it is larger than what was linked: the rest counts as it would
+     * without the link (issue #518), and {@link #month} reads that rest ({@link TransactionService#SETTLED_CENTS} is the linked part). {@link #month} and
+     * the two methods below share it, so "is this row income" is answered in one place.
      */
     private static final String INCOMING_ROWS = """
             from transactions t
             join account a on a.id = t.account_id
             left join income_choice c on c.transaction_id = t.id
             where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
-              and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)""";
+              and t.amount_cents > """ + TransactionService.SETTLED_CENTS;
 
     /** 1 when the row has a split or a category (the owner's choice, else a rule's), else 0. */
     private static final String CATEGORISED = """

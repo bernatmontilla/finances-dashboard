@@ -442,24 +442,73 @@ class AdvanceServiceTest {
         advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
     }
 
+    // ----- a repayment larger than what it pays back (issue #518)
+
+    private List<finances.accounts.IncomeMonth.Received> otherIncome(String month) {
+        return income.month(YearMonth.parse(month)).other();
+    }
+
+    @Test
+    void theRestOfALargerRepaymentCountsAsIncomeAsItWouldWithoutTheLink() {
+        long dinner = dinner("2026-11-10");
+        long back = payback("2026-11-15", 5000);
+        assertThat(otherIncome("2026-11")).extracting(r -> r.amount().cents()).as("unlinked: all of it").containsExactly(5000L);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+
+        assertThat(advances.leftOverCents(back)).isEqualTo(2000);
+        assertThat(otherIncome("2026-11")).extracting(r -> r.amount().cents()).as("what was not linked").containsExactly(2000L);
+        assertThat(otherIncome("2026-11")).extracting(finances.accounts.IncomeMonth.Received::transactionId).containsExactly(back);
+        assertThat(income.countedAsIncome(LocalDate.parse("2026-11-01"), LocalDate.parse("2026-11-30"))).contains(back);
+        assertThat(advances.open()).extracting(Advance::person).containsExactly("Alex Sample");
+    }
+
+    @Test
+    void aRepaymentThatIsLinkedInFullIsStillNoIncomeAndNothingIsLeftOver() {
+        long dinner = dinner("2026-11-10");
+        long back = payback("2026-11-15", 3000);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+
+        assertThat(otherIncome("2026-11")).isEmpty();
+        assertThat(advances.leftOverCents(back)).isZero();
+        assertThat(advances.leftOverCents(dinner)).as("a row that pays nothing back").isZero();
+        assertThat(advances.leftOverCents(987654)).isZero();
+    }
+
+    @Test
+    void theRestOfALargerRepaymentWithACategoryIsARefundOfThatCategoryForTheRestOnly() {
+        long dinner = dinner("2026-11-10");
+        long back = payback("2026-11-15", 5000);
+        categories.setHand(back, shopping());
+        assertThat(spentIn("2026-11", shopping())).as("income by rule 1 when it counts for no source: a categorised row is a refund").isEqualTo(-5000);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+
+        assertThat(spentIn("2026-11", shopping())).as("only the rest is a refund").isEqualTo(-2000);
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00", advanceOf(dinner, 2), "20.00"));
+        assertThat(spentIn("2026-11", shopping())).as("nothing is left").isZero();
+        advances.unlink(back);
+        assertThat(spentIn("2026-11", shopping())).isEqualTo(-5000);
+    }
+
     // ----- what is refused
 
     @Test
-    void theAmountsMustAddUpToTheIncomingAmountExactly() {
+    void theAmountsCannotAddUpToMoreThanTheIncomingAmountButMayBeLess() {
         long dinner = dinner("2026-11-10");
         long back = deliver(everyday, "2026-11-15", 5000, "Robin Example", "NL80SHOP0000000102");
 
-        assertThatThrownBy(() -> advances.link(back, entries(advanceOf(dinner, 1), "25.00", advanceOf(dinner, 2), "20.00")))
-                .isInstanceOfSatisfying(AdvanceException.class, e -> {
-                    assertThat(e.reason()).isEqualTo(Reason.SUM_SHORT);
-                    assertThat(e.count()).isEqualTo(500);
-                });
         assertThatThrownBy(() -> advances.link(back, entries(advanceOf(dinner, 1), "30.00", advanceOf(dinner, 2), "30.00")))
                 .isInstanceOfSatisfying(AdvanceException.class, e -> {
                     assertThat(e.reason()).isEqualTo(Reason.SUM_OVER);
                     assertThat(e.count()).isEqualTo(1000);
                 });
         assertThat(settlements()).isZero();
+
+        advances.link(back, entries(advanceOf(dinner, 1), "25.00", advanceOf(dinner, 2), "20.00")); // 45.00 of 50.00: it was refused before #518
+        assertThat(advances.linksOf(back)).extracting(AdvanceService.Link::amountCents).containsExactly(2500L, 2000L);
+        assertThat(advances.leftOverCents(back)).isEqualTo(500);
     }
 
     @Test

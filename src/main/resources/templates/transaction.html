@@ -217,6 +217,7 @@
                th:text="${link.hasWhatFor()} ? #{transaction.payback.line(${link.whatFor}, ${link.since})} : ${link.since}"></a>
           </li>
         </ul>
+        <p th:if="${payback.hasLeftOver()}" id="payback-leftover" class="muted" th:text="#{transaction.payback.leftover(${payback.leftOver})}"></p>
         <p class="actions">
           <a class="button" th:href="@{/transactions/{id}/payback(id=${transaction.id})}" th:text="#{transaction.payback.edit}"></a>
         </p>

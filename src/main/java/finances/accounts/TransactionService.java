@@ -559,6 +559,13 @@ public class TransactionService {
     public static final String HINT_NOW = "(case when t.source = 'bookkeeping' and json_valid(t.raw) then json_extract(t.raw, '$.category_hint') end)";
 
     /** The direction the category rules read: below zero, zero, above zero; on the alias {@code t}. */
+    /**
+     * What the owner linked of this row as money that paid advances back (issue #156), in cents, 0 when nothing (on the alias {@code t}). The part of
+     * an incoming row that is not linked counts as it would without the link (issue #518): income, or a refund of its category. Only
+     * {@code AdvanceService} writes the links.
+     */
+    public static final String SETTLED_CENTS = "coalesce((select sum(r.amount_cents) from advance_settlement r where r.transaction_id = t.id), 0)";
+
     public static final String DIRECTION_NOW = "(case when t.amount_cents < 0 then -1 when t.amount_cents > 0 then 1 else 0 end)";
 
     /** The review inbox, newest booking date first, one page of {@link #PAGE_SIZE}. {@code page} counts from 0. */

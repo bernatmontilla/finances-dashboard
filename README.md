@@ -128,8 +128,9 @@ CSV export (`split_no_category_parts.csv`, and the `no_category_parts` column of
 When you pay for someone else, mark that part of the split as **advanced for** a name (on the split form, in place of a category). An advanced part is not
 your spending: it is in no category, budget, review or forecast. *Plan, Advances* lists who still owes you what, what for, since when, and the total
 owed, with how old the figures are. When the money comes back, open the incoming transaction and choose *This pays back an advance*: type how much of
-each open advance it pays back (together exactly the incoming amount); a partly paid back advance stays open for the rest. Money linked that way is
-neither income nor a refund, and *Unlink* undoes it. Only booked money out of a private account can be advanced, and a payment from one of your own
+each open advance it pays back (together at most the incoming amount); a partly paid back advance stays open for the rest. Money linked that way is
+neither income nor a refund, and *Unlink* undoes it. If the money is more than what you link, the rest counts as it would without the link (income, or a
+refund when the transaction has a category). Only booked money out of a private account can be advanced, and a payment from one of your own
 accounts is a transfer, never a repayment. While a repayment is linked, the split it pays back cannot change. Advances and what came back are in the
 backup and in the CSV export (`advances.csv`, `advance_settlements.csv`, and the `advances` column of the transactions file).
 

@@ -33,7 +33,6 @@ final class AdvanceViews {
             case UNKNOWN_ADVANCE -> "error.payback.unknown_advance";
             case DUPLICATE_ADVANCE -> "error.payback.duplicate";
             case MORE_THAN_OPEN -> "error.payback.more_than_open";
-            case SUM_SHORT -> "error.payback.sum_short";
             case SUM_OVER -> "error.payback.sum_over";
             case WRITTEN_OFF -> "error.payback.written_off";
             case CATEGORY_INVALID -> "error.writeoff.category";
@@ -181,7 +180,12 @@ final class AdvanceViews {
     }
 
     /** The section of the transaction page: what the row pays back, or the offer to link it. {@code canLink}: there are open advances to link. */
-    record PaybackSection(List<LinkView> links, boolean canLink) {
+    record PaybackSection(List<LinkView> links, boolean canLink, String leftOver) {
+
+        /** Some of the row was not linked: it counts as it would without the link (issue #518). */
+        public boolean hasLeftOver() {
+            return leftOver != null;
+        }
 
         public boolean linked() {
             return !links.isEmpty();
@@ -189,11 +193,11 @@ final class AdvanceViews {
     }
 
     /** Null when the row pays back nothing and cannot be linked (no section is shown). */
-    static PaybackSection paybackSection(List<AdvanceService.Link> links, boolean canLink) {
+    static PaybackSection paybackSection(List<AdvanceService.Link> links, boolean canLink, long leftOverCents) {
         if (links.isEmpty() && !canLink) {
             return null;
         }
-        return new PaybackSection(links.stream().map(AdvanceViews::link).toList(), canLink);
+        return new PaybackSection(links.stream().map(AdvanceViews::link).toList(), canLink, leftOverCents > 0 ? Money.eur(leftOverCents).format() : null);
     }
 
     private static LinkView link(AdvanceService.Link link) {

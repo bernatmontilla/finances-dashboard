@@ -3,6 +3,7 @@ package finances.categories;
 import static finances.categories.AdvanceException.Reason;
 
 import finances.accounts.FixedCostService;
+import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
@@ -351,6 +352,18 @@ public class AdvanceService {
         return jdbc.sql(sql).param(id).query(Long.class).single();
     }
 
+    /**
+     * What is left of an incoming row after what it pays back, in cents: the part that counts as it would without the link (issue #518). 0 when the
+     * row pays nothing back, or all of it. The one place that works it out, for the page too.
+     */
+    public long leftOverCents(long transactionId) {
+        return jdbc.sql("""
+                        select t.amount_cents - coalesce(sum(s.amount_cents), 0) from transactions t
+                        join advance_settlement s on s.transaction_id = t.id where t.id = ?
+                        """)
+                .param(transactionId).query(Long.class).optional().map(rest -> Math.max(0, rest)).orElse(0L);
+    }
+
     /** Why this transaction cannot be linked to advances, or empty when it can (also when it is linked already: it is then edited). */
     public Optional<Reason> refusal(long transactionId) {
         try {
@@ -363,8 +376,9 @@ public class AdvanceService {
 
     /**
      * Links an incoming transaction to the advances it pays back, replacing what it paid back before. Only the rows with an amount count. Every
-     * amount is at most what is still open of its advance (not counting what this row paid back before), and together they add up exactly to the
-     * incoming amount: a row is wholly a repayment, so income and spending leave it out whole. Refused with nothing changed when anything is wrong.
+     * amount is at most what is still open of its advance (not counting what this row paid back before), and together they are at most the incoming
+     * amount. What is linked is neither income nor a refund; when the row is larger than that, the rest counts as it would without the link
+     * (issue #518, {@link TransactionService#SETTLED_CENTS}). Refused with nothing changed when anything is wrong.
      */
     public synchronized void link(long transactionId, List<Entry> entries) {
         long incoming = incomingAmount(transactionId);
@@ -395,8 +409,8 @@ public class AdvanceService {
             }
             sum = Math.addExact(sum, one.getValue());
         }
-        if (sum != incoming) {
-            throw new AdvanceException(sum < incoming ? Reason.SUM_SHORT : Reason.SUM_OVER, Math.abs(incoming - sum));
+        if (sum > incoming) {
+            throw new AdvanceException(Reason.SUM_OVER, sum - incoming);
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> {

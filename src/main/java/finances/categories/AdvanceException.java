@@ -24,8 +24,7 @@ public class AdvanceException extends RuntimeException {
         DUPLICATE_ADVANCE,
         /** An amount is more than what is still open of its advance. */
         MORE_THAN_OPEN,
-        /** The amounts add up to less (more) than the incoming amount; {@link #count()} is the difference in cents. */
-        SUM_SHORT,
+        /** The amounts add up to more than the incoming amount; {@link #count()} is the difference in cents. (Less is allowed since issue #518.) */
         SUM_OVER,
         /** The advance is written off (issue #517): undo the write-off before money that came back is linked to it. */
         WRITTEN_OFF,

@@ -1,6 +1,7 @@
 package finances.categories;
 
 import finances.accounts.IncomeService;
+import finances.accounts.TransactionService;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -97,7 +98,8 @@ public class SpendingService {
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
         String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
-                + " and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)"
+                // A row that is wholly linked as money paid back for advances is left out; one larger than that counts for what is left (issue #518).
+                + " and (" + TransactionService.SETTLED_CENTS + " = 0 or t.amount_cents > " + TransactionService.SETTLED_CENTS + ")"
                 + " and t.booking_date >= ? and t.booking_date <= ?";
         String columns = "t.id as id, a.id as account_id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
                 + " else t.counterparty_name end as counterparty";
@@ -113,7 +115,7 @@ public class SpendingService {
                 + " join split_advance adv on adv.id = w.advance_id"
                 + " join transactions t on t.id = adv.transaction_id join account a on a.id = t.account_id where" + counted
                 + " union all"
-                + " select " + columns + ", coalesce(h.category_id, t.rule_category_id) as category_id, t.amount_cents as cents"
+                + " select " + columns + ", coalesce(h.category_id, t.rule_category_id) as category_id, t.amount_cents - " + TransactionService.SETTLED_CENTS + " as cents"
                 + " from transactions t join account a on a.id = t.account_id left join transaction_category h on h.transaction_id = t.id"
                 + " where" + counted + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
                 + ")";

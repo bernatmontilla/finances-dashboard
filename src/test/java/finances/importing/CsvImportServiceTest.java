@@ -944,6 +944,120 @@ class CsvImportServiceTest {
         assertThat(days(csv.id())).contains("2026-06-02=9700");
     }
 
+    // ----- investment values from a CSV file (#280)
+
+    private Account fund() {
+        return accounts.addCsv("Example fund", Scope.PRIVATE, Kind.INVESTMENT, null);
+    }
+
+    private static CsvMapping valuesMapping() {
+        return new CsvMapping(';', CsvMapping.UTF_8, true, "dd-MM-yyyy", ',', 0, -1, -1, -1, -1, -1, -1, -1, 1);
+    }
+
+    private static final String V = "Date;Value\n";
+
+    @Test
+    void aDateAndAValuePerRowAreStoredAsBalancesAndNoTransactionIsMade() {
+        Account fund = fund();
+
+        ImportReport report = importing.importFile(fund.id(), text(V + "01-06-2026;1.000,00\n08-06-2026;1.050,00\n"), valuesMapping());
+
+        assertThat(days(fund.id())).containsExactly("2026-06-01=100000", "2026-06-08=105000");
+        assertThat(jdbc.sql("select count(*) from transactions where account_id = ?").param(fund.id()).query(Integer.class).single()).isZero();
+        assertThat(report.rows()).isEqualTo(2);
+        assertThat(report.refused()).isZero();
+        assertThat(report.balance()).isEqualTo(BalanceResult.UPDATED);
+        assertThat(report).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(2, 0);
+        assertThat(accounts.history(fund.id()).get(0).amount().cents()).isEqualTo(105000L);
+    }
+
+    @Test
+    void theSameValuesAgainAddNothingAndAValueTheOwnerTypedIsNeverReplaced() {
+        Account fund = fund();
+        accounts.addBalance(fund.id(), finances.money.Money.eur(90000), LocalDate.of(2026, 6, 1));
+        byte[] file = text(V + "01-06-2026;1.000,00\n08-06-2026;1.050,00\n");
+
+        ImportReport first = importing.importFile(fund.id(), file, valuesMapping());
+        assertThat(days(fund.id())).containsExactly("2026-06-01=90000", "2026-06-08=105000");
+        assertThat(first).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept, ImportReport::balanceDaysCompleted)
+                .containsExactly(1, 1, 0);
+
+        ImportReport again = importing.importFile(fund.id(), file, valuesMapping());
+        assertThat(again.balance()).isEqualTo(BalanceResult.UNCHANGED);
+        assertThat(again).extracting(ImportReport::balanceDaysAdded, ImportReport::balanceDaysKept).containsExactly(0, 2);
+        assertThat(accounts.history(fund.id())).hasSize(2);
+    }
+
+    @Test
+    void aLaterFileMayCorrectAValueAnEarlierFileGaveButNeverATypedOne() {
+        Account fund = fund();
+        importing.importFile(fund.id(), text(V + "01-06-2026;1.000,00\n08-06-2026;1.050,00\n"), valuesMapping());
+
+        ImportReport corrected = importing.importFile(fund.id(), text(V + "08-06-2026;1.060,00\n"), valuesMapping());
+
+        assertThat(days(fund.id())).containsExactly("2026-06-01=100000", "2026-06-08=106000");
+        assertThat(corrected.balanceDaysCompleted()).isEqualTo(1);
+        assertThat(corrected.balance()).isEqualTo(BalanceResult.UPDATED);
+    }
+
+    @Test
+    void aDateWithTwoDifferentValuesIsLeftOutAndNamedAndTheSameValueTwiceIsOne() {
+        Account fund = fund();
+
+        ImportReport report = importing.importFile(fund.id(),
+                text(V + "01-06-2026;1.000,00\n01-06-2026;1.000,00\n08-06-2026;1.050,00\n08-06-2026;1.051,00\n15-06-2026;1.100,00\n"), valuesMapping());
+
+        assertThat(days(fund.id())).containsExactly("2026-06-01=100000", "2026-06-15=110000");
+        assertThat(report.refusedRows()).containsExactly(new RefusedRow(5, RefusalReason.DATE_REPEATED));
+        assertThat(report.balanceDaysLeftOut()).containsExactly(LocalDate.of(2026, 6, 8));
+        assertThat(report.balance()).isEqualTo(BalanceResult.UPDATED);
+    }
+
+    @Test
+    void aRowWithoutAValueOrWithABadOneIsRefusedAndTheOtherRowsStillCount() {
+        Account fund = fund();
+
+        ImportReport report = importing.importFile(fund.id(),
+                text(V + "01-06-2026;1.000,00\n02-06-2026;\n03-06-2026;12x\n32-06-2026;5,00\n04-06-2026;1.100,00\n"), valuesMapping());
+
+        assertThat(days(fund.id())).containsExactly("2026-06-01=100000", "2026-06-04=110000");
+        assertThat(report.refusedRows()).extracting(RefusedRow::reason)
+                .containsExactly(RefusalReason.BALANCE_EMPTY, RefusalReason.BALANCE_INVALID, RefusalReason.DATE_INVALID);
+        assertThat(report.balanceDaysLeftOut()).containsExactly(LocalDate.of(2026, 6, 3));
+        assertThat(report.balanceDaysUnplaced()).isFalse();
+    }
+
+    @Test
+    void aValueInTheFutureIsRefusedLikeAnyRowInTheFuture() {
+        Account fund = fund();
+
+        ImportReport report = importing.importFile(fund.id(), text(V + "01-06-2026;1.000,00\n16-06-2026;1.100,00\n"), valuesMapping());
+
+        assertThat(report.refusedRows()).extracting(RefusedRow::reason).containsExactly(RefusalReason.DATE_IN_FUTURE);
+        assertThat(days(fund.id())).containsExactly("2026-06-01=100000");
+    }
+
+    @Test
+    void onlyAnInvestmentAccountTakesAFileOfValuesAndItProposesOneForADateAndANumber() {
+        assertThatThrownBy(() -> importing.importFile(csv.id(), text(V + "01-06-2026;1.000,00\n"), valuesMapping()))
+                .isInstanceOfSatisfying(CsvImportException.class, e -> assertThat(e.reason()).isEqualTo(CsvImportException.Reason.MAPPING_INCOMPLETE));
+        assertThat(accounts.history(csv.id())).isEmpty();
+
+        byte[] file = text("Date,Value\n2026-06-01,1000.00\n2026-06-08,1050.00\n");
+        assertThat(importing.propose(fund().id(), file).valuesOnly()).isTrue();
+        assertThat(importing.propose(csv.id(), file).valuesOnly()).isFalse();
+        // any other column keeps it a list of transactions
+        assertThat(importing.propose(fund().id(), text("Date,Description,Amount\n2026-06-01,Rebalance,-10.00\n")).valuesOnly()).isFalse();
+    }
+
+    @Test
+    void theMappingOfAFileOfValuesIsSavedAndOfferedAgain() {
+        Account fund = fund();
+        importing.importFile(fund.id(), text(V + "01-06-2026;1.000,00\n"), valuesMapping());
+
+        assertThat(importing.savedMapping(fund.id())).hasValueSatisfying(m -> assertThat(m.valuesOnly()).isTrue());
+    }
+
     // ----- accounts
 
     @Test

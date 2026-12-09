@@ -239,6 +239,21 @@ class ImportPagesTest {
     }
 
     @Test
+    void anInvestmentAccountTakesAFileOfDatesAndValuesAndShowsThemAsValuesNotTransactions() throws Exception {
+        long id = createAccount("Example fund", "csv", "investment");
+        byte[] file = "Date,Value\n2026-06-01,1000.00\n2026-06-08,1050.00\n".getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).contains("2 rows read: 2 values can be stored, 0 cannot be read.")
+                .contains("The newest value in the file is €1,050.00 on 2026-06-08.");
+
+        HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
+        assertThat(report.body()).contains("Balance days added to the history: 2.").doesNotContain("Already known");
+        assertThat(get("/accounts/" + id).body()).contains("€1,050.00").contains("as of 2026-06-08");
+    }
+
+    @Test
     void aSettingThatIsNotOneOfTheAllowedOnesIsRefusedAndAMissingColumnShowsNoResultYet() throws Exception {
         long id = createAccount("Strict", "csv");
         Map<String, String> form = formOf(upload("/accounts/" + id + "/import", resource("comma-signed.csv")).body());

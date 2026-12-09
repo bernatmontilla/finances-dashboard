@@ -39,6 +39,17 @@ final class ImportViews {
             int read, int importable, int refusedCount, List<Refused> refused, String balance, String balanceDate,
             boolean balanceUndeterminable, int balanceDays, List<String> balanceLeftOut, boolean balanceUnplaced, int storedInRange, boolean allIncoming, CsvMapping mapping) {
 
+        /** The file is read as values of an investment account, not as transactions (issue #280). */
+        public boolean valuesOnly() {
+            return mapping.valuesOnly();
+        }
+
+        /** How many values the file gives: the days that can be stored. */
+        public int valueCount() {
+            return balanceDays;
+        }
+
+
         /** What the ticked box stands for: the mapping that was warned about, so another one needs its own tick. */
         public String confirmKey() {
             return ImportViews.confirmKey(mapping);
@@ -81,7 +92,7 @@ final class ImportViews {
         }
     }
 
-    record Report(Account account, ImportReport report, List<Refused> refused, String balanceKey) {
+    record Report(Account account, ImportReport report, List<Refused> refused, String balanceKey, boolean valuesOnly) {
 
         public boolean hasRefused() {
             return !refused.isEmpty();
@@ -246,8 +257,8 @@ final class ImportViews {
         return new Refused(row.row(), "import.refusal." + row.reason().name().toLowerCase(Locale.ROOT));
     }
 
-    static Report report(Account account, ImportReport report) {
+    static Report report(Account account, ImportReport report, CsvMapping mapping) {
         return new Report(account, report, report.refusedRows().stream().map(ImportViews::refused).toList(),
-                "import.balance." + report.balance().name().toLowerCase(Locale.ROOT));
+                "import.balance." + report.balance().name().toLowerCase(Locale.ROOT), mapping.valuesOnly());
     }
 }

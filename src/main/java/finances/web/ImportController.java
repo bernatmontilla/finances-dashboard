@@ -110,7 +110,7 @@ class ImportController {
             try {
                 ImportReport report = importing.importParsed(id, parsed, mapping, ImportViews.confirmKey(mapping).equals(form.get("confirmDuplicates")));
                 uploads.drop(token); // the file does not outlive the import
-                model.addAttribute("view", ImportViews.report(account, report));
+                model.addAttribute("view", ImportViews.report(account, report, mapping));
                 return "import-report";
             } catch (CsvImportException e) {
                 if (e.reason() != CsvImportException.Reason.CONFIRMATION_REQUIRED) {

@@ -104,7 +104,31 @@ public class CsvImportService {
         if (saved.isPresent() && fits(saved.get(), file)) {
             return saved.get();
         }
-        return CsvDetector.detect(file);
+        CsvMapping detected = CsvDetector.detect(file);
+        return accounts.get(accountId).kind() == Kind.INVESTMENT ? asValuesFile(detected) : detected;
+    }
+
+    /**
+     * A file of an investment account that holds nothing but a date and one number is a file of values (issue #280), not a list of
+     * transactions: the number is read as the value of the account on that date. Any other column keeps the file a list of
+     * transactions; the owner can change either way in the preview.
+     */
+    private static CsvMapping asValuesFile(CsvMapping detected) {
+        if (detected.date() < 0 || detected.amount() < 0 || detected.balance() >= 0 || detected.debit() >= 0 || detected.credit() >= 0
+                || detected.name() >= 0 || detected.iban() >= 0 || detected.description() >= 0 || detected.reference() >= 0) {
+            return detected;
+        }
+        CsvMapping.Builder b = detected.toBuilder();
+        b.balance = detected.amount();
+        b.amount = -1;
+        return b.build();
+    }
+
+    /** A file of values is for an account of kind investment only: another account would store a balance a day from it (issue #280). */
+    private void requireValuesAccount(long accountId, CsvMapping mapping) {
+        if (mapping.valuesOnly() && accounts.get(accountId).kind() != Kind.INVESTMENT) {
+            throw new CsvImportException(CsvImportException.Reason.MAPPING_INCOMPLETE);
+        }
     }
 
     private boolean fits(CsvMapping mapping, byte[] file) {
@@ -140,6 +164,7 @@ public class CsvImportService {
 
     /** What the file would give with this mapping for the account, without storing anything. */
     public ParsedFile preview(long accountId, byte[] file, CsvMapping mapping) {
+        requireValuesAccount(accountId, mapping);
         return CsvFile.parse(file, mapping, accounts.today(), conflictsIn(accountId));
     }
 
@@ -216,6 +241,7 @@ public class CsvImportService {
      */
     public ImportReport importParsed(long accountId, ParsedFile parsed, CsvMapping mapping, boolean confirmed) {
         importable(accountId);
+        requireValuesAccount(accountId, mapping);
         if (!confirmed && check(accountId, mapping, parsed).needsConfirmation()) {
             throw new CsvImportException(CsvImportException.Reason.CONFIRMATION_REQUIRED);
         }
@@ -228,7 +254,7 @@ public class CsvImportService {
                 matchFixedCosts();
             }
         }
-        if (!parsed.transactions().isEmpty()) {
+        if (!parsed.transactions().isEmpty() || mapping.valuesOnly() && !parsed.dailyBalances().isEmpty()) {
             saveMapping(accountId, mapping); // a mapping that read nothing is not worth offering again
         }
 

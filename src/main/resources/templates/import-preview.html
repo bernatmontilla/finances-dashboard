@@ -40,9 +40,11 @@
     <h2 th:text="#{import.result}"></h2>
     <p th:unless="${view.complete}" class="notice" th:text="#{import.incomplete}"></p>
     <th:block th:if="${view.complete}">
-      <p th:text="#{import.summary(${view.read}, ${view.importable}, ${view.refusedCount})}"></p>
-      <p th:if="${view.hasBalance()}" th:text="#{import.balanceFound(${view.balance}, ${view.balanceDate})}"></p>
-      <p th:if="${view.hasBalanceDays()}" th:text="#{import.balanceDays(${view.balanceDays})}"></p>
+      <p th:unless="${view.valuesOnly()}" th:text="#{import.summary(${view.read}, ${view.importable}, ${view.refusedCount})}"></p>
+      <p th:if="${view.valuesOnly()}" th:text="#{import.summary.values(${view.read}, ${view.valueCount()}, ${view.refusedCount})}"></p>
+      <p th:if="${view.hasBalance() and !view.valuesOnly()}" th:text="#{import.balanceFound(${view.balance}, ${view.balanceDate})}"></p>
+      <p th:if="${view.hasBalance() and view.valuesOnly()}" th:text="#{import.valueFound(${view.balance}, ${view.balanceDate})}"></p>
+      <p th:if="${view.hasBalanceDays() and !view.valuesOnly()}" th:text="#{import.balanceDays(${view.balanceDays})}"></p>
       <p th:if="${view.balanceUndeterminable}" class="notice" th:text="#{import.balance.not_determinable}"></p>
       <p th:if="${view.hasBalanceLeftOut()}" class="notice" th:text="#{import.balance.leftOutDays(${view.balanceLeftOutDays()})}"></p>
       <p th:if="${view.balanceUnplaced}" class="notice" th:text="#{import.balance.noDays}"></p>

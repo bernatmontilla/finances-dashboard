@@ -56,7 +56,9 @@ file* shows a preview and how the file is read (separator, encoding, header row,
 separator, which column is which), all of which can be corrected. The mapping is kept per account for
 the next upload. Importing the same file twice adds nothing; rows that cannot be read are listed and the
 others are imported. The file is held in memory for the preview only and is not kept. A *balance after*
-column adds one balance per day of the file to the balance history; a day that already has a balance (typed or imported) is left alone.
+column adds one balance per day of the file to the balance history; a day that already has a balance (typed or imported) is left alone, except that a day an earlier
+file only partly held is completed by a later file that holds it in full. A day you remove from the history stays removed when the same file is imported again. A row that cannot be read leaves out its own day
+only, and the report names it. On an investment account fed by CSV files, a file with only a date and a value per row adds those values to the balance history in the same way.
 
 Every balance is shown with its age in words ("today 07:10", "yesterday", "12 days ago"), and a
 balance that may be out of date carries a *Stale* mark; tap it (or hover it) for the reason: *sync

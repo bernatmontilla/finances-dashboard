@@ -198,6 +198,10 @@ public final class CsvFile {
         private void read(List<String> cells) {
             String dateCell = required(cells, mapping.date());
             LocalDate date = date(dateCell);
+            if (mapping.valuesOnly()) {
+                readValue(cells, date);
+                return;
+            }
             long cents;
             if (mapping.amount() >= 0) {
                 cents = amount(required(cells, mapping.amount()));
@@ -233,6 +237,31 @@ public final class CsvFile {
 
             // Empty rows are kept too: the row that ends a day may be one of them (result() decides).
             balancesByDay.computeIfAbsent(date, d -> new ArrayList<>()).add(balance);
+        }
+
+        /**
+         * A file of values (issue #280): the row is the value of the account on its date. No transaction is made. The same date with
+         * the same value twice is one value; with another value it is refused and the date is left out, as no row can be called the
+         * right one.
+         */
+        private void readValue(List<String> cells, LocalDate date) {
+            String cell = required(cells, mapping.balance());
+            if (cell.isEmpty()) {
+                throw new RowRefused(RefusalReason.BALANCE_EMPTY);
+            }
+            long value;
+            try {
+                value = Amounts.parse(cell, mapping.decimal()).cents();
+            } catch (AmountFormatException e) {
+                throw new RowRefused(RefusalReason.BALANCE_INVALID);
+            }
+            List<Long> seen = balancesByDay.get(date);
+            if (seen != null && !seen.contains(value)) {
+                refusedDays.add(date);
+                refusedDaysWithBalance.add(date);
+                throw new RowRefused(RefusalReason.DATE_REPEATED);
+            }
+            balancesByDay.computeIfAbsent(date, d -> new ArrayList<>()).add(value);
         }
 
         private String required(List<String> cells, int column) {
@@ -321,7 +350,7 @@ public final class CsvFile {
             }
             boolean hasBalances = newestDay != null || !refusedDaysWithBalance.isEmpty();
             boolean unplaced = false;
-            if (hasBalances && refusedWithoutDay) {
+            if (hasBalances && refusedWithoutDay && !mapping.valuesOnly()) {
                 undeterminable = true;
                 unplaced = true;
                 leftOut.clear();
@@ -344,7 +373,8 @@ public final class CsvFile {
                         end = null;
                     }
                     if (end != null) {
-                        days.add(new ParsedFile.Balance(end, day.getKey(), day.getKey().equals(oldestDate) || day.getKey().equals(newestDate)));
+                        days.add(new ParsedFile.Balance(end, day.getKey(),
+                                !mapping.valuesOnly() && (day.getKey().equals(oldestDate) || day.getKey().equals(newestDate))));
                     } else if (day.getKey().equals(newestDay)) {
                         undeterminable = true;
                     }

@@ -8,9 +8,10 @@
   <main id="content">
     <h1 th:text="#{import.report.title}"></h1>
     <p th:text="${view.account.name}"></p>
+    <p th:if="${view.valuesOnly() and !view.report.noRows()}" th:text="#{import.report.values(${view.report.refused})}"></p>
     <p th:if="${view.report.noRows()}" class="notice" th:text="#{import.report.noRows}"></p>
     <p th:if="${view.report.everyRowFailed()}" class="error" role="alert" th:text="#{import.report.everyRowFailed}"></p>
-    <ul class="list rows" th:unless="${view.report.noRows()}">
+    <ul class="list rows" th:unless="${view.report.noRows() or view.valuesOnly()}">
       <li><span class="row-name" th:text="#{import.report.added(${view.report.added})}"></span></li>
       <li><span class="row-name" th:text="#{import.report.updated(${view.report.updated})}"></span></li>
       <li><span class="row-name" th:text="#{import.report.known(${view.report.known})}"></span></li>

@@ -199,6 +199,7 @@ class NetWorthServiceTest {
         LocalDate today = LocalDate.parse("2027-05-10");
         long without = DebtSchedule.interestInYear(balances, terms, 2027, today).orElseThrow().cents();
         assertThat(netWorth.wealth().debtsLinked()).isFalse();
+        assertThat(netWorth.wealth().debtsAssumed()).as("nothing is assumed while no payment is linked").isEmpty();
 
         debts.link(loan.id(), row);
 
@@ -207,6 +208,10 @@ class NetWorthServiceTest {
         assertThat(paid).containsExactly(new DebtSchedule.Paid(LocalDate.parse("2027-02-26"), 19_000));
         DebtSchedule.YearInterest expected = DebtSchedule.interestInYear(balances, terms, 2027, today, paid).orElseThrow();
         assertThat(wealth.debtsLinked()).isTrue();
+        // the months the account page names (issue #563): after the link of February, March and April took the terms; May has no month-end yet
+        assertThat(wealth.debtsAssumed()).containsOnlyKeys(loan.id());
+        assertThat(wealth.debtsAssumed().get(loan.id())).containsExactly(java.time.YearMonth.of(2027, 3), java.time.YearMonth.of(2027, 4))
+                .isEqualTo(DebtSchedule.assumedMonths(balances, terms, paid, today));
         assertThat(wealth.debts().debts().getFirst().thisYear().cents()).isEqualTo(expected.cents()).isNotEqualTo(without);
         assertThat(wealth.debts().thisYear().cents()).isEqualTo(expected.cents());
         // what is owed in net worth is the balance the lender gave, never the calculated one

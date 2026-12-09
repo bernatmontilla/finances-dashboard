@@ -130,6 +130,8 @@
                     <span th:unless="${y.cell.shown()}" class="pending" th:text="#{${y.cell.reasonKey}}"></span>
                     <br/>
                   </th:block>
+                  <span th:if="${debt.hasAssumed()}" class="muted wealth-debts-assumed" th:text="#{${debt.assumed.key}(${debt.assumed.months}, ${debt.assumed.earlier})}"></span>
+                  <br th:if="${debt.hasAssumed()}"/>
                   <span class="muted">
                     <span th:if="${debt.hasPayoffMonth()}" th:text="#{wealth.debts.payoffIn(${debt.payoffMonth})}"></span>
                     <span th:unless="${debt.hasPayoffMonth()}" th:text="#{${debt.payoffKey}}"></span>

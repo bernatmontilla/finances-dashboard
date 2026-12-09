@@ -21,8 +21,10 @@ import finances.money.Money;
 import finances.money.NetWorth;
 import finances.money.PutInSeries;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -80,10 +82,13 @@ public class NetWorthService {
     /**
      * What the wealth page shows: the counted accounts, today's figures, the history, the total gain or loss of the investment accounts and
      * the debt figures ({@code debts} has no debt in it when there is no debt account). {@code debtsLinked} says a payment is linked to
-     * some debt (issue #287): its interest figures follow the linked payments, and the page says so.
+     * some debt (issue #287): its interest figures follow the linked payments, and the page says so. {@code debtsAssumed} names, per debt account
+     * that has any (issue #563), the months that took the monthly payment of the terms because no payment was linked, oldest first: the same
+     * months its account page names.
      */
     public record Wealth(LocalDate today, List<Line> lines, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments,
-            List<ScopeInvestments> investmentsByScope, InvestmentsOverTime investmentsOverTime, DebtTotal.Outcome debts, boolean debtsLinked) {
+            List<ScopeInvestments> investmentsByScope, InvestmentsOverTime investmentsOverTime, DebtTotal.Outcome debts, boolean debtsLinked,
+            Map<Long, List<YearMonth>> debtsAssumed) {
 
         /** The oldest balance date of the counted accounts, empty when none has a balance. */
         public Optional<LocalDate> oldest() {
@@ -125,6 +130,7 @@ public class NetWorthService {
         List<InvestmentResult.Flow> allFlows = new ArrayList<>();
         List<DebtTotal.Item> debtItems = new ArrayList<>();
         boolean linked = false;
+        Map<Long, List<YearMonth>> assumed = new LinkedHashMap<>();
         for (Line line : lines) {
             List<BalanceEntry> days = accounts.dailyHistory(line.account().id());
             List<BalanceSeries.DayValue> values = days.stream().map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
@@ -138,11 +144,15 @@ public class NetWorthService {
                 List<DebtSchedule.Paid> paid = debts.paid(line.account().id());
                 linked |= !paid.isEmpty();
                 debtItems.add(debtItem(line, days, today, paid));
+                List<YearMonth> months = assumedMonths(line, days, today, paid);
+                if (!months.isEmpty()) {
+                    assumed.put(line.account().id(), months);
+                }
             }
         }
         series.addAll(archivedSeries(today));
         return new Wealth(today, List.copyOf(lines), NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines, null),
-                investmentsByScope(lines), investmentsOverTime(investmentSeries, allFlows, today), DebtTotal.of(debtItems), linked);
+                investmentsByScope(lines), investmentsOverTime(investmentSeries, allFlows, today), DebtTotal.of(debtItems), linked, Map.copyOf(assumed));
     }
 
     /**
@@ -205,6 +215,16 @@ public class NetWorthService {
                 DebtSchedule.interestInYear(balances, plainTerms, today.getYear(), today, paid),
                 DebtSchedule.interestInYear(balances, plainTerms, today.getYear() - 1, today, paid),
                 DebtSchedule.project(balances.getLast(), plainTerms, today));
+    }
+
+    /** The months of this debt that took the payment of the terms for want of a linked one: what its account page names, from the same inputs. */
+    private List<YearMonth> assumedMonths(Line line, List<BalanceEntry> days, LocalDate today, List<DebtSchedule.Paid> paid) {
+        List<DebtSchedule.Terms> plainTerms = debts.terms(line.account().id()).stream()
+                .map(t -> new DebtSchedule.Terms(t.appliesFrom(), t.rateThousandths(), t.payment().cents())).toList();
+        if (paid.isEmpty() || days.isEmpty() || plainTerms.isEmpty()) {
+            return List.of();
+        }
+        return DebtSchedule.assumedMonths(days.stream().map(e -> new DebtSchedule.Balance(e.date(), e.amount().cents())).toList(), plainTerms, paid, today);
     }
 
     private static InvestmentsOverTime investmentsOverTime(List<NetWorth.Line> series, List<InvestmentResult.Flow> flows, LocalDate today) {

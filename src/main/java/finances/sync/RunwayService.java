@@ -167,22 +167,10 @@ public class RunwayService {
         if (savingsOverflow || investmentsOverflow || (savingsCents.isPresent() && investmentsCents.isPresent() && both.isEmpty())) {
             bothResult = Runway.tooLarge(n);
         }
-        List<MonthlyReview.Gap> gaps = n == 0 ? List.of() : gaps(thisMonth, n, basis);
+        List<MonthlyReview.Gap> gaps = n == 0 ? List.of() : reviews.averageGaps(thisMonth, n, basis);
         return new Estimate(thisMonth, today, true, !investmentLines.isEmpty(), savingsResult, bothResult, savingsCents, investmentsCents,
                 unknownSavings, unknownInvestments, assigned(savingsLines), assigned(investmentLines), lines,
                 overflow || !withHistory ? List.of() : history(savingsLines, totals, thisMonth, historyStart), basis, gaps);
-    }
-
-    /**
-     * Why the months of the average may be incomplete. The stale accounts are shown with their own reasons, so only the other two reasons
-     * of {@link MonthlyReview#gaps} are asked for; and the first month of the history is allowed to be partial (history starts on the day of
-     * the first row), so an account counts as starting late only when whole months of the average come before its first transaction.
-     */
-    private List<MonthlyReview.Gap> gaps(YearMonth thisMonth, int n, Optional<FixedCostBasis> basis) {
-        YearMonth first = thisMonth.minusMonths(n);
-        LocalDate wholeMonthsFrom = first.plusMonths(1).atDay(1);
-        return MonthlyReview.gaps(first, thisMonth.minusMonths(1), reviews.accountFacts(basis, Map.of()), accounts.zone()).stream()
-                .filter(gap -> gap.why() != MonthlyReview.Why.STARTS_LATE || !gap.firstBooked().orElseThrow().isBefore(wholeMonthsFrom)).toList();
     }
 
     private static List<String> unknown(List<Line> lines) {

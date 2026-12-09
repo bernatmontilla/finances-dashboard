@@ -283,6 +283,58 @@ class ForecastPagesTest {
                 .doesNotContain("There is no full month of history yet");
     }
 
+    private void threeMonthsOfSpendingWithoutACategory(long account) {
+        java.time.YearMonth thisMonth = java.time.YearMonth.from(today());
+        for (int back = 1; back <= 3; back++) {
+            String reference = "ref-" + back;
+            transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(thisMonth.minusMonths(back).atDay(5), null, -6_000, "EUR",
+                    "Corner Grocery", "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        }
+    }
+
+    @Test
+    void theAveragePerMonthIsListedFolded() throws Exception {
+        threeMonthsOfSpendingWithoutACategory(everyday(100_000, today()));
+
+        String page = get("/forecast").body();
+
+        assertThat(page).contains("id=\"forecast-average\"").contains("Spending without a budget").contains("No category: €60.00 a month")
+                .doesNotContain("id=\"forecast-average-gaps\"");
+    }
+
+    @Test
+    void aWarningSaysWhenTheMonthsBehindTheAverageMayBeIncomplete() throws Exception {
+        threeMonthsOfSpendingWithoutACategory(everyday(100_000, today()));
+        long second = accounts.addManual("Second", Scope.PRIVATE, Kind.CURRENT, null).id();
+        accounts.addBalance(second, Money.eur(10_000), today());
+        java.time.YearMonth thisMonth = java.time.YearMonth.from(today());
+        transactions.deliver(second, Source.CSV, List.of(new DeliveredTransaction(thisMonth.minusMonths(1).atDay(7), null, -1_000, "EUR",
+                "Corner Grocery", "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, "ref-second", "raw second")));
+
+        String page = get("/forecast").body();
+
+        assertThat(page).contains("id=\"forecast-average-gaps\"").contains("These averages may be too low")
+                .contains("Second: its first transaction is dated");
+    }
+
+    @Test
+    void aFixedCostBetweenTwoCountedAccountsIsNamedAsLeftOutOnThePage() throws Exception {
+        long a = everyday(100_000, today());
+        long b = accounts.addManual("Second current", Scope.PRIVATE, Kind.CURRENT, "NL12XMPL0000000005").id();
+        accounts.addBalance(b, Money.eur(30_000), today());
+        fixedCosts.create("Monthly move", Scope.PRIVATE, Money.eur(2_500), Rhythm.MONTHLY, today().plusDays(1), "Own account", "NL12XMPL0000000005", a);
+
+        assertThat(get("/forecast").body()).contains("id=\"forecast-left-out\"")
+                .contains("Left out of the forecast, because they only move money between accounts of this balance: Monthly move.");
+    }
+
+    @Test
+    void withoutALeftOutTransferOrAnAveragePageHasNoSuchNote() throws Exception {
+        everyday(100_000, today());
+
+        assertThat(get("/forecast").body()).doesNotContain("id=\"forecast-left-out\"").doesNotContain("id=\"forecast-average\"");
+    }
+
     @Test
     void aBudgetSaysWhatItLeavesAfterTheFixedCostsOfItsCategory() throws Exception {
         everyday(100_000, today());

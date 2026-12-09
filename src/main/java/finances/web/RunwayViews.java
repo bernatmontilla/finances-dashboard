@@ -197,7 +197,7 @@ final class RunwayViews {
     }
 
     /** Why the months of the average may be incomplete, in the words of the average (several months), not of one month. */
-    private static MonthlyReviewViews.GapView gap(MonthlyReview.Gap gap, ZoneId zone) {
+    static MonthlyReviewViews.GapView gap(MonthlyReview.Gap gap, ZoneId zone) {
         return switch (gap.why()) {
             case STALE -> new MonthlyReviewViews.GapView("runway.gap.stale", gap.accountName(), null, null);
             case DELIVERED_BEFORE_END -> gap.delivered().isPresent()

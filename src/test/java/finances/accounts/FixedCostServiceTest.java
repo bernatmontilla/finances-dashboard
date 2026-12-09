@@ -1252,6 +1252,86 @@ class FixedCostServiceTest {
         assertThat(linkedMonths()).containsExactly("2026-01", "2026-02");
     }
 
+    // ----- links after the end date when a fixed cost is ended (issue #484)
+
+    @Test
+    void endingAFixedCostDropsTheLinksMadeByMatchingAfterTheEndDateAndFreesTheirPayments() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-03-15", -10000, "E-MAR");
+        long apr = paidEnergy(account, "2026-04-15", -10000, "E-APR");
+        paidEnergy(account, "2026-05-15", -10000, "E-MAY");
+        fixedCosts.matchPayments();
+        assertThat(linkedMonths()).containsExactly("2026-03", "2026-04", "2026-05");
+
+        fixedCosts.end(cost.id(), date("2026-03-31"));
+
+        assertThat(linkedMonths()).containsExactly("2026-03");
+        assertThat(fixedCosts.matchOf(apr)).isEmpty();
+        assertThat(fixedCosts.matchPayments()).as("an ended fixed cost is not matched again").isZero();
+    }
+
+    @Test
+    void aLinkSetByHandAndOneOfAnUntickedMonthStayWhenTheFixedCostEnds() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-04-15", -10000, "H-APR");
+        paidEnergy(account, "2026-05-15", -10000, "H-MAY");
+        long june = paidEnergy(account, "2026-06-12", -9000, "H-JUN");
+        fixedCosts.matchPayments();
+        fixedCosts.choosePayment(cost.id(), june);
+        jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-05', '2026-06-01T00:00:00Z')")
+                .param(cost.id()).update();
+        assertThat(linkedMonths()).containsExactly("2026-04", "2026-05", "2026-06");
+
+        fixedCosts.end(cost.id(), date("2026-03-31"));
+
+        assertThat(linkedMonths()).as("April was matched and goes; May was unticked and June was chosen by hand").containsExactly("2026-05", "2026-06");
+        assertThat(fixedCosts.matchOf(june)).isPresent();
+    }
+
+    @Test
+    void endingOnADayInTheMonthKeepsTheLinkOfAChargeBeforeItAndDropsOneAfterIt() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-05-15", -10000, "D-MAY");
+        paidEnergy(account, "2026-06-15", -10000, "D-JUN");
+        fixedCosts.matchPayments();
+
+        fixedCosts.end(cost.id(), date("2026-06-14"));
+
+        assertThat(linkedMonths()).containsExactly("2026-05");
+    }
+
+    @Test
+    void endingTodayDropsTheLinkOfAChargeStillAheadAndResumingLinksItAgain() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-05-15", -10000, "T-MAY");
+        paidEnergy(account, "2026-06-15", -10000, "T-JUN");
+        fixedCosts.matchPayments();
+
+        fixedCosts.end(cost.id(), null);
+        assertThat(linkedMonths()).as("today is 12 June: the charge of the 15th is after it").containsExactly("2026-05");
+
+        clock.set(date("2026-07-01"));
+        fixedCosts.resume(cost.id());
+
+        assertThat(linkedMonths()).as("matching links the dropped month again").containsExactly("2026-05", "2026-06");
+    }
+
+    @Test
+    void pausingDropsNoLink() {
+        Account account = everyday();
+        FixedCost cost = energy();
+        paidEnergy(account, "2026-05-15", -10000, "P-MAY");
+        fixedCosts.matchPayments();
+
+        fixedCosts.pause(cost.id());
+
+        assertThat(linkedMonths()).containsExactly("2026-05");
+    }
+
     // ----- earlier links in a month without a charge after a change of rhythm or first charge (issue #375)
 
     private FixedCost reschedule(FixedCost cost, Rhythm rhythm, String firstDue) {

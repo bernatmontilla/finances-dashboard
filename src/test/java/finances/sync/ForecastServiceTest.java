@@ -616,6 +616,139 @@ class ForecastServiceTest {
         }
     }
 
+    // ----- a fixed cost from an account that is not counted to a counted account (issue #480)
+
+    @Test
+    void aFixedCostOfASavingsAccountPaidToACountedAccountComesInAndTakesNothingOutOfABudget() {
+        long sport = sport();
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        h.fixedCosts.create("Monthly move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account", "nl51 xmpl 0000 0000 01",
+                savings.id(), sport);
+
+        ForecastService.Estimate estimate = estimate();
+
+        for (int month = 3; month <= 6; month++) {
+            int inMonth = month;
+            assertThat(events(estimate, Forecast.Kind.TRANSFER_IN).stream().filter(e -> e.date().getMonthValue() == inMonth)
+                    .mapToLong(e -> e.amount().cents()).sum()).as("comes in once in month " + month).isEqualTo(2_500);
+        }
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).containsOnly("Monthly move");
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).as("it is not a fixed cost that leaves").isEmpty();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).as("a budget's spread is not changed").isEqualTo(-10_000);
+    }
+
+    @Test
+    void aFixedCostBetweenTwoAccountsThatAreNotCountedOrToOneThatIsNotCountedAddsNothing() {
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        Account loan = withIban("Example Bank loan", Kind.DEBT, "NL67XMPL0000000004", 10_000);
+        h.fixedCosts.create("Loan payment", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account", "NL67XMPL0000000004",
+                savings.id(), null);
+        h.fixedCosts.create("Saving", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, day("2027-03-16"), "Own account", "NL24XMPL0000000002",
+                loan.id(), null);
+        h.fixedCosts.create("Own account to itself", Scope.PRIVATE, eur("35.00"), Rhythm.MONTHLY, day("2027-03-17"), "Own account",
+                "NL24XMPL0000000002", savings.id(), null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).isEmpty();
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).isEmpty();
+    }
+
+    @Test
+    void anOverdueTransferInCountsForNothingAndAPaidOrSkippedOrPausedOneDoesNotCount() {
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        FixedCost overdue = h.fixedCosts.create("Overdue move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-02"), "Own account",
+                CURRENT_A, savings.id(), null);
+        FixedCost paused = h.fixedCosts.create("Paused move", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, day("2027-03-20"), "Own account",
+                CURRENT_A, savings.id(), null);
+        h.fixedCosts.pause(paused.id());
+
+        ForecastService.Estimate estimate = estimate();
+
+        // Its date has passed and the savings account shows no payment: the credit may already be in the counted balance, so it adds nothing.
+        // Its later months still come in (it is a monthly one); only the March charge, whose day has passed, is left out.
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.label().equals("Overdue move"))
+                .extracting(Forecast.Event::date).isNotEmpty().allMatch(d -> d.isAfter(day("2027-03-10")));
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).doesNotContain("Paused move");
+        h.fixedCosts.tick(overdue.id());
+        assertThat(events(estimate(), Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.date().getMonthValue() == 3).isEmpty();
+    }
+
+    // ----- what the page says about what the forecast rests on (issues #481, #505, #506)
+
+    @Test
+    void aFixedCostBetweenTwoCountedAccountsIsNamedAsLeftOutAndOneThatLeavesOrComesInIsNot() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account b = withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        monthlyTransfer(a.id(), CURRENT_B, null);
+        h.fixedCosts.create("Move without account", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, day("2027-03-16"), "Own account", CURRENT_A, null, null);
+        h.fixedCosts.create("Saving", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, day("2027-03-17"), "Own account", "NL24XMPL0000000002",
+                b.id(), null);
+        h.fixedCosts.create("Money back", Scope.PRIVATE, eur("40.00"), Rhythm.MONTHLY, day("2027-03-18"), "Own account", CURRENT_A, savings.id(), null);
+        fixed("Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-19");
+
+        assertThat(estimate().notes().leftOutTransfers()).containsExactly("Monthly move", "Move without account");
+    }
+
+    @Test
+    void aTransferBetweenCountedAccountsThatIsPausedIsNotNamedAsLeftOut() {
+        Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);
+        monthlyTransfer(a.id(), CURRENT_B, null);
+        h.fixedCosts.pause(h.fixedCosts.create("Paused move", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, day("2027-03-16"), "Own account", CURRENT_B,
+                a.id(), null).id());
+
+        assertThat(estimate().notes().leftOutTransfers()).containsExactly("Monthly move");
+    }
+
+    @Test
+    void theAverageOfEachCategoryWithoutABudgetIsSaidPerMonthAndABudgetedOneIsNot() {
+        long eatingOut = category("Eating out");
+        long groceries = category("Groceries");
+        budgets.set(groceries, 20_000, "EUR");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        threeMonths(groceries, 5_000, 5_000, 5_000);
+        book(everyday, "2027-01-06", -3_000);
+
+        List<ForecastService.AverageUsed> averages = estimate().notes().averages();
+
+        assertThat(averages).extracting(a -> a.category() + " " + a.average().format()).containsExactly("Eating out €100.00", " €10.00");
+    }
+
+    @Test
+    void withoutHistoryNoAverageIsListed() {
+        assertThat(estimate().notes().averages()).isEmpty();
+    }
+
+    @Test
+    void withoutHistoryNoGapIsSaid() {
+        assertThat(estimate().notes().gaps()).isEmpty();
+    }
+
+    @Test
+    void anAccountThatStartsLateMakesTheAveragesIncompleteAndSaysSo() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        Account second = account("Sample Savings Bank second", 10_000);
+        book(second, "2027-02-05", -1_000, eatingOut);
+
+        assertThat(estimate().notes().gaps()).extracting(gap -> gap.why().name() + " " + gap.accountName())
+                .contains("STARTS_LATE Sample Savings Bank second");
+    }
+
+    @Test
+    void withoutAGapTheAveragesAreNotMarkedIncomplete() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+
+        assertThat(estimate().notes().averages()).isNotEmpty();
+        assertThat(estimate().notes().gaps()).isEmpty();
+    }
+
     @Test
     void theFigureFollowsTheNextReadAndNothingIsStored() {
         Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
@@ -917,6 +1050,49 @@ class ForecastServiceTest {
 
         assertThat(averageCents(estimate(), "Groceries", YearMonth.of(2027, 4))).as("December's unticked 80.00 is spending again: (100 + 20 + 20) / 3")
                 .isEqualTo(-4_667);
+    }
+
+    @Test
+    void aBookedPaymentOfAFixedCostThatWasNeverMatchedIsNotAveragedEitherButAnUntickedOneIs() {
+        long groceries = category("Groceries");
+        h.fixedCosts.create("Example Energy", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Energy",
+                "NL10SHOP0000000101", null);
+        for (String month : new String[] {"2026-12", "2027-01", "2027-02", "2027-03"}) {
+            book(everyday, month + "-05", -2_000, groceries);
+            book(everyday, month + "-11", -9_800, groceries, "NL10SHOP0000000101");
+        }
+        h.fixedCosts.matchPayments();
+        assertThat(h.fixedCosts.matchedTransactions()).as("98.00 is more than a tenth off 80.00: nothing is matched").isEmpty();
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 4))).as("the 98.00 payments are the fixed cost's, not everyday shopping")
+                .isEqualTo(-2_000);
+        assertThat(averageCents(estimate, "Groceries", YearMonth.of(2027, 3))).as("March's 98.00 is not spent either").isZero();
+
+        h.jdbc.sql("insert into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, '2026-12', '2026-12-20T08:00:00Z')")
+                .param(h.fixedCosts.all().getFirst().id()).update();
+
+        assertThat(averageCents(estimate(), "Groceries", YearMonth.of(2027, 4))).as("December's unticked 98.00 is spending again: (118 + 20 + 20) / 3")
+                .isEqualTo(-5_267);
+    }
+
+    @Test
+    void anUnmatchedPaymentOfAPausedFixedCostOrOfAMonthTheOwnerSkippedIsStillAveragedButOneOfAFixedCostWithoutACounterpartyIsNot() {
+        long groceries = category("Groceries");
+        h.fixedCosts.pause(h.fixedCosts.create("Example Energy", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Energy",
+                "NL10SHOP0000000101", null).id());
+        FixedCost telecom = h.fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Telecom",
+                "NL80SHOP0000000102", null);
+        h.fixedCosts.create("No counterparty", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), null, null, null);
+        for (String month : new String[] {"2026-12", "2027-01", "2027-02"}) {
+            book(everyday, month + "-11", -9_800, groceries, "NL10SHOP0000000101");
+            book(everyday, month + "-12", -9_800, groceries, "NL80SHOP0000000102");
+            h.jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, ?, '2027-03-01T08:00:00Z')")
+                    .params(telecom.id(), month).update();
+        }
+
+        assertThat(h.fixedCosts.arrivedPayments(YearMonth.of(2026, 12), YearMonth.of(2027, 3))).as("paused and skipped: ordinary spending").isEmpty();
     }
 
     @Test

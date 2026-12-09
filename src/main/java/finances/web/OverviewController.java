@@ -123,6 +123,7 @@ class OverviewController {
         Map<Long, BankBalanceInfo> banks = accounts.latestBankBalances();
         HeadlineService.Headlines both = headlines.headlines(active, stale);
         model.addAttribute("headlines", HeadlineViews.headlines(both, accounts.today(), accounts.zone(), banks));
+        model.addAttribute("yoursTotal", HeadlineViews.yoursInTotal(both, accounts.today(), accounts.zone(), banks));
         // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
         ForecastService.Estimate estimate = forecast.estimate(both);
         model.addAttribute("forecastWarning", forecast.warns(estimate)

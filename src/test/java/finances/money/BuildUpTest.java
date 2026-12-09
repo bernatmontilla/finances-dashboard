@@ -246,4 +246,84 @@ class BuildUpTest {
         assertThat(BuildUp.Result.class.getMethods()).extracting(java.lang.reflect.Method::getName)
                 .noneMatch(name -> name.equals("plus") || name.equals("combine") || name.equals("add") || name.equals("merge"));
     }
+
+    // ----- Yours in total (issue #631)
+
+    private static BuildUp.Result privateOf(long cents, Instant asOf, Freshness.Stale stale) {
+        return BuildUp.privateFreeToSpend(List.of(new BuildUp.Line("Everyday", Money.eur(cents), asOf, stale)), List.of());
+    }
+
+    private static BuildUp.Result businessOf(long cents, Instant asOf, Freshness.Stale stale) {
+        return BuildUp.businessAvailable(new BuildUp.Line("After tax", Money.eur(cents), asOf, stale), List.of());
+    }
+
+    @Test
+    void yoursInTotalAddsTheTwoNumbersAsTheyAre() {
+        BuildUp.Result privateNumber = BuildUp.privateFreeToSpend(List.of(line("Everyday", 133_456)), List.of(reserved("Rent", 10_000)));
+        BuildUp.Result business = businessOf(1_234_500, NOW, null);
+
+        BuildUp.Total total = BuildUp.yoursInTotal(privateNumber, business);
+
+        assertThat(total.shown()).isTrue();
+        assertThat(total.total()).isEqualTo(Money.eur(privateNumber.total().cents() + business.total().cents()));
+        assertThat(total.total().format()).isEqualTo("€13,579.56");
+        assertThat(total.tooLarge()).isFalse();
+        assertThat(total.isStale()).isFalse();
+    }
+
+    @Test
+    void yoursInTotalIsNotShownWhenEitherNumberIsHidden() {
+        BuildUp.Total noBusiness = BuildUp.yoursInTotal(privateOf(10_000, NOW, null), BuildUp.noSource());
+        BuildUp.Total noPrivate = BuildUp.yoursInTotal(BuildUp.privateFreeToSpend(List.of(), List.of()), businessOf(10_000, NOW, null));
+        BuildUp.Total neither = BuildUp.yoursInTotal(BuildUp.privateFreeToSpend(List.of(noBalance("Everyday")), List.of()), BuildUp.noSource());
+
+        assertThat(noBusiness.shown()).isFalse();
+        assertThat(noBusiness.total()).isNull();
+        assertThat(noBusiness.tooLarge()).isFalse();
+        assertThat(noBusiness.business().hidden()).isEqualTo(BuildUp.Hidden.NO_SOURCE);
+        assertThat(noPrivate.shown()).isFalse();
+        assertThat(noPrivate.privateNumber().hidden()).isEqualTo(BuildUp.Hidden.NO_PRIVATE_CURRENT_ACCOUNT);
+        assertThat(neither.shown()).isFalse();
+        assertThat(neither.privateNumber().hidden()).isEqualTo(BuildUp.Hidden.NO_BALANCE_YET);
+        assertThat(neither.business().hidden()).isEqualTo(BuildUp.Hidden.NO_SOURCE);
+    }
+
+    @Test
+    void yoursInTotalIsStaleWhenEitherPartIsAndItsAgeIsTheOlderPartsAge() {
+        Instant old = NOW.minus(Duration.ofDays(5));
+        Freshness.Stale why = new Freshness.Stale(Freshness.Reason.SOURCE_OLD, Duration.ofDays(3), null);
+
+        BuildUp.Total staleBusiness = BuildUp.yoursInTotal(privateOf(10_000, NOW, null), businessOf(20_000, old, why));
+        BuildUp.Total stalePrivate = BuildUp.yoursInTotal(privateOf(10_000, old, why), businessOf(20_000, NOW, null));
+        BuildUp.Total fresh = BuildUp.yoursInTotal(privateOf(10_000, NOW, null), businessOf(20_000, NOW, null));
+
+        assertThat(staleBusiness.isStale()).isTrue();
+        assertThat(staleBusiness.oldestIsBusiness()).isTrue();
+        assertThat(staleBusiness.business().isStale()).isTrue();
+        assertThat(staleBusiness.privateNumber().isStale()).isFalse();
+        assertThat(stalePrivate.isStale()).isTrue();
+        assertThat(stalePrivate.oldestIsBusiness()).isFalse();
+        assertThat(fresh.isStale()).isFalse();
+        assertThat(fresh.oldestIsBusiness()).as("a tie keeps the private part").isFalse();
+    }
+
+    @Test
+    void yoursInTotalThatDoesNotFitIsTooLargeNeverWrapped() {
+        long big = Long.MAX_VALUE;
+
+        BuildUp.Total total = BuildUp.yoursInTotal(privateOf(big, NOW, null), businessOf(big, NOW, null));
+
+        assertThat(total.shown()).isFalse();
+        assertThat(total.tooLarge()).isTrue();
+        assertThat(total.total()).isNull();
+    }
+
+    @Test
+    void yoursInTotalStaysNegativeWhenTheSumIsBelowZero() {
+        BuildUp.Total total = BuildUp.yoursInTotal(privateOf(-50_000, NOW, null), businessOf(20_000, NOW, null));
+
+        assertThat(total.shown()).isTrue();
+        assertThat(total.total().isNegative()).isTrue();
+        assertThat(total.total().format()).isEqualTo("-€300.00");
+    }
 }

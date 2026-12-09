@@ -18,8 +18,9 @@ import java.util.Objects;
  * and why a line is stale is decided by the caller. Reservations are given as a list: until they exist it is empty, and the
  * issue that adds them plugs into the same two methods.
  *
- * <p>The two results are never combined: nothing here, and nothing a result offers, adds them (invariant 1). A number that
- * cannot be known is {@linkplain Result#hidden() hidden with a reason}, never shown as zero. Sums are exact: an amount that
+ * <p>The two numbers stay two numbers (invariant 1). Their sum, <i>Yours in total</i> (issue #631), is a separate figure that only
+ * {@link #yoursInTotal} makes, from the two finished results and nothing else; it is shown only when both are, and no other code adds
+ * them. A number that cannot be known is {@linkplain Result#hidden() hidden with a reason}, never shown as zero. Sums are exact: an amount that
  * does not fit is a reason, not a wrapped-around figure. Nothing here logs.
  */
 public final class BuildUp {
@@ -114,6 +115,47 @@ public final class BuildUp {
     /** The business number when no after-tax source is configured: the caller decides that before it asks for a total. */
     public static Result noSource() {
         return hidden(Hidden.NO_SOURCE, List.of());
+    }
+
+    /**
+     * <i>Yours in total</i> (issue #631): the total of Private free to spend plus the total of Business available, from the two finished
+     * results as they are (no new calculation of either part). Shown only when both are; otherwise there is no total and each part's own
+     * result says why. An overflow, or a sum that {@link Money} cannot show, is {@link Total#tooLarge()}, never wrapped around. A negative sum
+     * stays negative. Its age is the older of the two parts' ages ({@link Total#oldestIsBusiness()}); it is stale when either part is.
+     */
+    public static Total yoursInTotal(Result privateNumber, Result business) {
+        Objects.requireNonNull(privateNumber, "privateNumber");
+        Objects.requireNonNull(business, "business");
+        boolean oldestIsBusiness = false;
+        if (privateNumber.shown() && business.shown()) {
+            Instant privateAt = privateNumber.oldest().asOf();
+            Instant businessAt = business.oldest().asOf();
+            oldestIsBusiness = businessAt != null && (privateAt == null || businessAt.isBefore(privateAt));
+        }
+        Money sum = null;
+        boolean tooLarge = false;
+        if (privateNumber.shown() && business.shown()) {
+            try {
+                sum = Money.eur(Math.addExact(privateNumber.total().cents(), business.total().cents()));
+            } catch (ArithmeticException | AmountFormatException e) {
+                tooLarge = true;
+            }
+        }
+        return new Total(sum, tooLarge, privateNumber, business, oldestIsBusiness);
+    }
+
+    /** The sum of the two headline numbers, or no sum: {@code total} is null when a part is hidden or the sum is too large. */
+    public record Total(Money total, boolean tooLarge, Result privateNumber, Result business, boolean oldestIsBusiness) {
+
+        /** Whether there is a sum to show. */
+        public boolean shown() {
+            return total != null;
+        }
+
+        /** Whether the sum rests on a stale part. */
+        public boolean isStale() {
+            return shown() && (privateNumber.isStale() || business.isStale());
+        }
     }
 
     private static Result total(List<Line> lines, List<Reservation> open) {

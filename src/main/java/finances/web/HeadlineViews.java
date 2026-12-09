@@ -14,7 +14,8 @@ import java.util.Map;
 /**
  * What the overview and the build-up pages show of the two headline numbers (issue #19). The numbers and their parts come
  * from {@link BuildUp} through {@link HeadlineService}; this class only turns them into message keys and formatted text (the
- * templates hold none). Nothing here adds the two numbers, and nothing logs.
+ * templates hold none). The sum of the two ({@code Yours in total}, issue #631) is {@link BuildUp#yoursInTotal}'s; nothing here adds, and
+ * nothing logs.
  */
 final class HeadlineViews {
 
@@ -62,6 +63,31 @@ final class HeadlineViews {
         }
     }
 
+    /**
+     * <i>Yours in total</i> (issue #631): the sum (null when not shown), whether it was too large, the age of its oldest part, and the two
+     * numbers as parts (each a {@link Headline}: its amount and age, or why it is not shown, and its own stale parts).
+     */
+    record YoursInTotal(String amount, boolean negative, boolean tooLarge, AccountViews.BalanceView oldest, List<Headline> parts) {
+
+        public boolean shown() {
+            return amount != null;
+        }
+
+        /** The parts that make it stale, each with its own stale lines. */
+        public List<Headline> staleParts() {
+            return parts.stream().filter(Headline::hasStale).toList();
+        }
+
+        public boolean hasStale() {
+            return !staleParts().isEmpty();
+        }
+
+        /** The parts that are not shown, each with its own reason. */
+        public List<Headline> hiddenParts() {
+            return parts.stream().filter(part -> !part.shown()).toList();
+        }
+    }
+
     /** A counted or listed part: an account (linked) or the after-tax value ({@code nameKey}), with its figure and age. */
     record Line(String name, String nameKey, Long accountId, AccountViews.BalanceView balance, AccountViews.StaleView stale) {
         public boolean hasName() {
@@ -101,6 +127,19 @@ final class HeadlineViews {
     /** The two headlines, side by side, for the top of the overview. */
     static List<Headline> headlines(HeadlineService.Headlines both, LocalDate today, ZoneId zone, Map<Long, BankBalanceInfo> banks) {
         return List.of(privateHeadline(both.privateNumber(), today, zone, banks), businessHeadline(both.business(), today, zone));
+    }
+
+    /** The sum of the two headline numbers for the fold below them; the two parts are the headlines as the overview shows them. */
+    static YoursInTotal yoursInTotal(HeadlineService.Headlines both, LocalDate today, ZoneId zone, Map<Long, BankBalanceInfo> banks) {
+        BuildUp.Total total = BuildUp.yoursInTotal(both.privateNumber().result(), both.business().result());
+        Headline privatePart = privateHeadline(both.privateNumber(), today, zone, banks);
+        Headline businessPart = businessHeadline(both.business(), today, zone);
+        List<Headline> parts = List.of(privatePart, businessPart);
+        if (!total.shown()) {
+            return new YoursInTotal(null, false, total.tooLarge(), null, parts);
+        }
+        return new YoursInTotal(total.total().format(), total.total().isNegative(), false,
+                (total.oldestIsBusiness() ? businessPart : privatePart).oldest(), parts);
     }
 
     static Headline privateHeadline(HeadlineService.PrivateNumber number, LocalDate today, ZoneId zone, Map<Long, BankBalanceInfo> banks) {

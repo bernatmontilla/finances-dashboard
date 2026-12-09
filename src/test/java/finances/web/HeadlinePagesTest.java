@@ -49,7 +49,10 @@ class HeadlinePagesTest {
     private static final FakeAfterTaxSource SOURCE = startSource();
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
-    /** Private 1,234.56 + 100.00 = 1,334.56 and business 12,345.00: their sum, 13,679.56, must be on no page. */
+    /**
+     * Private 1,234.56 + 100.00 = 1,334.56 and business 12,345.00: their sum, 13,679.56, is *Yours in total* (issue #631), folded on the
+     * overview and on no other page (it changes decision 19's "no page shows their sum").
+     */
     private static final String SUM_OF_BOTH = "13,679.56";
 
     @DynamicPropertySource
@@ -186,6 +189,13 @@ class HeadlinePagesTest {
         return total.group(1);
     }
 
+    /** The part of the overview that is the fold *Yours in total* (issue #631); fails when there is none. */
+    private static String yoursInTotal(String page) {
+        int start = page.indexOf("<section class=\"yours-total\"");
+        assertThat(start).as("the Yours in total fold").isGreaterThanOrEqualTo(0);
+        return page.substring(start, page.indexOf("</section>", start));
+    }
+
     private static final String PRIVATE = "Private free to spend";
     private static final String BUSINESS = "Business available";
 
@@ -206,7 +216,7 @@ class HeadlinePagesTest {
         assertThat(business).containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("Stale")
                 .contains("href=\"/build-up/business\"");
         assertThat(page.indexOf(PRIVATE)).as("the numbers come first").isLessThan(page.indexOf("Everyday"));
-        assertThat(page).doesNotContain(SUM_OF_BOTH);
+        assertThat(yoursInTotal(page)).contains(">" + "€" + SUM_OF_BOTH + "<");
     }
 
     @Test
@@ -539,12 +549,88 @@ class HeadlinePagesTest {
     // ----- what must never happen
 
     @Test
-    void noPageEverShowsTheTwoNumbersAddedTogether() throws Exception {
+    void noPageButTheOverviewShowsTheTwoNumbersAddedTogether() throws Exception {
         theUsualAccounts();
         fetchAfterTax();
 
-        for (String path : List.of("/", "/build-up/private", "/build-up/business", "/accounts", "/settings")) {
+        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings")) {
             assertThat(get(path)).as(path).doesNotContain(SUM_OF_BOTH).doesNotContain("13679.56").doesNotContain("1367956");
+        }
+    }
+
+    // ----- Yours in total (issue #631)
+
+    @Test
+    void yoursInTotalIsFoldedBelowTheTwoNumbersAndOpensToBothPartsWithTheirAge() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+
+        String page = get("/");
+
+        String fold = yoursInTotal(page);
+        assertThat(page.indexOf("class=\"yours-total\"")).as("below the two numbers").isGreaterThan(page.indexOf(BUSINESS));
+        assertThat(fold).contains("<details class=\"yours-total-fold\">").as("closed by default").doesNotContain(" open");
+        assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain("Stale")
+                .doesNotContain("Not shown");
+        assertThat(fold).contains("href=\"/build-up/private\"").contains("href=\"/build-up/business\"").contains("€1,334.56")
+                .contains("€12,345.00");
+        assertThat(fold).contains("as of ");
+        assertThat(headline(page, BUSINESS)).as("the headline numbers themselves are unchanged").doesNotContain("Yours in total");
+    }
+
+    @Test
+    void yoursInTotalIsNotShownWithoutTheBusinessNumberAndSaysWhyNeverAPartialSum() throws Exception {
+        theUsualAccounts();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("Yours in total").contains("Not shown: it needs both numbers")
+                .contains("Not shown: the after-tax source has not given a valid value yet.").doesNotContain("yours-total-amount")
+                .doesNotContain("€13,679.56").doesNotContain("€1,334.56").contains("href=\"/settings\"");
+    }
+
+    @Test
+    void yoursInTotalIsNotShownWithoutAPrivateNumberEither() throws Exception {
+        fetchAfterTax();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("Not shown: there is no private current account yet.").contains("href=\"/accounts/new\"")
+                .doesNotContain("yours-total-amount").doesNotContain("€12,345.00");
+    }
+
+    @Test
+    void yoursInTotalIsStaleWhenAPartIsAndNamesWhich() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        SOURCE.answer(500, "");
+        fetchAfterTax();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("€13,679.56").contains("Stale").contains("This total rests on a figure that may be out of date")
+                .contains("Business available").contains("After-tax available");
+        assertThat(fold).as("only the stale part is named").doesNotContain("Everyday");
+    }
+
+    @Test
+    void aNegativeYoursInTotalStaysNegativeAndSaysBelowZero() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, -2_000_000L);
+        SOURCE.answer(FakeAfterTaxSource.valid(justNow()));
+        fetchAfterTax();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("-€7,655.00").contains("Below zero");
+    }
+
+    @Test
+    void yoursInTotalIsOnlyOnTheOverview() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+
+        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings", "/forecast", "/wealth")) {
+            assertThat(get(path)).as(path).doesNotContain("Yours in total");
         }
     }
 

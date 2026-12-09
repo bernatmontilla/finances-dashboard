@@ -1,0 +1,40 @@
+{
+  "session_id": "55555555-5555-4555-8555-555555555555",
+  "aspsp": {
+    "name": "Example Bank",
+    "country": "NL"
+  },
+  "psu_type": "business",
+  "access": {
+    "valid_until": "2027-05-24T10:00:00.000000+00:00"
+  },
+  "accounts": [
+    {
+      "account_servicer": {
+        "bic_fi": "XMPLNL2A",
+        "name": "Example Bank"
+      },
+      "name": "Sam Voorbeeld",
+      "details": "Business current account",
+      "usage": "ORGA",
+      "cash_account_type": "CACC",
+      "product": "Example product",
+      "currency": "EUR",
+      "psu_status": "Account Holder",
+      "uid": "dddddddd-0000-4000-8000-000000000004",
+      "identification_hash": "ZmljdGlvbmFsLWhhc2gtNA==.ZmljdGlvbmFsLXNpZy00",
+      "identification_hashes": [
+        "ZmljdGlvbmFsLWhhc2gtNA==.ZmljdGlvbmFsLXNpZy00"
+      ],
+      "account_id": {
+        "iban": "NL94XMPL0000000003"
+      },
+      "all_account_ids": [
+        {
+          "identification": "NL94XMPL0000000003",
+          "scheme_name": "IBAN"
+        }
+      ]
+    }
+  ]
+}

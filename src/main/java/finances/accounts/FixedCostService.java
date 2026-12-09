@@ -720,7 +720,28 @@ public class FixedCostService {
             throw new FixedCostException(Reason.END_BEFORE_FIRST_DUE);
         }
         jdbc.sql("update fixed_cost set ended_on = ?, changed_at = ? where id = ?").params(date.toString(), now(), id).update();
+        dropLinksAfterEnd(get(id));
         return get(id);
+    }
+
+    /**
+     * Drops the links made by matching to a charge after the end date (issue #484): a month whose charge no longer exists under the
+     * saved schedule ({@code ChargeSchedule.chargeIn} is empty once the end date is set), so its payment is ordinary spending again.
+     * The links the owner chose by hand and those of a month the owner unticked stay, as for an edit (hard rule 10, issue #22); ticks,
+     * unticks, skips and kept prices are never touched. Pausing drops nothing: a paused fixed cost keeps its schedule. Resuming an
+     * ended fixed cost runs {@link #matchPayments()}, which links the months again.
+     */
+    private void dropLinksAfterEnd(FixedCost cost) {
+        List<String> gone = jdbc.sql("""
+                select m.month from fixed_cost_match m
+                where m.fixed_cost_id = ? and m.chosen_by_hand = 0
+                  and m.month not in (select month from fixed_cost_unpaid where fixed_cost_id = ?)""")
+                .params(cost.id(), cost.id()).query(String.class).list().stream()
+                .filter(month -> cost.schedule().chargeIn(YearMonth.parse(month)).isEmpty()).toList();
+        if (!gone.isEmpty()) {
+            jdbc.sql("delete from fixed_cost_match where fixed_cost_id = ? and month in (" + "?,".repeat(gone.size() - 1) + "?)")
+                    .params(java.util.stream.Stream.concat(java.util.stream.Stream.of((Object) cost.id()), gone.stream()).toList()).update();
+        }
     }
 
     /** The owner removes a fixed cost that has not ended; its ticks go with it. */

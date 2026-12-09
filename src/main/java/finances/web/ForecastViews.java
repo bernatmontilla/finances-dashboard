@@ -50,6 +50,10 @@ final class ForecastViews {
     record TakeView(String category, String month, String left, String fixedCosts) {
     }
 
+    /** The average per month the forecast spends for a category without a budget (issue #506); {@code noCategory} is spending without one. */
+    record AverageView(String category, boolean noCategory, String amount) {
+    }
+
     /** The lowest expected balance and when; {@code periodId} is the period that holds that day. */
     record LowestView(String amount, String date, boolean negative, String periodId) {
     }
@@ -60,7 +64,8 @@ final class ForecastViews {
      */
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
             List<PeriodView> periods, LowestView lowestFree, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold,
-            int averageMonths, List<TakeView> takes, List<String> leftOutTransfers, List<MonthlyReviewViews.GapView> gaps) {
+            int averageMonths, List<TakeView> takes, List<String> leftOutTransfers, List<AverageView> averages,
+            List<MonthlyReviewViews.GapView> gaps) {
 
         /** Whether fixed costs that only move money between the counted accounts were left out (issue #481). */
         public boolean hasLeftOut() {
@@ -70,6 +75,11 @@ final class ForecastViews {
         /** The names of those fixed costs, one text for the line. */
         public String leftOutNames() {
             return String.join(", ", leftOutTransfers);
+        }
+
+        /** Whether some category without a budget is spent from its average (issue #506). */
+        public boolean hasAverages() {
+            return !averages.isEmpty();
         }
 
         /** Whether the months behind the averages may be incomplete (issue #505). */
@@ -127,7 +137,7 @@ final class ForecastViews {
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
             return new Page(today.toString(), null, headline, basis, null, List.of(), null, null, tooLarge ? null : headline.hidden(), tooLarge, false,
-                    threshold, estimate.averageMonths(), List.of(), List.of(), List.of());
+                    threshold, estimate.averageMonths(), List.of(), List.of(), List.of(), List.of());
         }
         Forecast.Result result = estimate.result();
         Forecast.Point lowest = result.lowest();
@@ -140,6 +150,7 @@ final class ForecastViews {
                 estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), t.month().toString(), t.left().format(),
                         t.fixedCosts().format())).toList(),
                 estimate.notes().leftOutTransfers(),
+                estimate.notes().averages().stream().map(a -> new AverageView(a.category(), a.category().isEmpty(), a.average().format())).toList(),
                 estimate.notes().gaps().stream().map(gap -> RunwayViews.gap(gap, zone)).toList());
     }
 

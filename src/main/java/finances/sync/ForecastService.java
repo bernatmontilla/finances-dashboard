@@ -148,17 +148,23 @@ public class ForecastService {
 
     /**
      * What the page says about what the forecast rests on, beyond the lines: {@code leftOutTransfers} are the names of the fixed costs that
-     * only move money between counted accounts and so are left out (issue #481), {@code gaps} why the months behind the averages may be
-     * incomplete (issue #505, as the runway says it). All empty when there is nothing to say.
+     * only move money between counted accounts and so are left out (issue #481), {@code averages} the average per month of each category
+     * without a budget that the forecast spends (issue #506), {@code gaps} why the months behind those averages may be incomplete (issue
+     * #505, as the runway says it). All empty when there is nothing to say.
      */
-    public record Notes(List<String> leftOutTransfers, List<MonthlyReview.Gap> gaps) {
+    public record Notes(List<String> leftOutTransfers, List<AverageUsed> averages, List<MonthlyReview.Gap> gaps) {
 
-        static final Notes NONE = new Notes(List.of(), List.of());
+        static final Notes NONE = new Notes(List.of(), List.of(), List.of());
 
         public Notes {
             leftOutTransfers = List.copyOf(leftOutTransfers);
+            averages = List.copyOf(averages);
             gaps = List.copyOf(gaps);
         }
+    }
+
+    /** The average the forecast uses for a category without a budget: {@code category} is empty for spending without a category. */
+    public record AverageUsed(String category, Money average) {
     }
 
     /** The threshold below which the overview warns, in cents (zero: only below zero): the owner's, else the configured one. */
@@ -222,15 +228,16 @@ public class ForecastService {
                 limits.put(thisMonth.plusMonths(i), budgets.limitsIn(thisMonth.plusMonths(i)));
             }
             List<BudgetTake> takes = budgetEvents(events, today, thisMonth, counted, limits);
-            averageEvents(events, today, thisMonth, averageMonths, countedIds, limits);
+            List<AverageUsed> averages = averageEvents(events, today, thisMonth, averageMonths, countedIds, limits);
             Forecast.Result result = Forecast.of(today, start, events, periodEnds(today), holds());
             if (!result.shown()) {
                 return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
             }
             List<String> leftOutNames = leftOut.values().stream().distinct()
                     .sorted(Comparator.comparing((String name) -> name.toLowerCase(java.util.Locale.ROOT)).thenComparing(Comparator.naturalOrder())).toList();
-            List<MonthlyReview.Gap> gaps = averageMonths == 0 ? List.of() : reviews.averageGaps(thisMonth, averageMonths, basis);
-            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes, new Notes(leftOutNames, gaps));
+            List<MonthlyReview.Gap> gaps = averageMonths == 0 || averages.isEmpty() ? List.of() : reviews.averageGaps(thisMonth, averageMonths, basis);
+            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes,
+                    new Notes(leftOutNames, averages, gaps));
         } catch (ArithmeticException | AmountFormatException e) {
             return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
         }
@@ -386,10 +393,11 @@ public class ForecastService {
      * Only the accounts the start balance rests on count ({@code countedIds}): what the business pays (the bookkeeping account) or a
      * savings or loan account does not leave the private balance.
      */
-    private void averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months, Set<Long> countedIds,
+    private List<AverageUsed> averageEvents(List<Forecast.Event> events, LocalDate today, YearMonth thisMonth, int months, Set<Long> countedIds,
             Map<YearMonth, List<BudgetService.Limit>> limits) {
+        List<AverageUsed> used = new ArrayList<>();
         if (months == 0) {
-            return;
+            return used;
         }
         // A payment that was matched, and one that only arrived in the window of a charge without a match (issue #504), is the fixed cost's.
         Set<Long> fixedCostPayments = new HashSet<>(fixedCosts.matchedTransactions());
@@ -418,7 +426,8 @@ public class ForecastService {
             if (average <= 0) {
                 continue;
             }
-            if (!budgetedNow.contains(entry.getKey())) {
+            boolean spends = !budgetedNow.contains(entry.getKey());
+            if (spends) {
                 long left = Math.max(0, Math.subtractExact(average, spentIn(spent, thisMonth, entry.getKey())));
                 spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(left), today, thisMonth.atEndOfMonth());
             }
@@ -428,8 +437,14 @@ public class ForecastService {
                     continue; // a budget stands in for it in that month
                 }
                 spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(average), month.atDay(1), month.atEndOfMonth());
+                spends = true;
+            }
+            if (spends) {
+                used.add(new AverageUsed(entry.getValue(), Money.eur(average)));
             }
         }
+        used.sort(Comparator.comparing((AverageUsed u) -> u.category().isEmpty()).thenComparing(u -> u.category().toLowerCase(java.util.Locale.ROOT)));
+        return used;
     }
 
     /** What was spent in a month in a category ({@code null}: none); an empty month is an immutable map that refuses a null key. */

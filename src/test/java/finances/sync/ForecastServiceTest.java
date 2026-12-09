@@ -707,6 +707,25 @@ class ForecastServiceTest {
     }
 
     @Test
+    void theAverageOfEachCategoryWithoutABudgetIsSaidPerMonthAndABudgetedOneIsNot() {
+        long eatingOut = category("Eating out");
+        long groceries = category("Groceries");
+        budgets.set(groceries, 20_000, "EUR");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        threeMonths(groceries, 5_000, 5_000, 5_000);
+        book(everyday, "2027-01-06", -3_000);
+
+        List<ForecastService.AverageUsed> averages = estimate().notes().averages();
+
+        assertThat(averages).extracting(a -> a.category() + " " + a.average().format()).containsExactly("Eating out €100.00", " €10.00");
+    }
+
+    @Test
+    void withoutHistoryNoAverageIsListed() {
+        assertThat(estimate().notes().averages()).isEmpty();
+    }
+
+    @Test
     void withoutHistoryNoGapIsSaid() {
         assertThat(estimate().notes().gaps()).isEmpty();
     }
@@ -727,6 +746,7 @@ class ForecastServiceTest {
         long eatingOut = category("Eating out");
         threeMonths(eatingOut, 12_000, 8_000, 10_000);
 
+        assertThat(estimate().notes().averages()).isNotEmpty();
         assertThat(estimate().notes().gaps()).isEmpty();
     }
 

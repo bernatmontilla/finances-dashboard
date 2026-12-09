@@ -293,6 +293,16 @@ class ForecastPagesTest {
     }
 
     @Test
+    void theAveragePerMonthIsListedFolded() throws Exception {
+        threeMonthsOfSpendingWithoutACategory(everyday(100_000, today()));
+
+        String page = get("/forecast").body();
+
+        assertThat(page).contains("id=\"forecast-average\"").contains("Spending without a budget").contains("No category: €60.00 a month")
+                .doesNotContain("id=\"forecast-average-gaps\"");
+    }
+
+    @Test
     void aWarningSaysWhenTheMonthsBehindTheAverageMayBeIncomplete() throws Exception {
         threeMonthsOfSpendingWithoutACategory(everyday(100_000, today()));
         long second = accounts.addManual("Second", Scope.PRIVATE, Kind.CURRENT, null).id();

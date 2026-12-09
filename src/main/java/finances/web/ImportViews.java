@@ -37,7 +37,7 @@ final class ImportViews {
     record Preview(Account account, String token, String delimiter, String encoding, boolean header, String dateFormat,
             String decimal, List<Field> fields, int columns, List<String> headers, List<List<String>> rows, boolean complete,
             int read, int importable, int refusedCount, List<Refused> refused, String balance, String balanceDate,
-            boolean balanceUndeterminable, int balanceDays, int storedInRange, boolean allIncoming, CsvMapping mapping) {
+            boolean balanceUndeterminable, int balanceDays, List<String> balanceLeftOut, boolean balanceUnplaced, int storedInRange, boolean allIncoming, CsvMapping mapping) {
 
         /** What the ticked box stands for: the mapping that was warned about, so another one needs its own tick. */
         public String confirmKey() {
@@ -60,6 +60,15 @@ final class ImportViews {
         /** The file gives the balance of more than one day: the page says how many days will be looked at. */
         public boolean hasBalanceDays() {
             return balanceDays > 1;
+        }
+
+        /** Days with a balance that will not be stored because a row of that day cannot be read (issue #535). */
+        public boolean hasBalanceLeftOut() {
+            return !balanceLeftOut.isEmpty();
+        }
+
+        public String balanceLeftOutDays() {
+            return String.join(", ", balanceLeftOut);
         }
 
         public boolean isEmpty() {
@@ -90,6 +99,20 @@ final class ImportViews {
         /** An earlier file had stored some days only in part and this one holds them whole (issue #533). */
         public boolean hasCompletedDays() {
             return report.balanceDaysCompleted() > 0;
+        }
+
+        /** Days with a refused row were not stored (issue #535): the page names them. */
+        public boolean hasLeftOutDays() {
+            return !report.balanceDaysLeftOut().isEmpty();
+        }
+
+        public String leftOutDays() {
+            return report.balanceDaysLeftOut().stream().map(java.time.LocalDate::toString).collect(java.util.stream.Collectors.joining(", "));
+        }
+
+        /** No day was stored because a refused row has no readable date (issue #535). */
+        public boolean hasUnplacedRefusal() {
+            return report.balanceDaysUnplaced();
         }
 
         /** The owner removed some imported days earlier: this file did not bring them back (issue #534). */
@@ -196,6 +219,8 @@ final class ImportViews {
         String balanceDate = null;
         boolean undeterminable = false;
         int balanceDays = 0;
+        List<String> leftOut = new ArrayList<>();
+        boolean unplaced = false;
         if (parsed != null) {
             read = parsed.rows();
             importable = parsed.transactions().size();
@@ -207,10 +232,14 @@ final class ImportViews {
             }
             undeterminable = parsed.balanceUndeterminable();
             balanceDays = parsed.dailyBalances().size();
+            if (m.balance() >= 0) {
+                parsed.balanceDaysLeftOut().stream().limit(ImportReport.LISTED).forEach(d -> leftOut.add(d.toString()));
+                unplaced = parsed.balanceDaysUnplaced();
+            }
         }
         return new Preview(account, token, delimiterCode(m.delimiter()), encodingCode(m.encoding()), m.header(), m.dateFormat(),
                 decimalCode(m.decimal()), fields, columns, headers, rows, parsed != null, read, importable, refusedCount, refused,
-                balance, balanceDate, undeterminable, balanceDays, check.storedInRange(), check.allIncoming(), m);
+                balance, balanceDate, undeterminable, balanceDays, leftOut, unplaced, check.storedInRange(), check.allIncoming(), m);
     }
 
     static Refused refused(RefusedRow row) {

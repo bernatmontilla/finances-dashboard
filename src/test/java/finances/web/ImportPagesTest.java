@@ -222,6 +222,23 @@ class ImportPagesTest {
     }
 
     @Test
+    void aRefusedRowLeavesOutOnlyItsBalanceDayAndThePreviewAndTheReportNameIt() throws Exception {
+        long id = createAccount("Refused day", "csv");
+        byte[] file = ("Date;Description;Amount;Balance\n2026-06-01;Corner Grocery;-1.00;99.00\n2026-06-02;Corner Grocery;12.5x;97.00\n"
+                + "2026-06-03;Corner Grocery;-1.00;96.00\n").getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).contains("1 cannot be read").contains("These days have a balance but will not be stored")
+                .contains("2026-06-02");
+
+        HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
+        assertThat(report.body()).contains("Balance days not stored, because a row of that day was refused: 2026-06-02.")
+                .contains("Balance days added to the history: 2.");
+        assertThat(get("/accounts/" + id).body()).contains("as of 2026-06-03");
+    }
+
+    @Test
     void aSettingThatIsNotOneOfTheAllowedOnesIsRefusedAndAMissingColumnShowsNoResultYet() throws Exception {
         long id = createAccount("Strict", "csv");
         Map<String, String> form = formOf(upload("/accounts/" + id + "/import", resource("comma-signed.csv")).body());

@@ -44,6 +44,8 @@
       <p th:if="${view.hasBalance()}" th:text="#{import.balanceFound(${view.balance}, ${view.balanceDate})}"></p>
       <p th:if="${view.hasBalanceDays()}" th:text="#{import.balanceDays(${view.balanceDays})}"></p>
       <p th:if="${view.balanceUndeterminable}" class="notice" th:text="#{import.balance.not_determinable}"></p>
+      <p th:if="${view.hasBalanceLeftOut()}" class="notice" th:text="#{import.balance.leftOutDays(${view.balanceLeftOutDays()})}"></p>
+      <p th:if="${view.balanceUnplaced}" class="notice" th:text="#{import.balance.noDays}"></p>
       <p th:if="${view.needsConfirmation()}" class="notice warning" role="alert">
         <span th:text="#{import.warning.duplicates}"></span>
         <span th:text="#{import.warning.duplicates.count(${view.storedInRange})}"></span>

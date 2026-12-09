@@ -254,7 +254,10 @@ public class CsvImportService {
         List<RefusedRow> refused = parsed.refused();
         int refusedTotal = refused.size() + delivery.refused();
         return new ImportReport(parsed.rows(), delivery.added(), delivery.updated(), delivery.known(), refusedTotal,
-                refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance, daysAdded, daysKept, daysCompleted, daysRemoved);
+                refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance, daysAdded, daysKept, daysCompleted, daysRemoved,
+                mapping.balance() >= 0 && parsed.balanceDaysLeftOut().size() > ImportReport.LISTED ? parsed.balanceDaysLeftOut().subList(0, ImportReport.LISTED)
+                        : mapping.balance() >= 0 ? parsed.balanceDaysLeftOut() : List.of(),
+                mapping.balance() >= 0 && parsed.balanceDaysUnplaced());
     }
 
     /**

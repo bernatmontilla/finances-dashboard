@@ -57,6 +57,7 @@ Each was the recommended option; the owner's standing instruction of 2026-12-09 
 | #372 inbox keyboard shortcuts | **Close**, duplicate of #403 (built in #571) | |
 | #398 the review inbox in the new style | **Close**, duplicate of #475 | |
 | #483 history of a fixed cost's schedule | **Later** | Schema change for a rare case. |
+| #482 fixed costs that are transfers, by name or by hand | **By hand only**: a switch on the fixed cost's form (migration); its own row after #634 | Exact and visible; nothing guessed from a name (asked by the #634 worker). |
 | #484 links after a fixed cost's end date | **Yes** | Links made by matching after the end date are dropped; links set by hand stay (hard rule 10). |
 | #485 money warnings after *Sync now* | **Yes** | Same as the other checks (round 5, answer 4); still once per episode. |
 | #486 data-problem check after a first sync | **Yes** after a bank link's first sync; **no** after a source's *Test* button | A test is not a failure that lasted two days. |

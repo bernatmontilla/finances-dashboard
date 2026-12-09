@@ -195,12 +195,13 @@ public class CategoryService {
     }
 
     /**
-     * Archived: no longer offered. Refused while a rule sets it (the count says how many) and while a budget limit applies to it this
-     * month (issue #119: the owner removes the budget first); its past budget months stay readable.
+     * Archived: no longer offered. Refused while a rule sets it (the count says how many; a rule that can never match, issue #538, is not
+     * counted) and while a budget limit applies to it this month (issue #119: the owner removes the budget first); its past budget months stay
+     * readable.
      */
     public synchronized void archive(long id) {
         category(id);
-        long rules = usage(id).rules();
+        long rules = rulesThatCanMatch(id);
         if (rules > 0) {
             throw new CategoryException(CategoryException.Reason.IN_USE, "category", rules);
         }
@@ -221,6 +222,20 @@ public class CategoryService {
                 throw new CategoryException(CategoryException.Reason.BUDGET_CURRENT, "category");
             }
         });
+    }
+
+    /**
+     * How many rules set the category and can still match something (issue #538): a rule flagged as never matching its account (issue #359,
+     * {@link RuleMatcher#contradicts}) catches nothing, so it does not stop the category being archived. It stays in place, flagged, and the rule
+     * form refuses it unchanged until its category is another. The category's delete guard still counts every rule ({@link #usage}).
+     */
+    private long rulesThatCanMatch(long categoryId) {
+        Map<Long, Scope> accountScopes = new HashMap<>();
+        jdbc.sql("select id, scope from account").query((RowCallbackHandler) rs -> accountScopes.put(rs.getLong("id"), Scope.parse(rs.getString("scope"))));
+        return rules().stream().filter(rule -> rule.categoryId() == categoryId)
+                .filter(rule -> rule.accountId() == null || accountScopes.get(rule.accountId()) == null
+                        || !RuleMatcher.contradicts(rule, accountScopes.get(rule.accountId())))
+                .count();
     }
 
     /** How many budget rows a category has (issue #119), a removed budget and past months included; any row means it cannot be deleted. */

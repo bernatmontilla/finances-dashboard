@@ -433,6 +433,36 @@ class CategoryServiceTest {
     }
 
     @Test
+    void archivingIgnoresARuleThatCanNeverMatchItsAccountAndStillCountsTheOthers() {
+        long gym = categories.add("Gym", Scope.PRIVATE).id();
+        long dead = categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), null, null, gym)).id();
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+        categories.addRule(byCounterparty("example gym club", gym)); // no account limit: it can still match
+        assertThatThrownBy(() -> categories.archive(gym)).isInstanceOfSatisfying(CategoryException.class, e -> {
+            assertThat(e.reason()).isEqualTo(Reason.IN_USE);
+            assertThat(e.count()).isEqualTo(1);
+        });
+        categories.deleteRule(categories.rules().stream().filter(r -> r.id() != dead).findFirst().orElseThrow().id());
+
+        categories.archive(gym);
+
+        assertThat(categories.category(gym).archived()).isTrue();
+        assertThat(categories.rules()).extracting(CategoryRule::id).containsExactly(dead);
+        assertThat(categories.usage(gym).rules()).isEqualTo(1);
+        assertThatThrownBy(() -> categories.delete(gym)).isInstanceOf(CategoryException.class);
+    }
+
+    @Test
+    void archivingIsStillRefusedForARuleLimitedToAnAccountThatFitsIt() {
+        long gym = categories.add("Gym", Scope.PRIVATE).id();
+        categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), null, null, gym));
+
+        assertThatThrownBy(() -> categories.archive(gym)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.IN_USE));
+        assertThat(categories.category(gym).archived()).isFalse();
+    }
+
+    @Test
     void mergingIntoACategoryOfAnotherScopeIsRefusedAndMergingMovesRulesHandChoicesAndRuleResults() {
         fictionalSet();
         categories.categoriseNew();

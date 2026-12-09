@@ -24,7 +24,7 @@ public final class Forecast {
 
     /** What an event is, in the order a day lists them. */
     public enum Kind {
-        INCOME, FIXED_COST, RESERVATION, BUDGET, AVERAGE
+        INCOME, FIXED_COST, RESERVATION, BUDGET, AVERAGE, TRANSFER_IN
     }
 
     /**

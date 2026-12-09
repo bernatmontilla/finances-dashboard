@@ -260,19 +260,29 @@ public class ForecastService {
     /**
      * Private fixed costs still to come; one that leaves from an account that is not counted (savings, investment, debt, archived) is left
      * out, and so is one that only moves money to another counted account (issue #453): the counted total does not change. A transfer to
-     * an own account that is not counted still leaves in full. Returns the charges that became an event, so that {@link #budgetEvents}
-     * takes out of a budget only what is counted here.
+     * an own account that is not counted still leaves in full. A fixed cost of an active account that is not counted, paid to a counted
+     * account, is money coming into the counted total: it is a {@code TRANSFER_IN} event of its full amount (issue #480), and takes
+     * nothing out of a budget. Returns the charges that became a {@code FIXED_COST} event, so that {@link #budgetEvents} takes out of a
+     * budget only what is counted here.
      */
     private List<FixedCostMonth> fixedCostEvents(List<Forecast.Event> events, LocalDate today, LocalDate horizon, Set<Long> counted) {
         List<FixedCostMonth> kept = new ArrayList<>();
         Set<Long> withinCounted = fixedCosts.transfersWithin(counted);
+        Set<Long> active = new HashSet<>();
+        accounts.list(false).forEach(s -> active.add(s.account().id()));
         for (FixedCostMonth charge : fixedCosts.chargesToCome(Scope.PRIVATE, today, horizon)) {
             Long account = charge.cost().accountId();
-            if (account != null && !counted.contains(account) || withinCounted.contains(charge.cost().id())) {
+            boolean fromUncounted = account != null && !counted.contains(account);
+            boolean comesIn = withinCounted.contains(charge.cost().id()) && fromUncounted && active.contains(account);
+            if (!comesIn && (fromUncounted || withinCounted.contains(charge.cost().id()))) {
                 continue;
             }
             LocalDate due = charge.expected().orElseThrow();
             boolean late = due.isBefore(today);
+            if (comesIn) {
+                events.add(new Forecast.Event(late ? today : due, Forecast.Kind.TRANSFER_IN, charge.cost().name(), charge.amount(), late));
+                continue;
+            }
             events.add(new Forecast.Event(late ? today : due, Forecast.Kind.FIXED_COST, charge.cost().name(),
                     charge.amount().negate(), late));
             kept.add(charge);

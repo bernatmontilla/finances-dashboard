@@ -616,6 +616,68 @@ class ForecastServiceTest {
         }
     }
 
+    // ----- a fixed cost from an account that is not counted to a counted account (issue #480)
+
+    @Test
+    void aFixedCostOfASavingsAccountPaidToACountedAccountComesInAndTakesNothingOutOfABudget() {
+        long sport = sport();
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        h.fixedCosts.create("Monthly move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account", "nl51 xmpl 0000 0000 01",
+                savings.id(), sport);
+
+        ForecastService.Estimate estimate = estimate();
+
+        for (int month = 3; month <= 6; month++) {
+            int inMonth = month;
+            assertThat(events(estimate, Forecast.Kind.TRANSFER_IN).stream().filter(e -> e.date().getMonthValue() == inMonth)
+                    .mapToLong(e -> e.amount().cents()).sum()).as("comes in once in month " + month).isEqualTo(2_500);
+        }
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).containsOnly("Monthly move");
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).as("it is not a fixed cost that leaves").isEmpty();
+        assertThat(budgetCents(estimate, YearMonth.of(2027, 4))).as("a budget's spread is not changed").isEqualTo(-10_000);
+    }
+
+    @Test
+    void aFixedCostBetweenTwoAccountsThatAreNotCountedOrToOneThatIsNotCountedAddsNothing() {
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        Account loan = withIban("Example Bank loan", Kind.DEBT, "NL67XMPL0000000004", 10_000);
+        h.fixedCosts.create("Loan payment", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), "Own account", "NL67XMPL0000000004",
+                savings.id(), null);
+        h.fixedCosts.create("Saving", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, day("2027-03-16"), "Own account", "NL24XMPL0000000002",
+                loan.id(), null);
+        h.fixedCosts.create("Own account to itself", Scope.PRIVATE, eur("35.00"), Rhythm.MONTHLY, day("2027-03-17"), "Own account",
+                "NL24XMPL0000000002", savings.id(), null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).isEmpty();
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).isEmpty();
+    }
+
+    @Test
+    void anOverdueTransferInCountsTodayAndAPaidOrSkippedOrPausedOneDoesNotCount() {
+        withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
+        Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
+        FixedCost overdue = h.fixedCosts.create("Overdue move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-02"), "Own account",
+                CURRENT_A, savings.id(), null);
+        FixedCost paused = h.fixedCosts.create("Paused move", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, day("2027-03-20"), "Own account",
+                CURRENT_A, savings.id(), null);
+        h.fixedCosts.pause(paused.id());
+
+        ForecastService.Estimate estimate = estimate();
+
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.label().equals("Overdue move"))
+                .first().satisfies(e -> {
+                    assertThat(e.date()).isEqualTo(day("2027-03-10"));
+                    assertThat(e.late()).isTrue();
+                });
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).doesNotContain("Paused move");
+        h.fixedCosts.tick(overdue.id());
+        assertThat(events(estimate(), Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.date().getMonthValue() == 3).isEmpty();
+    }
+
     @Test
     void theFigureFollowsTheNextReadAndNothingIsStored() {
         Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);

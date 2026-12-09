@@ -7,8 +7,10 @@ import finances.accounts.Scope;
 import finances.accounts.TransferException;
 import finances.accounts.TransferProposal;
 import finances.accounts.TransferService;
+import finances.categories.CategoryService;
 import java.util.List;
 import java.util.Locale;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -29,12 +31,17 @@ class TransfersController {
 
     private static final String OWN_IBANS = "/transfers/own-ibans";
 
+    /** How many blocking rows a refusal lists (as the account form does, issue #531). */
+    private static final int BLOCK_ROWS = 20;
+
     private final TransferService transfers;
     private final OwnIbanService ownIbans;
+    private final CategoryService categories;
 
-    TransfersController(TransferService transfers, OwnIbanService ownIbans) {
+    TransfersController(TransferService transfers, OwnIbanService ownIbans, CategoryService categories) {
         this.transfers = transfers;
         this.ownIbans = ownIbans;
+        this.categories = categories;
     }
 
     /** An entry of the list of own IBANs as the page shows it (issue #149). */
@@ -67,12 +74,17 @@ class TransfersController {
 
     @PostMapping(OWN_IBANS + "/{id}")
     String changeOwnIban(@PathVariable long id, @RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "private") String scope,
-            Model model) {
+            Model model, HttpServletResponse response) {
         OwnIban entry = ownIbans.list().stream().filter(e -> e.id() == id).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         try {
-            ownIbans.update(id, name, Scope.valueOf(scope.strip().toUpperCase(Locale.ROOT)));
+            Scope newScope = Scope.valueOf(scope.strip().toUpperCase(Locale.ROOT));
+            categories.saveUnlessItFreesChoices(BLOCK_ROWS, () -> ownIbans.update(id, name, newScope));
         } catch (IllegalArgumentException e) {
             return showOwnIbanEdit(model, entry, "error.ownIban.scope", name, entry.scope().code());
+        } catch (CategoryService.ScopeChangeRefused e) {
+            addBlock(model, e.choices());
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return showOwnIbanEdit(model, entry, null, name, scope);
         } catch (OwnIbanException e) {
             return showOwnIbanEdit(model, entry, ownIbanError(e), name, scope);
         }
@@ -90,13 +102,27 @@ class TransfersController {
     }
 
     @PostMapping(OWN_IBANS + "/{id}/remove")
-    String removeOwnIban(@PathVariable long id) {
+    String removeOwnIban(@PathVariable long id, Model model, HttpServletResponse response) {
         try {
-            ownIbans.remove(id);
+            categories.saveUnlessItFreesChoices(BLOCK_ROWS, () -> {
+                ownIbans.remove(id);
+                return null;
+            });
+        } catch (CategoryService.ScopeChangeRefused e) {
+            // Removing the entry would give rows back to the spending of their account under a category of the other scope (issue #603): nothing was
+            // removed. The list again, with the rows to put right first.
+            addBlock(model, e.choices());
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return showOwnIbans(model, null, "", "", "private");
         } catch (OwnIbanException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         return "redirect:" + OWN_IBANS;
+    }
+
+    private static void addBlock(Model model, CategoryService.OutOfScopeChoices choices) {
+        model.addAttribute("ownIbanBlock", choices);
+        model.addAttribute("ownIbanBlockMore", Math.max(0, choices.total() - choices.rows().size()));
     }
 
     private static String ownIbanError(OwnIbanException e) {

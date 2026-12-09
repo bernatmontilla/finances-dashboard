@@ -331,6 +331,33 @@ class TransfersPagesTest {
     }
 
     @Test
+    void removingOrChangingAnEntryThatWouldFreeARowWithAChoiceOfAnotherScopeIsRefusedWithTheRowsListed() throws Exception {
+        post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", "Old savings", "scope", "business"));
+        transactions.deliver(company, Source.CSV, List.of(new DeliveredTransaction(DAY, null, -10000, "EUR", "Sam Voorbeeld", "NL67XMPL0000000004",
+                "Move B-OUT", TransactionStatus.BOOKED, "B-OUT", "raw")));
+        transfers.recognise();
+        long row = idOf("B-OUT");
+        long entry = jdbc.sql("select id from own_iban").query(Long.class).single();
+        long privateCategory = jdbc.sql("select id from category where scope = 'private' limit 1").query(Long.class).single();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-10-11T10:00:00Z')").params(row, privateCategory).update();
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(row).query(Integer.class).single()).isEqualTo(1);
+
+        HttpResponse<String> changed = post("/transfers/own-ibans/" + entry, Map.of("name", "Old savings", "scope", "private"));
+        HttpResponse<String> removed = post("/transfers/own-ibans/" + entry + "/remove", Map.of());
+
+        for (HttpResponse<String> refused : List.of(changed, removed)) {
+            assertThat(refused.statusCode()).isEqualTo(400);
+            assertThat(refused.body()).contains("Nothing was changed").contains("id=\"own-iban-block\"").contains("href=\"/transactions/" + row + "\"");
+        }
+        assertThat(jdbc.sql("select scope from own_iban where id = ?").param(entry).query(String.class).single()).isEqualTo("business");
+        assertThat(jdbc.sql("select is_transfer from transactions where id = ?").param(row).query(Integer.class).single()).isEqualTo(1);
+
+        jdbc.sql("delete from transaction_category").update();
+        assertThat(post("/transfers/own-ibans/" + entry + "/remove", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select count(*) from own_iban").query(Integer.class).single()).isZero();
+    }
+
+    @Test
     void anEntryIsEditedOnItsOwnPageWithoutRemovingItAndARefusalKeepsWhatWasTyped() throws Exception {
         post("/transfers/own-ibans", Map.of("iban", "NL67XMPL0000000004", "name", "Old savings", "scope", "private"));
         long id = jdbc.sql("select id from own_iban").query(Long.class).single();

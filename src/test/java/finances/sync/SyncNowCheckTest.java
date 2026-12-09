@@ -598,4 +598,34 @@ class SyncNowCheckTest {
         assertThat(events).containsExactlyInAnyOrder("data-problem check", "data-problem check", "money-warning check", "fixed-cost and goal check");
         check.stop();
     }
+
+    // ----- the business-fixed-costs source (issue #491)
+
+    @Test
+    void theCheckAlsoWaitsForTheBusinessFixedCostsFetch() throws Exception {
+        java.nio.file.Files.createDirectories(h.folder.resolve("secrets"));
+        java.nio.file.Files.writeString(h.folder.resolve("secrets").resolve("business-fixed-costs-token"), "fictional-token-0123456789");
+        try (FakeBusinessFixedCostsSource business = new FakeBusinessFixedCostsSource()) {
+            business.hang();
+            BusinessFixedCostsService service = h.own(new BusinessFixedCostsService(
+                    new finances.outbound.BusinessFixedCostsClient(new finances.outbound.BusinessFixedCostsToken(h.dataFolder), business.url(), Duration.ofSeconds(1)),
+                    new BusinessFixedCostsStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager));
+            DataProblemNotifier notifier = new DataProblemNotifier(null, null, Clock.systemUTC()) {
+                @Override
+                public void check() {
+                    events.add("check, business fixed costs idle: " + service.idle());
+                }
+            };
+            SyncNowCheck check = h.own(new SyncNowCheck(afterTax(Duration.ofSeconds(1)), h.privateExpenses, service, notifier, null, null, Duration.ofSeconds(20),
+                    Duration.ofMillis(20)));
+            service.start(BusinessFixedCostsService.Trigger.USER);
+
+            check.afterSyncNow();
+            assertThat(events).isEmpty();
+            awaitEvents(1);
+
+            assertThat(events).containsExactly("check, business fixed costs idle: true");
+            check.stop();
+        }
+    }
 }

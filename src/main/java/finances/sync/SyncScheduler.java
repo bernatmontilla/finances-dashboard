@@ -65,12 +65,17 @@ class SyncScheduler {
         return afterTax.timeout().compareTo(privateExpenses.timeout()) >= 0 ? afterTax.timeout().plus(WAIT_EXTRA) : privateExpenses.timeout().plus(WAIT_EXTRA);
     }
 
+    /** The same with the business-fixed-costs source (issue #491). */
+    static Duration fetchWaitCap(AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts) {
+        return slowest(fetchWaitCap(afterTax, privateExpenses), businessFixedCosts.timeout().plus(WAIT_EXTRA));
+    }
+
     @Autowired
     SyncScheduler(BankSyncService sync, AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
             DataProblemNotifier notifier, MoneyWarningNotifier moneyWarnings, FixedCostGoalNotifier fixedCostGoals, FixedCostCatchUp fixedCosts, Clock clock,
             @Value("${finances.sync.enabled:true}") boolean enabled, @Value("${finances.sync.time:04:30}") String time) {
         this(sync, afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarnings, fixedCostGoals, fixedCosts, clock, enabled, time,
-                slowest(fetchWaitCap(afterTax, privateExpenses), businessFixedCosts.timeout().plus(WAIT_EXTRA)), Duration.ofSeconds(1));
+                fetchWaitCap(afterTax, privateExpenses, businessFixedCosts), Duration.ofSeconds(1));
     }
 
     private static Duration slowest(Duration first, Duration second) {

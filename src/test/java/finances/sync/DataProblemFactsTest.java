@@ -33,6 +33,7 @@ class DataProblemFactsTest {
     FreshnessService freshness;
     AfterTaxStore afterTaxStore;
     PrivateExpensesStore privateStore;
+    BusinessFixedCostsStore businessStore;
     DataProblemFacts facts;
     long consent;
 
@@ -44,7 +45,11 @@ class DataProblemFactsTest {
         AfterTaxService afterTax = new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), "", Duration.ofSeconds(5)), afterTaxStore,
                 Freshness.Limits.defaults(), h.clock, h.manager);
         privateStore = new PrivateExpensesStore(h.jdbc);
-        facts = new DataProblemFacts(freshness, h.status, h.accounts, afterTax, h.privateExpenses, h.clock);
+        businessStore = new BusinessFixedCostsStore(h.jdbc);
+        BusinessFixedCostsService business = h.own(new BusinessFixedCostsService(
+                new finances.outbound.BusinessFixedCostsClient(new finances.outbound.BusinessFixedCostsToken(h.dataFolder), "", Duration.ofSeconds(5)),
+                businessStore, Freshness.Limits.defaults(), h.clock, h.manager));
+        facts = new DataProblemFacts(freshness, h.status, h.accounts, afterTax, h.privateExpenses, business, h.clock);
         LinkOutcome outcome = h.linkBank(USER);
         consent = outcome.consentId();
         List<BankAccountLink> links = h.store.links(consent);
@@ -154,9 +159,26 @@ class DataProblemFactsTest {
     }
 
     @Test
-    void withoutAnyFetchBothSourcesGiveNothing() {
+    void theBusinessFixedCostsFetchesComeNewestFirstAndAFailedOneIsAFailure() {
+        businessStore.insertFetch(businessFetch("2026-12-01T04:30:00Z", "ok"));
+        businessStore.insertFetch(businessFetch("2026-12-02T04:30:00Z", "failed"));
+        businessStore.insertFetch(businessFetch("2026-12-03T04:30:00Z", "failed"));
+
+        assertThat(facts.businessFixedCosts()).extracting(DataProblemNotifier.Attempt::ok).containsExactly(false, false, true);
+        assertThat(facts.businessFixedCosts().getFirst().startedAt()).isEqualTo(Instant.parse("2026-12-03T04:30:00Z"));
+    }
+
+    @Test
+    void withoutAnyFetchAllThreeSourcesGiveNothing() {
         assertThat(facts.afterTax()).isEmpty();
         assertThat(facts.privateExpenses()).isEmpty();
+        assertThat(facts.businessFixedCosts()).isEmpty();
+    }
+
+    private static BusinessFixedCostsFetchRow businessFetch(String at, String outcome) {
+        Instant started = Instant.parse(at);
+        return new BusinessFixedCostsFetchRow(started, started.plusSeconds(2), "scheduled", outcome, "ok".equals(outcome) ? null : "timeout", null, null, 0,
+                false);
     }
 
     private static PrivateExpensesFetchRow fetch(String at, String outcome) {

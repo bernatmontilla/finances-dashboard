@@ -20,15 +20,17 @@ class DataProblemFacts implements DataProblemNotifier.Facts {
     private final AccountService accounts;
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final BusinessFixedCostsService businessFixedCosts;
     private final Clock clock;
 
     DataProblemFacts(FreshnessService freshness, BankStatus bank, AccountService accounts, AfterTaxService afterTax,
-            PrivateExpensesService privateExpenses, Clock clock) {
+            PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts, Clock clock) {
         this.freshness = freshness;
         this.bank = bank;
         this.accounts = accounts;
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.businessFixedCosts = businessFixedCosts;
         this.clock = clock;
     }
 
@@ -77,6 +79,12 @@ class DataProblemFacts implements DataProblemNotifier.Facts {
     @Override
     public List<DataProblemNotifier.Attempt> privateExpenses() {
         return privateExpenses.recentFetches(PrivateExpensesStore.KEEP_FETCHES).stream()
+                .map(row -> new DataProblemNotifier.Attempt(row.startedAt(), row.ok())).toList();
+    }
+
+    @Override
+    public List<DataProblemNotifier.Attempt> businessFixedCosts() {
+        return businessFixedCosts.recentFetches(BusinessFixedCostsStore.KEEP_FETCHES).stream()
                 .map(row -> new DataProblemNotifier.Attempt(row.startedAt(), row.ok())).toList();
     }
 }

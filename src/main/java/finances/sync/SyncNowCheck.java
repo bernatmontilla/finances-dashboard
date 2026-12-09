@@ -36,6 +36,7 @@ public class SyncNowCheck {
 
     private final AfterTaxService afterTax;
     private final PrivateExpensesService privateExpenses;
+    private final BusinessFixedCostsService businessFixedCosts;
     private final DataProblemNotifier notifier;
     private final MoneyWarningNotifier moneyWarningNotifier;
     private final FixedCostGoalNotifier fixedCostGoalNotifier;
@@ -51,10 +52,10 @@ public class SyncNowCheck {
     });
 
     @Autowired
-    public SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
-            MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier) {
-        this(afterTax, privateExpenses, notifier, moneyWarningNotifier, fixedCostGoalNotifier, SyncScheduler.fetchWaitCap(afterTax, privateExpenses),
-                Duration.ofSeconds(1));
+    public SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier) {
+        this(afterTax, privateExpenses, businessFixedCosts, notifier, moneyWarningNotifier, fixedCostGoalNotifier,
+                SyncScheduler.fetchWaitCap(afterTax, privateExpenses, businessFixedCosts), Duration.ofSeconds(1));
     }
 
     /** With the wait for the fetches given (a test makes it short) and no fixed-cost and goal check. */
@@ -71,8 +72,16 @@ public class SyncNowCheck {
     /** With everything given; a {@code null} money-warning or fixed-cost and goal notifier is skipped. */
     SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, DataProblemNotifier notifier,
             MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier, Duration waitCap, Duration poll) {
+        this(afterTax, privateExpenses, null, notifier, moneyWarningNotifier, fixedCostGoalNotifier, waitCap, poll);
+    }
+
+    /** With the business-fixed-costs source too (issue #491); {@code null} means there is none to wait for. */
+    SyncNowCheck(AfterTaxService afterTax, PrivateExpensesService privateExpenses, BusinessFixedCostsService businessFixedCosts,
+            DataProblemNotifier notifier, MoneyWarningNotifier moneyWarningNotifier, FixedCostGoalNotifier fixedCostGoalNotifier, Duration waitCap,
+            Duration poll) {
         this.afterTax = afterTax;
         this.privateExpenses = privateExpenses;
+        this.businessFixedCosts = businessFixedCosts;
         this.notifier = notifier;
         this.moneyWarningNotifier = moneyWarningNotifier;
         this.fixedCostGoalNotifier = fixedCostGoalNotifier;
@@ -116,7 +125,8 @@ public class SyncNowCheck {
     private void run(AtomicBoolean flag, boolean everything) {
         boolean waited = false;
         try {
-            waited = SyncScheduler.waitUntil(() -> afterTax.idle() && privateExpenses.idle(), waitCap, poll);
+            waited = SyncScheduler.waitUntil(
+                    () -> afterTax.idle() && privateExpenses.idle() && (businessFixedCosts == null || businessFixedCosts.idle()), waitCap, poll);
         } finally {
             // Cleared before the check runs, not after: a Sync now that starts a fetch while the check is running queues the next check, which
             // judges that fetch (the single thread keeps the checks one after the other).

@@ -45,8 +45,11 @@ The app does a lot; it should look simple. These hold for every page:
 ## Features
 
 ### Overview
-- Two headline numbers, shown side by side and never added together: **Private free to spend**
-  and **Business available**. Each opens a build-up that shows how it is calculated.
+- Two headline numbers, shown side by side: **Private free to spend** and **Business available**.
+  Each opens a build-up that shows how it is calculated and how it went over time.
+- Folded below them, **Yours in total**: the two numbers added, shown only when both are, with the
+  age of the older one and stale when either is. It replaces neither number and is used for nothing
+  else (not the forecast, runway, budgets or a notification).
 - **Fixed costs still to come this month**, per scope, shown next to the headline numbers and not
   subtracted from them.
 - Every figure carries its age. A figure whose source failed, expired or is too old is marked
@@ -98,7 +101,8 @@ The app does a lot; it should look simple. These hold for every page:
   so a few choices categorise most of the history. Using it is optional.
 - A transaction can be split over several categories.
 - Part of a payment can be marked as advanced for someone else, with tracking of whether it was
-  paid back; the advanced part does not count as own spending.
+  paid back; the advanced part does not count as own spending. An advance that will not come back
+  can be written off: its open rest then counts as own spending.
 
 ### Reservations and fixed costs
 - A reservation is a virtual pot for an upcoming expense: name, amount, due date, scope,
@@ -203,6 +207,7 @@ The app does a lot; it should look simple. These hold for every page:
   estimated taxes.
 - **Private free to spend**: balances of private current accounts minus open private reservations.
 - **Business available**: after-tax available minus open business reservations.
+- **Yours in total**: *Private free to spend* plus *Business available*, shown folded below them.
 - **Reservation**: a virtual pot for an upcoming expense. No money moves.
 - **Fixed cost**: a confirmed repeating expense with an amount and a rhythm.
 - **Income source**: where income comes from: repeating (confirmed from transactions) or irregular

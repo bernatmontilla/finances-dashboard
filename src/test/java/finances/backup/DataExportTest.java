@@ -1042,8 +1042,9 @@ class DataExportTest {
         assertThat(names.subList(names.size() - 5, names.size())).containsExactly("split_no_category_parts.csv", "debt_fixed_costs.csv", "own_ibans.csv", "no_category_marks.csv",
                 "income_pauses.csv");
         assertThat(names).hasSize(DataExport.ENTRIES.size()).startsWith("transactions.csv", "accounts.csv");
+        // Issue #517 added the write-off columns at the end: the first eight are as they were (hard rule 4).
         assertThat(DataExport.COLUMNS.get("advances.csv")).containsExactly("id", "transaction_id", "position", "person", "amount", "amount_cents",
-                "currency", "note");
+                "currency", "note", "write_off_category_id", "write_off_category", "write_off_amount", "write_off_amount_cents", "written_off_at");
         assertThat(DataExport.COLUMNS.get("advance_settlements.csv")).containsExactly("advance_id", "transaction_id", "amount", "amount_cents",
                 "currency", "set_at");
     }
@@ -1063,6 +1064,23 @@ class DataExportTest {
         List<Map<String, String>> parts = rows("split_parts.csv");
         assertThat(parts).singleElement().satisfies(r -> assertThat(r).containsEntry("category", "Groceries Split").containsEntry("amount_cents", "-3000"));
         assertThat(rows("splits.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("amount_cents", "-9000"));
+    }
+
+    @Test
+    void aWrittenOffAdvanceHasItsWriteOffInTheLastColumnsAndAnOtherOneHasThemEmpty() throws IOException {
+        long id = dinner("W1");
+        long robin = jdbc.sql("select id from split_advance where transaction_id = ? and position = 1").param(id).query(Long.class).single();
+        long shopping = categories.add("=Lost loans", Scope.PRIVATE).id();
+        jdbc.sql("insert into advance_write_off (advance_id, category_id, amount_cents, written_off_at) values (?, ?, 2500, '2026-07-01T08:00:00Z')")
+                .params(robin, shopping).update();
+
+        List<Map<String, String>> advances = rows("advances.csv");
+
+        assertThat(advances.get(0)).containsEntry("person", "'=Robin Example").containsEntry("write_off_category_id", Long.toString(shopping))
+                .containsEntry("write_off_category", "'=Lost loans").containsEntry("write_off_amount", "25.00").containsEntry("write_off_amount_cents", "2500")
+                .containsEntry("written_off_at", "2026-07-01T08:00:00Z");
+        assertThat(advances.get(1)).containsEntry("person", "Alex Sample").containsEntry("write_off_category_id", "").containsEntry("write_off_category", "")
+                .containsEntry("write_off_amount", "").containsEntry("write_off_amount_cents", "").containsEntry("written_off_at", "");
     }
 
     @Test

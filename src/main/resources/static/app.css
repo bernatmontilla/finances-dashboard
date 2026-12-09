@@ -997,6 +997,10 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-persons li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .advances-persons .amount { margin-left: auto; white-space: nowrap; font-weight: 600; }
 .advances-repaid-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
+.advances-writtenoff-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
+.advances-writtenoff-list a, .advances-writtenoff-list button { display: inline-flex; align-items: center; min-height: var(--tap); }
+.advances-writtenoff-list .amount { margin-left: auto; white-space: nowrap; }
+.writeoff-form select, .writeoff-form button { min-height: var(--tap); }
 .advances-repaid-list a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .advances-repaid-list .amount { margin-left: auto; white-space: nowrap; }
 details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }

@@ -48,6 +48,8 @@ public class CategoryException extends RuntimeException {
         ADVANCE_NOT_ALLOWED,
         /** An advance of the transaction has a repayment linked: unlink it before the split changes (issue #156). */
         ADVANCE_SETTLED,
+        /** An advance of the transaction is written off (issue #517): take the write-off back before the split changes. */
+        ADVANCE_WRITTEN_OFF,
         /** A split on a transaction that is linked as the repayment of an advance (issue #156). */
         REPAYMENT,
         /** A transfer between the owner's own accounts has no category (issue #96). */

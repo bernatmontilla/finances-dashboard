@@ -4,6 +4,7 @@ import finances.accounts.Transaction;
 import finances.categories.Advance;
 import finances.categories.AdvanceException.Reason;
 import finances.categories.AdvanceService;
+import finances.categories.Category;
 import finances.money.Money;
 import java.util.HashMap;
 import java.util.List;
@@ -34,6 +35,8 @@ final class AdvanceViews {
             case MORE_THAN_OPEN -> "error.payback.more_than_open";
             case SUM_SHORT -> "error.payback.sum_short";
             case SUM_OVER -> "error.payback.sum_over";
+            case WRITTEN_OFF -> "error.payback.written_off";
+            case CATEGORY_INVALID -> "error.writeoff.category";
         };
     }
 
@@ -50,12 +53,24 @@ final class AdvanceViews {
         }
     }
 
+    /** One written-off advance (issue #517): what was written off, into which category, and counted for which month (the booking month of the advance). */
+    record WrittenOffRow(long advanceId, long transactionId, String person, String whatFor, String since, String amount, String category, String month) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+    }
+
     /** What one person still owes in all (issue #520), with how many open advances that is. */
     record PersonRow(String person, String owed, int advances) {
     }
 
     /** The page: what is owed in all and per person, the open advances oldest first, the ones paid back in full, and what the figures rest on. */
-    record Page(String owed, List<PersonRow> persons, List<Row> open, List<Row> repaid, IncomeViews.Basis basis) {
+    record Page(String owed, List<PersonRow> persons, List<Row> open, List<Row> repaid, List<WrittenOffRow> writtenOff, IncomeViews.Basis basis) {
+
+        public boolean hasWrittenOff() {
+            return !writtenOff.isEmpty();
+        }
 
         public boolean hasOpen() {
             return !open.isEmpty();
@@ -72,10 +87,17 @@ final class AdvanceViews {
 
     static Page page(List<Advance> advances, IncomeViews.Basis basis) {
         List<Row> open = advances.stream().filter(Advance::hasOpenRest).map(AdvanceViews::row).toList();
-        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest()).map(AdvanceViews::row).toList();
+        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest() && !a.isWrittenOff()).map(AdvanceViews::row).toList();
+        List<WrittenOffRow> writtenOff = advances.stream().filter(Advance::isWrittenOff).map(AdvanceViews::writtenOffRow).toList();
         List<PersonRow> persons = AdvanceService.totalsPerPerson(advances).stream()
                 .map(p -> new PersonRow(p.person(), Money.eur(p.openCents()).format(), p.advances())).toList();
-        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), persons, open, repaid, basis);
+        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), persons, open, repaid, writtenOff, basis);
+    }
+
+    private static WrittenOffRow writtenOffRow(Advance advance) {
+        Advance.WriteOff off = advance.writeOff();
+        return new WrittenOffRow(advance.id(), advance.transactionId(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(),
+                advance.booked().toString(), Money.eur(off.amountCents()).format(), off.categoryName(), advance.booked().toString().substring(0, 7));
     }
 
     private static Row row(Advance advance) {
@@ -115,6 +137,37 @@ final class AdvanceViews {
                 Money.eur(advance.openCents()).format(),
                 candidates.stream().map(c -> new Candidate(c.transactionId(), c.booked().toString(), c.counterparty(), c.description(),
                         Money.eur(c.amountCents()).format())).toList());
+    }
+
+    // ----- writing off (issue #517)
+
+    /** One category the open rest can be written off into. */
+    record CategoryOption(long id, String name) {
+    }
+
+    /** The form of one open advance: what is open, the month it counts for, the categories to choose from, and why a save was refused ({@code error}, a message key). */
+    record WriteOffForm(long advanceId, String person, String whatFor, String since, String month, String open, List<CategoryOption> categories, long chosen,
+            String error) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+
+        public boolean hasError() {
+            return error != null;
+        }
+
+        public boolean hasCategories() {
+            return !categories.isEmpty();
+        }
+    }
+
+    /** The categories an open rest can go to: not archived, for private spending or for both. */
+    static WriteOffForm writeOff(Advance advance, List<Category> categories, long chosen, String error) {
+        List<CategoryOption> options = categories.stream().filter(c -> !c.archived() && c.appliesTo(finances.accounts.Scope.PRIVATE))
+                .map(c -> new CategoryOption(c.id(), c.name())).toList();
+        return new WriteOffForm(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+                advance.booked().toString().substring(0, 7), Money.eur(advance.openCents()).format(), options, chosen, error);
     }
 
     // ----- the transaction page of an incoming row

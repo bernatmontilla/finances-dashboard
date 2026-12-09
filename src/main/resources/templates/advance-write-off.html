@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{advance.writeoff.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('advances')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{advance.writeoff.title}"></h1>
+    <p>
+      <strong th:text="${form.person}"></strong>
+      <span th:if="${form.hasWhatFor()}" class="muted" th:text="${form.whatFor}"></span>
+    </p>
+    <p>
+      <span th:text="#{advance.payback.since(${form.since})}"></span>
+      <span class="amount" th:text="#{advance.payback.open(${form.open})}"></span>
+    </p>
+    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}}"></p>
+
+    <th:block th:if="${form.hasCategories()}">
+      <p class="muted" th:text="#{advance.writeoff.intro(${form.open}, ${form.month})}"></p>
+      <form method="post" th:action="@{/advances/{id}/write-off(id=${form.advanceId})}" class="writeoff-form">
+        <div class="field">
+          <div class="field-head"><label for="category" th:text="#{advance.writeoff.category}"></label></div>
+          <select id="category" name="category" required>
+            <option value="" th:text="#{advance.writeoff.choose}"></option>
+            <option th:each="option : ${form.categories}" th:value="${option.id}" th:text="${option.name}" th:selected="${option.id == form.chosen}"></option>
+          </select>
+        </div>
+        <p class="actions">
+          <button type="submit" th:text="#{advance.writeoff.save}"></button>
+          <a th:href="@{/advances}" th:text="#{payback.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <th:block th:unless="${form.hasCategories()}">
+      <p id="no-categories" th:text="#{advance.writeoff.nocategories}"></p>
+      <p><a th:href="@{/advances}" th:text="#{payback.cancel}"></a></p>
+    </th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

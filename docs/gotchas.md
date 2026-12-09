@@ -206,6 +206,11 @@ mention the test here.
   open rest is worked out when read (settlements whose incoming row is still booked, not a transfer, still reported). A split with a settled advance is
   locked. The word "payment" cannot be in any Java string literal (`GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope`): the web side says `payback`
   (`docs/decisions/156-advances.md`).
+  A written-off advance (#517, `advance_write_off`, V58, written only by `AdvanceService`) is owed no more (`Advance.hasOpenRest` is false, `owedCents` is 0,
+  `totalOwed` and `totalsPerPerson` follow) and its stored amount is spending of its category in the *advance's* booking month: the fourth `union all`
+  branch of `SpendingService`. It locks the split like a settlement does (`ADVANCE_WRITTEN_OFF`), refuses a repayment (`WRITTEN_OFF`), stands on its
+  category (`usage.bySplit`, `delete`) and is in `clearPlan`'s kept splits. A new place that lists or deletes advances must know about it
+  (`docs/decisions/517-write-off-an-advance.md`).
 - Changing an account's scope (#531, #503): whether a row is a transfer depends on the scope, so what blocks a change is only known after the recognition of
   transfers has run with the new scope. `CategoryService.scopeChangeBlock` (a rolled-back dry run) and `saveUnlessScopeBlocked` share
   `blockersAfterRecognition`; `outOfScopeChoices` alone skips transfer rows and is not the whole answer. *Clear these choices* removes a split as a whole

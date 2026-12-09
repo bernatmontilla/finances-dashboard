@@ -133,6 +133,11 @@ neither income nor a refund, and *Unlink* undoes it. Only booked money out of a 
 accounts is a transfer, never a repayment. While a repayment is linked, the split it pays back cannot change. Advances and what came back are in the
 backup and in the CSV export (`advances.csv`, `advance_settlements.csv`, and the `advances` column of the transactions file).
 
+You can also start from the advance: *Link money that came back* on the Advances page lists the incoming transactions that could have paid it back and
+opens the same form for the one you pick. The page shows what each person still owes under *Per person*. An advance that will not come back can be
+**written off**: what is still open then counts as your spending, in the month of the advance, in a category of private spending you choose. It is no
+longer owed, no repayment can be linked to it and its split is locked until you *Take back* the write-off (listed under *Written off* on the page).
+
 ### Monthly review
 
 The *Monthly review* page (`/monthly-review`) is the page to open once a month. It shows one full month of your private accounts (the last

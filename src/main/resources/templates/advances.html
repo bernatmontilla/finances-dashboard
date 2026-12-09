@@ -57,6 +57,8 @@
             <td role="cell" class="col-link">
               <a th:href="@{/advances/{id}/payback(id=${row.advanceId})}" th:text="#{advances.link}"
                  th:attr="aria-label=#{advances.link.for(${row.person}, ${row.since})}"></a>
+              <a th:href="@{/advances/{id}/write-off(id=${row.advanceId})}" th:text="#{advances.writeoff}"
+                 th:attr="aria-label=#{advances.writeoff.for(${row.person}, ${row.since})}"></a>
             </td>
           </tr>
         </tbody>
@@ -73,6 +75,24 @@
           <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
           <span class="muted" th:text="${row.since}"></span>
           <span class="amount" th:text="${row.of}"></span>
+        </li>
+      </ul>
+    </details>
+
+    <details th:if="${view.hasWrittenOff()}" id="written-off" class="details advances-repaid">
+      <summary th:text="#{advances.writtenoff.summary(${view.writtenOff.size()})}"></summary>
+      <p class="muted" th:text="#{advances.writtenoff.note}"></p>
+      <ul class="list advances-writtenoff-list">
+        <li th:each="row : ${view.writtenOff}">
+          <strong th:text="${row.person}"></strong>
+          <a th:if="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.whatFor}"></a>
+          <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
+          <span class="muted" th:text="#{advances.writtenoff.line(${row.category}, ${row.month})}"></span>
+          <span class="amount" th:text="${row.amount}"></span>
+          <form method="post" th:action="@{/advances/{id}/write-off/remove(id=${row.advanceId})}">
+            <button type="submit" th:text="#{advances.writtenoff.undo}"
+                    th:attr="aria-label=#{advances.writtenoff.undo.for(${row.person}, ${row.since})}"></button>
+          </form>
         </li>
       </ul>
     </details>

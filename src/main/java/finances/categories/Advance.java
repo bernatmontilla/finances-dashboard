@@ -1,5 +1,6 @@
 package finances.categories;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -13,9 +14,14 @@ import java.util.List;
  * @param note the part's own note; null when there is none
  * @param counted the transaction is still booked, not a transfer and still reported: only then it is listed and in the total owed
  * @param settlements every repayment linked to it, those that no longer count included (they lower nothing)
+ * @param writeOff the owner wrote the open rest off (issue #517); null when not. A written-off advance is owed no more and no repayment can be linked to it
  */
 public record Advance(long id, long transactionId, int position, LocalDate booked, String person, String note, String counterparty, long sizeCents,
-        long openCents, boolean counted, List<Settlement> settlements) {
+        long openCents, boolean counted, List<Settlement> settlements, WriteOff writeOff) {
+
+    /** What the owner wrote off: the open rest at that time, counted as spending in the booking month of the advance, in this category. */
+    public record WriteOff(long categoryId, String categoryName, long amountCents, Instant at) {
+    }
 
     /** What one incoming row paid back; {@code counts} is false while that row is a transfer or no longer reported. */
     public record Settlement(long transactionId, LocalDate booked, long amountCents, boolean counts) {
@@ -29,9 +35,18 @@ public record Advance(long id, long transactionId, int position, LocalDate booke
         return note != null;
     }
 
-    /** Something is still owed. */
+    /** Something is still owed: there is a rest and it was not written off. */
     public boolean hasOpenRest() {
-        return openCents > 0;
+        return openCents > 0 && writeOff == null;
+    }
+
+    /** What is owed, in cents: nothing for a written-off advance, else the open rest. */
+    public long owedCents() {
+        return writeOff == null ? openCents : 0;
+    }
+
+    public boolean isWrittenOff() {
+        return writeOff != null;
     }
 
     /** Some of it was paid back and some is still owed. */

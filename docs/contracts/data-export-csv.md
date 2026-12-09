@@ -594,9 +594,16 @@ file with no rows is still there, holding the header line only.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `note` | the owner's note; may be empty |
+| `write_off_category_id` | the category the owner wrote the open rest off into (issue #517), a category's `id`; empty when the advance is not written off (added at the end, backwards-compatibly: the columns above are unchanged) |
+| `write_off_category` | its name (text); empty when not written off |
+| `write_off_amount` | what was open when it was written off, decimal euros, more than zero; empty when not written off |
+| `write_off_amount_cents` | the same in whole cents; empty when not written off |
+| `written_off_at` | when the owner wrote it off (UTC); empty when not written off |
 
 What is still open of an advance is not a column: it is the size minus the matching rows of `advance_settlements.csv` whose transaction is still
-booked, not a transfer and still reported (worked out by the reader).
+booked, not a transfer and still reported (worked out by the reader). A written-off advance is owed no more; its `write_off_amount` counts as the
+owner's spending in the booking month of the advance's transaction, in the category named, while that transaction is still booked, not a transfer and
+still reported. No repayment is linked to a written-off advance.
 
 ## advance_settlements.csv
 

@@ -78,6 +78,7 @@ final class CategoryViews {
             case ADVANCE_PERSON_TOO_LONG -> "error.split.person_too_long";
             case ADVANCE_NOT_ALLOWED -> "error.split.advance_not_allowed";
             case ADVANCE_SETTLED -> "error.split.advance_settled";
+            case ADVANCE_WRITTEN_OFF -> "error.split.advance_written_off";
             case REPAYMENT -> "error.split.payback";
         };
     }
@@ -621,11 +622,11 @@ final class CategoryViews {
         advances.forEach(a -> byId.put(a.id(), a));
         List<AdvanceView> advanced = split.advances().stream().map(a -> {
             Advance known = byId.get(a.id());
-            String state = known == null || !known.counted() ? "notCounted" : known.hasOpenRest() ? known.partlyRepaid() ? "partly" : "open" : "repaid";
+            String state = known == null || !known.counted() ? "notCounted" : known.isWrittenOff() ? "writtenOff" : known.hasOpenRest() ? known.partlyRepaid() ? "partly" : "open" : "repaid";
             return new AdvanceView(a.person(), Money.eur(Math.abs(a.amountCents())).format(), a.note(),
                     known == null ? Money.eur(0).format() : Money.eur(known.openCents()).format(), state);
         }).toList();
-        boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty());
+        boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty() || a.isWrittenOff());
         List<NoCategoryPartView> none = split.noCategory().stream()
                 .map(n -> new NoCategoryPartView(Money.eur(n.amountCents()).format(), TransactionViews.isIncoming(Money.eur(n.amountCents())), n.note()))
                 .toList();

@@ -112,7 +112,7 @@ public class CategoryService {
      * @param rules rules that set it
      * @param byHand transactions where the owner chose it
      * @param byRule transactions a rule gave it
-     * @param bySplit parts of a split (issue #99) that have it
+     * @param bySplit parts of a split (issue #99) that have it, and advances written off into it (issue #517)
      * @param fixedCosts fixed costs (issue #194) the owner gave it
      */
     public record Usage(long rules, long byHand, long byRule, long bySplit, long fixedCosts) {
@@ -140,7 +140,8 @@ public class CategoryService {
         return jdbc.sql("select (select count(*) from category_rule where category_id = :id) as rules,"
                         + " (select count(*) from transaction_category where category_id = :id) as hand,"
                         + " (select count(*) from transactions t where t.rule_category_id = :id and " + RULE_RESULT_SHOWS + ") as byrule,"
-                        + " (select count(*) from transaction_split_part where category_id = :id) as bysplit,"
+                        + " (select count(*) from transaction_split_part where category_id = :id)"
+                        + " + (select count(*) from advance_write_off where category_id = :id) as bysplit,"
                         + " (select count(*) from fixed_cost where category_id = :id) as fixedcosts")
                 .param("id", id)
                 .query((rs, row) -> new Usage(rs.getLong("rules"), rs.getLong("hand"), rs.getLong("byrule"), rs.getLong("bysplit"),
@@ -258,9 +259,10 @@ public class CategoryService {
                             + " and not exists (select 1 from transaction_category where category_id = ?)"
                             + " and not exists (select 1 from transactions where rule_category_id = ?)"
                             + " and not exists (select 1 from transaction_split_part where category_id = ?)"
+                            + " and not exists (select 1 from advance_write_off where category_id = ?)"
                             + " and not exists (select 1 from budget where category_id = ?)"
                             + " and not exists (select 1 from fixed_cost where category_id = ?)")
-                    .params(id, id, id, id, id, id, id)
+                    .params(id, id, id, id, id, id, id, id)
                     .update();
             if (gone == 0) {
                 throw new CategoryException(CategoryException.Reason.IN_USE, "category");
@@ -870,8 +872,9 @@ public class CategoryService {
                         + "join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id "
                         + "where p.transaction_id in (:ids) and c.scope is not null and c.scope <> " + judged)
                 .param("account", accountId).param("scope", newScope.code()).param("ids", ids).query(Long.class).list());
-        Set<Long> kept = new HashSet<>(jdbc.sql("select distinct a.transaction_id from split_advance a join advance_settlement s on s.advance_id = a.id "
-                        + "where a.transaction_id in (:ids)").param("ids", ids).query(Long.class).list());
+        Set<Long> kept = new HashSet<>(jdbc.sql("select distinct a.transaction_id from split_advance a "
+                        + "where a.transaction_id in (:ids) and (exists (select 1 from advance_settlement s where s.advance_id = a.id)"
+                        + " or exists (select 1 from advance_write_off w where w.advance_id = a.id))").param("ids", ids).query(Long.class).list());
         kept.retainAll(splitting);
         splitting.removeAll(kept);
         Set<Long> hasSplit = new HashSet<>(jdbc.sql("select transaction_id from transaction_split where transaction_id in (:ids)").param("ids", ids)
@@ -1083,6 +1086,12 @@ public class CategoryService {
                 """).param(transactionId).query(Long.class).single() > 0) {
             throw new CategoryException(CategoryException.Reason.ADVANCE_SETTLED, "transaction");
         }
+        // A written-off advance (issue #517) counts as spending of a category; changing its split under it is the owner's to do after taking it back.
+        if (jdbc.sql("""
+                select count(*) from advance_write_off w join split_advance a on a.id = w.advance_id where a.transaction_id = ?
+                """).param(transactionId).query(Long.class).single() > 0) {
+            throw new CategoryException(CategoryException.Reason.ADVANCE_WRITTEN_OFF, "transaction");
+        }
     }
 
     /** Takes the split away: the transaction has the category it had before (the owner's choice, else what the rules gave it for its current fields, issue #271). */
@@ -1150,9 +1159,20 @@ public class CategoryService {
 
     /** Every advanced part, by transaction then position, the owner's order (the CSV export, issue #156). */
     public List<StoredAdvance> storedAdvances() {
-        return jdbc.sql("select id, transaction_id, position, person, amount_cents, note from split_advance order by transaction_id, position")
-                .query((rs, row) -> new StoredAdvance(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"), rs.getString("person"),
-                        Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+        return jdbc.sql("""
+                        select a.id, a.transaction_id, a.position, a.person, a.amount_cents, a.note, w.category_id as wo_category,
+                               (select c.name from category c where c.id = w.category_id) as wo_category_name, w.amount_cents as wo_cents,
+                               w.written_off_at as wo_at
+                        from split_advance a left join advance_write_off w on w.advance_id = a.id order by a.transaction_id, a.position
+                        """)
+                .query((rs, row) -> {
+                    long category = rs.getLong("wo_category");
+                    StoredAdvance.WriteOff writeOff = rs.wasNull() ? null
+                            : new StoredAdvance.WriteOff(category, rs.getString("wo_category_name"), Money.eur(rs.getLong("wo_cents")),
+                                    Instant.parse(rs.getString("wo_at")));
+                    return new StoredAdvance(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"), rs.getString("person"),
+                            Money.eur(rs.getLong("amount_cents")), rs.getString("note"), writeOff);
+                })
                 .list();
     }
 

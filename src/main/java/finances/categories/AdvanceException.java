@@ -26,7 +26,11 @@ public class AdvanceException extends RuntimeException {
         MORE_THAN_OPEN,
         /** The amounts add up to less (more) than the incoming amount; {@link #count()} is the difference in cents. */
         SUM_SHORT,
-        SUM_OVER
+        SUM_OVER,
+        /** The advance is written off (issue #517): undo the write-off before money that came back is linked to it. */
+        WRITTEN_OFF,
+        /** A write-off needs a category that exists, is not archived and can be used for private spending. */
+        CATEGORY_INVALID
     }
 
     private final Reason reason;

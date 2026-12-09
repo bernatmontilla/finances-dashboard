@@ -94,7 +94,7 @@ class AdvancesPagesTest {
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed booking dates (issue #309)
-        for (String table : new String[] {"advance_settlement", "split_advance", "income_choice", "income_expected", "income_source", "budget",
+        for (String table : new String[] {"advance_settlement", "advance_write_off", "split_advance", "income_choice", "income_expected", "income_source", "budget",
                 "transaction_split_part", "transaction_split", "transaction_category", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -327,6 +327,69 @@ class AdvancesPagesTest {
         assertThat(get("/transactions/" + split).body()).doesNotContain("This pays back an advance");
     }
 
+    // ----- writing off (issue #517)
+
+    @Test
+    void anOpenAdvanceOffersAWriteOffFormThatCountsItAsSpendingAndTheWrittenOffListHasAnUndo() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long shopping = category("Shopping");
+        assertThat(get("/advances").body()).contains("href=\"/advances/" + robin + "/write-off\"");
+
+        String form = get("/advances/" + robin + "/write-off").body();
+        assertThat(form).contains("Write off an advance").contains("action=\"/advances/" + robin + "/write-off\"").contains("Robin Example")
+                .contains("value=\"" + shopping + "\"").contains("Shopping").contains("counts as your spending in " + today().minusDays(2).toString().substring(0, 7))
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+
+        HttpResponse<String> saved = post("/advances/" + robin + "/write-off", "category", String.valueOf(shopping));
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/advances#written-off");
+        String page = get("/advances").body();
+        assertThat(page).contains(">€30.00<").contains("<details id=\"written-off\"").contains("Written off (1)").contains("in Shopping")
+                .contains("action=\"/advances/" + robin + "/write-off/remove\"").contains("Take back");
+        String open = page.substring(page.indexOf("id=\"open\""), page.indexOf("<details id=\"written-off\""));
+        assertThat(open).contains("Alex Sample").doesNotContain("Robin Example");
+        assertThat(page).as("not in the paid back list").doesNotContain("id=\"repaid\"");
+        assertThat(get("/transactions/" + dinner).body()).contains("Written off: not owed any more, counted as your spending");
+
+        assertThat(get("/advances/" + robin + "/write-off").statusCode()).as("not open any more").isEqualTo(404);
+        assertThat(post("/advances/" + robin + "/write-off", "category", String.valueOf(shopping)).statusCode()).isEqualTo(404);
+        assertThat(link(paidBack(3000), robin, "30.00").body()).contains("is written off").contains("Nothing was saved");
+
+        assertThat(post("/advances/" + robin + "/write-off/remove").statusCode()).isEqualTo(302);
+        assertThat(get("/advances").body()).contains(">€60.00<").doesNotContain("id=\"written-off\"");
+        assertThat(post("/advances/987654/write-off/remove").statusCode()).as("nothing to take back is not an error").isEqualTo(302);
+    }
+
+    @Test
+    void aWriteOffWithoutAUsableCategoryShowsTheFormAgainAndSavesNothing() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long archived = categories.add("Old things", null).id();
+        categories.archive(archived);
+
+        HttpResponse<String> none = post("/advances/" + robin + "/write-off");
+        HttpResponse<String> old = post("/advances/" + robin + "/write-off", "category", String.valueOf(archived));
+
+        assertThat(none.statusCode()).isEqualTo(200);
+        assertThat(none.body()).contains("role=\"alert\"").contains("Choose a category that is not archived").contains("Nothing was saved");
+        assertThat(old.body()).contains("Choose a category that is not archived").doesNotContain("Old things");
+        assertThat(jdbc.sql("select count(*) from advance_write_off").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void theSplitOfAWrittenOffAdvanceCannotBeRemovedAndSaysWhy() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        post("/advances/" + robin + "/write-off", "category", String.valueOf(category("Shopping")));
+
+        String page = post("/transactions/" + dinner + "/split/remove").body();
+
+        assertThat(page).contains("An advance of this transaction is written off").contains("Nothing was saved");
+        assertThat(categories.split(dinner)).isPresent();
+    }
+
     // ----- totals per person (issue #520)
 
     @Test
@@ -402,7 +465,7 @@ class AdvancesPagesTest {
         link(back, advanceOf(dinner, 1), "10.00");
         link(paidBack(2000), advanceOf(dinner, 1), "20.00");
 
-        for (String path : new String[] {"/advances", "/advances/" + advanceOf(dinner, 2) + "/payback", "/transactions/" + back + "/payback", "/transactions/" + back, "/transactions/" + dinner + "/split"}) {
+        for (String path : new String[] {"/advances", "/advances/" + advanceOf(dinner, 2) + "/payback", "/advances/" + advanceOf(dinner, 2) + "/write-off", "/transactions/" + back + "/payback", "/transactions/" + back, "/transactions/" + dinner + "/split"}) {
             String page = get(path).body();
             assertThat(page).as(path).contains("name=\"viewport\"").doesNotContain("style=\"").doesNotContain("http://").doesNotContain("https://")
                     .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);

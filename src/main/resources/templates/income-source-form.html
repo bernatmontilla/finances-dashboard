@@ -9,51 +9,67 @@
     <h1 th:text="${source == null} ? #{income.new.title} : #{income.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${source == null} ? @{/income} : @{/income/{id}(id=${source.id})}">
-      <p>
-        <label for="name" th:text="#{income.field.name}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{income.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
-      <p th:if="${source == null}">
-        <label for="kind" th:text="#{income.field.kind}"></label>
+      </div>
+      <div class="field" th:if="${source == null}">
+        <div class="field-head">
+          <label for="kind" th:text="#{income.field.kind}"></label>
+          <details th:replace="~{fragments :: help('income.field.kind', 'income.kindHint')}"></details>
+        </div>
         <select id="kind" name="kind">
           <option th:each="code : ${kinds}" th:value="${code}" th:selected="${code == kind}" th:text="#{'income.kind.' + ${code}}"></option>
         </select>
-        <span class="muted" th:text="#{income.kindHint}"></span>
-      </p>
+      </div>
       <p th:if="${source != null}">
         <input type="hidden" name="kind" th:value="${kind}">
         <strong th:text="#{income.kindIs(#{'income.kind.' + ${kind}})}"></strong>
         <span class="muted" th:text="#{income.kindFixed}"></span>
       </p>
-      <p th:if="${source == null or kind == 'repeating'}">
-        <label for="amount" th:text="#{income.field.amount}"></label>
+      <div class="field" th:if="${source == null or kind == 'repeating'}">
+        <div class="field-head">
+          <label for="amount" th:text="#{income.field.amount}"></label>
+        </div>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${amount}">
-      </p>
-      <p th:if="${source == null or kind == 'repeating'}">
-        <label for="rhythm" th:text="#{income.field.rhythm}"></label>
+      </div>
+      <div class="field" th:if="${source == null or kind == 'repeating'}">
+        <div class="field-head">
+          <label for="rhythm" th:text="#{income.field.rhythm}"></label>
+        </div>
         <select id="rhythm" name="rhythm">
           <option value="" th:selected="${rhythm == ''}" th:text="#{income.noRhythm}"></option>
           <option th:each="code : ${rhythms}" th:value="${code}" th:selected="${code == rhythm}" th:text="#{'rhythm.' + ${code}}"></option>
         </select>
-      </p>
-      <p th:if="${source == null or kind == 'repeating'}">
-        <label for="firstDue" th:text="#{income.field.firstDue}"></label>
+      </div>
+      <div class="field" th:if="${source == null or kind == 'repeating'}">
+        <div class="field-head">
+          <label for="firstDue" th:text="#{income.field.firstDue}"></label>
+          <details th:replace="~{fragments :: help('income.field.firstDue', 'income.firstDueHint')}"></details>
+        </div>
         <input id="firstDue" name="firstDue" type="date" th:value="${firstDue}">
-        <span class="muted" th:text="#{income.firstDueHint}"></span>
-      </p>
-      <p th:if="${source == null or kind == 'repeating'}">
-        <label for="endedOn" th:text="#{income.field.endedOn}"></label>
+      </div>
+      <div class="field" th:if="${source == null or kind == 'repeating'}">
+        <div class="field-head">
+          <label for="endedOn" th:text="#{income.field.endedOn}"></label>
+        </div>
         <input id="endedOn" name="endedOn" type="date" th:value="${endedOn}">
-      </p>
-      <p>
-        <label for="payer" th:text="#{income.field.payer}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="payer" th:text="#{income.field.payer}"></label>
+        </div>
         <input id="payer" name="payer" type="text" maxlength="100" th:value="${payer}">
-      </p>
-      <p>
-        <label for="iban" th:text="#{income.field.iban}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="iban" th:text="#{income.field.iban}"></label>
+          <details th:replace="~{fragments :: help('income.field.iban', 'income.payerHint')}"></details>
+        </div>
         <input id="iban" name="iban" type="text" autocomplete="off" th:value="${iban}">
-        <span class="muted" th:text="#{income.payerHint}"></span>
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{income.save}"></button>
         <a th:href="@{/income}" th:text="#{income.cancel}"></a>

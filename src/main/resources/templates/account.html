@@ -92,20 +92,26 @@
         <p th:if="${flowError != null}" class="error" role="alert" th:text="#{${flowError}}"></p>
         <th:block th:if="${flowAllowed}">
           <form method="post" th:action="@{/accounts/{id}/flows(id=${account.id})}">
-            <p>
-              <label for="flowDirection" th:text="#{investment.flow.field.direction}"></label>
+            <div class="field">
+              <div class="field-head">
+                <label for="flowDirection" th:text="#{investment.flow.field.direction}"></label>
+              </div>
               <select id="flowDirection" name="direction">
                 <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == flowDirection}" th:text="#{${'investment.flow.' + code}}"></option>
               </select>
-            </p>
-            <p>
-              <label for="flowAmount" th:text="#{investment.flow.field.amount}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="flowAmount" th:text="#{investment.flow.field.amount}"></label>
+              </div>
               <input id="flowAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${flowAmount}">
-            </p>
-            <p>
-              <label for="flowDate" th:text="#{investment.flow.field.date}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="flowDate" th:text="#{investment.flow.field.date}"></label>
+              </div>
               <input id="flowDate" name="date" type="date" required th:value="${flowDate}" th:max="${today}">
-            </p>
+            </div>
             <p><button type="submit" th:text="#{investment.flow.add}"></button></p>
           </form>
         </th:block>
@@ -201,14 +207,18 @@
         <p th:if="${lenderError != null}" class="error" role="alert" th:text="#{${lenderError}}"></p>
         <th:block th:if="${termsAllowed and hasDebtKind}">
           <form method="post" th:action="@{/accounts/{id}/lender(id=${account.id})}">
-            <p>
-              <label for="lenderName" th:text="#{debt.lender.field.name}"></label>
+            <div class="field">
+              <div class="field-head">
+                <label for="lenderName" th:text="#{debt.lender.field.name}"></label>
+              </div>
               <input id="lenderName" name="name" type="text" maxlength="100" autocomplete="off" th:value="${lenderName != null ? lenderName : debtTerms.lender.name}">
-            </p>
-            <p>
-              <label for="lenderIban" th:text="#{debt.lender.field.iban}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="lenderIban" th:text="#{debt.lender.field.iban}"></label>
+              </div>
               <input id="lenderIban" name="iban" type="text" autocomplete="off" th:value="${lenderIban != null ? lenderIban : debtTerms.lender.iban}">
-            </p>
+            </div>
             <p><button type="submit" class="secondary" th:text="#{debt.lender.save}"></button></p>
           </form>
         </th:block>
@@ -230,33 +240,43 @@
         <p th:if="${termsError != null}" class="error" role="alert" th:text="#{${termsError}}"></p>
         <th:block th:if="${termsAllowed}">
           <form method="post" th:action="@{/accounts/{id}/terms(id=${account.id})}">
-            <p th:unless="${hasDebtKind}">
-              <label for="termsKind" th:text="#{debt.kind.field}"></label>
+            <div class="field" th:unless="${hasDebtKind}">
+              <div class="field-head">
+                <label for="termsKind" th:text="#{debt.kind.field}"></label>
+              </div>
               <select id="termsKind" name="kind">
                 <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == termsKind}" th:text="#{${'debt.kind.' + code}}"></option>
               </select>
-            </p>
-            <p>
-              <label for="termsFrom" th:text="#{debt.terms.field.from}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="termsFrom" th:text="#{debt.terms.field.from}"></label>
+              </div>
               <input id="termsFrom" name="from" type="date" required th:value="${termsFrom}">
-            </p>
-            <p>
-              <label for="termsRate" th:text="#{debt.terms.field.rate}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="termsRate" th:text="#{debt.terms.field.rate}"></label>
+              </div>
               <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}" th:attr="autofocus=${termsError != null} ? 'autofocus'">
-            </p>
-            <p>
-              <label for="termsPayment" th:text="#{debt.terms.field.payment}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="termsPayment" th:text="#{debt.terms.field.payment}"></label>
+              </div>
               <input id="termsPayment" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsMonthly}">
-            </p>
+            </div>
             <p><button type="submit" th:text="#{debt.terms.add}"></button></p>
           </form>
           <form th:if="${hasDebtKind}" method="post" th:action="@{/accounts/{id}/debt-kind(id=${account.id})}">
-            <p>
-              <label for="debtKind" th:text="#{debt.kind.field}"></label>
+            <div class="field">
+              <div class="field-head">
+                <label for="debtKind" th:text="#{debt.kind.field}"></label>
+              </div>
               <select id="debtKind" name="kind">
                 <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == debtTerms.kindCode}" th:text="#{${'debt.kind.' + code}}"></option>
               </select>
-            </p>
+            </div>
             <p><button type="submit" class="secondary" th:text="#{debt.kind.save}"></button></p>
           </form>
         </th:block>
@@ -278,14 +298,18 @@
       <p th:replace="~{fragments :: error}"></p>
       <form method="post" th:action="@{/accounts/{id}/balances(id=${account.id})}">
         <p th:if="${debt}" class="muted" th:text="#{account.debtHint}"></p>
-        <p>
-          <label for="amount" th:text="#{balances.field.amount}"></label>
+        <div class="field">
+          <div class="field-head">
+            <label for="amount" th:text="#{balances.field.amount}"></label>
+          </div>
           <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
-        </p>
-        <p>
-          <label for="date" th:text="#{balances.field.date}"></label>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="date" th:text="#{balances.field.date}"></label>
+          </div>
           <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}">
-        </p>
+        </div>
         <p><button type="submit" th:text="#{balances.add}"></button></p>
       </form>
     </details>

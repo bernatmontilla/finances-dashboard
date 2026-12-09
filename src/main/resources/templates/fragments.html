@@ -786,23 +786,29 @@
       <input type="hidden" name="source" th:value="${offer.sourceId}">
       <input type="hidden" name="category" th:value="${offer.category}">
       <input type="hidden" name="page" th:value="${offer.page}">
-      <p>
-        <label for="offer-iban" th:text="#{rule.field.iban}"></label>
+      <div class="field field-iban">
+        <div class="field-head">
+          <label for="offer-iban" th:text="#{rule.field.iban}"></label>
+        </div>
         <input id="offer-iban" name="iban" type="text" autocomplete="off" th:value="${offer.iban}">
-      </p>
-      <p>
-        <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
+          <details th:replace="~{fragments :: help('rule.field.counterparty', 'offer.hint')}"></details>
+        </div>
         <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}">
-        <span class="muted" th:text="#{offer.hint}"></span>
-      </p>
-      <p>
-        <label for="offer-direction" th:text="#{rule.field.direction}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="offer-direction" th:text="#{rule.field.direction}"></label>
+        </div>
         <select id="offer-direction" name="direction">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:value="'in'" th:selected="${offer.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
           <option th:value="'out'" th:selected="${offer.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
         </select>
-      </p>
+      </div>
       <p class="offer-count" th:if="${offer.hasCaught()}" th:text="#{offer.caught(${offer.caught})}"></p>
       <p class="muted" th:if="${offer.hasOthers()}">
         <span th:text="#{offer.others}"></span>

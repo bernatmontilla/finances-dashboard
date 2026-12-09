@@ -10,10 +10,12 @@
     <p th:replace="~{fragments :: error}"></p>
     <p class="muted" th:text="#{income.rename.hint}"></p>
     <form method="post" th:action="@{/income/{id}/rename(id=${source.id})}">
-      <p>
-        <label for="name" th:text="#{income.field.name}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{income.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{income.save}"></button>
         <a th:href="@{/income}" th:text="#{income.cancel}"></a>

@@ -60,13 +60,17 @@
       </th:block>
       <form th:unless="${split != null}" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
-        <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
-        <select id="categoryChoice" name="category" required>
-          <option value="" th:text="#{transaction.category.placeholder}"></option>
-          <option th:value="${noCategoryValue}" th:selected="${noCategoryChosen}" th:text="#{transaction.category.noneOption}"></option>
-          <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
-                  th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
-        </select>
+        <div class="field">
+          <div class="field-head">
+            <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
+          </div>
+          <select id="categoryChoice" name="category" required>
+            <option value="" th:text="#{transaction.category.placeholder}"></option>
+            <option th:value="${noCategoryValue}" th:selected="${noCategoryChosen}" th:text="#{transaction.category.noneOption}"></option>
+            <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
+                    th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
+          </select>
+        </div>
         <p class="actions">
           <button type="submit" th:text="#{transaction.category.set}"></button>
         </p>
@@ -82,8 +86,12 @@
       <p th:replace="~{fragments :: error}"></p>
       <form method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
-        <label for="note" th:text="#{transaction.note.label}"></label>
-        <textarea id="note" name="note" rows="4" maxlength="1000" th:text="${noteText}"></textarea>
+        <div class="field">
+          <div class="field-head">
+            <label for="note" th:text="#{transaction.note.label}"></label>
+          </div>
+          <textarea id="note" name="note" rows="4" maxlength="1000" th:text="${noteText}"></textarea>
+        </div>
         <p class="actions">
           <button type="submit" th:text="#{transaction.note.save}"></button>
         </p>

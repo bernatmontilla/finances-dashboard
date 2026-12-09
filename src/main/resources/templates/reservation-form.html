@@ -9,35 +9,45 @@
     <h1 th:text="${reservation == null} ? #{reservation.new.title} : #{reservation.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${reservation == null} ? @{/reservations} : @{/reservations/{id}(id=${reservation.id})}">
-      <p>
-        <label for="name" th:text="#{reservation.field.name}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="name" th:text="#{reservation.field.name}"></label>
+        </div>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
-      </p>
-      <p>
-        <label for="scope" th:text="#{reservation.field.scope}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="scope" th:text="#{reservation.field.scope}"></label>
+        </div>
         <select id="scope" name="scope">
           <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
         </select>
-      </p>
-      <p>
-        <label for="amount" th:text="#{reservation.field.amount}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="amount" th:text="#{reservation.field.amount}"></label>
+        </div>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
-      </p>
-      <p>
-        <label for="due" th:text="#{reservation.field.due}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="due" th:text="#{reservation.field.due}"></label>
+        </div>
         <input id="due" name="due" type="date" required th:value="${due}">
-      </p>
+      </div>
       <p>
         <label for="yearly" class="check">
           <input id="yearly" name="yearly" type="checkbox" th:value="${yesValue}" th:checked="${yearly}">
           <span th:text="#{reservation.field.yearly}"></span>
         </label>
       </p>
-      <p th:if="${reservation == null}">
-        <label for="reserved" th:text="#{reservation.field.alreadyReserved}"></label>
+      <div class="field" th:if="${reservation == null}">
+        <div class="field-head">
+          <label for="reserved" th:text="#{reservation.field.alreadyReserved}"></label>
+          <details th:replace="~{fragments :: help('reservation.field.alreadyReserved', 'reservation.alreadyReservedHint')}"></details>
+        </div>
         <input id="reserved" name="reserved" type="text" inputmode="decimal" autocomplete="off" th:value="${reserved}">
-        <span class="muted" th:text="#{reservation.alreadyReservedHint}"></span>
-      </p>
+      </div>
       <p th:if="${reservation != null}" class="muted" th:text="#{reservation.changeHint}"></p>
       <p class="actions">
         <button type="submit" th:text="#{reservation.save}"></button>
@@ -53,11 +63,13 @@
       </p>
       <p th:unless="${standing.hasPerMonth()}" class="notice" th:text="#{reservation.setReservedDue}"></p>
       <form th:if="${standing.hasPerMonth()}" method="post" th:action="@{/reservations/{id}/reserved(id=${reservation.id})}">
-        <p>
-          <label for="setReserved" th:text="#{reservation.field.setReserved}"></label>
+        <div class="field">
+          <div class="field-head">
+            <label for="setReserved" th:text="#{reservation.field.setReserved}"></label>
+            <details th:replace="~{fragments :: help('reservation.field.setReserved', 'reservation.setReservedHint')}"></details>
+          </div>
           <input id="setReserved" name="reserved" type="text" inputmode="decimal" autocomplete="off" required th:value="${reserved}">
-          <span class="muted" th:text="#{reservation.setReservedHint}"></span>
-        </p>
+        </div>
         <p class="actions"><button type="submit" class="secondary" th:text="#{reservation.setReserved}"></button></p>
       </form>
       <form method="post" th:action="@{/reservations/{id}/remove(id=${reservation.id})}">

@@ -9,12 +9,14 @@
     <h1 th:text="#{import.title}"></h1>
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
-    <p class="muted" th:text="#{import.intro}"></p>
+    <details th:replace="~{fragments :: help('import.title', 'import.intro')}"></details>
     <form method="post" enctype="multipart/form-data" th:action="@{/accounts/{id}/import(id=${account.id})}">
-      <p>
-        <label for="file" th:text="#{import.field.file}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="file" th:text="#{import.field.file}"></label>
+        </div>
         <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required>
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{import.upload}"></button>
         <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>

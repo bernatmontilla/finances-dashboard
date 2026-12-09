@@ -11,14 +11,18 @@
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="@{/accounts/{id}/balances/{entry}(id=${account.id}, entry=${entry.id})}">
       <p th:if="${debt}" class="muted" th:text="#{account.debtHint}"></p>
-      <p>
-        <label for="amount" th:text="#{balances.field.amount}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="amount" th:text="#{balances.field.amount}"></label>
+        </div>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
-      </p>
-      <p>
-        <label for="date" th:text="#{balances.field.date}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="date" th:text="#{balances.field.date}"></label>
+        </div>
         <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}">
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{account.save}"></button>
         <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>

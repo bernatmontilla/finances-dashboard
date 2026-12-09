@@ -10,18 +10,24 @@
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="@{/accounts/{id}/terms/{terms}(id=${account.id}, terms=${terms.id})}">
-      <p>
-        <label for="from" th:text="#{debt.terms.field.from}"></label>
+      <div class="field">
+        <div class="field-head">
+          <label for="from" th:text="#{debt.terms.field.from}"></label>
+        </div>
         <input id="from" name="from" type="date" required th:value="${from}">
-      </p>
-      <p>
-        <label for="rate" th:text="#{debt.terms.field.rate}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="rate" th:text="#{debt.terms.field.rate}"></label>
+        </div>
         <input id="rate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${rate}">
-      </p>
-      <p>
-        <label for="payment" th:text="#{debt.terms.field.payment}"></label>
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="payment" th:text="#{debt.terms.field.payment}"></label>
+        </div>
         <input id="payment" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${monthly}">
-      </p>
+      </div>
       <p class="actions">
         <button type="submit" th:text="#{account.save}"></button>
         <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>

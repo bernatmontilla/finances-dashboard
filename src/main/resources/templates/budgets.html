@@ -65,13 +65,21 @@
                 <summary th:text="#{budgets.change.fold}"></summary>
                 <div class="budget-forms">
                   <form method="post" th:action="@{/budgets/{id}/limit(id=${row.id})}" class="inline expected-form">
-                    <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
-                    <input th:id="${'limit-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.limitPlain}">
-                    <label th:for="${'from-' + row.id}" th:text="#{budgets.change.from}"></label>
-                    <select th:id="${'from-' + row.id}" name="from">
-                      <option value="" th:text="#{budgets.change.fromNow}"></option>
-                      <option th:each="m : ${view.fromMonths}" th:value="${m}" th:text="${m}"></option>
-                    </select>
+                    <div class="field">
+                      <div class="field-head">
+                        <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
+                      </div>
+                      <input th:id="${'limit-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.limitPlain}">
+                    </div>
+                    <div class="field">
+                      <div class="field-head">
+                        <label th:for="${'from-' + row.id}" th:text="#{budgets.change.from}"></label>
+                      </div>
+                      <select th:id="${'from-' + row.id}" name="from">
+                        <option value="" th:text="#{budgets.change.fromNow}"></option>
+                        <option th:each="m : ${view.fromMonths}" th:value="${m}" th:text="${m}"></option>
+                      </select>
+                    </div>
                     <button type="submit" class="secondary" th:text="#{budgets.change.save}"></button>
                   </form>
                   <form method="post" th:action="@{/budgets/{id}/remove(id=${row.id})}" class="inline">
@@ -107,23 +115,29 @@
           <details class="details" th:if="${view.hasAvailable()}" th:open="${!#strings.isEmpty(typedAmount) or !#strings.isEmpty(typedCategory)}">
           <summary th:text="#{budgets.add.fold}"></summary>
           <form method="post" th:action="@{/budgets}" class="link-form">
-            <p>
-              <label for="budget-category" th:text="#{budgets.add.category}"></label>
+            <div class="field">
+              <div class="field-head">
+                <label for="budget-category" th:text="#{budgets.add.category}"></label>
+              </div>
               <select id="budget-category" name="category">
                 <option th:each="option : ${view.available}" th:value="${option.id}" th:selected="${typedCategory == '' + option.id}" th:text="${option.name}"></option>
               </select>
-            </p>
-            <p>
-              <label for="budget-amount" th:text="#{budgets.add.amount}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="budget-amount" th:text="#{budgets.add.amount}"></label>
+              </div>
               <input id="budget-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${typedAmount}">
-            </p>
-            <p>
-              <label for="budget-from" th:text="#{budgets.change.from}"></label>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="budget-from" th:text="#{budgets.change.from}"></label>
+              </div>
               <select id="budget-from" name="from">
                 <option value="" th:text="#{budgets.change.fromNow}"></option>
                 <option th:each="m : ${view.fromMonths}" th:value="${m}" th:text="${m}"></option>
               </select>
-            </p>
+            </div>
             <p class="actions">
               <button type="submit" th:text="#{budgets.add.save}"></button>
               <span class="muted" th:text="#{budgets.add.hint}"></span>

@@ -20,6 +20,13 @@ on the number's build-up page (`/build-up/private`). Planning round 6 answered y
   `buildup.privateHistory.*`). The private section is shown only when the number is shown, like the business one needs a value.
 - The reserved amount is stored; it is not drawn (that is #598, for Business available first).
 
+## Limit
+
+A row is a snapshot of the last time it was recorded that day (daily run, start-up, Sync now, a reservation change). A balance typed by hand, a
+CSV import or a change of an account's kind or scope does not record, so a day's row can differ from what the headline showed at the end of that
+day; the next recording replaces today's row and the next day adds its own. Not recording on those writes keeps the number of callers the same as
+the business history's; add them if the owner wants the row to follow every change.
+
 ## Left out
 
 Nothing new. History in the data export stays out (#599 asks for it for Business available).

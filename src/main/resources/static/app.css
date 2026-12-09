@@ -217,7 +217,6 @@ main.narrow + .footer { width: calc(100% - 2 * var(--space-4)); max-width: calc(
 .list .balance { display: block; }
 /* A refused row of an import is a box: it keeps the error's padding and border, and its detail has the box's colour (#475). */
 .list li.error { padding: var(--space-2) var(--space-3); border: 1px solid var(--over); }
-.list li.error .row-detail { color: inherit; }
 
 .amount { font-variant-numeric: tabular-nums; }
 .amount.owed { color: var(--attention); }
@@ -392,6 +391,8 @@ ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min
 .row-detail, .row-detail .fc-status, .row-detail .payment { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .row-detail .pending { color: var(--text); }
 .row-detail strong { color: var(--text); }
+/* Placed after the plain `.row-detail` rule so the stylesheet test reads that rule first (#475). */
+.list li.error .row-detail { color: inherit; }
 /* A payment proposed for closing a reservation (issue #55): a visible line under the details, a sign and a word, the form below it. */
 ul.rows > li > .reservation-proposal { grid-column: 1 / -1; margin-top: var(--space-2); font-size: 0.875rem; }
 .reservation-proposal p { margin: 0; }

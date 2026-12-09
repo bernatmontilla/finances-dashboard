@@ -28,6 +28,7 @@
             <th role="columnheader" scope="col" class="col-what" th:text="#{advances.column.what}"></th>
             <th role="columnheader" scope="col" class="col-since" th:text="#{advances.column.since}"></th>
             <th role="columnheader" scope="col" class="col-open" th:text="#{advances.column.open}"></th>
+            <th role="columnheader" scope="col" class="col-link" th:text="#{advances.column.link}"></th>
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -41,6 +42,10 @@
             <td role="cell" class="col-open">
               <span class="amount" th:text="${row.open}"></span>
               <span th:if="${row.partly}" class="of muted" th:text="#{advances.of(${row.of})}"></span>
+            </td>
+            <td role="cell" class="col-link">
+              <a th:href="@{/advances/{id}/payback(id=${row.advanceId})}" th:text="#{advances.link}"
+                 th:attr="aria-label=#{advances.link.for(${row.person}, ${row.since})}"></a>
             </td>
           </tr>
         </tbody>

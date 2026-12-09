@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{advance.payback.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('advances')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{advance.payback.title}"></h1>
+    <p>
+      <strong th:text="${pick.person}"></strong>
+      <span th:if="${pick.hasWhatFor()}" class="muted" th:text="${pick.whatFor}"></span>
+    </p>
+    <p>
+      <span th:text="#{advance.payback.since(${pick.since})}"></span>
+      <span class="amount" th:text="#{advance.payback.open(${pick.open})}"></span>
+    </p>
+
+    <th:block th:if="${pick.hasCandidates()}">
+      <p class="muted" th:text="#{advance.payback.intro}"></p>
+      <ul class="list advance-candidates">
+        <li th:each="row : ${pick.candidates}">
+          <a th:href="@{/transactions/{id}/payback(id=${row.transactionId}, advance=${pick.advanceId})}">
+            <span th:text="${row.date}"></span>
+            <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
+            <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+            <span class="amount incoming" th:text="${row.amount}"></span>
+          </a>
+          <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
+        </li>
+      </ul>
+    </th:block>
+    <p th:unless="${pick.hasCandidates()}" id="no-candidates" th:text="#{advance.payback.none}"></p>
+    <p><a th:href="@{/advances}" th:text="#{advance.payback.back}"></a></p>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

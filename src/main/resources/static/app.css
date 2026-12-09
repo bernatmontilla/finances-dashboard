@@ -989,17 +989,22 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-table td.col-open .of { display: block; font-size: 0.875rem; white-space: nowrap; }
 .advances-table td.col-what { grid-column: 1; grid-row: 2; }
 .advances-table td.col-since { grid-column: 2; grid-row: 2; text-align: right; color: var(--muted); white-space: nowrap; }
+.advances-table td.col-link { grid-column: 1 / -1; grid-row: 3; }
 .advances-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.advance-candidates li { display: flex; flex-direction: column; padding: var(--space-1) 0; }
+.advance-candidates li a { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; min-height: var(--tap); }
+.advance-candidates .amount { margin-left: auto; white-space: nowrap; }
 .advances-repaid-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .advances-repaid-list a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .advances-repaid-list .amount { margin-left: auto; white-space: nowrap; }
 details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
 @media (min-width: 64rem) {
   .advances-table { display: table; border-collapse: collapse; table-layout: fixed; }
-  .advances-table th.col-person { width: 25%; }
-  .advances-table th.col-what { width: 40%; }
-  .advances-table th.col-since { width: 15%; }
-  .advances-table th.col-open { width: 20%; }
+  .advances-table th.col-person { width: 20%; }
+  .advances-table th.col-what { width: 30%; }
+  .advances-table th.col-since { width: 12%; }
+  .advances-table th.col-open { width: 16%; }
+  .advances-table th.col-link { width: 22%; }
   .advances-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
   .advances-table tbody { display: table-row-group; }
   .advances-table tr { display: table-row; padding: 0; border: 0; }

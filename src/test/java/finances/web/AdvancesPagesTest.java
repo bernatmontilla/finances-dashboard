@@ -327,6 +327,47 @@ class AdvancesPagesTest {
         assertThat(get("/transactions/" + split).body()).doesNotContain("This pays back an advance");
     }
 
+    // ----- linking from an advance (issue #519)
+
+    @Test
+    void eachOpenAdvanceOffersALinkAndItsPageListsTheRowsThatCouldHavePaidItAndPickingOpensTheFormWithItFilledIn() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long back = paidBack(2000);
+        long other = book(account, today(), 4500, "Example Client BV", "NL53SHOP0000000103");
+
+        assertThat(get("/advances").body()).contains("href=\"/advances/" + robin + "/payback\"").contains("Link money that came back")
+                .contains("href=\"/advances/" + advanceOf(dinner, 2) + "/payback\"");
+
+        HttpResponse<String> pick = get("/advances/" + robin + "/payback");
+        String page = pick.body();
+        assertThat(pick.statusCode()).isEqualTo(200);
+        assertThat(page).contains("Robin Example").contains("the cake").contains("Still owed €30.00").contains("€20.00").contains("€45.00")
+                .contains("href=\"/transactions/" + back + "/payback?advance=" + robin + "\"")
+                .contains("href=\"/transactions/" + other + "/payback?advance=" + robin + "\"")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+
+        String form = get("/transactions/" + back + "/payback?advance=" + robin).body();
+        assertThat(form).as("20.00 came in and 30.00 is open: the smaller is filled in").contains("value=\"20.00\"");
+        assertThat(get("/transactions/" + back + "/payback").body()).as("without the advance nothing is filled in").doesNotContain("value=\"20.00\"");
+        assertThat(get("/transactions/" + other + "/payback?advance=" + robin).body()).as("more came in than is open: the open rest is filled in")
+                .contains("value=\"30.00\"");
+        assertThat(get("/transactions/" + back + "/payback?advance=abc").statusCode()).as("not a number").isEqualTo(400);
+        assertThat(get("/transactions/" + back + "/payback?advance=987654").body()).as("an unknown advance fills in nothing").doesNotContain("value=\"20.00\"");
+    }
+
+    @Test
+    void theListOfAnAdvanceSaysSoWhenNothingCouldHavePaidItAndAClosedOrUnknownAdvanceIsNotFound() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+
+        assertThat(get("/advances/" + robin + "/payback").body()).contains("id=\"no-candidates\"").contains("No incoming transaction can pay this advance back");
+        assertThat(link(paidBack(3000), robin, "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/advances/" + robin + "/payback").statusCode()).as("nothing is owed on it any more").isEqualTo(404);
+        assertThat(get("/advances/987654/payback").statusCode()).isEqualTo(404);
+    }
+
     // ----- layout and log
 
     @Test
@@ -336,7 +377,7 @@ class AdvancesPagesTest {
         link(back, advanceOf(dinner, 1), "10.00");
         link(paidBack(2000), advanceOf(dinner, 1), "20.00");
 
-        for (String path : new String[] {"/advances", "/transactions/" + back + "/payback", "/transactions/" + back, "/transactions/" + dinner + "/split"}) {
+        for (String path : new String[] {"/advances", "/advances/" + advanceOf(dinner, 2) + "/payback", "/transactions/" + back + "/payback", "/transactions/" + back, "/transactions/" + dinner + "/split"}) {
             String page = get(path).body();
             assertThat(page).as(path).contains("name=\"viewport\"").doesNotContain("style=\"").doesNotContain("http://").doesNotContain("https://")
                     .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);

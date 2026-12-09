@@ -184,6 +184,62 @@ public class AdvanceService {
         return List.copyOf(advances);
     }
 
+    /** One open advance by its id, or empty when it is not open (any more): it is not listed, or nothing is owed on it. */
+    public Optional<Advance> openAdvance(long advanceId) {
+        return open().stream().filter(a -> a.id() == advanceId).findFirst();
+    }
+
+    /** An incoming row the owner may pick as the money that paid an advance back (issue #519). */
+    public record Candidate(long transactionId, LocalDate booked, String counterparty, String description, long amountCents) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+    }
+
+    /** How many candidates the page of an advance lists at most: the newest ones. */
+    static final int CANDIDATE_LIMIT = 100;
+
+    /**
+     * The incoming rows that can pay this advance back, newest first: booked on or after the day the advance was paid, and able to be a repayment
+     * by every rule of {@link #link} (booked, not a transfer, a private account that is not the bookkeeping one, not from an own IBAN, no split,
+     * no income link) and not linked to any advance yet (a linked row is edited on its own page). Empty when the advance is not open.
+     */
+    public List<Candidate> candidatesFor(long advanceId) {
+        Optional<Advance> advance = openAdvance(advanceId);
+        if (advance.isEmpty()) {
+            return List.of();
+        }
+        Set<String> own = TransferService.ownIbans(jdbc);
+        List<Candidate> found = new ArrayList<>();
+        jdbc.sql("""
+                        select t.id, t.booking_date, t.amount_cents, coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban,
+                               case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty,
+                               case when t.clean_description is not null then t.clean_description else t.description end as description
+                        from transactions t join account a on a.id = t.account_id
+                        where t.amount_cents > 0 and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+                          and a.scope = 'private' and a.source <> 'bookkeeping' and t.booking_date >= ?
+                          and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                          and not exists (select 1 from income_choice c where c.transaction_id = t.id)
+                          and not exists (select 1 from advance_settlement s where s.transaction_id = t.id)
+                        order by t.booking_date desc, t.id desc
+                        """)
+                .param(advance.get().booked().toString())
+                .query((RowCallbackHandler) rs -> {
+                    if (found.size() >= CANDIDATE_LIMIT) {
+                        return;
+                    }
+                    String iban = FixedCostService.compactIban(rs.getString("iban"));
+                    if (iban != null && !iban.isEmpty() && own.contains(iban)) {
+                        return;
+                    }
+                    String description = rs.getString("description");
+                    found.add(new Candidate(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"),
+                            description == null ? "" : description, rs.getLong("amount_cents")));
+                });
+        return List.copyOf(found);
+    }
+
     // ----- linking a repayment
 
     /** What an incoming transaction is as far as repayments go: its amount in cents, or why it cannot be one. */

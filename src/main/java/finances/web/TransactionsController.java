@@ -399,8 +399,8 @@ class TransactionsController {
 
     /** The form that links this incoming transaction to the open advances it pays back; the amounts already linked are filled in. */
     @GetMapping(PATH + "/{id}/payback")
-    String paybackForm(@PathVariable long id, Model model) {
-        showPayback(id, model, null, null, "");
+    String paybackForm(@PathVariable long id, @RequestParam(required = false, defaultValue = "0") long advance, Model model) {
+        showPayback(id, model, null, null, "", advance);
         return "transaction-payback";
     }
 
@@ -420,7 +420,7 @@ class TransactionsController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             boolean hasDifference = e.reason() == AdvanceException.Reason.SUM_SHORT || e.reason() == AdvanceException.Reason.SUM_OVER;
-            showPayback(id, model, entries, AdvanceViews.errorKey(e.reason()), hasDifference ? Money.eur(e.count()).format() : "");
+            showPayback(id, model, entries, AdvanceViews.errorKey(e.reason()), hasDifference ? Money.eur(e.count()).format() : "", 0);
             return "transaction-payback";
         }
         return "redirect:" + PATH + "/" + id + "#payback";
@@ -437,7 +437,7 @@ class TransactionsController {
         return "redirect:" + PATH + "/" + id + "#payback";
     }
 
-    private void showPayback(long id, Model model, List<AdvanceService.Entry> typed, String error, String errorValue) {
+    private void showPayback(long id, Model model, List<AdvanceService.Entry> typed, String error, String errorValue, long suggested) {
         Transaction transaction;
         try {
             transaction = transactions.get(id);
@@ -448,7 +448,7 @@ class TransactionsController {
         // A refused row shows why and no rows to fill in; a refused save shows the form again with what was typed.
         String shownError = error != null ? error : refusal.map(AdvanceViews::errorKey).orElse(null);
         model.addAttribute("form", AdvanceViews.payback(transaction, refusal.isEmpty() ? advances.openFor(id) : List.of(), advances.linksOf(id), typed,
-                shownError, errorValue));
+                shownError, errorValue, suggested));
     }
 
     private void showSplitForm(long id, Model model, CategoryViews.Typed typed, int wanted, String error, String errorValue) {

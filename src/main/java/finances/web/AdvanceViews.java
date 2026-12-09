@@ -43,7 +43,7 @@ final class AdvanceViews {
      * One advance in a list. {@code whatFor} is the part's note, else the shown counterparty of the transaction (null when there is neither).
      * {@code of} is the whole amount and is shown only when {@code partly}: some of it was paid back and some is still owed.
      */
-    record Row(long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
+    record Row(long advanceId, long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
 
         public boolean hasWhatFor() {
             return whatFor != null && !whatFor.isBlank();
@@ -74,8 +74,41 @@ final class AdvanceViews {
 
     private static Row row(Advance advance) {
         String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
-        return new Row(advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
+        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
                 Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
+    }
+
+    // ----- picking the incoming row from an advance (issue #519)
+
+    /** One incoming row that could have paid the advance back. */
+    record Candidate(long transactionId, String date, String counterparty, String description, String amount) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isBlank();
+        }
+    }
+
+    /** The page of one open advance: who, what for, since when and what is open, and the rows to pick from. */
+    record Pick(long advanceId, String person, String whatFor, String since, String open, List<Candidate> candidates) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+
+        public boolean hasCandidates() {
+            return !candidates.isEmpty();
+        }
+    }
+
+    static Pick pick(Advance advance, List<AdvanceService.Candidate> candidates) {
+        return new Pick(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+                Money.eur(advance.openCents()).format(),
+                candidates.stream().map(c -> new Candidate(c.transactionId(), c.booked().toString(), c.counterparty(), c.description(),
+                        Money.eur(c.amountCents()).format())).toList());
     }
 
     // ----- the transaction page of an incoming row
@@ -144,10 +177,12 @@ final class AdvanceViews {
     }
 
     /**
-     * The form: every open advance of {@code open} with what was typed ({@code typed}), else the amount this row already pays back, else empty.
+     * The form: every open advance of {@code open} with what was typed ({@code typed}), else the amount this row already pays back, else empty. A
+     * row that pays back nothing yet and was opened from an advance's page ({@code suggested}, 0 when none) starts with that advance filled in: the
+     * smaller of what is open of it and this row's amount (issue #519).
      */
     static PaybackForm payback(Transaction t, List<Advance> open, List<AdvanceService.Link> links, List<AdvanceService.Entry> typed, String error,
-            String errorValue) {
+            String errorValue, long suggested) {
         Map<Long, String> filled = new HashMap<>();
         if (typed != null) {
             typed.forEach(entry -> {
@@ -159,6 +194,10 @@ final class AdvanceViews {
             });
         } else {
             links.forEach(link -> filled.put(link.advanceId(), CategoryViews.plain(link.amountCents())));
+            if (links.isEmpty() && suggested > 0) {
+                open.stream().filter(a -> a.id() == suggested).findFirst()
+                        .ifPresent(a -> filled.put(a.id(), CategoryViews.plain(Math.min(a.openCents(), t.amount().cents()))));
+            }
         }
         List<PaybackRow> rows = open.stream()
                 .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), a.booked().toString(),

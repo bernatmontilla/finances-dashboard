@@ -108,6 +108,65 @@ class AdvanceServiceTest {
         return jdbc.sql("select count(*) from advance_settlement").query(Long.class).single();
     }
 
+    // ----- picking the incoming row from an advance (issue #519)
+
+    @Test
+    void candidatesAreTheIncomingRowsThatCouldHavePaidTheAdvanceBackNewestFirst() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long early = payback("2026-11-09", 1000); // before the advance was paid
+        long first = payback("2026-11-12", 3000);
+        long second = payback("2026-11-15", 2000);
+        long outgoing = deliver(everyday, "2026-11-16", -500, "Corner Grocery", "NL10SHOP0000000101");
+        Account savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        long own = deliver(everyday, "2026-11-17", 4000, "Sam Voorbeeld", "NL24XMPL0000000002");
+        Account business = accounts.addManual("Business", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        long businessIn = deliver(business, "2026-11-18", 4000, "Example Client BV", "NL53SHOP0000000103");
+        long linked = payback("2026-11-19", 3000);
+        advances.link(linked, entries(advanceOf(dinner, 2), "30.00"));
+        long split = payback("2026-11-20", 3000);
+        categories.setSplit(split, List.of(new SplitParts.Row(String.valueOf(eatingOut), "10.00", ""), new SplitParts.Row(String.valueOf(eatingOut), "", "")));
+        long withIncomeLink = payback("2026-11-21", 3000);
+        jdbc.sql("insert into income_choice (transaction_id, source_id, month, chosen_at) values (?, null, null, '2026-11-22T10:00:00Z')")
+                .param(withIncomeLink).update();
+
+        List<AdvanceService.Candidate> candidates = advances.candidatesFor(robin);
+
+        assertThat(candidates).extracting(AdvanceService.Candidate::transactionId).containsExactly(second, first);
+        assertThat(candidates.getFirst().amountCents()).isEqualTo(2000);
+        assertThat(candidates.getFirst().booked()).isEqualTo(LocalDate.parse("2026-11-15"));
+        assertThat(candidates).extracting(AdvanceService.Candidate::transactionId)
+                .doesNotContain(early, outgoing, own, businessIn, linked, split, withIncomeLink);
+        assertThat(savings).isNotNull();
+    }
+
+    @Test
+    void aRowThatBecomesATransferOrIsNoLongerReportedIsNoCandidate() {
+        long dinner = dinner("2026-11-10");
+        long transfer = payback("2026-11-12", 3000);
+        long gone = payback("2026-11-13", 3000);
+        long fine = payback("2026-11-14", 3000);
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(transfer).update();
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-11-20T10:00:00Z' where id = ?").param(gone).update();
+
+        assertThat(advances.candidatesFor(advanceOf(dinner, 1))).extracting(AdvanceService.Candidate::transactionId).containsExactly(fine);
+    }
+
+    @Test
+    void aClosedOrUnknownAdvanceHasNoCandidatesAndIsNotOpen() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long back = payback("2026-11-12", 3000);
+        payback("2026-11-13", 3000);
+        advances.link(back, entries(robin, "30.00"));
+
+        assertThat(advances.openAdvance(robin)).isEmpty();
+        assertThat(advances.candidatesFor(robin)).isEmpty();
+        assertThat(advances.openAdvance(987654)).isEmpty();
+        assertThat(advances.candidatesFor(987654)).isEmpty();
+        assertThat(advances.openAdvance(advanceOf(dinner, 2))).isPresent();
+    }
+
     // ----- the list
 
     @Test

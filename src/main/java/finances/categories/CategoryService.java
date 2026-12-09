@@ -423,7 +423,7 @@ public class CategoryService {
     }
 
     /**
-     * The rules the rules page flags as never matching (issue #359, #537): limited to an account whose current scope their scope limit or their
+     * The rules the rules page flags as never matching (issue #359): limited to an account whose current scope their scope limit or their
      * category's scope contradicts ({@link RuleMatcher#contradicts}), in rule order. Every account counts, archived ones too. Read only.
      */
     public List<CategoryRule> neverMatchingRules() {
@@ -433,19 +433,29 @@ public class CategoryService {
                 && RuleMatcher.contradicts(rule, accountScopes.get(rule.accountId()))).toList();
     }
 
+    /**
+     * The flagged rules whose limit {@link #clearAccountLimits} may remove (issue #537): not the ones that set an archived category. Freeing such a
+     * rule would make it start setting a category that is no longer offered, which the rule form refuses; they stay flagged until the owner
+     * picks another category for them or deletes them.
+     */
+    public List<CategoryRule> clearableRules() {
+        Set<Long> archived = new HashSet<>(jdbc.sql("select id from category where archived = 1").query(Long.class).list());
+        return neverMatchingRules().stream().filter(rule -> !archived.contains(rule.categoryId())).toList();
+    }
+
     /** What {@link #clearAccountLimits} did: {@code cleared} is false when the flagged rules were no longer the ones shown, and nothing was changed. */
     public record LimitsCleared(boolean cleared, int count) {
     }
 
     /**
-     * Removes the account limit of the rules that are flagged as never matching, in one step (issue #537, the way #503 does it for rows): only when
-     * the flagged rules are exactly {@code shown}, the ids the owner saw and confirmed, else nothing is changed. Each such rule then applies to
+     * Removes the account limit of the flagged rules that {@link #clearableRules} lists, in one step (issue #537, the way #503 does it for rows): only when
+     * they are exactly {@code shown}, the ids the owner saw and confirmed, else nothing is changed. Each such rule then applies to
      * every account of the scope its own limits name, as a rule without an account limit does. Nothing else of a rule changes, no transaction
      * changes until the owner applies the rules, and no rule is deleted (hard rule 10). Nothing here logs.
      */
     public synchronized LimitsCleared clearAccountLimits(Set<Long> shown) {
         LimitsCleared cleared = inTransaction.execute(status -> {
-            List<CategoryRule> flagged = neverMatchingRules();
+            List<CategoryRule> flagged = clearableRules();
             if (shown.isEmpty() || !flagged.stream().map(CategoryRule::id).collect(Collectors.toSet()).equals(shown)) {
                 return new LimitsCleared(false, 0);
             }

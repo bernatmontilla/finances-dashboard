@@ -222,7 +222,7 @@ class CategoriesController {
     }
 
     private String clearLimitsPage(Model model, String error) {
-        List<CategoryRule> flagged = categories.neverMatchingRules();
+        List<CategoryRule> flagged = categories.clearableRules();
         Map<Long, String> names = CategoryViews.categoryNames(categories.categories());
         Function<Long, String> accountName = CategoryViews.accountNames(everyAccount());
         List<CategoryViews.ClearLimitRow> rows = new ArrayList<>();

@@ -27,7 +27,7 @@
         </p>
       </form>
     </th:block>
-    <p th:if="${flagged.empty}"><a th:href="@{/rules}" th:text="#{rule.cancel}"></a></p>
+    <p th:if="${flagged.empty}"><a th:href="@{/rules}" th:text="#{rules.clearLimits.back}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

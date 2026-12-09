@@ -3675,6 +3675,23 @@ class CategoryServiceTest {
     }
 
     @Test
+    void aFlaggedRuleOnAnArchivedCategoryIsNotFreed() {
+        long gym = categories.add("Gym", Scope.PRIVATE).id();
+        long archivedRule = categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), null, null, gym)).id();
+        long other = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, everyday.id(), null, null, groceries)).id();
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+        categories.archive(gym);
+
+        assertThat(categories.neverMatchingRules()).extracting(CategoryRule::id).containsExactly(archivedRule, other);
+        assertThat(categories.clearableRules()).extracting(CategoryRule::id).containsExactly(other);
+        assertThat(categories.clearAccountLimits(Set.of(archivedRule, other))).isEqualTo(new CategoryService.LimitsCleared(false, 0));
+        assertThat(categories.clearAccountLimits(Set.of(other))).isEqualTo(new CategoryService.LimitsCleared(true, 1));
+
+        assertThat(categories.rule(archivedRule).accountId()).isEqualTo(everyday.id());
+        assertThat(categories.rule(other).accountId()).isNull();
+    }
+
+    @Test
     void clearingTheAccountLimitsChangesNothingWhenTheFlaggedRulesAreNotTheOnesShown() {
         long first = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, everyday.id(), null, null, groceries)).id();
         long second = categories.addRule(new CategoryService.RuleInput("example gym", null, null, company.id(), null, null, income)).id();

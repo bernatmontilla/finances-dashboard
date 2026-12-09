@@ -390,7 +390,7 @@ class CategoriesPagesTest {
         assertThat(get("/rules/clear-limits").body()).doesNotContain("clearrule shop");
         accounts.update(account, "Clear Account", Scope.BUSINESS, Kind.CURRENT, "");
 
-        assertThat(get("/rules").body()).contains("Remove their account limit");
+        assertThat(get("/rules").body()).contains("Remove the account limit of the rules that never match");
         String page = get("/rules/clear-limits").body();
         assertThat(page).contains("Remove the account limit of the rules that never match").contains("clearrule shop").contains("Clear Account")
                 .contains("Remove the account limit of these rules").contains("so it can catch more than before");

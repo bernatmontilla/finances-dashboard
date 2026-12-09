@@ -60,7 +60,16 @@ public final class DemoApplication {
         FakeEnableBanking bank = new FakeEnableBanking();
         bank.install(folder, false);
         // Issue #619: the bank's own page, on this machine, where "Link a bank" and "Renew" send the browser.
-        DemoBankPage bankPage = DemoBankPage.start(bank);
+        DemoBankPage bankPage;
+        try {
+            bankPage = DemoBankPage.start(bank);
+        } catch (Exception e) {
+            // The fake's server thread would keep the process alive after the message.
+            bank.close();
+            System.err.println("The demo's bank page could not be started: " + e);
+            System.exit(REFUSED);
+            return;
+        }
         FakeAfterTaxSource source = new FakeAfterTaxSource();
         FakeNtfy ntfy = new FakeNtfy();
         FakeBusinessFixedCostsSource costs = new FakeBusinessFixedCostsSource();

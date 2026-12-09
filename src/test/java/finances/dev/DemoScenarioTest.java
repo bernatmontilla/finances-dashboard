@@ -194,18 +194,28 @@ class DemoScenarioTest {
             Process process = start(folder, scenario);
             try {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-                StringBuilder seen = new StringBuilder();
-                String line;
-                Matcher ready = null;
-                while ((line = reader.readLine()) != null) {
-                    seen.append(line).append('\n');
-                    ready = Pattern.compile("Demo ready: (http://127\\.0\\.0\\.1:\\d+) .*scenario " + scenario + "\\)").matcher(line);
-                    if (ready.find()) {
-                        break;
+                // The reading goes on after the ready line (the application keeps logging, and a full pipe would block it), on a thread that
+                // ends with the process; the wait for the ready line is bounded.
+                java.util.concurrent.CompletableFuture<Matcher> readyLine = new java.util.concurrent.CompletableFuture<>();
+                StringBuffer seen = new StringBuffer();
+                Thread drain = new Thread(() -> {
+                    try {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            seen.append(line).append('\n');
+                            Matcher found = Pattern.compile("Demo ready: (http://127\\.0\\.0\\.1:\\d+) .*scenario " + scenario + "\\)").matcher(line);
+                            if (found.find()) {
+                                readyLine.complete(found);
+                            }
+                        }
+                    } catch (IOException ignored) {
+                        // the process was stopped
                     }
-                    ready = null;
-                }
-                assertThat(ready).as(seen.toString()).isNotNull();
+                    readyLine.completeExceptionally(new IllegalStateException("The demo ended before it was ready:\n" + seen));
+                });
+                drain.setDaemon(true);
+                drain.start();
+                Matcher ready = readyLine.get(180, java.util.concurrent.TimeUnit.SECONDS);
                 return visit.at(ready.group(1));
             } finally {
                 process.destroy();

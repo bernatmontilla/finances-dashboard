@@ -105,7 +105,7 @@ final class DemoBankPage implements AutoCloseable {
     private void choose(HttpExchange exchange) throws IOException {
         String html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 + "<title>Example Bank (fictional)</title><style>:root{color-scheme:light dark}body{font:1rem/1.5 system-ui,sans-serif;max-width:32rem;margin:2rem auto;"
-                + "padding:0 1rem}button,a.button{font:inherit;padding:.6rem 1rem;margin:.25rem .5rem .25rem 0;min-height:2.75rem}</style></head><body><main>"
+                + "padding:0 1rem}button,a.button{font:inherit;display:inline-block;box-sizing:border-box;padding:.6rem 1rem;margin:.25rem .5rem .25rem 0;min-height:2.75rem}label{display:block;padding:.6rem 0;min-height:2.75rem;box-sizing:border-box}input[type=radio]{width:1.25rem;height:1.25rem;margin-right:.5rem;vertical-align:middle}p{margin:.5rem 0}</style></head><body><main>"
                 + "<h1>Example Bank</h1><p>This is a fictional bank page of the demo. Nothing here is real, and nothing leaves this machine.</p>"
                 + "<p>Finances Dashboard asks to read balances and transactions. It cannot start a payment.</p>"
                 + "<form method=\"get\" action=\"/ais/approve\"><fieldset><legend>Which accounts do you share?</legend>"

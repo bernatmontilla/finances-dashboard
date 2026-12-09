@@ -264,10 +264,27 @@ class DemoDataTest {
                 .isGreaterThanOrEqualTo(1);
         assertThat(proposals.proposals()).extracting(proposal -> proposal.name()).contains("Example Gym");
         assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Long.class).single()).isGreaterThanOrEqualTo(2);
-        assertThat(transfers.proposals()).extracting(proposal -> proposal.amount().cents()).containsExactly(7_500L);
-        assertThat(page("/")).contains("1 possible transfer to confirm");
-        assertThat(page("/transfers/proposals")).contains("€75.00");
+        // Issue #612 added the proposal by name (15,000 to the investments account, which has no IBAN here) to the one without any IBAN (7,500).
+        assertThat(transfers.proposals()).extracting(proposal -> proposal.amount().cents()).containsExactlyInAnyOrder(7_500L, 15_000L);
+        assertThat(page("/")).contains("2 possible transfers to confirm");
+        assertThat(page("/transfers/proposals")).contains("€75.00").contains("€150.00");
         assertThat(source.requests(FakeAfterTaxSource.PATH)).isNotEmpty();
+    }
+
+    /** Issue #612: the by-name proposal of issue #229 is a proposal, never a recognition: neither row is a transfer until the owner confirms. */
+    @Test
+    void theDemoHasAProposalByNameForAMoveToAnAccountWithoutAnIbanAndRecognisesNothingOfIt() throws Exception {
+        fillOnce();
+        var byName = transfers.proposals().stream().filter(proposal -> proposal.amount().cents() == 15_000L).toList();
+        assertThat(byName).hasSize(1);
+        assertThat(byName.getFirst().outAccountName()).isEqualTo("Everyday (Example Bank)");
+        assertThat(byName.getFirst().inAccountName()).isEqualTo(DemoData.INVESTMENTS_NAME);
+        assertThat(jdbc.sql("select count(*) from account where name = ? and coalesce(iban, '') = ''").param(DemoData.INVESTMENTS_NAME)
+                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1 and abs(amount_cents) = 15000").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select counterparty_iban from transactions where amount_cents = -15000").query(String.class).single())
+                .isEqualTo(DemoData.INVESTMENTS_IBAN);
+        assertThat(page("/transfers/proposals")).contains(DemoData.INVESTMENTS_NAME);
     }
 
     @Test

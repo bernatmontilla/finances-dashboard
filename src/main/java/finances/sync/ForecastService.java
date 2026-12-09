@@ -288,7 +288,7 @@ public class ForecastService {
      * Private fixed costs still to come; one that leaves from an account that is not counted (savings, investment, debt, archived) is left
      * out, and so is one that only moves money to another counted account (issue #453): the counted total does not change. A transfer to
      * an own account that is not counted still leaves in full. A fixed cost of an active account that is not counted, paid to a counted
-     * account, is money coming into the counted total: it is a {@code TRANSFER_IN} event of its full amount (issue #480), and takes
+     * account, is money coming into the counted total: it is a {@code TRANSFER_IN} event of its full amount on its day (issue #480; none once its date has passed, because it may be in the start balance already), and takes
      * nothing out of a budget. Returns the charges that became a {@code FIXED_COST} event, so that {@link #budgetEvents} takes out of a
      * budget only what is counted here. {@code leftOut} gets the id and name of each fixed cost that only moves money between counted
      * accounts and has a charge to come, so that the page can say it was left out (issue #481).
@@ -312,7 +312,11 @@ public class ForecastService {
             LocalDate due = charge.expected().orElseThrow();
             boolean late = due.isBefore(today);
             if (comesIn) {
-                events.add(new Forecast.Event(late ? today : due, Forecast.Kind.TRANSFER_IN, charge.cost().name(), charge.amount(), late));
+                // An overdue one adds nothing: the payment is judged from the uncounted account's rows only, so it may have arrived already
+                // and be in the start balance (or be unseen, or late); adding it would count money twice and make the figure too high.
+                if (!late) {
+                    events.add(new Forecast.Event(due, Forecast.Kind.TRANSFER_IN, charge.cost().name(), charge.amount(), false));
+                }
                 continue;
             }
             events.add(new Forecast.Event(late ? today : due, Forecast.Kind.FIXED_COST, charge.cost().name(),

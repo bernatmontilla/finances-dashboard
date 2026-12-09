@@ -657,7 +657,7 @@ class ForecastServiceTest {
     }
 
     @Test
-    void anOverdueTransferInCountsTodayAndAPaidOrSkippedOrPausedOneDoesNotCount() {
+    void anOverdueTransferInCountsForNothingAndAPaidOrSkippedOrPausedOneDoesNotCount() {
         withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
         Account savings = withIban("Example Bank savings", Kind.SAVINGS, "NL24XMPL0000000002", 10_000);
         FixedCost overdue = h.fixedCosts.create("Overdue move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-02"), "Own account",
@@ -668,11 +668,8 @@ class ForecastServiceTest {
 
         ForecastService.Estimate estimate = estimate();
 
-        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.label().equals("Overdue move"))
-                .first().satisfies(e -> {
-                    assertThat(e.date()).isEqualTo(day("2027-03-10"));
-                    assertThat(e.late()).isTrue();
-                });
+        // Its date has passed and the savings account shows no payment: the credit may already be in the counted balance, so it adds nothing.
+        assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).doesNotContain("Overdue move");
         assertThat(events(estimate, Forecast.Kind.TRANSFER_IN)).extracting(Forecast.Event::label).doesNotContain("Paused move");
         h.fixedCosts.tick(overdue.id());
         assertThat(events(estimate(), Forecast.Kind.TRANSFER_IN)).filteredOn(e -> e.date().getMonthValue() == 3).isEmpty();

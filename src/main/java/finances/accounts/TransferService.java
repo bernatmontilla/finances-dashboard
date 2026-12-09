@@ -711,7 +711,10 @@ public class TransferService {
     /** What a proposal candidate names (issue #229): nothing (no IBAN, issue #148), an own account by the counterparty name, or an own account by IBAN. */
     private enum Kind { NONE, NAME, IBAN }
 
-    /** One row that may be proposed, with the own account it names ({@code names}, -1 for {@link Kind#NONE}). */
+    /**
+     * One row that may be proposed, with the own account it names ({@code names}, -1 when it names none). A {@link Kind#NONE} row names an account
+     * only when its counterparty name is the whole name of an own account other than its own (issue #609): then it is proposed only with that one.
+     */
     private record Cand(Side side, Kind kind, long names) {
     }
 
@@ -760,16 +763,24 @@ public class TransferService {
     }
 
     /**
-     * What this row is as a proposal candidate, or null. (a) No counterparty IBAN and no transfer: names nothing (issue #148). (b) An IBAN
+     * What this row is as a proposal candidate, or null. (a) No counterparty IBAN and no transfer: names nothing (issue #148), unless its name is
+     * the whole name of another own account, which it then names (issue #609, kind stays {@link Kind#NONE}). (b) An IBAN
      * that is none of the owner's and a name that is the whole name of exactly one account that has no IBAN: names that account (issue #229).
-     * (c) A recognised one-sided transfer whose IBAN is another account's: names that account. A name on an (a) row is not looked at.
+     * (c) A recognised one-sided transfer whose IBAN is another account's: names that account.
      */
     private static Cand candidate(ResultSet rs, Naming naming) throws SQLException {
         Side side = side(rs);
         boolean transfer = rs.getInt("is_transfer") == 1;
         String iban = FixedCostService.compactIban(rs.getString("iban"));
         if (iban == null || iban.isEmpty()) {
-            return transfer ? null : new Cand(side, Kind.NONE, -1);
+            if (transfer) {
+                return null;
+            }
+            // The #148 rule looked at no name. A name that is the whole name of another own account says where the money went (issue #609): the
+            // row is proposed with a row of that account only, never with any matching row. The name of the row's own account says nothing.
+            String key = nameKey(rs.getString("cp_name"));
+            Long named = key == null ? null : naming.byName().get(key);
+            return new Cand(side, Kind.NONE, named == null || named == side.account() ? -1 : named);
         }
         if (transfer) {
             Long account = naming.byIban().get(iban);
@@ -831,7 +842,8 @@ public class TransferService {
 
     /**
      * The rule every proposal follows once both rows qualify alone: two accounts, close in time, not business to private, not rejected, a
-     * side that names an account names the other side's, and either neither names anything (issue #148) or one names by counterparty name
+     * side that names an account names the other side's (a no-IBAN row too when its name names an account, issue #609), and either neither names
+     * anything by IBAN or name (issue #148) or one names by counterparty name
      * (issue #229: a pair of an (a) row with a recognised one-sided transfer is {@link #recognise()}'s to decide).
      */
     private static boolean proposable(Cand out, Cand in, Set<String> rejected) {
@@ -840,7 +852,7 @@ public class TransferService {
         if (i.account() == o.account() || !near(o, i) || (o.business() && !i.business()) || rejected.contains(o.id() + ":" + i.id())) {
             return false;
         }
-        if ((out.kind() != Kind.NONE && out.names() != i.account()) || (in.kind() != Kind.NONE && in.names() != o.account())) {
+        if ((out.names() >= 0 && out.names() != i.account()) || (in.names() >= 0 && in.names() != o.account())) {
             return false;
         }
         return (out.kind() == Kind.NONE && in.kind() == Kind.NONE) || out.kind() == Kind.NAME || in.kind() == Kind.NAME;

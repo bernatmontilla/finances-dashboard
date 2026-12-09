@@ -940,6 +940,55 @@ class TransferServiceTest {
         assertThat(transfers.proposals()).hasSize(1);
     }
 
+    // ----- a no-IBAN row whose name names a third own account is narrowed (issue #609, changes the #148 rule)
+
+    @Test
+    void aRowWithoutAnIbanWhoseNameNamesAThirdOwnAccountIsNotProposedWithAnyMatchingRow() {
+        account(7, "Wallet", "private", "current", null);
+        tx(1, 1, "2026-03-10", -10000, null);
+        named(1, "Wallet");
+        tx(2, 2, "2026-03-12", 10000, null); // Savings: the name says the money went to the Wallet, not here
+        tx(3, 7, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals().stream().map(TransferProposal::inId).toList()).containsExactly(3L);
+        assertThat(transfers.inProposals(allIds())).containsExactlyInAnyOrder(1L, 3L);
+    }
+
+    @Test
+    void theIncomingRowNamingAThirdOwnAccountIsNarrowedToo() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        tx(2, 2, "2026-03-12", 10000, null);
+        named(2, "Company"); // arrived from the Company, not from Everyday
+
+        assertThat(transfers.proposals()).isEmpty();
+        assertThat(transfers.inProposals(allIds())).isEmpty();
+    }
+
+    @Test
+    void aNameThatNamesTheOtherSideItsOwnAccountOrNoAccountDoesNotNarrowAnything() {
+        tx(1, 1, "2026-03-10", -10000, null);
+        named(1, "savings  "); // the other side's account, folded
+        tx(2, 2, "2026-03-12", 10000, null);
+        named(2, "Savings"); // its own account's name says nothing about where it came from
+        assertThat(transfers.proposals()).hasSize(1);
+
+        named(1, "Somebody Else");
+        assertThat(transfers.proposals()).hasSize(1);
+        named(1, null);
+        assertThat(transfers.proposals()).hasSize(1);
+    }
+
+    @Test
+    void aNameThatTwoAccountsShareNarrowsNothingForARowWithoutAnIban() {
+        account(7, "Wallet", "private", "current", null);
+        account(8, "Wallet", "private", "current", null);
+        tx(1, 1, "2026-03-10", -10000, null);
+        named(1, "Wallet");
+        tx(2, 2, "2026-03-12", 10000, null);
+
+        assertThat(transfers.proposals()).hasSize(1);
+    }
+
     @Test
     void aOneSidedTransferIsNeverProposedWithARowThatHasNoIban() {
         // Recognition decides this pair (the IBAN names the account); proposals never reach for it, even before recognition has run.

@@ -1079,6 +1079,24 @@ class ForecastServiceTest {
     }
 
     @Test
+    void anUnmatchedPaymentOfAPausedFixedCostOrOfAMonthTheOwnerSkippedIsStillAveragedButOneOfAFixedCostWithoutACounterpartyIsNot() {
+        long groceries = category("Groceries");
+        h.fixedCosts.pause(h.fixedCosts.create("Example Energy", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Energy",
+                "NL10SHOP0000000101", null).id());
+        FixedCost telecom = h.fixedCosts.create("Example Telecom", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), "Example Telecom",
+                "NL80SHOP0000000102", null);
+        h.fixedCosts.create("No counterparty", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2026-12-12"), null, null, null);
+        for (String month : new String[] {"2026-12", "2027-01", "2027-02"}) {
+            book(everyday, month + "-11", -9_800, groceries, "NL10SHOP0000000101");
+            book(everyday, month + "-12", -9_800, groceries, "NL80SHOP0000000102");
+            h.jdbc.sql("insert into fixed_cost_skipped (fixed_cost_id, month, skipped_at) values (?, ?, '2027-03-01T08:00:00Z')")
+                    .params(telecom.id(), month).update();
+        }
+
+        assertThat(h.fixedCosts.arrivedPayments(YearMonth.of(2026, 12), YearMonth.of(2027, 3))).as("paused and skipped: ordinary spending").isEmpty();
+    }
+
+    @Test
     void refundsLargerThanTheSpendingGiveNoAverageAndNoHistoryGivesNone() {
         long eatingOut = category("Eating out");
         book(everyday, "2026-12-05", -1_000, eatingOut);

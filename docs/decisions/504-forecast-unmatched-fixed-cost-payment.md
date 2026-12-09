@@ -11,7 +11,7 @@ the average still read it as ordinary spending.
 
 ## Decision
 
-- `FixedCostService.arrivedPayments(from, to)`: for the occurrences of those months, the newest booked charge of the counterparty in the
+- `FixedCostService.arrivedPayments(from, to)`: for the occurrences of those months (and the month on each side, since a payment is booked up to a week from its date), the newest booked charge of the counterparty in the
   window that `standing` counts as the payment (the same rule, any amount), for a fixed cost that is not paused and can be matched,
   whose occurrence has no link, was not unticked or skipped, and whose window has begun. Read only, nothing stored.
 - `ForecastService.averageEvents` leaves out `matchedTransactions()` plus `arrivedPayments(...)` over the months the average reads
@@ -26,3 +26,8 @@ not recognised as the fixed cost's: the owner ticks the month or fixes the fixed
 ## Compatibility
 
 No migration, no changed assertion, no change to a contract, the backup or the data folder.
+
+## Differences from the status of a charge (on purpose)
+
+A month the owner ticked still counts (the fixed cost already left once), an ended fixed cost counts for the months before its end date, and
+a paused one or one without a counterparty counts for nothing (as in `standing` and `matchPayments`).

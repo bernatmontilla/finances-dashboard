@@ -494,7 +494,10 @@ public class FixedCostService {
      * The transactions that have arrived as the payment of a fixed cost without being matched (issue #504), for the occurrences of the
      * months {@code from} to {@code to}: the same newest booked charge of the counterparty in the window that {@link #standing} counts as
      * paid (issue #384, any amount), for an occurrence that no link marks, that the owner did not untick or skip, whose window has begun,
-     * of a fixed cost that is not paused and {@link #canBeMatched}. Together with {@link #matchedTransactions()} these are the rows the
+     * of a fixed cost that is not paused and {@link #canBeMatched}. Differences from {@code standing}, on purpose: a month the owner ticked
+     * still counts (the fixed cost already left once, so its charge is not everyday spending), and an ended fixed cost counts for the
+     * months before its end date. The occurrences read reach one month before {@code from} and one after {@code to}, because a payment
+     * is booked up to {@code MATCH_DAYS} days from its date and so can belong to a neighbouring month. Together with {@link #matchedTransactions()} these are the rows the
      * forecast does not average, because the fixed cost already leaves as an event of its own. Read only; nothing is stored.
      */
     public Set<Long> arrivedPayments(YearMonth from, YearMonth to) {
@@ -509,7 +512,7 @@ public class FixedCostService {
                 continue;
             }
             List<LocalDate> occurrences = new ArrayList<>();
-            for (YearMonth month = from; !month.isAfter(to); month = month.plusMonths(1)) {
+            for (YearMonth month = from.minusMonths(1); !month.isAfter(to.plusMonths(1)); month = month.plusMonths(1)) {
                 Optional<LocalDate> expected = cost.schedule().chargeIn(month);
                 if (expected.isPresent() && !marked.contains(cost.id() + " " + month) && !expected.get().minusDays(MATCH_DAYS).isAfter(today)) {
                     occurrences.add(expected.get());

@@ -148,14 +148,16 @@ public class ForecastService {
 
     /**
      * What the page says about what the forecast rests on, beyond the lines: {@code leftOutTransfers} are the names of the fixed costs that
-     * only move money between counted accounts and so are left out (issue #481). Empty when there is nothing to say.
+     * only move money between counted accounts and so are left out (issue #481), {@code gaps} why the months behind the averages may be
+     * incomplete (issue #505, as the runway says it). All empty when there is nothing to say.
      */
-    public record Notes(List<String> leftOutTransfers) {
+    public record Notes(List<String> leftOutTransfers, List<MonthlyReview.Gap> gaps) {
 
-        static final Notes NONE = new Notes(List.of());
+        static final Notes NONE = new Notes(List.of(), List.of());
 
         public Notes {
             leftOutTransfers = List.copyOf(leftOutTransfers);
+            gaps = List.copyOf(gaps);
         }
     }
 
@@ -227,7 +229,8 @@ public class ForecastService {
             }
             List<String> leftOutNames = leftOut.values().stream().distinct()
                     .sorted(Comparator.comparing((String name) -> name.toLowerCase(java.util.Locale.ROOT)).thenComparing(Comparator.naturalOrder())).toList();
-            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes, new Notes(leftOutNames));
+            List<MonthlyReview.Gap> gaps = averageMonths == 0 ? List.of() : reviews.averageGaps(thisMonth, averageMonths, basis);
+            return new Estimate(today, start, result, null, List.of(), number, basis, averageMonths, takes, new Notes(leftOutNames, gaps));
         } catch (ArithmeticException | AmountFormatException e) {
             return new Estimate(today, null, null, BuildUp.Hidden.TOO_LARGE, List.of(), number, basis, averageMonths);
         }

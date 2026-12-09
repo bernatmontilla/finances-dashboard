@@ -60,7 +60,7 @@ final class ForecastViews {
      */
     record Page(String today, String start, HeadlineViews.Headline headline, IncomeViews.Basis basis, LowestView lowest,
             List<PeriodView> periods, LowestView lowestFree, LineChart chart, HeadlineViews.Hidden hidden, boolean tooLarge, boolean warns, String threshold,
-            int averageMonths, List<TakeView> takes, List<String> leftOutTransfers) {
+            int averageMonths, List<TakeView> takes, List<String> leftOutTransfers, List<MonthlyReviewViews.GapView> gaps) {
 
         /** Whether fixed costs that only move money between the counted accounts were left out (issue #481). */
         public boolean hasLeftOut() {
@@ -72,6 +72,10 @@ final class ForecastViews {
             return String.join(", ", leftOutTransfers);
         }
 
+        /** Whether the months behind the averages may be incomplete (issue #505). */
+        public boolean hasGaps() {
+            return !gaps.isEmpty();
+        }
 
         /** Whether some budget has a fixed cost of its category taken out (issue #383). */
         public boolean hasTakes() {
@@ -123,7 +127,7 @@ final class ForecastViews {
         if (!estimate.shown()) {
             boolean tooLarge = headline.shown();
             return new Page(today.toString(), null, headline, basis, null, List.of(), null, null, tooLarge ? null : headline.hidden(), tooLarge, false,
-                    threshold, estimate.averageMonths(), List.of(), List.of());
+                    threshold, estimate.averageMonths(), List.of(), List.of(), List.of());
         }
         Forecast.Result result = estimate.result();
         Forecast.Point lowest = result.lowest();
@@ -135,7 +139,8 @@ final class ForecastViews {
                 estimate.averageMonths(),
                 estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), t.month().toString(), t.left().format(),
                         t.fixedCosts().format())).toList(),
-                estimate.notes().leftOutTransfers());
+                estimate.notes().leftOutTransfers(),
+                estimate.notes().gaps().stream().map(gap -> RunwayViews.gap(gap, zone)).toList());
     }
 
     /** The lowest free-to-spend point (issue #209); its period is the one that holds that day, as for the balance. */

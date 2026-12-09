@@ -707,6 +707,30 @@ class ForecastServiceTest {
     }
 
     @Test
+    void withoutHistoryNoGapIsSaid() {
+        assertThat(estimate().notes().gaps()).isEmpty();
+    }
+
+    @Test
+    void anAccountThatStartsLateMakesTheAveragesIncompleteAndSaysSo() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+        Account second = account("Sample Savings Bank second", 10_000);
+        book(second, "2027-02-05", -1_000, eatingOut);
+
+        assertThat(estimate().notes().gaps()).extracting(gap -> gap.why().name() + " " + gap.accountName())
+                .contains("STARTS_LATE Sample Savings Bank second");
+    }
+
+    @Test
+    void withoutAGapTheAveragesAreNotMarkedIncomplete() {
+        long eatingOut = category("Eating out");
+        threeMonths(eatingOut, 12_000, 8_000, 10_000);
+
+        assertThat(estimate().notes().gaps()).isEmpty();
+    }
+
+    @Test
     void theFigureFollowsTheNextReadAndNothingIsStored() {
         Account a = withIban("Example Bank current A", Kind.CURRENT, CURRENT_A, 50_000);
         Account b = withIban("Sample Savings Bank current B", Kind.CURRENT, CURRENT_B, 30_000);

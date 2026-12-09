@@ -121,6 +121,19 @@ public class MonthlyReviewService {
                 .filter(Objects::nonNull).min(Comparator.naturalOrder()).map(YearMonth::from);
     }
 
+    /**
+     * Why the months of an average of {@code n} full months before {@code thisMonth} may be incomplete (runway and forecast, issue #505).
+     * The stale accounts are shown with their own reasons, so only the other two reasons of {@link MonthlyReview#gaps} are asked for; and the
+     * first month of the history is allowed to be partial (history starts on the day of the first row), so an account counts as starting
+     * late only when whole months of the average come before its first transaction.
+     */
+    List<MonthlyReview.Gap> averageGaps(YearMonth thisMonth, int n, Optional<FixedCostBasis> basis) {
+        YearMonth first = thisMonth.minusMonths(n);
+        LocalDate wholeMonthsFrom = first.plusMonths(1).atDay(1);
+        return MonthlyReview.gaps(first, thisMonth.minusMonths(1), accountFacts(basis, Map.of()), accounts.zone()).stream()
+                .filter(gap -> gap.why() != MonthlyReview.Why.STARTS_LATE || !gap.firstBooked().orElseThrow().isBefore(wholeMonthsFrom)).toList();
+    }
+
     /** The accounts the figures rest on that have at least one transaction: an account without any would mark every month incomplete. */
     List<MonthlyReview.AccountFacts> accountFacts(Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
         if (basis.isEmpty()) {

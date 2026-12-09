@@ -60,6 +60,15 @@
         </details>
       </section>
       <p id="forecast-left-out" class="muted" th:if="${page.hasLeftOut()}" th:text="#{forecast.leftOut(${page.leftOutNames})}"></p>
+      <div id="forecast-average-gaps" class="notice warning" th:if="${page.hasGaps()}">
+        <p th:text="#{forecast.gap.intro}"></p>
+        <ul>
+          <li th:each="gap : ${page.gaps}">
+            <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+            <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+          </li>
+        </ul>
+      </div>
       <section id="forecast-budgets" th:if="${page.hasTakes()}">
         <h2 th:text="#{forecast.budgets}"></h2>
         <details class="details">

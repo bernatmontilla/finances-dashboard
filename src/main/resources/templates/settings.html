@@ -135,6 +135,7 @@
             <span th:if="${fetch.hasNote()}" class="muted" th:text="#{${fetch.reasonKey}}"></span>
             <strong th:unless="${fetch.ok}" class="error" th:text="#{aftertax.fetch.failed(#{${fetch.reasonKey}})}"></strong>
             <span th:if="${fetch.hasStatus()}" class="muted" th:text="#{aftertax.fetch.status(${fetch.status})}"></span>
+            <span th:if="${fetch.earlierSource}" class="muted" th:text="#{aftertax.fetch.earlierSource}"></span>
           </li>
         </ul>
         </details>

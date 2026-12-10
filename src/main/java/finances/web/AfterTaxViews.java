@@ -40,8 +40,9 @@ final class AfterTaxViews {
         }
     }
 
-    /** {@code reasonKey} says why a fetch failed, or, for one that went well, what was special about it (an answer older than the value shown). */
-    record FetchRow(String when, String triggerKey, boolean ok, String reasonKey, Integer status) {
+    /** {@code reasonKey} says why a fetch failed, or, for one that went well, what was special about it (an answer older than the value shown).
+     * {@code earlierSource} (issue #625): the fetch was made from an address that is not the configured one any more. */
+    record FetchRow(String when, String triggerKey, boolean ok, String reasonKey, Integer status, boolean earlierSource) {
         public boolean hasStatus() {
             return status != null;
         }
@@ -135,7 +136,7 @@ final class AfterTaxViews {
 
     private static FetchRow fetch(AfterTaxFetchRow row, ZoneId zone) {
         return new FetchRow(BankViews.moment(row.startedAt(), zone), "aftertax.trigger." + triggerCode(row.trigger()), row.ok(),
-                row.ok() ? okNote(row.reason()) : "aftertax.reason." + reasonCode(row.reason()), row.httpStatus());
+                row.ok() ? okNote(row.reason()) : "aftertax.reason." + reasonCode(row.reason()), row.httpStatus(), row.earlierSource());
     }
 
     /** The one note a fetch that went well can carry; any other stored text shows nothing. */

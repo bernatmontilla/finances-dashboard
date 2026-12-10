@@ -95,11 +95,12 @@ class AfterTaxStore {
                 moments.stream().max(Comparator.naturalOrder()).orElseThrow()));
     }
 
-    /** Stamps the values that have no fingerprint yet with the current one; returns how many. */
+    /** Stamps the values and the fetch records that have no fingerprint yet with the current one; returns how many values. */
     int claimUnmarked(String fingerprint) {
         if (fingerprint == null) {
             return 0;
         }
+        jdbc.sql("update after_tax_fetch set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
     }
 
@@ -128,6 +129,8 @@ class AfterTaxStore {
                 jdbc.sql("delete from after_tax_value where id = ?").param(row.id()).update();
             }
         }
+        // The fetch records of the earlier address belong to the same source now, so none of them is marked any more (issue #625).
+        jdbc.sql("update after_tax_fetch set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
         return jdbc.sql("update after_tax_value set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
     }
 
@@ -157,12 +160,20 @@ class AfterTaxStore {
         return id;
     }
 
-    /** Records a fetch and drops the oldest ones beyond {@value #KEEP_FETCHES}; returns its id. */
+    /** Records a fetch that is not stamped with a source (it reads as the current one until the next start stamps it). */
     long insertFetch(AfterTaxFetchRow row) {
+        return insertFetch(row, null);
+    }
+
+    /**
+     * Records a fetch made from the source with {@code fingerprint} (issue #625; null when none is configured) and drops the oldest ones
+     * beyond {@value #KEEP_FETCHES}; returns its id.
+     */
+    long insertFetch(AfterTaxFetchRow row, String fingerprint) {
         KeyHolder key = new GeneratedKeyHolder();
-        jdbc.sql("insert into after_tax_fetch (started_at, finished_at, trigger, outcome, reason, http_status) values (?, ?, ?, ?, ?, ?)")
+        jdbc.sql("insert into after_tax_fetch (started_at, finished_at, trigger, outcome, reason, http_status, source_fingerprint) values (?, ?, ?, ?, ?, ?, ?)")
                 .params(row.startedAt().toString(), row.finishedAt().toString(), row.trigger(), row.ok() ? "ok" : "failed", row.reason(),
-                        row.httpStatus())
+                        row.httpStatus(), fingerprint)
                 .update(key);
         long id = key.getKey().longValue();
         jdbc.sql("delete from after_tax_fetch where id not in (select id from after_tax_fetch order by id desc limit ?)")
@@ -176,11 +187,19 @@ class AfterTaxStore {
         jdbc.sql("update after_tax_fetch set reason = ? where id = ?").params(reason, fetchId).update();
     }
 
-    /** The newest fetches, newest first. */
+    /** The newest fetches, newest first, none of them marked as from an earlier source. */
     List<AfterTaxFetchRow> fetches(int limit) {
-        return jdbc.sql("select started_at, finished_at, trigger, outcome, reason, http_status from after_tax_fetch order by id desc limit ?")
+        return fetches(limit, null);
+    }
+
+    /**
+     * The newest fetches, newest first. With the current {@code fingerprint}, a fetch stamped with another one is marked
+     * {@link AfterTaxFetchRow#earlierSource()}; an unstamped one reads as the current source's (issue #625).
+     */
+    List<AfterTaxFetchRow> fetches(int limit, String fingerprint) {
+        return jdbc.sql("select started_at, finished_at, trigger, outcome, reason, http_status, source_fingerprint from after_tax_fetch order by id desc limit ?")
                 .param(limit)
-                .query(AfterTaxStore::fetch)
+                .query((rs, row) -> fetch(rs, fingerprint))
                 .list();
     }
 
@@ -205,10 +224,12 @@ class AfterTaxStore {
                 value.mismatch(), reserved);
     }
 
-    private static AfterTaxFetchRow fetch(ResultSet rs, int row) throws SQLException {
+    private static AfterTaxFetchRow fetch(ResultSet rs, String current) throws SQLException {
         int status = rs.getInt("http_status");
         Integer statusOrNull = rs.wasNull() ? null : status;
+        String stamped = rs.getString("source_fingerprint");
+        boolean earlier = current != null && stamped != null && !stamped.equals(current);
         return new AfterTaxFetchRow(Instant.parse(rs.getString("started_at")), Instant.parse(rs.getString("finished_at")),
-                rs.getString("trigger"), "ok".equals(rs.getString("outcome")), rs.getString("reason"), statusOrNull);
+                rs.getString("trigger"), "ok".equals(rs.getString("outcome")), rs.getString("reason"), statusOrNull, earlier);
     }
 }

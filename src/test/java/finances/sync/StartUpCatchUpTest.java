@@ -61,7 +61,7 @@ class StartUpCatchUpTest {
     }
 
     private StartUpCatchUp real() {
-        return new StartUpCatchUp(h.categories, new FixedCostCatchUp(h.fixedCosts, h.proposals));
+        return new StartUpCatchUp(h.categories, new FixedCostCatchUp(h.fixedCosts, h.proposals, h.incomeProposals));
     }
 
     private FixedCost energy() {

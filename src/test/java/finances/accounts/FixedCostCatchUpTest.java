@@ -21,6 +21,7 @@ class FixedCostCatchUpTest {
 
     private FixedCostService fixedCosts;
     private FixedCostProposalService proposals;
+    private IncomeProposalService incomeProposals;
     private FixedCostCatchUp catchUp;
     private Logger logger;
     private ListAppender<ILoggingEvent> appender;
@@ -29,7 +30,8 @@ class FixedCostCatchUpTest {
     void open() {
         fixedCosts = mock(FixedCostService.class);
         proposals = mock(FixedCostProposalService.class);
-        catchUp = new FixedCostCatchUp(fixedCosts, proposals);
+        incomeProposals = mock(IncomeProposalService.class);
+        catchUp = new FixedCostCatchUp(fixedCosts, proposals, incomeProposals);
         logger = (Logger) LoggerFactory.getLogger(FixedCostCatchUp.class);
         appender = new ListAppender<>();
         appender.start();
@@ -45,9 +47,10 @@ class FixedCostCatchUpTest {
     void matchingRunsBeforeProposingAndNothingIsLoggedWhenBothWork() {
         catchUp.afterChange();
 
-        InOrder order = inOrder(fixedCosts, proposals);
+        InOrder order = inOrder(fixedCosts, proposals, incomeProposals);
         order.verify(fixedCosts).matchPayments();
         order.verify(proposals).detect();
+        order.verify(incomeProposals).detect();
         assertThat(appender.list).isEmpty();
     }
 
@@ -70,6 +73,27 @@ class FixedCostCatchUpTest {
 
         verify(fixedCosts).matchPayments();
         assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Proposing fixed costs failed: IllegalStateException");
+        assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);
+    }
+
+    @Test
+    void aFailingFixedCostProposalStillLetsIncomeProposalsRun() {
+        doThrow(new IllegalStateException("NL51XMPL0000000001 12.34 Example Energy")).when(proposals).detect();
+
+        catchUp.afterChange();
+
+        verify(incomeProposals).detect();
+    }
+
+    @Test
+    void aFailingIncomeProposalIsLoggedByItsClassOnly() {
+        doThrow(new IllegalStateException("NL51XMPL0000000001 12.34 Example Client BV")).when(incomeProposals).detect();
+
+        catchUp.afterChange();
+
+        verify(fixedCosts).matchPayments();
+        verify(proposals).detect();
+        assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Proposing income sources failed: IllegalStateException");
         assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);
     }
 }

@@ -11,6 +11,8 @@ import finances.money.Rhythm;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -472,6 +474,53 @@ class TransactionsPagesTest {
         assertThat(nothing.statusCode()).isEqualTo(200);
         assertThat(nothing.body()).contains("No transaction is ticked. Nothing was saved.").contains("name=\"pick\"");
         assertThat(categories.assignment(three).has()).isFalse();
+    }
+
+    @Test
+    void choosingRowsSurvivesPagingAndSortingAndEveryRowOfThePageCanBeTickedWithoutTheScript() throws Exception {
+        long id = accounts.addManual("Choose All Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i < TransactionService.PAGE_SIZE + 3; i++) {
+            many.add(booked(LocalDate.of(2026, 3, 1).plusDays(i % 20), -(100 + i), "Okapi Shop", "Okapi item " + i, "OK-" + i));
+        }
+        transactions.deliver(id, Source.CSV, many);
+        String base = "/transactions?q=okapi&account=" + id;
+
+        String plain = get(base).body();
+        assertThat(plain).containsOnlyOnce("select=1") // only the link that starts choosing
+                .doesNotContain("Choose all rows on this page").doesNotContain("name=\"select\"");
+
+        String choosing = get(base + "&select=1").body();
+        assertThat(choosing).contains("Choose all rows on this page").contains("Stop choosing rows")
+                .contains("name=\"select\" value=\"1\"") // the filter form keeps the mode
+                .contains("href=\"" + (base + "&select=1&page=1").replace("&", "&amp;") + "\"") // the pager
+                .contains("href=\"" + (base + "&sort=date&order=asc&select=1").replace("&", "&amp;") + "\"") // a sort header
+                .contains("href=\"" + (base + "&select=1&all=1").replace("&", "&amp;") + "\"")
+                .doesNotContain("checked=\"checked\" name=\"ids\"").doesNotContain("name=\"ids\" value=\"1\" checked");
+        assertThat(ticks(choosing)).isZero();
+        assertThat(choosing).contains("href=\"" + base.replace("&", "&amp;") + "\""); // stop choosing leaves the mode
+
+        String all = get(base + "&select=1&all=1").body();
+        assertThat(ticks(all)).isEqualTo(TransactionService.PAGE_SIZE);
+        assertThat(all).contains("Untick all rows").doesNotContain("Choose all rows on this page")
+                .contains("href=\"" + (base + "&select=1&page=1").replace("&", "&amp;") + "\""); // the ticks do not travel with the pager
+
+        String second = get(base + "&select=1&page=1&all=1").body();
+        assertThat(ticks(second)).isEqualTo(3);
+
+        // All ticked is not the mode off: without select there is nothing to tick.
+        assertThat(ticks(get(base + "&all=1").body())).isZero();
+    }
+
+    private static int ticks(String page) {
+        int count = 0;
+        Matcher matcher = Pattern.compile("<input[^>]*name=\"ids\"[^>]*>").matcher(page);
+        while (matcher.find()) {
+            if (matcher.group().contains("checked=\"checked\"")) {
+                count++;
+            }
+        }
+        return count;
     }
 
     @Test

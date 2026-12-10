@@ -96,6 +96,20 @@ class TransactionViewsTest {
     }
 
     @Test
+    void theModeOfChoosingRowsComesAfterTheOrderAndBeforeThePageAndOnlyWhenAsked() {
+        TransactionViews.FilterForm form = form("", "", "private", "", "", "", "", "");
+        TransactionSort amountAsc = new TransactionSort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC);
+
+        assertThat(TransactionViews.href("/transactions", form, amountAsc, 2, true)).isEqualTo("/transactions?scope=private&sort=amount&order=asc&select=1&page=2");
+        assertThat(TransactionViews.href("/transactions", form, TransactionSort.DEFAULT, 0, true)).isEqualTo("/transactions?scope=private&select=1");
+        assertThat(TransactionViews.href("/transactions", form, amountAsc, 2, false)).isEqualTo(TransactionViews.href("/transactions", form, amountAsc, 2));
+        assertThat(TransactionViews.sortView("/transactions", form, TransactionSort.DEFAULT, true).amount().href())
+                .isEqualTo("/transactions?scope=private&sort=amount&order=desc&select=1");
+        assertThat(TransactionViews.quickChoices(form, TransactionSort.DEFAULT, LocalDate.of(2026, 11, 20), true))
+                .allSatisfy(c -> assertThat(c.href()).contains("select=1"));
+    }
+
+    @Test
     void theSortHeadersFlipTheCurrentColumnMarkItAndKeepTheFiltersButNotThePage() {
         TransactionViews.FilterForm form = form("", "", "private", "", "", "", "", "");
         TransactionViews.SortView view = TransactionViews.sortView("/transactions", form,

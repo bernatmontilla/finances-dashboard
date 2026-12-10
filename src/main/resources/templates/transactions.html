@@ -22,6 +22,7 @@
         <input type="hidden" name="sort" th:value="${sortCode}">
         <input type="hidden" name="order" th:value="${orderCode}">
       </th:block>
+      <input type="hidden" name="select" th:value="${1}" th:if="${selecting}">
       <details class="filters" th:attr="open=${filtersOpen} ? 'open'">
         <summary th:text="#{transactions.filter.more}"></summary>
         <div class="filter-fields">
@@ -158,6 +159,10 @@
         <a th:href="${selectHref}" th:text="${selecting} ? #{transactions.select.stop} : #{transactions.select.start}"></a>
       </p>
       <p th:if="${selecting}" class="muted" th:text="#{transactions.select.intro}"></p>
+      <p th:if="${selecting and !transactions.empty}" class="muted select-all">
+        <a th:unless="${allTicked}" th:href="${allHref}" th:text="#{transactions.select.all}"></a>
+        <a th:if="${allTicked}" th:href="${untickHref}" th:text="#{transactions.select.untick}"></a>
+      </p>
       <form method="post" th:action="@{/transactions/categorise}" class="several-form" th:remove="${selecting} ? 'none' : 'tag'">
         <th:block th:if="${selecting}">
           <input type="hidden" name="q" th:value="${form.q}">

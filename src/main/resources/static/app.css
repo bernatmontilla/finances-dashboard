@@ -1023,6 +1023,9 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-repaid-list a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .advances-repaid-list .amount { margin-left: auto; white-space: nowrap; }
 details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
+/* The flex summary loses the browser's triangle: show one, so it is clear that the fold opens (issue #517). */
+details.advances-repaid > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+details.advances-repaid[open] > summary::after { content: "\25B4"; }
 @media (min-width: 64rem) {
   .advances-table { display: table; border-collapse: collapse; table-layout: fixed; }
   .advances-table th.col-person { width: 25%; }

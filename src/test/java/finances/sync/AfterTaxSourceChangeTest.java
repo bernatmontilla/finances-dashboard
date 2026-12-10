@@ -77,6 +77,63 @@ class AfterTaxSourceChangeTest {
         return h.jdbc.sql(sql).query(Long.class).single();
     }
 
+    // ----- the fetch list (issue #625)
+
+    @Test
+    void aFetchOfAnEarlierAddressIsMarkedAndOneOfTheCurrentAddressIsNot() {
+        threeValuesBefore();
+        fetch(after, "2026-01-05T12:00:00Z", 130_000);
+
+        List<AfterTaxFetchRow> fetches = after.recentFetches(10);
+
+        assertThat(fetches).extracting(AfterTaxFetchRow::earlierSource).containsExactly(false, true, true, true);
+        assertThat(before.recentFetches(10)).as("seen from the old address, only the newest fetch is of another one")
+                .extracting(AfterTaxFetchRow::earlierSource).containsExactly(true, false, false, false);
+    }
+
+    @Test
+    void aFetchRecordFromBeforeTheColumnExistedReadsAsTheCurrentSourceAndIsStampedAtStart() {
+        h.jdbc.sql("insert into after_tax_fetch (started_at, finished_at, trigger, outcome) values ('2026-01-02T12:00:00Z', '2026-01-02T12:00:01Z', 'scheduled', 'ok')").update();
+
+        assertThat(after.recentFetches(10)).extracting(AfterTaxFetchRow::earlierSource).containsExactly(false);
+
+        after.claimUnmarked();
+
+        assertThat(count("select count(*) from after_tax_fetch where source_fingerprint is null")).isZero();
+        assertThat(after.recentFetches(10)).extracting(AfterTaxFetchRow::earlierSource).containsExactly(false);
+        assertThat(none.recentFetches(10)).as("with no address nothing is marked").extracting(AfterTaxFetchRow::earlierSource).containsExactly(false);
+    }
+
+    @Test
+    void sameSourceStopsMarkingTheEarlierFetchesAndNothingIsDeleted() {
+        threeValuesBefore();
+        fetch(after, "2026-01-05T12:00:00Z", 130_000);
+        assertThat(count("select count(*) from after_tax_fetch")).isEqualTo(4);
+
+        after.keepOldHistory();
+
+        assertThat(after.recentFetches(10)).extracting(AfterTaxFetchRow::earlierSource).containsOnly(false);
+        assertThat(count("select count(*) from after_tax_fetch")).isEqualTo(4);
+    }
+
+    @Test
+    void removingTheOldHistoryLeavesTheFetchRecordsAndTheirMark() {
+        threeValuesBefore();
+        fetch(after, "2026-01-05T12:00:00Z", 130_000);
+
+        after.removeOldHistory();
+
+        assertThat(count("select count(*) from after_tax_fetch")).isEqualTo(4);
+        assertThat(after.recentFetches(10)).extracting(AfterTaxFetchRow::earlierSource).containsExactly(false, true, true, true);
+    }
+
+    @Test
+    void theFingerprintOfAFetchIsNeverInTheRecordTheFetchListReads() {
+        threeValuesBefore();
+
+        assertThat(AfterTaxFetchRow.class.getRecordComponents()).extracting(c -> c.getName()).doesNotContain("sourceFingerprint", "fingerprint");
+    }
+
     // ----- upgrade and start
 
     @Test

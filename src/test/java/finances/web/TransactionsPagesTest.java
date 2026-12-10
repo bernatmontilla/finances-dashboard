@@ -3,14 +3,18 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
+import finances.accounts.DebtKind;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostService;
+import finances.accounts.Removal;
 import finances.accounts.ReservationService;
 import finances.money.Money;
 import finances.money.Rhythm;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -76,6 +80,9 @@ class TransactionsPagesTest {
 
     @Autowired
     TransactionService transactions;
+
+    @Autowired
+    finances.accounts.DebtService debts;
 
     @Autowired
     JdbcClient jdbc;
@@ -475,6 +482,97 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void choosingRowsSurvivesPagingAndSortingAndEveryRowOfThePageCanBeTickedWithoutTheScript() throws Exception {
+        long id = accounts.addManual("Choose All Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        List<DeliveredTransaction> many = new ArrayList<>();
+        for (int i = 0; i < TransactionService.PAGE_SIZE + 3; i++) {
+            many.add(booked(LocalDate.of(2026, 3, 1).plusDays(i % 20), -(100 + i), "Okapi Shop", "Okapi item " + i, "OK-" + i));
+        }
+        transactions.deliver(id, Source.CSV, many);
+        String base = "/transactions?q=okapi&account=" + id;
+
+        String plain = get(base).body();
+        assertThat(plain).containsOnlyOnce("select=1") // only the link that starts choosing
+                .doesNotContain("Choose all rows on this page").doesNotContain("name=\"select\"");
+
+        String choosing = get(base + "&select=1").body();
+        assertThat(choosing).contains("Choose all rows on this page").contains("Stop choosing rows")
+                .contains("name=\"select\" value=\"1\"") // the filter form keeps the mode
+                .contains("href=\"" + (base + "&select=1&page=1").replace("&", "&amp;") + "\"") // the pager
+                .contains("href=\"" + (base + "&sort=date&order=asc&select=1").replace("&", "&amp;") + "\"") // a sort header
+                .contains("href=\"" + (base + "&select=1&all=1").replace("&", "&amp;") + "\"")
+                .doesNotContain("checked=\"checked\" name=\"ids\"").doesNotContain("name=\"ids\" value=\"1\" checked");
+        assertThat(ticks(choosing)).isZero();
+        assertThat(choosing).contains("href=\"" + base.replace("&", "&amp;") + "\""); // stop choosing leaves the mode
+
+        String all = get(base + "&select=1&all=1").body();
+        assertThat(ticks(all)).isEqualTo(TransactionService.PAGE_SIZE);
+        assertThat(all).contains("Untick all rows").doesNotContain("Choose all rows on this page")
+                .contains("href=\"" + (base + "&select=1&page=1").replace("&", "&amp;") + "\""); // the ticks do not travel with the pager
+
+        String second = get(base + "&select=1&page=1&all=1").body();
+        assertThat(ticks(second)).isEqualTo(3);
+
+        // All ticked is not the mode off: without select there is nothing to tick.
+        assertThat(ticks(get(base + "&all=1").body())).isZero();
+    }
+
+    private static int ticks(String page) {
+        int count = 0;
+        Matcher matcher = Pattern.compile("<input[^>]*name=\"ids\"[^>]*>").matcher(page);
+        while (matcher.find()) {
+            if (matcher.group().contains("checked=\"checked\"")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void theHintOfAPrivateExpenseShowsOnItsPageAndFiltersTheListAndTheExport() throws Exception {
+        var bookkeeping = accounts.ensureBookkeepingAccount();
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(
+                new DeliveredTransaction(LocalDate.of(2026, 10, 2), null, -4000, "EUR", "Tapir Grocery", null, "Tapir with hint", TransactionStatus.BOOKED, "TH-1",
+                        "{\"reference\":\"TH-1\",\"category_hint\":\"tapir-food\"}"),
+                new DeliveredTransaction(LocalDate.of(2026, 10, 3), null, -5000, "EUR", "Tapir Other", null, "Tapir without hint", TransactionStatus.BOOKED, "TH-2",
+                        "{\"reference\":\"TH-2\"}")), LocalDate.of(2026, 10, 1), Removal.GUARDED);
+        long with = idOf(bookkeeping.id(), "TH-1");
+        long without = idOf(bookkeeping.id(), "TH-2");
+
+        String one = get("/transactions/" + with).body();
+        assertThat(one).contains("Category hint (bookkeeping tool)").contains("tapir-food")
+                .contains("href=\"/transactions?hint=tapir-food\"").contains("Show the transactions with this hint");
+        assertThat(get("/transactions/" + without).body()).doesNotContain("Category hint (bookkeeping tool)");
+
+        String filtered = get("/transactions?q=tapir&hint=TAPIR-food").body();
+        assertThat(filtered).contains("Tapir with hint").doesNotContain("Tapir without hint").contains("hint TAPIR-food")
+                .contains("name=\"hint\" type=\"text\"").contains("name=\"hint\" value=\"TAPIR-food\"");
+        String listed = get("/transactions?q=tapir").body();
+        assertThat(listed).contains("Tapir with hint").contains("Tapir without hint");
+
+        HttpResponse<String> csv = post("/transactions/export", Map.of("q", "tapir", "hint", "tapir-food"));
+        assertThat(csv.body()).contains("Tapir with hint").doesNotContain("Tapir without hint");
+    }
+
+    @Test
+    void aTransactionThatIsAConfirmedPaymentOfADebtSaysSoAndLinksToTheDebtAndAnotherOneDoesNot() throws Exception {
+        long everyday = accounts.addManual("Debt Link Everyday", Scope.PRIVATE, Kind.CURRENT, "").id();
+        var loan = accounts.addManual("Tapir Loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        debts.addTerms(loan.id(), DebtKind.GENERAL, LocalDate.of(2026, 1, 1), 6_000, Money.parse("200.00"));
+        accounts.addBalance(loan.id(), Money.parse("5000.00"), LocalDate.of(2026, 2, 1));
+        transactions.deliver(everyday, Source.CSV, List.of(
+                new DeliveredTransaction(LocalDate.of(2026, 3, 2), null, -20000, "EUR", "Example Bank", "NL67XMPL0000000004", "Tapir loan month", TransactionStatus.BOOKED, "DL-1", "raw"),
+                booked(LocalDate.of(2026, 3, 3), -20000, "Example Bank", "Tapir not linked", "DL-2")));
+        long linked = idOf(everyday, "DL-1");
+        long plain = idOf(everyday, "DL-2");
+        debts.link(loan.id(), linked);
+
+        assertThat(get("/transactions/" + linked).body()).contains("Confirmed as a payment on the debt Tapir Loan")
+                .contains("href=\"/accounts/" + loan.id() + "\"");
+        assertThat(get("/transactions/" + plain).body()).doesNotContain("Confirmed as a payment on the debt");
+    }
+
+    @Test
     void aTransactionOpenedFromAFilteredListGoesBackToThatListEvenAfterSavingANote() throws Exception {
         long id = accounts.addManual("Back Link Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -100, "Capybara Shop", "Capybara one", "BL1")));
@@ -571,6 +669,36 @@ class TransactionsPagesTest {
         String bogus = get(base + "&sort=bogus&order=x").body();
         assertThat(bogus).contains("newest first").doesNotContain("name=\"sort\"");
         assertThat(get(base + "&sort=counterparty&order=asc").body()).contains("A to Z");
+    }
+
+    @Test
+    void theTableOfAnAccountPageSortsByAColumnAndKeepsTheOrderInItsLinks() throws Exception {
+        long id = accounts.addManual("Account Sorted", Scope.PRIVATE, Kind.CURRENT, "").id();
+        List<DeliveredTransaction> many = new ArrayList<>();
+        many.add(booked(LocalDate.of(2026, 2, 1), -1234, "Quokka Alpha", "Accsort small", "AS-S"));
+        many.add(booked(LocalDate.of(2026, 2, 2), -123456, "Quokka Beta", "Accsort large", "AS-L"));
+        for (int i = 0; i < TransactionService.PAGE_SIZE; i++) {
+            many.add(booked(LocalDate.of(2026, 3, 1).plusDays(i % 20), -100, "Quokka Gamma", "Accsort filler " + i, "AS-" + i));
+        }
+        transactions.deliver(id, Source.CSV, many);
+        String base = "/accounts/" + id;
+
+        String plain = get(base).body();
+        assertThat(plain).containsOnlyOnce("aria-sort=\"descending\"").contains("newest first")
+                .contains("href=\"" + base + "?sort=date&amp;order=asc\"")
+                .contains("href=\"" + base + "?sort=category&amp;order=asc\"")
+                .doesNotContain("sort=account")
+                .doesNotContain("?back=");
+
+        String byAmount = get(base + "?sort=amount&order=desc").body();
+        assertThat(byAmount).contains("largest first").containsOnlyOnce("aria-sort=\"descending\"")
+                .contains("href=\"" + base + "?sort=amount&amp;order=asc\"")
+                .contains("href=\"" + base + "?sort=amount&amp;order=desc&amp;page=1\"")
+                .doesNotContain("?back=");
+        assertThat(byAmount.indexOf("Accsort large")).isPositive().isLessThan(byAmount.indexOf("Accsort small"));
+        assertThat(byAmount.indexOf("Accsort small")).isLessThan(byAmount.indexOf("Accsort filler"));
+
+        assertThat(get(base + "?sort=bogus&order=x").body()).contains("newest first").doesNotContain("sort=bogus");
     }
 
     @Test

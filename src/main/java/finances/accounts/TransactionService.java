@@ -444,7 +444,12 @@ public class TransactionService {
 
     /** Newest booking date first, then the last stored first. {@code page} counts from 0. */
     public TransactionPage forAccount(long accountId, int page) {
-        return page(" where t.account_id = ?", List.of(accountId), page);
+        return forAccount(accountId, TransactionSort.DEFAULT, page);
+    }
+
+    /** The same in the order of {@code sort} (issue #488); ties end with the newest booking date and the highest id. */
+    public TransactionPage forAccount(long accountId, TransactionSort sort, int page) {
+        return page(" where t.account_id = ?", List.of(accountId), orderPage(sort), page);
     }
 
     /** The same, across all accounts, archived ones included: their history is kept. */
@@ -801,6 +806,11 @@ public class TransactionService {
             conditions.add("t.id in (select value from json_each(?))");
             params.add(filter.incomeRows().rowIds().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",", "[", "]")));
         }
+        if (filter.hint() != null) {
+            // The bookkeeping hint (issue #590): the whole hint, ASCII case ignored (the same SQL lower() on both sides); a row without a hint never matches.
+            conditions.add("lower(trim(" + HINT_NOW + ")) = lower(?)");
+            params.add(filter.hint());
+        }
         if (filter.minCents() != null) {
             conditions.add("abs(t.amount_cents) >= ?");
             params.add(filter.minCents());
@@ -888,6 +898,18 @@ public class TransactionService {
                 .query(String.class)
                 .optional()
                 .orElseThrow(() -> new TransactionException(TransactionException.Reason.NOT_FOUND));
+    }
+
+    /**
+     * The {@code category_hint} of a private expense from the bookkeeping tool (issue #590), as the tool delivered it: the same {@link #HINT_NOW} the
+     * category rules and the hint filter read. Empty for every other row, for an expense without a hint and for a blank one.
+     */
+    public Optional<String> categoryHint(long id) {
+        return jdbc.sql("select " + HINT_NOW + " from transactions t where t.id = ?")
+                .param(id)
+                .query((rs, row) -> rs.getString(1))
+                .optional()
+                .map(String::strip).filter(hint -> !hint.isEmpty());
     }
 
     /** When transactions were last delivered for the account, or empty when never. */

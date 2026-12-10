@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.DebtService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
@@ -62,12 +63,14 @@ class TransactionsController {
     private final TransactionExport export;
     private final PrivateExpensesService privateExpenses;
     private final IncomeService income;
+    private final DebtService debts;
     private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
             FixedCostService fixedCosts, CategoryService categories, AdvanceService advances, TransferService transfers,
-            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, Clock clock) {
+            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, DebtService debts, Clock clock) {
         this.income = income;
+        this.debts = debts;
         this.advances = advances;
         this.export = export;
         this.privateExpenses = privateExpenses;
@@ -86,11 +89,12 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String hint,
             @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
             @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String select,
-            @RequestParam(defaultValue = "") String set, Model model) {
+            @RequestParam(defaultValue = "") String all, @RequestParam(defaultValue = "") String set, Model model) {
         LocalDate today = accounts.today();
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
         TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
         List<IncomeSource> incomeSources = this.income.sources();
         TransactionSort sorted = TransactionSort.parse(sort, order);
@@ -98,21 +102,27 @@ class TransactionsController {
         model.addAttribute("form", form);
         model.addAttribute("errors", parsed.errors());
         model.addAttribute("accountOptions", TransactionViews.accountOptions(everyAccount, form.account()));
-        model.addAttribute("quick", TransactionViews.quickChoices(form, sorted, today));
+        // Choosing several rows (issue #262): a mode of the page, not a filter. The links that stay on the list keep it (issue #577); the ticks are per page.
+        boolean selecting = "1".equals(select);
+        model.addAttribute("quick", TransactionViews.quickChoices(form, sorted, today, selecting));
         List<Category> everyCategory = categories.categories();
         model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
         model.addAttribute("incomeOptions", TransactionViews.incomeOptions(incomeSources, form.income()));
-        model.addAttribute("clearPath", PATH);
+        model.addAttribute("clearPath", selecting ? PATH + "?select=1" : PATH);
         model.addAttribute("filtersOpen", form.hasMore());
         model.addAttribute("sortInForm", !sorted.isDefault());
         model.addAttribute("sortCode", sorted.code());
         model.addAttribute("orderCode", sorted.orderCode());
-        // Choosing several rows (issue #262): a mode of the page, not a filter; every link that changes the list leaves it.
-        boolean selecting = "1".equals(select);
         model.addAttribute("selecting", selecting);
         model.addAttribute("pageNumber", TransactionViews.pageNumber(page));
-        String listHref = TransactionViews.href(PATH, form, sorted, TransactionViews.pageNumber(page));
-        model.addAttribute("selectHref", selecting ? listHref : listHref + (listHref.contains("?") ? "&" : "?") + "select=1");
+        String listHref = TransactionViews.href(PATH, form, sorted, TransactionViews.pageNumber(page), false);
+        String choosingHref = TransactionViews.href(PATH, form, sorted, TransactionViews.pageNumber(page), true);
+        model.addAttribute("selectHref", selecting ? listHref : choosingHref);
+        // Without the script, ticking every row of the page is a link of its own (issue #577): the same page with every box ticked.
+        boolean allTicked = selecting && "1".equals(all) && !model.containsAttribute("tickedIds");
+        model.addAttribute("allHref", choosingHref + "&all=1");
+        model.addAttribute("untickHref", choosingHref);
+        model.addAttribute("allTicked", allTicked);
         if (set.matches("[0-9]{1,4}") && Integer.parseInt(set) > 0) {
             model.addAttribute("setCount", Integer.parseInt(set));
         }
@@ -124,7 +134,12 @@ class TransactionsController {
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
             List<Long> shownIds = found.items().stream().map(Transaction::id).toList();
             Map<Long, Transfer> transferViews = transfers.transfers(shownIds);
-            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), true));
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), true, selecting));
+            if (allTicked) {
+                // Every box that is not disabled: a transfer between own accounts cannot be given a category.
+                model.addAttribute("tickedIds", ((TransactionViews.PageView) model.getAttribute("transactions")).rows().stream()
+                        .filter(row -> !(row.hasTransfer() && !row.transfer().notTransfer())).map(TransactionViews.Row::id).toList());
+            }
             if (selecting) {
                 // The categories a row can be given by hand: active ones (a row of another scope is refused with its reason).
                 model.addAttribute("pickOptions", CategoryViews.ruleOptions(everyCategory, ""));
@@ -149,10 +164,11 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String hint,
             @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
             @RequestParam(defaultValue = "0") String page, @RequestParam(name = "ids", required = false) List<String> ids,
             @RequestParam(name = "pick", defaultValue = "") String pick, Model model) {
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
         int number = TransactionViews.pageNumber(page);
         List<Long> ticked = new ArrayList<>();
         if (ids != null) {
@@ -179,7 +195,7 @@ class TransactionsController {
         }
         model.addAttribute("selectError", error);
         model.addAttribute("tickedIds", ticked);
-        return list(q, account, scope, from, to, direction, min, max, category, income, sort, order, page, "1", "", model);
+        return list(q, account, scope, from, to, direction, min, max, category, income, hint, sort, order, page, "1", "", "", model);
     }
 
     /**
@@ -192,8 +208,9 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String hint,
             HttpServletResponse response) throws IOException {
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
         TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
         if (!parsed.valid()) {
             response.sendRedirect(TransactionViews.href(PATH, form, 0));
@@ -508,6 +525,8 @@ class TransactionsController {
         }
         model.addAttribute("transaction", TransactionViews.detail(transaction, raw, reservations.closedAgainst(id),
                 fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
+        model.addAttribute("categoryHint", transactions.categoryHint(id).orElse(null));
+        model.addAttribute("debtLink", debts.debtsOf(List.of(id)).get(id));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
         model.addAttribute("pairDays", TransferService.PAIR_DAYS);

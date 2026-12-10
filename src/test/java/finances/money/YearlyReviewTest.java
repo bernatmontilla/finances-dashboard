@@ -319,7 +319,7 @@ class YearlyReviewTest {
     @Test
     void incomeSourcesAreSummedOverTheCountedMonths() {
         SourceFacts client = new SourceFacts("Example Client BV", Map.of(ym(2026, 1), 1000_00L, ym(2026, 2), 1000_00L),
-                Map.of(ym(2026, 1), 1000_00L, ym(2026, 2), 900_00L));
+                Map.of(ym(2026, 1), 1000_00L, ym(2026, 2), 900_00L), 7);
         SourceFacts gift = new SourceFacts("Gift", Map.of(), Map.of(ym(2026, 2), 50_00L));
         Facts facts = new Facts(2026, ym(2026, 2), Optional.of(ym(2026, 1)), List.of(), none(), income(2026, 1000_00, 975_00),
                 List.of(client, gift), Map.of(ym(2026, 2), 25_00L), List.of(), ZONE);
@@ -329,6 +329,8 @@ class YearlyReviewTest {
         assertThat(result.sources()).hasSize(2);
         assertThat(result.sources().get(0).expectedCents()).isEqualTo(OptionalLong.of(2000_00));
         assertThat(result.sources().get(0).receivedCents()).isEqualTo(1900_00);
+        assertThat(result.sources().get(0).id()).as("the id of the source goes with its line (issue #576)").isEqualTo(7);
+        assertThat(result.sources().get(1).id()).as("a source without an id has none").isZero();
         assertThat(result.sources().get(1).expectedCents()).isEmpty();
         assertThat(result.sources().get(1).receivedCents()).isEqualTo(50_00);
         assertThat(result.otherIncomeCents()).isEqualTo(25_00);

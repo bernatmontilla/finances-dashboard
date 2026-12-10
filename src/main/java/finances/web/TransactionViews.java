@@ -222,11 +222,27 @@ final class TransactionViews {
     /** The same, with the ids of the rows that are one side of a proposed transfer (issue #228). */
     static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
             Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable) {
-        // The rows of the transactions page remember the list they are in (issue #137); the page of an account has no list to go back to.
-        String back = sortable ? backQuery(form, sort, page.page()) : null;
+        // The rows of the transactions page remember the list they are in (issue #137).
+        return page(page, path, form, sort, assignments, transfers, proposed, sortable, sortable, false);
+    }
+
+    /** The page of the transactions list while the owner is choosing several rows (issue #577): the pager and the sort headers keep that mode. */
+    static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
+            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean choosing) {
+        return page(page, path, form, sort, assignments, transfers, proposed, sortable, sortable, choosing);
+    }
+
+    /** The page of one account in the order of {@code sort} (issue #488): sortable headers, no filters, and rows that have no list to go back to. */
+    static PageView accountPage(TransactionPage page, String path, TransactionSort sort, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return page(page, path, FilterForm.EMPTY, sort, assignments, transfers, java.util.Set.of(), true, false, false);
+    }
+
+    private static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
+            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean rowsRememberTheList, boolean choosing) {
+        String back = rowsRememberTheList ? backQuery(form, sort, page.page()) : null;
         return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back, proposed.contains(t.id()))).toList(), page.page(), page.hasPrevious(),
-                page.hasNext(), href(path, form, sort, page.page() - 1), href(path, form, sort, page.page() + 1), !form.equals(FilterForm.EMPTY),
-                sortable ? sortView(path, form, sort) : null);
+                page.hasNext(), href(path, form, sort, page.page() - 1, choosing), href(path, form, sort, page.page() + 1, choosing), !form.equals(FilterForm.EMPTY),
+                sortable ? sortView(path, form, sort, choosing) : null);
     }
 
     // ----- the list a transaction was opened from (issue #137)
@@ -268,7 +284,7 @@ final class TransactionViews {
             return values == null || values.isEmpty() ? "" : org.springframework.web.util.UriUtils.decode(values.get(0), java.nio.charset.StandardCharsets.UTF_8);
         };
         FilterForm form = new FilterForm(get.apply("q"), get.apply("account"), get.apply("scope"), get.apply("from"), get.apply("to"),
-                get.apply("direction"), get.apply("min"), get.apply("max"), get.apply("category"), get.apply("income"));
+                get.apply("direction"), get.apply("min"), get.apply("max"), get.apply("category"), get.apply("income"), get.apply("hint"));
         return new ListContext(form, TransactionSort.parse(get.apply("sort"), get.apply("order")), pageNumber(get.apply("page").isEmpty() ? "0" : get.apply("page")));
     }
 
@@ -278,21 +294,27 @@ final class TransactionViews {
     record SortHeader(String href, boolean current, String ariaSort, String orderKey) {
     }
 
-    /** The three sortable headers of the transactions table. */
-    record SortView(SortHeader date, SortHeader counterparty, SortHeader amount) {
+    /** The sortable headers of the transactions table (issue #487 added description, category and account). */
+    record SortView(SortHeader date, SortHeader counterparty, SortHeader description, SortHeader category, SortHeader account, SortHeader amount) {
     }
 
     static SortView sortView(String path, FilterForm form, TransactionSort sort) {
-        return new SortView(header(path, form, sort, TransactionSort.Column.DATE), header(path, form, sort, TransactionSort.Column.COUNTERPARTY),
-                header(path, form, sort, TransactionSort.Column.AMOUNT));
+        return sortView(path, form, sort, false);
     }
 
-    private static SortHeader header(String path, FilterForm form, TransactionSort sort, TransactionSort.Column column) {
+    /** The same while choosing several rows (issue #577): a header leads to the same list in the new order, still choosing. */
+    static SortView sortView(String path, FilterForm form, TransactionSort sort, boolean choosing) {
+        return new SortView(header(path, form, sort, TransactionSort.Column.DATE, choosing), header(path, form, sort, TransactionSort.Column.COUNTERPARTY, choosing),
+                header(path, form, sort, TransactionSort.Column.DESCRIPTION, choosing), header(path, form, sort, TransactionSort.Column.CATEGORY, choosing),
+                header(path, form, sort, TransactionSort.Column.ACCOUNT, choosing), header(path, form, sort, TransactionSort.Column.AMOUNT, choosing));
+    }
+
+    private static SortHeader header(String path, FilterForm form, TransactionSort sort, TransactionSort.Column column, boolean choosing) {
         boolean current = sort.column() == column;
         TransactionSort.Order shown = current ? sort.order() : column.firstOrder();
         String ariaSort = !current ? "none" : sort.order() == TransactionSort.Order.ASC ? "ascending" : "descending";
         // The words say what the order is now (current) or what choosing the header gives (not yet current): both read as "newest first" and so on.
-        return new SortHeader(href(path, form, sort.choose(column), 0), current, ariaSort,
+        return new SortHeader(href(path, form, sort.choose(column), 0, choosing), current, ariaSort,
                 current ? "transactions.sort." + column.code() + "." + shown.code() : null);
     }
 
@@ -309,9 +331,15 @@ final class TransactionViews {
 
     /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
     record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max,
-            String category, String income) {
+            String category, String income, String hint) {
 
-        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "", "");
+        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "", "", "");
+
+        /** A form without a category hint part (issue #590). */
+        FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max, String category,
+                String income) {
+            this(q, account, scope, from, to, direction, min, max, category, income, "");
+        }
 
         /** A form without an income source part (issue #248). */
         FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max, String category) {
@@ -334,16 +362,17 @@ final class TransactionViews {
             max = tidy(max);
             category = tidy(category);
             income = tidy(income);
+            hint = tidy(hint);
         }
 
         FilterForm between(LocalDate first, LocalDate last) {
-            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income);
+            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income, hint);
         }
 
         /** Something other than the search phrase is set: the other filters are shown open at phone width. */
         public boolean hasMore() {
             return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
-                    && max.isEmpty() && category.isEmpty() && income.isEmpty());
+                    && max.isEmpty() && category.isEmpty() && income.isEmpty() && hint.isEmpty());
         }
 
         private static String tidy(String text) {
@@ -424,7 +453,7 @@ final class TransactionViews {
                 errors.add("transactions.filter.error.income");
             }
         }
-        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds),
+        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds).withHint(form.hint()),
                 List.copyOf(errors), incomeSourceId);
     }
 
@@ -488,6 +517,14 @@ final class TransactionViews {
 
     /** The same in an order: {@code sort} and {@code order} come after the filters and before the page, and are left out for the default order. */
     static String href(String path, FilterForm form, TransactionSort sort, int page) {
+        return href(path, form, sort, page, false);
+    }
+
+    /**
+     * The same, with {@code choosing} keeping the mode of choosing several rows (issue #577): {@code select=1} comes after the order and before the
+     * page. Only the links that stay on the list carry it; the ticks themselves are per page and never travel.
+     */
+    static String href(String path, FilterForm form, TransactionSort sort, int page, boolean choosing) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
         param(builder, "q", form.q());
         param(builder, "account", form.account());
@@ -499,9 +536,13 @@ final class TransactionViews {
         param(builder, "max", form.max());
         param(builder, "category", form.category());
         param(builder, "income", form.income());
+        param(builder, "hint", form.hint());
         if (!sort.isDefault()) {
             builder.queryParam("sort", sort.code());
             builder.queryParam("order", sort.orderCode());
+        }
+        if (choosing) {
+            builder.queryParam("select", "1");
         }
         if (page > 0) {
             builder.queryParam("page", page);
@@ -526,13 +567,18 @@ final class TransactionViews {
 
     /** The same, keeping the order (issue #397). */
     static List<Quick> quickChoices(FilterForm form, TransactionSort sort, LocalDate today) {
+        return quickChoices(form, sort, today, false);
+    }
+
+    /** The same while choosing several rows (issue #577): a quick choice of dates keeps the mode. */
+    static List<Quick> quickChoices(FilterForm form, TransactionSort sort, LocalDate today, boolean choosing) {
         LocalDate monthStart = today.withDayOfMonth(1);
         LocalDate lastMonthStart = monthStart.minusMonths(1);
         return List.of(
-                new Quick("transactions.filter.thisMonth", href("/transactions", form.between(monthStart, monthStart.plusMonths(1).minusDays(1)), sort, 0)),
-                new Quick("transactions.filter.lastMonth", href("/transactions", form.between(lastMonthStart, monthStart.minusDays(1)), sort, 0)),
+                new Quick("transactions.filter.thisMonth", href("/transactions", form.between(monthStart, monthStart.plusMonths(1).minusDays(1)), sort, 0, choosing)),
+                new Quick("transactions.filter.lastMonth", href("/transactions", form.between(lastMonthStart, monthStart.minusDays(1)), sort, 0, choosing)),
                 new Quick("transactions.filter.thisYear", href("/transactions", form.between(today.withDayOfYear(1),
-                        today.withDayOfYear(today.lengthOfYear())), sort, 0)));
+                        today.withDayOfYear(today.lengthOfYear())), sort, 0, choosing)));
     }
 
     /** One line of the summary of the filters that the totals cover: a message key and its value. */
@@ -577,6 +623,9 @@ final class TransactionViews {
         }
         if (filter.incomeRows() != null) {
             chips.add(new Chip("transactions.filter.summary.income", incomeName == null ? "#" + filter.incomeRows().sourceId() : incomeName));
+        }
+        if (filter.hint() != null) {
+            chips.add(new Chip("transactions.filter.summary.hint", filter.hint()));
         }
         if (filter.minCents() != null) {
             chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));

@@ -96,6 +96,20 @@ class TransactionViewsTest {
     }
 
     @Test
+    void theModeOfChoosingRowsComesAfterTheOrderAndBeforeThePageAndOnlyWhenAsked() {
+        TransactionViews.FilterForm form = form("", "", "private", "", "", "", "", "");
+        TransactionSort amountAsc = new TransactionSort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC);
+
+        assertThat(TransactionViews.href("/transactions", form, amountAsc, 2, true)).isEqualTo("/transactions?scope=private&sort=amount&order=asc&select=1&page=2");
+        assertThat(TransactionViews.href("/transactions", form, TransactionSort.DEFAULT, 0, true)).isEqualTo("/transactions?scope=private&select=1");
+        assertThat(TransactionViews.href("/transactions", form, amountAsc, 2, false)).isEqualTo(TransactionViews.href("/transactions", form, amountAsc, 2));
+        assertThat(TransactionViews.sortView("/transactions", form, TransactionSort.DEFAULT, true).amount().href())
+                .isEqualTo("/transactions?scope=private&sort=amount&order=desc&select=1");
+        assertThat(TransactionViews.quickChoices(form, TransactionSort.DEFAULT, LocalDate.of(2026, 11, 20), true))
+                .allSatisfy(c -> assertThat(c.href()).contains("select=1"));
+    }
+
+    @Test
     void theSortHeadersFlipTheCurrentColumnMarkItAndKeepTheFiltersButNotThePage() {
         TransactionViews.FilterForm form = form("", "", "private", "", "", "", "", "");
         TransactionViews.SortView view = TransactionViews.sortView("/transactions", form,
@@ -109,6 +123,11 @@ class TransactionViewsTest {
         assertThat(view.date().href()).isEqualTo("/transactions?scope=private");
         assertThat(view.counterparty().ariaSort()).isEqualTo("none");
         assertThat(view.counterparty().href()).isEqualTo("/transactions?scope=private&sort=counterparty&order=asc");
+        assertThat(view.description().href()).isEqualTo("/transactions?scope=private&sort=description&order=asc");
+        assertThat(view.category().href()).isEqualTo("/transactions?scope=private&sort=category&order=asc");
+        assertThat(view.account().href()).isEqualTo("/transactions?scope=private&sort=account&order=asc");
+        assertThat(TransactionViews.sortView("/transactions", form, new TransactionSort(TransactionSort.Column.CATEGORY, TransactionSort.Order.ASC)).category().orderKey())
+                .isEqualTo("transactions.sort.category.asc");
         TransactionViews.SortView standard = TransactionViews.sortView("/transactions", TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT);
         assertThat(standard.date().ariaSort()).isEqualTo("descending");
         assertThat(standard.date().href()).isEqualTo("/transactions?sort=date&order=asc");

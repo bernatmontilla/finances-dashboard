@@ -105,7 +105,9 @@ public class YearlyReviewService {
         List<YearlyReview.SourceFacts> sources = new ArrayList<>();
         for (var source : income.sources()) {
             long key = source.id();
-            sources.add(new YearlyReview.SourceFacts(source.name(), expected.getOrDefault(key, Map.of()), received.getOrDefault(key, Map.of())));
+            // The page of transactions lists the payments of every source but the one the dashboard keeps itself (issue #576).
+            sources.add(new YearlyReview.SourceFacts(source.name(), expected.getOrDefault(key, Map.of()), received.getOrDefault(key, Map.of()),
+                    source.builtIn() ? 0 : key));
         }
         Optional<FixedCostBasis> basis = budgets.basis();
         YearlyReview.Facts input = new YearlyReview.Facts(year, last, historyStart, facts, MonthlyReviewService.facts(null, "", false, spent),

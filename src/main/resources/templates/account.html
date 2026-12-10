@@ -105,7 +105,7 @@
                 <button type="submit" th:text="#{investment.proposal.link}"></button>
               </form>
               <form method="post" th:action="@{/accounts/{id}/flow-proposals/{tx}/confirm(id=${account.id}, tx=${p.transactionId})}">
-                <input type="hidden" name="separate" value="yes" th:if="${!p.matches.empty}">
+                <input type="hidden" name="separate" th:value="${p.transactionId}" th:if="${!p.matches.empty}">
                 <button type="submit" th:text="${p.matches.empty} ? #{investment.proposal.confirm} : #{investment.proposal.separate}"></button>
               </form>
               <form method="post" th:action="@{/accounts/{id}/flow-proposals/{tx}/reject(id=${account.id}, tx=${p.transactionId})}">

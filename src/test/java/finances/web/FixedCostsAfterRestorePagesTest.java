@@ -116,6 +116,10 @@ class FixedCostsAfterRestorePagesTest {
     void emptyTheData() throws InterruptedException {
         awaitTheStartUpPass();
         reset(fixedCosts);
+        jdbc.sql("delete from income_proposal_charge").update();
+        jdbc.sql("delete from income_proposal").update();
+        jdbc.sql("delete from income_rejection").update();
+        jdbc.sql("delete from income_choice").update();
         jdbc.sql("delete from fixed_cost_proposal_charge").update();
         jdbc.sql("delete from fixed_cost_proposal").update();
         jdbc.sql("delete from fixed_cost_rejection").update();
@@ -266,6 +270,21 @@ class FixedCostsAfterRestorePagesTest {
         java.util.List<Long> ids = jdbc.sql("select id from fixed_cost_proposal order by id").query(Long.class).list();
         proposals.detect();
         assertThat(jdbc.sql("select id from fixed_cost_proposal order by id").query(Long.class).list()).as("detecting again keeps the same proposals").isEqualTo(ids);
+    }
+
+    @Test
+    void aRestoreProposesTheIncomeSourcesTheRestoredDataRepeats() throws Exception {
+        YearMonth thisMonth = YearMonth.from(accounts.today());
+        for (int back = 1; back <= 4; back++) {
+            pay(thisMonth.minusMonths(back).atDay(3), "C" + back, 150000, "Example Client BV", "NL10SHOP0000000101");
+        }
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isZero();
+        String confirmPath = upload(download("income.zip"));
+
+        HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
+
+        assertThat(restored.statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select name from income_proposal").query(String.class).list()).containsExactly("Example Client BV");
     }
 
     @Test

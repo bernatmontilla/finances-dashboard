@@ -402,19 +402,14 @@ class TransactionExportTest {
     @Test
     void theExportWritesNothingAndLeavesNoTransactionOpen() throws IOException {
         deliver(everyday, booked(DAY, -1234, "Corner Grocery", "Weekly groceries", "R1"));
-        long before = jdbc.sql("select total_changes()").query(Long.class).single();
-        java.util.List<Long> changes = new ArrayList<>();
-        java.io.OutputStream observed = new java.io.ByteArrayOutputStream() {
-            @Override
-            public void flush() {
-                changes.add(JdbcClient.create(dataSource).sql("select total_changes()").query(Long.class).single());
-            }
-        };
+        String count = "select (select count(*) from transactions) + (select count(*) from account) + (select count(*) from balance)";
+        long rowsBefore = viaTheOtherConnection().sql(count).query(Long.class).single();
+        long versionBefore = viaTheOtherConnection().sql("pragma data_version").query(Long.class).single();
 
-        export.write(TransactionFilter.none(), observed);
+        bytes(TransactionFilter.none());
 
-        assertThat(changes).isNotEmpty().allMatch(c -> c == 0L);
-        assertThat(before).isGreaterThanOrEqualTo(0L);
+        assertThat(viaTheOtherConnection().sql(count).query(Long.class).single()).isEqualTo(rowsBefore);
+        assertThat(viaTheOtherConnection().sql("pragma data_version").query(Long.class).single()).isEqualTo(versionBefore);
         assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
     }
 

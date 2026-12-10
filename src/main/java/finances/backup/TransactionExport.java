@@ -30,7 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The transactions the page lists for a filter, as a CSV stream (issue #103, {@code docs/contracts/transactions-csv.md}). One batch is read
- * and written before the next is read, so a large export never sits in memory and no database connection waits on a slow browser. Nothing
+ * and written before the next is read, so a large export never sits in memory. Nothing
  * here is written to disk or to the log: the file only ever goes to the stream it is given (hard rules 10 and 11). All batches are read
  * inside one transaction, so the file shows one committed state (issue #522, as the zip does since #217).
  */

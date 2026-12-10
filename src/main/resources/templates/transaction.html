@@ -251,6 +251,11 @@
         <dd th:if="${transaction.hasValueDate()}" th:text="${transaction.valueDate}"></dd>
         <dt th:text="#{transaction.source}"></dt>
         <dd th:text="#{${transaction.sourceKey}}"></dd>
+        <dt th:if="${categoryHint != null}" th:text="#{transaction.hint}"></dt>
+        <dd th:if="${categoryHint != null}" class="wrap">
+          <span th:text="${categoryHint}"></span>
+          <a th:href="@{/transactions(hint=${categoryHint})}" th:text="#{transaction.hint.list}"></a>
+        </dd>
         <dt th:if="${transaction.hasReference()}" th:text="#{transaction.reference}"></dt>
         <dd th:if="${transaction.hasReference()}" class="wrap" th:text="${transaction.reference}"></dd>
         <dt th:text="#{transaction.firstSeen}"></dt>

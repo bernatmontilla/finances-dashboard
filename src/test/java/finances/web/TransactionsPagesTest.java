@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import finances.accounts.AccountService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostService;
+import finances.accounts.Removal;
 import finances.accounts.ReservationService;
 import finances.money.Money;
 import finances.money.Rhythm;
@@ -521,6 +522,32 @@ class TransactionsPagesTest {
             }
         }
         return count;
+    }
+
+    @Test
+    void theHintOfAPrivateExpenseShowsOnItsPageAndFiltersTheListAndTheExport() throws Exception {
+        var bookkeeping = accounts.ensureBookkeepingAccount();
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.of(
+                new DeliveredTransaction(LocalDate.of(2026, 10, 2), null, -4000, "EUR", "Tapir Grocery", null, "Tapir with hint", TransactionStatus.BOOKED, "TH-1",
+                        "{\"reference\":\"TH-1\",\"category_hint\":\"tapir-food\"}"),
+                new DeliveredTransaction(LocalDate.of(2026, 10, 3), null, -5000, "EUR", "Tapir Other", null, "Tapir without hint", TransactionStatus.BOOKED, "TH-2",
+                        "{\"reference\":\"TH-2\"}")), LocalDate.of(2026, 10, 1), Removal.GUARDED);
+        long with = idOf(bookkeeping.id(), "TH-1");
+        long without = idOf(bookkeeping.id(), "TH-2");
+
+        String one = get("/transactions/" + with).body();
+        assertThat(one).contains("Category hint (bookkeeping tool)").contains("tapir-food")
+                .contains("href=\"/transactions?hint=tapir-food\"").contains("Show the transactions with this hint");
+        assertThat(get("/transactions/" + without).body()).doesNotContain("Category hint (bookkeeping tool)");
+
+        String filtered = get("/transactions?q=tapir&hint=TAPIR-food").body();
+        assertThat(filtered).contains("Tapir with hint").doesNotContain("Tapir without hint").contains("hint TAPIR-food")
+                .contains("name=\"hint\" type=\"text\"").contains("name=\"hint\" value=\"TAPIR-food\"");
+        String listed = get("/transactions?q=tapir").body();
+        assertThat(listed).contains("Tapir with hint").contains("Tapir without hint");
+
+        HttpResponse<String> csv = post("/transactions/export", Map.of("q", "tapir", "hint", "tapir-food"));
+        assertThat(csv.body()).contains("Tapir with hint").doesNotContain("Tapir without hint");
     }
 
     @Test

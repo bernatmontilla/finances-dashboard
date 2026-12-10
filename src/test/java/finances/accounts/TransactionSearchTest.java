@@ -383,6 +383,59 @@ class TransactionSearchTest {
         assertThat(transactions.forAccount(everyday.id(), 0).items()).hasSize(1);
     }
 
+    // ----- the bookkeeping category hint (issue #590)
+
+    /** What the bookkeeping tool reports now: a delivery is the whole list (decision 117), so every expense is delivered with the earlier ones. */
+    private final java.util.Map<String, DeliveredTransaction> reported = new java.util.LinkedHashMap<>();
+
+    private void expense(Account bookkeeping, String reference, String description, String hintJson) {
+        String raw = "{\"reference\":\"" + reference + "\"" + hintJson + "}";
+        reported.put(reference, new DeliveredTransaction(LocalDate.of(2026, 10, 2), null, -4000, "EUR", "Corner Grocery", null, description,
+                TransactionStatus.BOOKED, reference, raw));
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.copyOf(reported.values()), LocalDate.of(2026, 10, 1), Removal.GUARDED);
+    }
+
+    @Test
+    void theHintFilterListsTheRowsWithThatWholeHintIgnoringAsciiCaseAndNoOtherRow() {
+        Account bookkeeping = new AccountService(jdbc, CLOCK).ensureBookkeepingAccount();
+        expense(bookkeeping, "H1", "hint-food", ",\"category_hint\":\"Groceries\"");
+        expense(bookkeeping, "H2", "hint-pet-food", ",\"category_hint\":\"pet groceries\"");
+        expense(bookkeeping, "H3", "no-hint", "");
+        expense(bookkeeping, "H6", "spaced-hint", ",\"category_hint\":\" Spaced \"");
+        expense(bookkeeping, "H4", "blank-hint", ",\"category_hint\":\"\"");
+        deliver(everyday, booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "csv-row", "H5"));
+        long csvRow = jdbc.sql("select id from transactions where reference = 'H5'").query(Long.class).single();
+        jdbc.sql("update transactions set raw = '{\"category_hint\":\"groceries\"}' where id = ?").param(csvRow).update(); // only a bookkeeping row has a hint
+
+        TransactionFilter byHint = TransactionFilter.none().withHint(" groceries ");
+
+        assertThat(found(byHint)).containsExactly("hint-food");
+        assertThat(found(TransactionFilter.none().withHint("PET GROCERIES"))).containsExactly("hint-pet-food");
+        assertThat(found(TransactionFilter.none().withHint("grocer"))).isEmpty();
+        assertThat(found(TransactionFilter.none().withHint("spaced"))).containsExactly("spaced-hint");
+        assertThat(found(TransactionFilter.none().withHint("  "))).hasSize(6);
+        assertThat(byHint.isEmpty()).isFalse();
+        assertThat(transactions.totals(byHint).count()).isEqualTo(1);
+        // The value is bound, never joined into the query.
+        assertThat(found(TransactionFilter.none().withHint("x' or 1=1 --"))).isEmpty();
+    }
+
+    @Test
+    void theHintOfARowIsReadFromItsRawAndOnlyForTheBookkeepingSourceAndOnlyWhenNotBlank() {
+        Account bookkeeping = new AccountService(jdbc, CLOCK).ensureBookkeepingAccount();
+        expense(bookkeeping, "G1", "with", ",\"category_hint\":\"Groceries\"");
+        expense(bookkeeping, "G2", "without", "");
+        expense(bookkeeping, "G3", "blank", ",\"category_hint\":\"  \"");
+        deliver(everyday, booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "csv-row", "G4"));
+        java.util.function.Function<String, Long> id = ref -> jdbc.sql("select id from transactions where reference = ?").param(ref).query(Long.class).single();
+
+        assertThat(transactions.categoryHint(id.apply("G1"))).contains("Groceries");
+        assertThat(transactions.categoryHint(id.apply("G2"))).isEmpty();
+        assertThat(transactions.categoryHint(id.apply("G3"))).isEmpty();
+        assertThat(transactions.categoryHint(id.apply("G4"))).isEmpty();
+        assertThat(transactions.categoryHint(-5)).isEmpty();
+    }
+
     // ----- the order (issue #397)
 
     private List<String> order(TransactionSort sort) {

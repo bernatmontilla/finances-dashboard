@@ -284,7 +284,7 @@ final class TransactionViews {
             return values == null || values.isEmpty() ? "" : org.springframework.web.util.UriUtils.decode(values.get(0), java.nio.charset.StandardCharsets.UTF_8);
         };
         FilterForm form = new FilterForm(get.apply("q"), get.apply("account"), get.apply("scope"), get.apply("from"), get.apply("to"),
-                get.apply("direction"), get.apply("min"), get.apply("max"), get.apply("category"), get.apply("income"));
+                get.apply("direction"), get.apply("min"), get.apply("max"), get.apply("category"), get.apply("income"), get.apply("hint"));
         return new ListContext(form, TransactionSort.parse(get.apply("sort"), get.apply("order")), pageNumber(get.apply("page").isEmpty() ? "0" : get.apply("page")));
     }
 
@@ -331,9 +331,15 @@ final class TransactionViews {
 
     /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
     record FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max,
-            String category, String income) {
+            String category, String income, String hint) {
 
-        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "", "");
+        static final FilterForm EMPTY = new FilterForm("", "", "", "", "", "", "", "", "", "", "");
+
+        /** A form without a category hint part (issue #590). */
+        FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max, String category,
+                String income) {
+            this(q, account, scope, from, to, direction, min, max, category, income, "");
+        }
 
         /** A form without an income source part (issue #248). */
         FilterForm(String q, String account, String scope, String from, String to, String direction, String min, String max, String category) {
@@ -356,16 +362,17 @@ final class TransactionViews {
             max = tidy(max);
             category = tidy(category);
             income = tidy(income);
+            hint = tidy(hint);
         }
 
         FilterForm between(LocalDate first, LocalDate last) {
-            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income);
+            return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income, hint);
         }
 
         /** Something other than the search phrase is set: the other filters are shown open at phone width. */
         public boolean hasMore() {
             return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
-                    && max.isEmpty() && category.isEmpty() && income.isEmpty());
+                    && max.isEmpty() && category.isEmpty() && income.isEmpty() && hint.isEmpty());
         }
 
         private static String tidy(String text) {
@@ -446,7 +453,7 @@ final class TransactionViews {
                 errors.add("transactions.filter.error.income");
             }
         }
-        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds),
+        return new Parsed(new TransactionFilter(form.q(), accountId, scope, from, to, direction, min, max, category, moreAccountIds).withHint(form.hint()),
                 List.copyOf(errors), incomeSourceId);
     }
 
@@ -529,6 +536,7 @@ final class TransactionViews {
         param(builder, "max", form.max());
         param(builder, "category", form.category());
         param(builder, "income", form.income());
+        param(builder, "hint", form.hint());
         if (!sort.isDefault()) {
             builder.queryParam("sort", sort.code());
             builder.queryParam("order", sort.orderCode());
@@ -615,6 +623,9 @@ final class TransactionViews {
         }
         if (filter.incomeRows() != null) {
             chips.add(new Chip("transactions.filter.summary.income", incomeName == null ? "#" + filter.incomeRows().sourceId() : incomeName));
+        }
+        if (filter.hint() != null) {
+            chips.add(new Chip("transactions.filter.summary.hint", filter.hint()));
         }
         if (filter.minCents() != null) {
             chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));

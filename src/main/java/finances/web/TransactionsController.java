@@ -86,11 +86,12 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String hint,
             @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
             @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String select,
             @RequestParam(defaultValue = "") String all, @RequestParam(defaultValue = "") String set, Model model) {
         LocalDate today = accounts.today();
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
         TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
         List<IncomeSource> incomeSources = this.income.sources();
         TransactionSort sorted = TransactionSort.parse(sort, order);
@@ -160,10 +161,11 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String hint,
             @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
             @RequestParam(defaultValue = "0") String page, @RequestParam(name = "ids", required = false) List<String> ids,
             @RequestParam(name = "pick", defaultValue = "") String pick, Model model) {
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
         int number = TransactionViews.pageNumber(page);
         List<Long> ticked = new ArrayList<>();
         if (ids != null) {
@@ -190,7 +192,7 @@ class TransactionsController {
         }
         model.addAttribute("selectError", error);
         model.addAttribute("tickedIds", ticked);
-        return list(q, account, scope, from, to, direction, min, max, category, income, sort, order, page, "1", "", "", model);
+        return list(q, account, scope, from, to, direction, min, max, category, income, hint, sort, order, page, "1", "", "", model);
     }
 
     /**
@@ -203,8 +205,9 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String to, @RequestParam(defaultValue = "") String direction,
             @RequestParam(defaultValue = "") String min, @RequestParam(defaultValue = "") String max,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String income,
+            @RequestParam(defaultValue = "") String hint,
             HttpServletResponse response) throws IOException {
-        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income);
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
         TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
         if (!parsed.valid()) {
             response.sendRedirect(TransactionViews.href(PATH, form, 0));
@@ -519,6 +522,7 @@ class TransactionsController {
         }
         model.addAttribute("transaction", TransactionViews.detail(transaction, raw, reservations.closedAgainst(id),
                 fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
+        model.addAttribute("categoryHint", transactions.categoryHint(id).orElse(null));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
         model.addAttribute("pairDays", TransferService.PAIR_DAYS);

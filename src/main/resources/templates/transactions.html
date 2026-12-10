@@ -92,6 +92,13 @@
               <option th:each="o : ${incomeOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
             </select>
           </div>
+          <div class="field" th:if="${privateExpenses != null or !form.hint.isEmpty()}">
+            <div class="field-head">
+              <label for="hint" th:text="#{transactions.filter.hint}"></label>
+            </div>
+            <input id="hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${form.hint}">
+            <p class="muted" th:text="#{transactions.filter.hint.hint}"></p>
+          </div>
           <div class="field">
             <div class="field-head">
               <label for="min" th:text="#{transactions.filter.min}"></label>
@@ -146,6 +153,7 @@
           <input type="hidden" name="max" th:value="${form.max}">
           <input type="hidden" name="category" th:value="${form.category}">
           <input type="hidden" name="income" th:value="${form.income}">
+          <input type="hidden" name="hint" th:value="${form.hint}">
           <p class="actions">
             <button type="submit" class="secondary" th:text="#{transactions.export}"></button>
             <span class="muted" th:text="#{transactions.export.hint}"></span>
@@ -175,6 +183,7 @@
           <input type="hidden" name="max" th:value="${form.max}">
           <input type="hidden" name="category" th:value="${form.category}">
           <input type="hidden" name="income" th:value="${form.income}">
+          <input type="hidden" name="hint" th:value="${form.hint}">
           <input type="hidden" name="sort" th:value="${sortCode}">
           <input type="hidden" name="order" th:value="${orderCode}">
           <input type="hidden" name="page" th:value="${pageNumber}">

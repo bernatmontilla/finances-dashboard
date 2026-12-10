@@ -22,9 +22,11 @@ import java.util.regex.Pattern;
  * @param accountIds several accounts (issue #136), archived ones included; a row of any of them matches. Together with {@code accountId}
  *     a row of any of the accounts of both matches. The page sets {@code accountId} for one account and this for two or more.
  * @param incomeRows the rows of one income source (issue #248), already worked out by {@link IncomeService#rowsOfSource}: only those rows match
+ * @param hint the {@code category_hint} of a private expense from the bookkeeping tool (issue #590), compared whole and without the case of
+ *     an ASCII letter, like the hint of a rule; only a row that has this hint matches, so every other row is left out
  */
 public record TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction,
-        Long minCents, Long maxCents, Long categoryId, List<Long> accountIds, IncomeRows incomeRows) {
+        Long minCents, Long maxCents, Long categoryId, List<Long> accountIds, IncomeRows incomeRows, String hint) {
 
     /**
      * The incoming rows an income source counts (issue #248), as {@link IncomeAttribution} gives them: the source and the ids of its rows.
@@ -66,6 +68,12 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
         this(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, null);
     }
 
+    /** A filter without a part for a category hint. */
+    public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
+            Long maxCents, Long categoryId, List<Long> accountIds, IncomeRows incomeRows) {
+        this(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, incomeRows, null);
+    }
+
     /** A filter for one account at most. */
     public TransactionFilter(String text, Long accountId, Scope scope, LocalDate from, LocalDate to, Direction direction, Long minCents,
             Long maxCents, Long categoryId) {
@@ -78,11 +86,20 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
         if (text != null && text.isEmpty()) {
             text = null;
         }
+        hint = hint == null ? null : cut(hint.strip());
+        if (hint != null && hint.isEmpty()) {
+            hint = null;
+        }
     }
 
     /** The same filter that lists only the rows of an income source (issue #248). */
     public TransactionFilter withIncomeRows(IncomeRows rows) {
-        return new TransactionFilter(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, rows);
+        return new TransactionFilter(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, rows, hint);
+    }
+
+    /** The same filter that lists only the rows with this bookkeeping category hint (issue #590); null or blank does not narrow. */
+    public TransactionFilter withHint(String hint) {
+        return new TransactionFilter(text, accountId, scope, from, to, direction, minCents, maxCents, categoryId, accountIds, incomeRows, hint);
     }
 
     public static TransactionFilter none() {
@@ -103,7 +120,7 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
     }
 
     public boolean isEmpty() {
-        return text == null && accountId == null && accountIds.isEmpty() && incomeRows == null && scope == null && from == null && to == null && direction == null
+        return text == null && accountId == null && accountIds.isEmpty() && incomeRows == null && hint == null && scope == null && from == null && to == null && direction == null
                 && minCents == null && maxCents == null && categoryId == null;
     }
 

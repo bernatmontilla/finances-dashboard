@@ -255,6 +255,22 @@ class PrivateExpensesSourceChangeTest {
     }
 
     @Test
+    void aGuardedFetchFromTheEarlierAddressDrivesNeitherTheConfirmationNorItsWindowAfterAnotherSource() {
+        fetch(before, AS_OF, groceries(), gym());
+        // The old address answers with nothing: the removal guard holds that fetch back.
+        source.answerExpenses(AS_OF.plusSeconds(60));
+        assertThat(before.test()).isEqualTo(PrivateExpensesService.Result.FAILED);
+        assertThat(before.wouldRemove()).isPresent();
+        after.anotherSource();
+        int requests = source.requests().size();
+
+        assertThat(after.wouldRemove()).as("the old address's guarded fetch offers no confirmation").isEmpty();
+        assertThat(after.window(PrivateExpensesService.Trigger.CONFIRM)).isEqualTo(after.window(PrivateExpensesService.Trigger.FULL));
+        assertThat(after.confirm()).isEqualTo(PrivateExpensesService.Result.NOTHING_TO_CONFIRM);
+        assertThat(source.requests()).hasSize(requests);
+    }
+
+    @Test
     void anIdTheNewSourceListsAgainBringsThatExpenseBackWithItsCategoryAndNote() {
         fetch(before, AS_OF, groceries(), gym());
         h.transactions.setNote(stored("exp-1").id(), "for the party");

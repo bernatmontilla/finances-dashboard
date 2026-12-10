@@ -181,7 +181,8 @@ class AdvancesPagesTest {
         assertThat(page).as("the age of what it rests on").contains("Read from transactions").contains("only as current as the latest delivery");
         assertThat(page.indexOf("Owed to you")).as("the total comes first").isLessThan(page.indexOf("advances-table"));
         assertThat(page).doesNotContain(" of €30.00").doesNotContain("id=\"repaid\"").doesNotContain("Nobody owes you anything");
-        assertThat(page.indexOf("Robin Example")).as("oldest first, in the order of the split").isLessThan(page.indexOf("Alex Sample"));
+        String table = page.substring(page.indexOf("class=\"advances-table\""));
+        assertThat(table.indexOf("Robin Example")).as("oldest first, in the order of the split").isLessThan(table.indexOf("Alex Sample"));
         assertThat(page).as("a help mark holds the intro").contains("<details class=\"help\">").contains("This pays back an advance");
     }
 
@@ -202,6 +203,32 @@ class AdvancesPagesTest {
         String open = repaid.substring(repaid.indexOf("id=\"open\""), repaid.indexOf("<details id=\"repaid\""));
         assertThat(open).contains("Alex Sample").doesNotContain("Robin Example");
         assertThat(repaid.substring(repaid.indexOf("<details id=\"repaid\""))).contains("Robin Example");
+    }
+
+    @Test
+    void theTotalIsAlsoShownPerPersonWithTheirOpenRestAndNobodyWithNothingOpen() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long second = book(account, today().minusDays(1), -2000, "Example Gym", "NL53SHOP0000000103");
+        categories.setSplit(second, List.of(new SplitParts.Row("", "Robin Example", "5.00", ""), new SplitParts.Row("", "Alex Sample", "15.00", "")));
+
+        String page = get("/advances").body();
+
+        assertThat(page).contains("id=\"owed-people\"").contains("Owed per person");
+        String people = page.substring(page.indexOf("id=\"owed-people\""), page.indexOf("</ul>", page.indexOf("id=\"owed-people\"")));
+        assertThat(people).contains("Robin Example").contains("2 advances").contains("€35.00").contains("Alex Sample").contains("€45.00");
+        assertThat(people.indexOf("Alex Sample")).as("the largest first").isLessThan(people.indexOf("Robin Example"));
+        assertThat(page).contains(">€80.00<");
+
+        assertThat(link(paidBack(3000), robin, "30.00").statusCode()).isEqualTo(302);
+        String after = get("/advances").body();
+        String peopleAfter = after.substring(after.indexOf("id=\"owed-people\""), after.indexOf("</ul>", after.indexOf("id=\"owed-people\"")));
+        assertThat(peopleAfter).contains("€5.00").contains("1 advance<").contains("€45.00");
+    }
+
+    @Test
+    void withNothingOwedThereIsNoPersonList() throws Exception {
+        assertThat(get("/advances").body()).doesNotContain("owed-people");
     }
 
     @Test

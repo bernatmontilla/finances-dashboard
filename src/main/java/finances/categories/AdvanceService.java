@@ -112,6 +112,35 @@ public class AdvanceService {
         return total;
     }
 
+    /** What one person still owes: the sum of the open rests of their advances and how many advances that is (issue #520). */
+    public record PersonTotal(String person, long openCents, int advances) {
+    }
+
+    /**
+     * What each person owes in all (issue #520): the open rests of these advances added per person, the ones with nothing open left out. Names are
+     * the same person when they differ only in case (the first, oldest spelling is shown). The largest first, then by name. The sums add up to
+     * {@link #totalOwed}: this is the one place that adds them per person, a view adds nothing.
+     */
+    public static List<PersonTotal> totalsPerPerson(List<Advance> advances) {
+        Map<String, String> shown = new java.util.LinkedHashMap<>();
+        Map<String, long[]> sums = new HashMap<>();
+        for (Advance advance : advances) {
+            if (!advance.hasOpenRest()) {
+                continue;
+            }
+            String key = advance.person().strip().toLowerCase(java.util.Locale.ROOT);
+            shown.putIfAbsent(key, advance.person().strip());
+            long[] sum = sums.computeIfAbsent(key, k -> new long[2]);
+            sum[0] = Math.addExact(sum[0], advance.openCents());
+            sum[1]++;
+        }
+        List<PersonTotal> totals = new ArrayList<>();
+        shown.forEach((key, name) -> totals.add(new PersonTotal(name, sums.get(key)[0], (int) sums.get(key)[1])));
+        totals.sort(java.util.Comparator.comparingLong(PersonTotal::openCents).reversed()
+                .thenComparing(PersonTotal::person, String.CASE_INSENSITIVE_ORDER));
+        return List.copyOf(totals);
+    }
+
     /** The advances of one transaction in the order of the split, also when it no longer counts (it is a transfer now). */
     public List<Advance> ofTransaction(long transactionId) {
         return load(" where a.transaction_id = :tx", Map.of("tx", transactionId), -1);

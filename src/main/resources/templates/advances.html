@@ -13,6 +13,13 @@
       <section class="headline" id="owed" aria-labelledby="owed-title">
         <h2 class="headline-title" id="owed-title" th:text="#{advances.owed}"></h2>
         <p class="headline-amount" th:text="${view.owed}"></p>
+        <ul th:if="${view.hasPeople()}" class="list owed-people" id="owed-people" th:attr="aria-label=#{advances.people}">
+          <li th:each="person : ${view.people}">
+            <strong th:text="${person.person}"></strong>
+            <span class="muted" th:text="#{advances.people.count(${person.advances})}"></span>
+            <span class="amount" th:text="${person.owed}"></span>
+          </li>
+        </ul>
         <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: advancesBasis(${view.basis})}"></div></th:block>
       </section>
     </div>

@@ -221,7 +221,7 @@ public class PrivateExpensesService {
     LocalDate window(Trigger trigger) {
         LocalDate today = LocalDate.now(clock);
         if (trigger == Trigger.CONFIRM) {
-            Optional<PrivateExpensesFetchRow> newest = store.newest().filter(PrivateExpensesFetchRow::guarded);
+            Optional<PrivateExpensesFetchRow> newest = guardedNewest();
             if (newest.isPresent()) {
                 return newest.get().requestedFrom();
             }
@@ -439,9 +439,17 @@ public class PrivateExpensesService {
         claimUnmarked();
     }
 
+    /**
+     * The newest fetch when it was held back by the guard and was made from the configured source; a guarded fetch from an earlier address
+     * (before "Another source") never drives a confirmation or its window.
+     */
+    private Optional<PrivateExpensesFetchRow> guardedNewest() {
+        return store.fetches(1, fingerprint()).stream().findFirst().filter(PrivateExpensesFetchRow::guarded).filter(row -> !row.earlierSource());
+    }
+
     /** How many expenses the newest fetch, when it was held back, would have marked removed; empty when it was not held back. */
     public Optional<Integer> wouldRemove() {
-        return store.newest().filter(PrivateExpensesFetchRow::guarded).map(PrivateExpensesFetchRow::wouldRemove);
+        return guardedNewest().map(PrivateExpensesFetchRow::wouldRemove);
     }
 
     /** Whether any expense is stored (the transactions page shows the source's age line only then). */

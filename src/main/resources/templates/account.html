@@ -87,30 +87,34 @@
       <p th:if="${investment.hasValue() and investment.gain != null and investment.percent == null}" class="muted" th:text="#{investment.percent.none}"></p>
       <p th:if="${investment.putInSince != null}" class="muted" th:text="#{investment.since(${investment.putInSince}, ${investment.valueDate})}"></p>
 
-      <details class="details" th:open="${flowError != null or !flowProposals.empty}">
+      <details class="details" th:open="${flowError != null or !flowProposals.empty or !flowRejections.empty}">
         <summary th:text="#{investment.flows}"></summary>
         <p th:if="${flowError != null}" class="error" role="alert" th:text="#{${flowError}}"></p>
         <div id="flow-proposals" th:if="${flowAllowed and !flowProposals.empty}">
           <h3 th:text="#{investment.proposals}"></h3>
           <p class="muted" th:text="#{investment.proposals.hint}"></p>
-          <ul class="list">
+          <ul class="list rows">
             <li th:each="p : ${flowProposals}">
-              <strong th:text="${p.deposit} ? #{investment.proposal.deposit} : #{investment.proposal.withdrawal}"></strong>
-              <span class="amount nowrap" th:text="${p.amount}"></span>
-              <span class="muted nowrap" th:text="${p.date}"></span>
-              <span class="muted" th:if="${p.otherAccount != null}" th:text="#{investment.proposal.other(${p.otherAccount})}"></span>
-              <form method="post" th:each="m : ${p.matches}" th:action="@{/accounts/{id}/flow-proposals/{tx}/link(id=${account.id}, tx=${p.transactionId})}">
-                <p class="muted" th:text="#{investment.proposal.match(${m.amount}, ${m.date})}"></p>
-                <input type="hidden" name="flow" th:value="${m.id}">
-                <button type="submit" th:text="#{investment.proposal.link}"></button>
-              </form>
-              <form method="post" th:action="@{/accounts/{id}/flow-proposals/{tx}/confirm(id=${account.id}, tx=${p.transactionId})}">
-                <input type="hidden" name="separate" th:value="${p.transactionId}" th:if="${!p.matches.empty}">
-                <button type="submit" th:text="${p.matches.empty} ? #{investment.proposal.confirm} : #{investment.proposal.separate}"></button>
-              </form>
-              <form method="post" th:action="@{/accounts/{id}/flow-proposals/{tx}/reject(id=${account.id}, tx=${p.transactionId})}">
-                <button type="submit" class="secondary" th:text="#{investment.proposal.reject}"></button>
-              </form>
+              <span class="row-name nowrap" th:text="${p.date}"></span>
+              <span class="row-amount"><span class="amount" th:text="${p.amount}"></span></span>
+              <span class="row-detail">
+                <strong th:text="${p.deposit} ? #{investment.proposal.deposit} : #{investment.proposal.withdrawal}"></strong>
+                <span class="muted" th:if="${p.otherAccount != null}" th:text="#{investment.proposal.other(${p.otherAccount})}"></span>
+              </span>
+              <p class="muted row-detail" th:each="m : ${p.matches}" th:text="#{investment.proposal.match(${m.amount}, ${m.date})}"></p>
+              <div class="actions">
+                <form method="post" class="inline" th:each="m : ${p.matches}" th:action="@{/accounts/{id}/flow-proposals/{tx}/link(id=${account.id}, tx=${p.transactionId})}">
+                  <input type="hidden" name="flow" th:value="${m.id}">
+                  <button type="submit" th:text="#{investment.proposal.link}" th:attr="aria-label=#{investment.proposal.link.label(${m.amount}, ${m.date}, ${p.date})}"></button>
+                </form>
+                <form method="post" class="inline" th:action="@{/accounts/{id}/flow-proposals/{tx}/confirm(id=${account.id}, tx=${p.transactionId})}">
+                  <input type="hidden" name="separate" th:value="${p.transactionId}" th:if="${!p.matches.empty}">
+                  <button type="submit" th:text="${p.matches.empty} ? #{investment.proposal.confirm} : #{investment.proposal.separate}" th:attr="aria-label=#{investment.proposal.confirm.label(${p.amount}, ${p.date})}"></button>
+                </form>
+                <form method="post" class="inline" th:action="@{/accounts/{id}/flow-proposals/{tx}/reject(id=${account.id}, tx=${p.transactionId})}">
+                  <button type="submit" class="secondary" th:text="#{investment.proposal.reject}" th:attr="aria-label=#{investment.proposal.reject.label(${p.amount}, ${p.date})}"></button>
+                </form>
+              </div>
             </li>
           </ul>
         </div>
@@ -140,6 +144,21 @@
           </form>
         </th:block>
         <p th:unless="${flowAllowed}" class="muted" th:text="#{investment.flow.archived}"></p>
+        <div id="flow-rejections" th:if="${!flowRejections.empty}">
+          <h3 th:text="#{investment.rejected}"></h3>
+          <ul class="list rows">
+            <li th:each="r : ${flowRejections}">
+              <span class="row-name nowrap" th:text="${r.date}"></span>
+              <span class="row-amount"><span class="amount" th:text="${r.amount}"></span></span>
+              <span class="row-detail" th:text="${r.deposit} ? #{investment.proposal.deposit} : #{investment.proposal.withdrawal}"></span>
+              <div class="actions" th:if="${flowAllowed}">
+                <form method="post" class="inline" th:action="@{/accounts/{id}/flow-proposals/{tx}/undo(id=${account.id}, tx=${r.transactionId})}">
+                  <button type="submit" class="secondary" th:text="#{investment.rejected.undo}" th:attr="aria-label=#{investment.rejected.undo.label(${r.amount}, ${r.date})}"></button>
+                </form>
+              </div>
+            </li>
+          </ul>
+        </div>
         <p th:if="${investment.flows.empty}" th:text="#{investment.flow.none}"></p>
         <ul class="list" th:unless="${investment.flows.empty}">
           <li th:each="row : ${investment.flows}">
@@ -150,19 +169,6 @@
             <a th:if="${flowAllowed}" th:href="@{/accounts/{id}/flows/{flow}/edit(id=${account.id}, flow=${row.id})}" th:text="#{investment.flow.edit}"></a>
           </li>
         </ul>
-        <div id="flow-rejections" th:if="${!flowRejections.empty}">
-          <h3 th:text="#{investment.rejected}"></h3>
-          <ul class="list">
-            <li th:each="r : ${flowRejections}">
-              <strong th:text="${r.deposit} ? #{investment.proposal.deposit} : #{investment.proposal.withdrawal}"></strong>
-              <span class="amount nowrap" th:text="${r.amount}"></span>
-              <span class="muted nowrap" th:text="${r.date}"></span>
-              <form method="post" th:if="${flowAllowed}" th:action="@{/accounts/{id}/flow-proposals/{tx}/undo(id=${account.id}, tx=${r.transactionId})}">
-                <button type="submit" class="secondary" th:text="#{investment.rejected.undo}"></button>
-              </form>
-            </li>
-          </ul>
-        </div>
       </details>
     </section>
 

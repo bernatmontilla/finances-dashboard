@@ -122,10 +122,11 @@ final class IncomeViews {
     }
 
     /**
-     * A proposal (issue #167): what repeating incoming money suggests. {@code latestBooked} is the booking date of its latest payment, its
-     * age (hard rule 9).
+     * A proposal (issue #167, #530): what incoming money suggests. {@code latestBooked} is the booking date of its latest payment, its age
+     * (hard rule 9). A repeating one has a {@code rhythmKey}; an irregular one has none and says in how many {@code months} it paid.
      */
-    record ProposalRow(long id, String name, String amount, String rhythmKey, int charges, String latestBooked, List<ChargeRow> chargeList) {
+    record ProposalRow(long id, String name, String amount, String rhythmKey, int charges, String latestBooked, List<ChargeRow> chargeList,
+            boolean irregular, int months) {
 
         public boolean hasChargeList() {
             return !chargeList.isEmpty();
@@ -141,9 +142,12 @@ final class IncomeViews {
     }
 
     static ProposalRow proposalRow(finances.accounts.IncomeProposal proposal, List<finances.accounts.IncomeProposalCharge> charges) {
-        return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
-                proposal.charges(), proposal.latestBooked().toString(),
-                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
+        boolean irregular = proposal.kind() == finances.accounts.IncomeKind.IRREGULAR;
+        int months = (int) charges.stream().map(c -> YearMonth.from(c.bookingDate())).distinct().count();
+        return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(),
+                irregular ? null : "rhythm." + proposal.rhythm().code(), proposal.charges(), proposal.latestBooked().toString(),
+                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList(),
+                irregular, months);
     }
 
     static RejectionRow rejectionRow(finances.accounts.IncomeRejection rejection) {

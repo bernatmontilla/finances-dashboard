@@ -151,6 +151,7 @@ mention the test here.
   is grouped on the delivered IBAN, else the delivered name (as `IncomeAttribution` matches it), never the `clean_*` columns, and rows with an `income_choice` are left out
   (`docs/decisions/167-income-proposals.md`).
   Detection runs after a sync, an import and `FixedCostCatchUp.afterChange()` (restore, undo, start-up, daily run), last of its steps (#527); the open ones are a line of the overview's Needs you card (#529).
+  A payer with no rhythm is an irregular proposal (#530, `IrregularIncome`: 3 of the last 12 months, still paying, median monthly total); `rhythm` and `first_due` are null for it, so a reader of `IncomeProposal` checks `kind` first (`docs/decisions/530-irregular-income-proposals.md`).
 
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row

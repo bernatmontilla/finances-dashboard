@@ -10,6 +10,7 @@ import finances.accounts.FixedCost;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.IncomeService;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
@@ -77,7 +78,7 @@ public final class DemoData {
 
     /** Every counterparty name the demo may use: the fictional table of AGENTS.md (a fictional bank too: the lender of the demo loan, issue #287). */
     public static final Set<String> NAMES = Set.of(OWNER, "Robin Example", "Corner Grocery", "Example Energy", "Example Telecom", "Example Insurance",
-            "Example Landlord", "Example Gym", "Example Client BV", "Sample Savings Bank", CUT_OFF_NAME, INVESTMENTS_NAME);
+            "Example Landlord", "Example Gym", "Example Client BV", "Alex Sample", "Sample Savings Bank", CUT_OFF_NAME, INVESTMENTS_NAME);
 
     /** Every IBAN the demo may use: the own and the counterparty IBANs of the fictional table of AGENTS.md. */
     public static final Set<String> IBANS = Set.of(PRIVATE_CURRENT_IBAN, PRIVATE_SAVINGS_IBAN, BUSINESS_CURRENT_IBAN, LOAN_IBAN,
@@ -106,6 +107,7 @@ public final class DemoData {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
     private final IncomeService income;
+    private final IncomeProposalService incomeProposals;
     private final BudgetService budgets;
     private final TransferService transfers;
     private final OwnIbanService ownIbans;
@@ -134,6 +136,7 @@ public final class DemoData {
         this.fixedCosts = context.getBean(FixedCostService.class);
         this.proposals = context.getBean(FixedCostProposalService.class);
         this.income = context.getBean(IncomeService.class);
+        this.incomeProposals = context.getBean(IncomeProposalService.class);
         this.budgets = context.getBean(BudgetService.class);
         this.transfers = context.getBean(TransferService.class);
         this.ownIbans = context.getBean(OwnIbanService.class);
@@ -212,6 +215,8 @@ public final class DemoData {
         proposals.detect();
 
         income.create("Salary", IncomeKind.REPEATING, Money.eur(250_000), Rhythm.MONTHLY, back(18, 2), null, "Example Client BV", null);
+        // Issue #530: the payer of no rhythm (build()) is proposed as an irregular source; the salary's payer is not, it has a source.
+        incomeProposals.detect();
 
         reservations.create("Holiday", Scope.PRIVATE, Money.eur(120_000), today.plusDays(120), false, Money.eur(30_000));
         reservations.create("Accountant", Scope.BUSINESS, Money.eur(60_000), today.plusDays(200), true, Money.eur(15_000));
@@ -453,6 +458,11 @@ public final class DemoData {
         // Issue #156: a dinner for three, partly advanced for two people, and 20.00 of it paid back by one of them.
         everyday.add(row(today.minusDays(9), -9_000, "Corner Grocery", null, "Dinner for three"));
         everyday.add(row(today.minusDays(4), 2_000, "Robin Example", null, "Dinner, my part"));
+        // Issue #530: a payer that paid in the last three months, on no rhythm and in different amounts, so the income page proposes an irregular
+        // source with the typical month (350.00) as its expected amount.
+        everyday.add(row(today.minusMonths(2), 20_000, "Alex Sample", null, "Odd job"));
+        everyday.add(row(today.minusMonths(1), 55_000, "Alex Sample", null, "Odd job"));
+        everyday.add(row(today, 35_000, "Alex Sample", null, "Odd job"));
         // Issue #287: the monthly 500.00 to the loan, booked from the everyday account. The one three days ago (after the lender's balance) and
         // the two oldest are confirmed in fill(); the one 63 days ago is left as a suggestion, and its month is named as assumed.
         for (int ago : new int[] {93, 63, 33, 3}) {

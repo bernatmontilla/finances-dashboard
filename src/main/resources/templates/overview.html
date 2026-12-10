@@ -78,7 +78,7 @@
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
     <div class="cards">
       <section class="card" id="needs-you" aria-labelledby="needs-you-title"
-               th:with="needsNothing=${attention.empty and expiring.empty and fixedCostFlags le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and staleAfterTax == null and !afterTaxSourceChanged and stalePrivateExpenses == null and forecastWarning == null and notificationFailure == null}">
+               th:with="needsNothing=${attention.empty and expiring.empty and fixedCostFlags le 0 and incomeProposals le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and staleAfterTax == null and !afterTaxSourceChanged and stalePrivateExpenses == null and forecastWarning == null and notificationFailure == null}">
         <h2 id="needs-you-title" th:text="#{overview.needsYou}"></h2>
         <p th:if="${needsNothing}"
            class="needs-none" th:text="#{overview.needsYou.none}"></p>
@@ -98,6 +98,10 @@
           <li th:if="${fixedCostFlags gt 0}" id="fixed-cost-flags">
             <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
             <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsFlags(${fixedCostFlags})}"></a>
+          </li>
+          <li th:if="${incomeProposals gt 0}" id="income-proposals">
+            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
+            <a th:href="@{/income#proposals}" th:text="#{overview.incomeProposals(${incomeProposals})}"></a>
           </li>
           <li th:each="expiring : ${expiring}">
             <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>

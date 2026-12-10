@@ -617,6 +617,22 @@ class IncomePagesTest {
         assertThat(page).doesNotContain("style=");
     }
 
+    @Test
+    void openIncomeProposalsAreCountedOnTheOverviewsNeedsYouLineAndLinkToThem() throws Exception {
+        long account = account();
+        clientPayments(account);
+        assertThat(get("/").body()).doesNotContain("id=\"income-proposals\"");
+
+        proposals.detect();
+
+        String page = get("/").body();
+        assertThat(page).contains("id=\"income-proposals\"").contains("1 possible income source to look at").contains("href=\"/income#proposals\"");
+        assertThat(page).as("a count of rows has no figure and no age").doesNotContain("Nothing needs you");
+
+        assertThat(post("/income/proposals/" + proposalId() + "/reject", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/").body()).as("a rejected proposal is no longer counted").doesNotContain("id=\"income-proposals\"");
+    }
+
     private static String totals(String page) {
         return page.split("id=\"totals\"")[1].split("</section>")[0];
     }

@@ -18,7 +18,7 @@ class FixedCostSortTest {
 
     private static FixedCostMonth month(long id, String name, long cents, Rhythm rhythm, String expected, String nextDue) {
         FixedCost cost = new FixedCost(id, name, Scope.PRIVATE, Money.eur(cents), rhythm, LocalDate.of(2026, 1, 1), null, null, null, null, null,
-                Instant.parse("2026-01-01T00:00:00Z"), null, null);
+                Instant.parse("2026-01-01T00:00:00Z"), null, null, false);
         return new FixedCostMonth(cost, FixedCostMonth.Status.STILL_TO_COME, Optional.ofNullable(expected).map(LocalDate::parse),
                 Optional.ofNullable(nextDue).map(LocalDate::parse), false, Optional.empty(), false);
     }

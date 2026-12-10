@@ -599,11 +599,22 @@ class DataExportTest {
 
         assertThat(DataExport.FIXED_COST_COLUMNS).containsExactly("id", "name", "scope", "amount", "amount_cents", "currency", "rhythm", "first_due",
                 "counterparty", "counterparty_iban", "account_id", "account", "paused_at", "ended_on", "created_at", "changed_at", "category_id",
-                "category");
+                "category", "transfer_by_hand");
         List<Map<String, String>> rows = rows("fixed_costs.csv");
         assertThat(rows.get(0)).containsEntry("name", "Example Telecom").containsEntry("category_id", Long.toString(phone))
                 .containsEntry("category", "Phone");
         assertThat(rows.get(1)).containsEntry("name", "Example Gym").containsEntry("category_id", "").containsEntry("category", "");
+    }
+
+    @Test
+    void fixedCostsEndWithTheTransferMarkAsYesOrNo() throws IOException {
+        fixedCosts.create("Move to my wallet", Scope.PRIVATE, Money.eur(2500), Rhythm.MONTHLY, LocalDate.of(2026, 11, 1), null, null, null, null, true);
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(1234), Rhythm.MONTHLY, LocalDate.of(2026, 11, 1), null, null, null);
+
+        List<Map<String, String>> rows = rows("fixed_costs.csv");
+
+        assertThat(rows.get(0)).containsEntry("transfer_by_hand", "yes");
+        assertThat(rows.get(1)).containsEntry("transfer_by_hand", "no");
     }
 
     private void insertMonthRow(String table, String momentColumn, long fixedCostId, String month, String moment) {

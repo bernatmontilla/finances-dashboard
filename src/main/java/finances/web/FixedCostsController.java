@@ -170,7 +170,9 @@ class FixedCostsController {
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String counterparty,
             @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account,
-            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String debt, Model model, HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String transfer,
+            @RequestParam(defaultValue = "") String debt, Model model, HttpServletResponse response) {
+        boolean byHand = TRANSFER_YES.equals(transfer);
         try {
             Long debtId = debt.isBlank() ? null : parseId(debt);
             if (debtId != null) {
@@ -183,15 +185,17 @@ class FixedCostsController {
             Long parsedAccount = parseAccount(account);
             Long parsedCategory = parseCategory(category);
             if (debtId == null) {
-                fixedCosts.create(name, parsedScope, parsedAmount, parsedRhythm, parsedFirstDue, counterparty, iban, parsedAccount, parsedCategory);
+                fixedCosts.create(name, parsedScope, parsedAmount, parsedRhythm, parsedFirstDue, counterparty, iban, parsedAccount, parsedCategory,
+                        byHand);
             } else {
                 // One transaction in the service: a link that fails leaves no fixed cost without it (issue #597).
                 debts.createFixedCostAndLink(debtId, () -> fixedCosts.create(name, parsedScope, parsedAmount, parsedRhythm, parsedFirstDue, counterparty,
-                        iban, parsedAccount, parsedCategory));
+                        iban, parsedAccount, parsedCategory, byHand));
             }
             return "redirect:/fixed-costs";
         } catch (FixedCostException | AccountException | AmountFormatException | DebtException e) {
             String view = form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
+            model.addAttribute("transfer", byHand);
             model.addAttribute("debt", debt.isBlank() ? null : debt);
             return refused(response, model, e, view);
         }
@@ -208,6 +212,7 @@ class FixedCostsController {
                 cost.counterpartyIban() == null ? "" : cost.counterpartyIban(), cost.accountId() == null ? "" : cost.accountId().toString(),
                 selected == null ? "" : selected.toString());
         model.addAttribute("categoryOffered", offered.isPresent());
+        model.addAttribute("transfer", cost.transferByHand());
         return view;
     }
 
@@ -216,14 +221,18 @@ class FixedCostsController {
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String counterparty,
             @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account,
-            @RequestParam(defaultValue = "") String category, Model model, HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String transfer, Model model,
+            HttpServletResponse response) {
         FixedCost cost = editable(id);
+        boolean byHand = TRANSFER_YES.equals(transfer);
         try {
             fixedCosts.update(id, name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty,
-                    iban, parseAccount(account), parseCategory(category));
+                    iban, parseAccount(account), parseCategory(category), byHand);
             return "redirect:/fixed-costs";
         } catch (FixedCostException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, cost, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category));
+            String view = form(model, cost, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
+            model.addAttribute("transfer", byHand);
+            return refused(response, model, e, view);
         }
     }
 
@@ -440,6 +449,9 @@ class FixedCostsController {
         }
     }
 
+    /** The value of the box "this is a transfer to one of my own accounts" (issue #482). */
+    private static final String TRANSFER_YES = "yes";
+
     private String form(Model model, FixedCost cost, String name, String scope, String amount, String rhythm, String firstDue,
             String counterparty, String iban, String account, String category) {
         model.addAttribute("cost", cost);
@@ -457,6 +469,10 @@ class FixedCostsController {
         model.addAttribute("category", category);
         model.addAttribute("categoryOptions", categoryOptions(category));
         model.addAttribute("categoryOffered", false);
+        model.addAttribute("transfer", false);
+        model.addAttribute("yesValue", TRANSFER_YES);
+        // Issue #482: the form says so when the IBAN alone already makes this cost a transfer, whatever the box shows.
+        model.addAttribute("transferByIban", cost != null && fixedCosts.transferCostsByIban().contains(cost.id()));
         return "fixed-cost-form";
     }
 

@@ -2289,6 +2289,62 @@ class FixedCostServiceTest {
     }
 
     @Test
+    void aFixedCostMarkedByHandIsATransferWithoutAnyIbanAndTheIbanRuleStillCountsWithoutTheMark() {
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        FixedCost marked = fixedCosts.create("Move to my wallet", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null,
+                null, true);
+        FixedCost plain = fixedCosts.create("Example Landlord", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Example Landlord",
+                null, null);
+        FixedCost byIban = fixedCosts.create("Monthly saving", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), "Own savings",
+                "NL24XMPL0000000002", null, null, false);
+
+        assertThat(marked.transferByHand()).isTrue();
+        assertThat(plain.transferByHand()).isFalse();
+        assertThat(fixedCosts.transferCosts()).containsExactlyInAnyOrder(marked.id(), byIban.id());
+        assertThat(fixedCosts.transferCostsByIban()).containsExactly(byIban.id());
+
+        FixedCost markedToo = fixedCosts.update(byIban.id(), byIban.name(), Scope.PRIVATE, byIban.amount(), Rhythm.MONTHLY, byIban.firstDue(),
+                "Own savings", "NL24XMPL0000000002", null, null, true);
+        assertThat(markedToo.transferByHand()).isTrue();
+        FixedCost unmarked = fixedCosts.update(marked.id(), marked.name(), Scope.PRIVATE, marked.amount(), Rhythm.MONTHLY, marked.firstDue(), null,
+                null, null, null, false);
+        assertThat(unmarked.transferByHand()).isFalse();
+        assertThat(fixedCosts.transferCosts()).as("the IBAN still decides without the mark").containsExactly(byIban.id());
+    }
+
+    @Test
+    void theOlderUpdateKeepsTheMarkAndTheOlderCreateStoresNone() {
+        FixedCost marked = fixedCosts.create("Move to my wallet", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null,
+                null, true);
+
+        fixedCosts.update(marked.id(), "Move to my wallet", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null);
+        assertThat(fixedCosts.get(marked.id()).transferByHand()).isTrue();
+        fixedCosts.update(marked.id(), "Move to my wallet", Scope.PRIVATE, eur("30.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null, null);
+        assertThat(fixedCosts.get(marked.id()).transferByHand()).isTrue();
+        assertThat(fixedCosts.create("Plain", Scope.PRIVATE, eur("5.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, null, null)
+                .transferByHand()).isFalse();
+    }
+
+    @Test
+    void theMarkAloneKeepsTheMatchingLinks() {
+        FixedCost cost = telecomMatched(null);
+
+        fixedCosts.update(cost.id(), cost.name(), Scope.PRIVATE, cost.amount(), Rhythm.MONTHLY, cost.firstDue(), "Example Telecom",
+                "NL53SHOP0000000103", null, null, true);
+
+        assertThat(fixedCosts.month(cost.id()).payment()).as("the link stays").isPresent();
+    }
+
+    @Test
+    void transfersWithinIgnoresTheMark() {
+        Account current = everyday();
+        FixedCost marked = fixedCosts.create("Move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, date("2026-06-15"), null, null, current.id(), null,
+                true);
+
+        assertThat(fixedCosts.transfersWithin(Set.of(current.id()))).doesNotContain(marked.id());
+    }
+
+    @Test
     void transfersWithinAreTheFixedCostsPaidToOneOfTheGivenAccountsAndNotToTheirOwn() {
         Account current = everyday();
         Account second = accounts.addManual("Second current", Scope.PRIVATE, Kind.CURRENT, "NL12XMPL0000000005");

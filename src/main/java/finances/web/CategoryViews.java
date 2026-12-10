@@ -581,7 +581,7 @@ final class CategoryViews {
 
     /**
      * One part advanced for a person as the transaction page shows it (issue #156): what was advanced and what is still owed of it. {@code state} is
-     * the end of a message key: {@code open}, {@code partly}, {@code repaid} or {@code notCounted} (the transaction is a transfer now or no longer reported).
+     * the end of a message key: {@code open}, {@code partly}, {@code repaid}, {@code writtenOff} (issue #517) or {@code notCounted} (the transaction is a transfer now or no longer reported).
      */
     record AdvanceView(String person, String amount, String note, String open, String state) {
 
@@ -631,11 +631,12 @@ final class CategoryViews {
         advances.forEach(a -> byId.put(a.id(), a));
         List<AdvanceView> advanced = split.advances().stream().map(a -> {
             Advance known = byId.get(a.id());
-            String state = known == null || !known.counted() ? "notCounted" : known.hasOpenRest() ? known.partlyRepaid() ? "partly" : "open" : "repaid";
+            String state = known == null || !known.counted() ? "notCounted" : known.hasWriteOff() ? "writtenOff"
+                    : known.hasOpenRest() ? known.partlyRepaid() ? "partly" : "open" : "repaid";
             return new AdvanceView(a.person(), Money.eur(Math.abs(a.amountCents())).format(), a.note(),
-                    known == null ? Money.eur(0).format() : Money.eur(known.openCents()).format(), state);
+                    known == null ? Money.eur(0).format() : Money.eur(known.hasWriteOff() ? known.writeOff().cents() : known.openCents()).format(), state);
         }).toList();
-        boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty());
+        boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty() || a.hasWriteOff());
         List<NoCategoryPartView> none = split.noCategory().stream()
                 .map(n -> new NoCategoryPartView(Money.eur(n.amountCents()).format(), TransactionViews.isIncoming(Money.eur(n.amountCents())), n.note()))
                 .toList();

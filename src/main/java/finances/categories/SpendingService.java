@@ -68,6 +68,14 @@ public class SpendingService {
         }
     }
 
+    /**
+     * What is left of a written-off advance (issue #517, alias {@code sa}): its size minus the repayments whose incoming row still counts (booked,
+     * not a transfer, still reported), never below 0. The same rule as the open rest in {@link AdvanceService}, worked out when read, never stored.
+     */
+    private static final String WRITTEN_OFF_REST = "max(0, -sa.amount_cents - coalesce((select sum(s.amount_cents) from advance_settlement s"
+            + " join transactions r on r.id = s.transaction_id where s.advance_id = sa.id and r.status = 'booked' and r.is_transfer = 0"
+            + " and r.no_longer_reported_at is null), 0))";
+
     /** What was spent in a month, in cents, per category ({@code null}: no category). */
     public Map<Long, Long> spent(YearMonth month) {
         return spending(month, month).spent(month);
@@ -110,10 +118,15 @@ public class SpendingService {
                 + " select " + columns + ", coalesce(h.category_id, t.rule_category_id) as category_id, t.amount_cents as cents"
                 + " from transactions t join account a on a.id = t.account_id left join transaction_category h on h.transaction_id = t.id"
                 + " where" + counted + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+                // What is still open of a written-off advance (issue #517) is the owner's spending, in the category chosen, in the booking month of the advance.
+                + " union all"
+                + " select " + columns + ", w.category_id as category_id, -" + WRITTEN_OFF_REST + " as cents from split_advance sa"
+                + " join advance_writeoff w on w.advance_id = sa.id join transactions t on t.id = sa.transaction_id join account a on a.id = t.account_id"
+                + " where" + counted + " and " + WRITTEN_OFF_REST + " > 0"
                 + ")";
         Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
         List<LeftOut> leftOut = new ArrayList<>();
-        jdbc.sql(sql).params(first, last, first, last, first, last).query(rs -> {
+        jdbc.sql(sql).params(first, last, first, last, first, last, first, last).query(rs -> {
             long id = rs.getLong("id");
             if (leaveOut.contains(id) || onlyAccounts != null && !onlyAccounts.contains(rs.getLong("account_id"))) {
                 return;

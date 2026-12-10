@@ -44,6 +44,7 @@
               <a th:if="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.whatFor}"></a>
               <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
               <span class="advance-action"><a th:href="@{/advances/{id}/payback(id=${row.advanceId})}" th:text="#{advances.link}"></a></span>
+              <span class="advance-action"><a th:href="@{/advances/{id}/write-off(id=${row.advanceId})}" th:text="#{advances.writeoff.start}"></a></span>
             </td>
             <td role="cell" class="col-since" th:text="${row.since}"></td>
             <td role="cell" class="col-open">
@@ -65,6 +66,24 @@
           <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
           <span class="muted" th:text="${row.since}"></span>
           <span class="amount" th:text="${row.of}"></span>
+        </li>
+      </ul>
+    </details>
+
+    <details th:if="${view.hasWrittenOff()}" id="written-off" class="details advances-repaid">
+      <summary th:text="#{advances.writeoff.summary(${view.writtenOff.size()})}"></summary>
+      <p class="muted" th:text="#{advances.writeoff.note}"></p>
+      <ul class="list advances-repaid-list">
+        <li th:each="row : ${view.writtenOff}">
+          <strong th:text="${row.person}"></strong>
+          <a th:if="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.whatFor}"></a>
+          <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
+          <span class="muted" th:text="${row.since}"></span>
+          <span class="muted" th:text="#{advances.writeoff.in(${row.category})}"></span>
+          <span class="amount" th:text="${row.amount}"></span>
+          <form method="post" th:action="@{/advances/{id}/write-off/undo(id=${row.advanceId})}">
+            <button type="submit" class="secondary" th:text="#{advances.writeoff.undo}"></button>
+          </form>
         </li>
       </ul>
     </details>

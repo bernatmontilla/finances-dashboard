@@ -44,8 +44,10 @@ public class AdvanceService {
     private static final String ADVANCES = """
             select a.id, a.transaction_id, a.position, a.amount_cents, a.person, a.note, t.booking_date,
                    case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty,
-                   (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null) as counted
+                   (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null) as counted,
+                   w.category_id as writeoff_category, k.name as writeoff_category_name, w.written_off_at
             from split_advance a join transactions t on t.id = a.transaction_id
+                 left join advance_writeoff w on w.advance_id = a.id left join category k on k.id = w.category_id
             """;
 
     private final JdbcClient jdbc;
@@ -93,9 +95,14 @@ public class AdvanceService {
         return advances().stream().filter(Advance::hasOpenRest).toList();
     }
 
-    /** The advances that were paid back in full, oldest first. */
+    /** The advances that were paid back in full, oldest first (a written-off one is not among them). */
     public List<Advance> repaid() {
-        return advances().stream().filter(a -> !a.hasOpenRest()).toList();
+        return advances().stream().filter(a -> !a.hasOpenRest() && !a.hasWriteOff()).toList();
+    }
+
+    /** The advances the owner wrote off, oldest first (issue #517). */
+    public List<Advance> writtenOff() {
+        return advances().stream().filter(Advance::hasWriteOff).toList();
     }
 
     /** What is owed in all, in cents: the sum of the open rests of the advances that count. */
@@ -219,13 +226,15 @@ public class AdvanceService {
      * settlements. {@code ignoring} is a transaction whose settlements do not lower the open rest (the row being linked again), or -1.
      */
     private List<Advance> load(String where, Map<String, Object> params, long ignoring) {
-        record Head(long id, long transactionId, int position, long size, String person, String note, LocalDate booked, String counterparty, boolean counted) {
+        record Head(long id, long transactionId, int position, long size, String person, String note, LocalDate booked, String counterparty, boolean counted,
+                Long writeOffCategory, String writeOffCategoryName, String writtenOffAt) {
         }
         List<Head> heads = jdbc.sql(ADVANCES + where + " order by t.booking_date, a.transaction_id, a.position")
                 .params(params)
                 .query((rs, row) -> new Head(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"), Math.abs(rs.getLong("amount_cents")),
                         rs.getString("person"), rs.getString("note"), LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"),
-                        rs.getInt("counted") == 1))
+                        rs.getInt("counted") == 1, rs.getObject("writeoff_category") == null ? null : rs.getLong("writeoff_category"),
+                        rs.getString("writeoff_category_name"), rs.getString("written_off_at")))
                 .list();
         if (heads.isEmpty()) {
             return List.of();
@@ -256,8 +265,11 @@ public class AdvanceService {
         for (Head head : heads) {
             // A repayment that counted twice (its row was a transfer for a while) can add up to more than the advance: the rest is never below 0.
             long open = Math.max(0, head.size() - repaid.getOrDefault(head.id(), 0L));
+            // A written-off advance owes nothing; what was left is what counts as spending (issue #517), worked out here as it is in SpendingService.
+            Advance.WriteOff writeOff = head.writeOffCategory() == null ? null
+                    : new Advance.WriteOff(head.writeOffCategory(), head.writeOffCategoryName(), Instant.parse(head.writtenOffAt()), open);
             advances.add(new Advance(head.id(), head.transactionId(), head.position(), head.booked(), head.person(), head.note(), head.counterparty(),
-                    head.size(), open, head.counted(), settlements.getOrDefault(head.id(), List.of())));
+                    head.size(), writeOff == null ? open : 0, head.counted(), settlements.getOrDefault(head.id(), List.of()), writeOff));
         }
         return List.copyOf(advances);
     }
@@ -322,6 +334,9 @@ public class AdvanceService {
                 continue;
             }
             long advance = advanceId(entry.advance());
+            if (isWrittenOff(advance)) {
+                throw new AdvanceException(Reason.WRITTEN_OFF);
+            }
             if (wanted.putIfAbsent(advance, cents(entry.amount())) != null) {
                 throw new AdvanceException(Reason.DUPLICATE_ADVANCE);
             }
@@ -361,6 +376,51 @@ public class AdvanceService {
         if (removed > 0) {
             LOG.info("Unlinked money paid back from advances");
         }
+    }
+
+    // ----- writing off (issue #517)
+
+    private boolean isWrittenOff(long advanceId) {
+        return count("select count(*) from advance_writeoff where advance_id = ?", advanceId) > 0;
+    }
+
+    /**
+     * Writes an open advance off: what is still owed on it counts as the owner's spending in the booking month of the advance, in {@code categoryId}.
+     * The category must be one a private row can have (not archived, for private or both scopes). Nothing is deleted or changed besides the new
+     * row; {@link #undoWriteOff} takes it away again. Refused with nothing changed when the advance is not open or already written off.
+     */
+    public synchronized void writeOff(long advanceId, long categoryId) {
+        if (isWrittenOff(advanceId)) {
+            throw new AdvanceException(Reason.ALREADY_WRITTEN_OFF);
+        }
+        if (openAdvance(advanceId).isEmpty()) {
+            throw new AdvanceException(Reason.UNKNOWN_ADVANCE);
+        }
+        record Category(String scope, int archived) {
+        }
+        Category category = jdbc.sql("select scope, archived from category where id = ?").param(categoryId)
+                .query((rs, n) -> new Category(rs.getString("scope"), rs.getInt("archived"))).optional()
+                .orElseThrow(() -> new AdvanceException(Reason.CATEGORY_INVALID));
+        if (category.archived() == 1 || category.scope() != null && !"private".equals(category.scope())) {
+            throw new AdvanceException(Reason.CATEGORY_INVALID);
+        }
+        String now = Instant.now(clock).toString();
+        inTransaction.executeWithoutResult(status -> jdbc
+                .sql("insert into advance_writeoff (advance_id, category_id, written_off_at) values (?, ?, ?)").params(advanceId, categoryId, now).update());
+        LOG.info("Wrote off an advance");
+    }
+
+    /** Takes a write-off away: the advance is open again and what it counted as spending is gone. Nothing happens when it was not written off. */
+    public synchronized void undoWriteOff(long advanceId) {
+        int removed = inTransaction.execute(status -> jdbc.sql("delete from advance_writeoff where advance_id = ?").param(advanceId).update());
+        if (removed > 0) {
+            LOG.info("Undid the write-off of an advance");
+        }
+    }
+
+    /** The advance with this id when it was written off; empty otherwise. */
+    public Optional<Advance> writtenOffAdvance(long advanceId) {
+        return writtenOff().stream().filter(a -> a.id() == advanceId).findFirst();
     }
 
     private static long advanceId(String text) {

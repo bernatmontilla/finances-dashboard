@@ -94,7 +94,7 @@ class AdvancesPagesTest {
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed booking dates (issue #309)
-        for (String table : new String[] {"advance_settlement", "split_advance", "income_choice", "income_expected", "income_source", "budget",
+        for (String table : new String[] {"advance_writeoff", "advance_settlement", "split_advance", "income_choice", "income_expected", "income_source", "budget",
                 "transaction_split_part", "transaction_split", "transaction_category", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -282,6 +282,65 @@ class AdvancesPagesTest {
 
         assertThat(link(paidBack(3000), robin, "30.00").statusCode()).isEqualTo(302);
         assertThat(get("/advances/" + robin + "/payback").statusCode()).as("paid back in full: nothing left to link").isEqualTo(404);
+    }
+
+    // ----- writing off (issue #517)
+
+    @Test
+    void anAdvanceIsWrittenOffFromItsFormCountsAsSpendingLeavesTheOwedListAndCanBeUndone() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long gifts = categories.add("Gifts", Scope.PRIVATE).id();
+        assertThat(get("/advances").body()).contains("href=\"/advances/" + robin + "/write-off\"").contains(">Write off<");
+
+        String form = get("/advances/" + robin + "/write-off").body();
+        assertThat(form).contains("Write off an advance").contains("action=\"/advances/" + robin + "/write-off\"").contains("Robin Example")
+                .contains("<option value=\"" + gifts + "\">Gifts</option>").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+
+        HttpResponse<String> saved = post("/advances/" + robin + "/write-off", "category", String.valueOf(gifts));
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/advances#written-off");
+        String page = get("/advances").body();
+        assertThat(page).contains(">€30.00<").doesNotContain(">€60.00<").contains("<details id=\"written-off\"").contains("Written off (1)")
+                .contains("in Gifts").contains("action=\"/advances/" + robin + "/write-off/undo\"");
+        String open = page.substring(page.indexOf("id=\"open\""), page.indexOf("<details id=\"written-off\""));
+        assertThat(open).contains("Alex Sample").doesNotContain("Robin Example");
+        assertThat(get("/transactions/" + dinner).body()).contains("Written off: €30.00 counts as your spending");
+        assertThat(get("/transactions/" + dinner + "/split").statusCode()).isEqualTo(200);
+        assertThat(post("/transactions/" + dinner + "/split/remove").statusCode()).as("the split is locked").isEqualTo(200);
+        assertThat(get("/advances/" + robin + "/write-off").statusCode()).as("not open any more").isEqualTo(404);
+        assertThat(post("/advances/" + robin + "/write-off", "category", String.valueOf(gifts)).headers().firstValue("Location").orElse(""))
+                .as("writing off twice just shows the list").endsWith("/advances#written-off");
+
+        HttpResponse<String> undone = post("/advances/" + robin + "/write-off/undo");
+
+        assertThat(undone.statusCode()).isEqualTo(302);
+        assertThat(get("/advances").body()).contains(">€60.00<").doesNotContain("id=\"written-off\"");
+        assertThat(post("/advances/" + robin + "/write-off/undo").statusCode()).as("nothing to undo").isEqualTo(404);
+    }
+
+    @Test
+    void aWriteOffWithoutAUsableCategoryShowsTheFormAgainAndStoresNothingAndALinkToAWrittenOffAdvanceIsRefused() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long business = categories.add("Business only", Scope.BUSINESS).id();
+
+        HttpResponse<String> refused = post("/advances/" + robin + "/write-off", "category", String.valueOf(business));
+        HttpResponse<String> empty = post("/advances/" + robin + "/write-off", "category", "x");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("That category cannot be used").contains("Write off an advance");
+        assertThat(empty.body()).contains("That category cannot be used");
+        assertThat(post("/advances/999999/write-off", "category", "1").statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("select count(*) from advance_writeoff").query(Long.class).single()).isZero();
+
+        jdbc.sql("insert into advance_writeoff (advance_id, category_id, written_off_at) values (?, ?, '2026-11-25T10:00:00Z')")
+                .params(robin, category("Eating out")).update();
+        HttpResponse<String> linked = link(paidBack(3000), robin, "30.00");
+        assertThat(linked.statusCode()).isEqualTo(200);
+        assertThat(linked.body()).contains("An advance was written off");
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
     }
 
     // ----- linking

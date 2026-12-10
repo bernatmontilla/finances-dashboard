@@ -1043,7 +1043,7 @@ class DataExportTest {
                 "income_pauses.csv");
         assertThat(names).hasSize(DataExport.ENTRIES.size()).startsWith("transactions.csv", "accounts.csv");
         assertThat(DataExport.COLUMNS.get("advances.csv")).containsExactly("id", "transaction_id", "position", "person", "amount", "amount_cents",
-                "currency", "note");
+                "currency", "note", "written_off_at", "written_off_category_id", "written_off_category");
         assertThat(DataExport.COLUMNS.get("advance_settlements.csv")).containsExactly("advance_id", "transaction_id", "amount", "amount_cents",
                 "currency", "set_at");
     }
@@ -1063,6 +1063,20 @@ class DataExportTest {
         List<Map<String, String>> parts = rows("split_parts.csv");
         assertThat(parts).singleElement().satisfies(r -> assertThat(r).containsEntry("category", "Groceries Split").containsEntry("amount_cents", "-3000"));
         assertThat(rows("splits.csv")).singleElement().satisfies(r -> assertThat(r).containsEntry("amount_cents", "-9000"));
+    }
+
+    @Test
+    void aWrittenOffAdvanceHasWhenAndTheCategoryInTheNewLastColumnsAndAnotherOneHasThemEmpty() throws IOException {
+        long id = dinner("A3");
+        long gifts = categories.add("=Gifts", Scope.PRIVATE).id();
+        long first = jdbc.sql("select id from split_advance where transaction_id = ? and position = 1").param(id).query(Long.class).single();
+        jdbc.sql("insert into advance_writeoff (advance_id, category_id, written_off_at) values (?, ?, '2026-11-25T10:00:00Z')").params(first, gifts).update();
+
+        List<Map<String, String>> advances = rows("advances.csv");
+
+        assertThat(advances.get(0)).containsEntry("written_off_at", "2026-11-25T10:00:00Z").containsEntry("written_off_category_id", Long.toString(gifts))
+                .containsEntry("written_off_category", "'=Gifts").containsEntry("person", "'=Robin Example").containsEntry("note", "'+one");
+        assertThat(advances.get(1)).containsEntry("written_off_at", "").containsEntry("written_off_category_id", "").containsEntry("written_off_category", "");
     }
 
     @Test

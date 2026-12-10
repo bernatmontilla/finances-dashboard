@@ -367,6 +367,52 @@ class SpendingServiceTest {
         assertThat(spending.spent(NOVEMBER)).containsOnlyKeys(eatingOut).containsEntry(eatingOut, 3000L);
     }
 
+    // ----- written-off advances (issue #517)
+
+    private long otherCategory() {
+        return categories.categories().stream().filter(c -> c.id() != eatingOut && c.appliesTo(finances.accounts.Scope.PRIVATE)).findFirst().orElseThrow().id();
+    }
+
+    private void writeOff(long dinner, int position, long category) {
+        long advance = jdbc.sql("select id from split_advance where transaction_id = ? and position = ?").params(dinner, position).query(Long.class).single();
+        jdbc.sql("insert into advance_writeoff (advance_id, category_id, written_off_at) values (?, ?, '2026-11-25T10:00:00Z')").params(advance, category).update();
+    }
+
+    @Test
+    void aWrittenOffAdvanceCountsAsSpendingInItsCategoryInTheMonthOfTheAdvance() {
+        long dinner = dinner();
+        long other = otherCategory();
+        writeOff(dinner, 1, other);
+
+        assertThat(spending.spent(NOVEMBER)).containsOnlyKeys(eatingOut, other).containsEntry(eatingOut, 3000L).containsEntry(other, 3000L);
+        assertThat(spending.spent(java.time.YearMonth.of(2026, 12))).as("not in the month it was written off").isEmpty();
+    }
+
+    @Test
+    void aPartlyRepaidThenWrittenOffAdvanceCountsOnlyWhatWasStillOpen() {
+        long dinner = dinner();
+        long other = otherCategory();
+        payBack(dinner, 1200, "2026-11-20");
+        writeOff(dinner, 1, other);
+
+        assertThat(spending.spent(NOVEMBER)).containsEntry(other, 1800L).containsEntry(eatingOut, 3000L);
+    }
+
+    @Test
+    void aWrittenOffAdvanceCountsNothingMoreWhenItWasRepaidInFullAndNothingWhenItsTransactionIsATransfer() {
+        long dinner = dinner();
+        long other = otherCategory();
+        payBack(dinner, 3000, "2026-11-20");
+        writeOff(dinner, 1, other);
+        writeOff(dinner, 2, other);
+
+        assertThat(spending.spent(NOVEMBER)).containsEntry(other, 3000L).as("only the second advance: the first one was repaid in full").hasSize(2);
+
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(dinner).update();
+
+        assertThat(spending.spent(NOVEMBER)).isEmpty();
+    }
+
     @Test
     void aSplitMadeOnlyOfAdvancesCountsNothing() {
         long id = book(everyday, "2026-11-10", -6000, null);

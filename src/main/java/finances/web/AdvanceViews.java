@@ -34,6 +34,9 @@ final class AdvanceViews {
             case MORE_THAN_OPEN -> "error.payback.more_than_open";
             case SUM_SHORT -> "error.payback.sum_short";
             case SUM_OVER -> "error.payback.sum_over";
+            case WRITTEN_OFF -> "error.payback.written_off";
+            case ALREADY_WRITTEN_OFF -> "error.writeoff.already";
+            case CATEGORY_INVALID -> "error.writeoff.category";
         };
     }
 
@@ -50,12 +53,24 @@ final class AdvanceViews {
         }
     }
 
+    /** One written-off advance (issue #517): what counts as the owner's spending now, and the category it counts in. */
+    record WrittenOffRow(long advanceId, long transactionId, String person, String whatFor, String since, String amount, String category) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+    }
+
     /** What one person owes (issue #520): the sum of their open advances and how many advances that is. */
     record Person(String person, String owed, int advances) {
     }
 
     /** The page: what is owed in all, the open advances oldest first, the ones paid back in full, and what the figures rest on. */
-    record Page(String owed, List<Person> people, List<Row> open, List<Row> repaid, IncomeViews.Basis basis) {
+    record Page(String owed, List<Person> people, List<Row> open, List<Row> repaid, List<WrittenOffRow> writtenOff, IncomeViews.Basis basis) {
+
+        public boolean hasWrittenOff() {
+            return !writtenOff.isEmpty();
+        }
 
         public boolean hasPeople() {
             return !people.isEmpty();
@@ -76,16 +91,41 @@ final class AdvanceViews {
 
     static Page page(List<Advance> advances, IncomeViews.Basis basis) {
         List<Row> open = advances.stream().filter(Advance::hasOpenRest).map(AdvanceViews::row).toList();
-        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest()).map(AdvanceViews::row).toList();
+        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest() && !a.hasWriteOff()).map(AdvanceViews::row).toList();
+        List<WrittenOffRow> writtenOff = advances.stream().filter(Advance::hasWriteOff).map(AdvanceViews::writtenOffRow).toList();
         List<Person> people = AdvanceService.totalsPerPerson(advances).stream()
                 .map(p -> new Person(p.person(), Money.eur(p.openCents()).format(), p.advances())).toList();
-        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), people, open, repaid, basis);
+        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), people, open, repaid, writtenOff, basis);
+    }
+
+    private static WrittenOffRow writtenOffRow(Advance advance) {
+        return new WrittenOffRow(advance.id(), advance.transactionId(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(),
+                advance.booked().toString(), Money.eur(advance.writeOff().cents()).format(), advance.writeOff().categoryName());
     }
 
     private static Row row(Advance advance) {
         String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
         return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
                 Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
+    }
+
+    // ----- writing off (issue #517)
+
+    /** The form that writes one open advance off: the categories a private row can have, and why the last try was refused ({@code error}, a message key). */
+    record WriteOffForm(long advanceId, String person, String whatFor, String since, String open, List<CategoryViews.Option> categories, String error) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+
+        public boolean hasError() {
+            return error != null;
+        }
+    }
+
+    static WriteOffForm writeOffForm(Advance advance, List<CategoryViews.Option> categories, String error) {
+        return new WriteOffForm(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+                Money.eur(advance.openCents()).format(), categories, error);
     }
 
     // ----- the picker of the incoming transaction (issue #519)

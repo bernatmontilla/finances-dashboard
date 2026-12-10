@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{advances.writeoff.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('advances')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{advances.writeoff.title}"></h1>
+    <p>
+      <strong th:text="${form.person}"></strong>
+      <span th:if="${form.hasWhatFor()}" class="muted" th:text="${form.whatFor}"></span>
+    </p>
+    <p>
+      <span th:text="${form.since}"></span>
+      <span class="amount" th:text="#{advances.pick.open(${form.open})}"></span>
+    </p>
+    <p class="muted" th:text="#{advances.writeoff.intro}"></p>
+    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}}"></p>
+
+    <form method="post" th:action="@{/advances/{id}/write-off(id=${form.advanceId})}" class="writeoff-form">
+      <div class="field">
+        <div class="field-head">
+          <label for="writeoff-category" th:text="#{advances.writeoff.category}"></label>
+        </div>
+        <select id="writeoff-category" name="category" required>
+          <option value="" th:text="#{advances.writeoff.placeholder}"></option>
+          <option th:each="o : ${form.categories}" th:value="${o.id}" th:text="${o.name}"></option>
+        </select>
+      </div>
+      <p class="actions">
+        <button type="submit" th:text="#{advances.writeoff.save}"></button>
+        <a th:href="@{/advances}" th:text="#{payback.cancel}"></a>
+      </p>
+    </form>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

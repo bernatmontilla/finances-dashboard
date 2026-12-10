@@ -207,7 +207,9 @@ mention the test here.
   the `counted` string of `SpendingService` and `REVIEW_INBOX_WHERE` say so, so a new sum of income or spending goes through them and adds no rule. The
   open rest is worked out when read (settlements whose incoming row is still booked, not a transfer, still reported). A split with a settled advance is
   locked. The word "payment" cannot be in any Java string literal (`GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope`): the web side says `payback`
-  (`docs/decisions/156-advances.md`).
+  (`docs/decisions/156-advances.md`). A written-off advance (#517) is a row of `advance_writeoff` (only `AdvanceService` writes it): nothing is owed on it and its open rest, worked
+  out when read in `SpendingService` (the fourth branch) and in `AdvanceService.load`, counts as spending in a private category in the advance's booking month; linking money to it
+  is refused and its split is locked, like a settled one (`docs/decisions/517-write-off-an-advance.md`).
 - Changing an account's scope (#531, #503): whether a row is a transfer depends on the scope, so what blocks a change is only known after the recognition of
   transfers has run with the new scope. `CategoryService.scopeChangeBlock` (a rolled-back dry run) and `saveUnlessScopeBlocked` share
   `blockersAfterRecognition`; `outOfScopeChoices` alone skips transfer rows and is not the whole answer. *Clear these choices* removes a split as a whole

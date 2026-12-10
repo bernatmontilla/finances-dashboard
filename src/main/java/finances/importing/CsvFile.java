@@ -297,10 +297,11 @@ public final class CsvFile {
             }
             previousDate = date;
             oldestDate = oldestDate == null || date.isBefore(oldestDate) ? date : oldestDate;
-            newestDate = newestDate == null || date.isAfter(newestDate) ? date : newestDate;
             if (date.isAfter(today)) {
+                // A refused row in the future is not part of the file's days: it must not make today look like a day that is complete.
                 throw new RowRefused(RefusalReason.DATE_IN_FUTURE);
             }
+            newestDate = newestDate == null || date.isAfter(newestDate) ? date : newestDate;
             return date;
         }
 

@@ -254,6 +254,27 @@ class ImportPagesTest {
     }
 
     @Test
+    void anAccountThatWasAnInvestmentAndHasASavedValuesMappingStillShowsAPreviewAndConfirmRefusesInsteadOfFailing() throws Exception {
+        long id = createAccount("Former fund", "csv", "investment");
+        byte[] file = "Date,Value\n2026-06-01,1000.00\n2026-06-08,1050.00\n".getBytes(StandardCharsets.UTF_8);
+        Map<String, String> values = formOf(upload("/accounts/" + id + "/import", file).body());
+        assertThat(post("/accounts/" + id + "/import/confirm", values).statusCode()).isEqualTo(200);
+        assertThat(post("/accounts/" + id, Map.of("name", "Former fund", "scope", "private", "kind", "savings", "iban", "")).statusCode())
+                .isEqualTo(302);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).doesNotContain("values can be stored");
+
+        // the old values mapping posted back on the new kind: refused with the page, not an error page
+        Map<String, String> old = new LinkedHashMap<>(values);
+        old.put("token", formOf(preview.body()).get("token"));
+        HttpResponse<String> confirm = post("/accounts/" + id + "/import/confirm", old);
+        assertThat(confirm.statusCode()).isEqualTo(400);
+        assertThat(confirm.body()).contains("Choose the booking date column and the amount first.");
+    }
+
+    @Test
     void aSettingThatIsNotOneOfTheAllowedOnesIsRefusedAndAMissingColumnShowsNoResultYet() throws Exception {
         long id = createAccount("Strict", "csv");
         Map<String, String> form = formOf(upload("/accounts/" + id + "/import", resource("comma-signed.csv")).body());

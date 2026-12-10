@@ -22,9 +22,14 @@ every taken date alone. Part of bundle #642 (M8).
 ## Compatible
 
 Migration is additive. The data export (`balances.csv`) and its contract are unchanged: the mark is internal. The backup is the whole
-database file, so an older backup (database version 57) restores and migrates with every row at 0. The `ImportedBalances` and
+database file, so an older backup (database version 59) restores and migrates with every row at 0. The `ImportedBalances` and
 `ParsedFile.Balance` records keep their old constructors (a day is partial unless a caller says it is whole), so existing callers and
 assertions are unchanged.
+
+## Partial days and the future (review of record)
+
+A refused row dated in the future is not one of the file's days: it does not count as the file's newest date. Otherwise today's
+balance, which a file may end in the middle of, would look like a whole day and could replace an earlier import's value for today.
 
 ## Not done
 

@@ -100,22 +100,34 @@ public class CsvImportService {
      * exist and its date format reads the first rows), otherwise a proposal from the file itself.
      */
     public CsvMapping propose(long accountId, byte[] file) {
+        boolean investment = accounts.get(accountId).kind() == Kind.INVESTMENT;
         Optional<CsvMapping> saved = savedMapping(accountId);
-        if (saved.isPresent() && fits(saved.get(), file)) {
+        // A saved mapping of values belongs to an investment account: after a change of kind it fits nothing (issue #280).
+        if (saved.isPresent() && (investment || !saved.get().valuesOnly()) && fits(saved.get(), file)) {
             return saved.get();
         }
         CsvMapping detected = CsvDetector.detect(file);
-        return accounts.get(accountId).kind() == Kind.INVESTMENT ? asValuesFile(detected) : detected;
+        return investment ? asValuesFile(detected, columnsOf(detected, file)) : detected;
+    }
+
+    /** The number of columns of the widest of the first rows of a file, read with the delimiter and encoding of the mapping. */
+    private static int columnsOf(CsvMapping mapping, byte[] file) {
+        String text = CsvFile.decode(file, mapping.encoding());
+        return CsvFile.head(text, mapping.delimiter()).stream().mapToInt(List::size).max().orElse(0);
     }
 
     /**
      * A file of an investment account that holds nothing but a date and one number is a file of values (issue #280), not a list of
      * transactions: the number is read as the value of the account on that date. Any other column keeps the file a list of
-     * transactions; the owner can change either way in the preview.
+     * transactions, one the detector did not map as well (a third column of numbers without a known header); the owner can change
+     * either way in the preview.
+     *
+     * @param columns the number of columns of the widest row of the file
      */
-    private static CsvMapping asValuesFile(CsvMapping detected) {
-        if (detected.date() < 0 || detected.amount() < 0 || detected.balance() >= 0 || detected.debit() >= 0 || detected.credit() >= 0
-                || detected.name() >= 0 || detected.iban() >= 0 || detected.description() >= 0 || detected.reference() >= 0) {
+    private static CsvMapping asValuesFile(CsvMapping detected, int columns) {
+        if (columns != 2 || detected.date() < 0 || detected.amount() < 0 || detected.balance() >= 0 || detected.debit() >= 0
+                || detected.credit() >= 0 || detected.name() >= 0 || detected.iban() >= 0 || detected.description() >= 0
+                || detected.reference() >= 0) {
             return detected;
         }
         CsvMapping.Builder b = detected.toBuilder();
@@ -135,10 +147,7 @@ public class CsvImportService {
         if (!mapping.isComplete()) {
             return false;
         }
-        String text = CsvFile.decode(file, mapping.encoding());
-        List<List<String>> head = CsvFile.head(text, mapping.delimiter());
-        int columns = head.stream().mapToInt(List::size).max().orElse(0);
-        if (mapping.highestColumn() >= columns) {
+        if (mapping.highestColumn() >= columnsOf(mapping, file)) {
             return false;
         }
         // Only the first rows: the full parse happens once, for the preview.

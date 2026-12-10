@@ -470,8 +470,11 @@ public class AccountService {
     @Transactional
     public BalanceEntry correctBalance(long accountId, long entryId, Money amount, LocalDate date) {
         Account account = requireEditable(accountId);
-        getEntry(accountId, entryId);
+        BalanceEntry before = getEntry(accountId, entryId);
         checkBalance(account, amount, date);
+        // A day an import made, moved to another date by the owner, is gone from its old date for good: the same file again does not
+        // bring it back (hard rule 10, issue #534).
+        boolean moved = !before.date().equals(date) && mayHaveBeenImported(account, entryId);
         // What the owner corrects is theirs from then on: it no longer counts as something a bank reported (hard rule 10), so thinning
         // (issue #123) and the bank figures never take it for a bank row.
         jdbc.sql("""
@@ -480,23 +483,37 @@ public class AccountService {
                         """)
                 .params(amount.cents(), amount.currency(), date.toString(), entryId, accountId)
                 .update();
+        if (moved) {
+            rememberRemovedImportDay(accountId, before.date());
+        }
         return getEntry(accountId, entryId);
     }
 
     @Transactional
     public void removeBalance(long accountId, long entryId) {
-        requireEditable(accountId);
+        Account account = requireEditable(accountId);
         BalanceEntry entry = getEntry(accountId, entryId);
-        // A day a CSV import made and the owner removes is remembered, so the same file again does not bring it back (issue #534). A typed,
-        // corrected, bank or older unmarked row leaves no mark: only what an import made counts.
-        boolean imported = Integer.valueOf(1).equals(jdbc.sql("select imported from balance where id = ? and account_id = ?")
-                .params(entryId, accountId).query(Integer.class).single());
+        // A day a CSV import made and the owner removes is remembered, so the same file again does not bring it back (issue #534). On a CSV
+        // account a row without a bank mark counts, whoever made it: a row an earlier version imported carries no mark and looks like a typed
+        // one. The record only stops imports; the owner can still type a balance on that date.
+        boolean imported = mayHaveBeenImported(account, entryId);
         jdbc.sql("delete from balance where id = ? and account_id = ?").params(entryId, accountId).update();
         if (imported) {
-            jdbc.sql("insert or ignore into balance_import_removal (account_id, balance_date, removed_at) values (?, ?, ?)")
-                    .params(accountId, entry.date().toString(), Instant.now(clock).toString())
-                    .update();
+            rememberRemovedImportDay(accountId, entry.date());
         }
+    }
+
+    /** True for a row a CSV import made: marked, or on a CSV account without a bank mark (an import before the mark existed). */
+    private boolean mayHaveBeenImported(Account account, long entryId) {
+        return jdbc.sql("select imported = 1 or (as_of_basis is null and ?) from balance where id = ? and account_id = ?")
+                .params(account.source() == Source.CSV, entryId, account.id())
+                .query(Boolean.class).single();
+    }
+
+    private void rememberRemovedImportDay(long accountId, LocalDate date) {
+        jdbc.sql("insert or ignore into balance_import_removal (account_id, balance_date, removed_at) values (?, ?, ?)")
+                .params(accountId, date.toString(), Instant.now(clock).toString())
+                .update();
     }
 
     /** The balance a CSV file ended with, as one day: see {@link #recordImportedBalances(long, List)}. */

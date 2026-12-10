@@ -437,7 +437,7 @@ class SettingsController {
         try {
             backups.restore(token, confirm);
             afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
-            businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V61 (issue #626)
+            businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
             return "redirect:/settings?done=restored";

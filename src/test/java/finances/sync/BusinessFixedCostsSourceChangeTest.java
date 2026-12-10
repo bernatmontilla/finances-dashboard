@@ -197,7 +197,7 @@ class BusinessFixedCostsSourceChangeTest {
         fetch(before, AS_OF, rent());
         source.answer(500, "");
         before.test(); // a failed fetch is stamped too
-        store.insertFetch(new BusinessFixedCostsFetchRow(AS_OF, AS_OF, "scheduled", "ok", null, null, AS_OF, 0, false)); // from before V61: no stamp
+        store.insertFetch(new BusinessFixedCostsFetchRow(AS_OF, AS_OF, "scheduled", "ok", null, null, AS_OF, 0, false)); // from before V62: no stamp
         fetch(after, AS_OF.plusSeconds(60), insurance());
 
         List<BusinessFixedCostsFetchRow> fetches = after.recentFetches(10);

@@ -10,15 +10,15 @@ public record TransactionSort(Column column, Order order) {
 
     /** The sortable columns. */
     public enum Column {
-        DATE, COUNTERPARTY, AMOUNT;
+        DATE, COUNTERPARTY, DESCRIPTION, CATEGORY, ACCOUNT, AMOUNT;
 
         public String code() {
             return name().toLowerCase(Locale.ROOT);
         }
 
-        /** The order the first choice of this column gives: newest first, A to Z, largest first. */
+        /** The order the first choice of this column gives: newest first, largest first, and A to Z for every text column. */
         public Order firstOrder() {
-            return this == COUNTERPARTY ? Order.ASC : Order.DESC;
+            return this == DATE || this == AMOUNT ? Order.DESC : Order.ASC;
         }
     }
 
@@ -82,8 +82,32 @@ public record TransactionSort(Column column, Order order) {
         return switch (column) {
             case DATE -> "t.booking_date" + direction + ", t.id" + direction;
             case AMOUNT -> "abs(t.amount_cents)" + direction + ", t.booking_date desc, t.id desc";
-            case COUNTERPARTY -> "(" + TransactionService.SHOWN_NOW + " is null or " + TransactionService.SHOWN_NOW + " = '') asc, lower("
-                    + TransactionService.SHOWN_NOW + ")" + direction + ", t.booking_date desc, t.id desc";
+            case COUNTERPARTY -> textFirst(TransactionService.SHOWN_NOW, direction);
+            case DESCRIPTION -> textFirst(SHOWN_DESCRIPTION, direction);
+            case ACCOUNT -> "lower(a.name)" + direction + ", a.id" + direction + ", t.booking_date desc, t.id desc";
+            case CATEGORY -> CATEGORY_TIER + " asc, " + "lower(" + CATEGORY_NAME + ")" + direction + ", t.booking_date desc, t.id desc";
         };
     }
+
+    /** A text order: rows without the text come last in both directions, ties end with the newest booking date and the highest id. */
+    private static String textFirst(String text, String direction) {
+        return "(" + text + " is null or " + text + " = '') asc, lower(" + text + ")" + direction + ", t.booking_date desc, t.id desc";
+    }
+
+    /** The description the page shows, on the alias {@code t} (the clean one, or the delivered one while the row is not derived). */
+    private static final String SHOWN_DESCRIPTION = "coalesce(t.clean_description, t.description)";
+
+    private static final String SPLIT_ROW = "exists (select 1 from transaction_split sp where sp.transaction_id = t.id)";
+
+    /**
+     * The name of the one category a row shows (issue #487), the way {@code CategoryService.assignments} decides it: a hand choice, else the
+     * rule's category unless the owner chose "no category" by hand. Null for a transfer, a split row and a row without a category.
+     */
+    private static final String CATEGORY_NAME = "(select c.name from category c where t.is_transfer = 0 and not " + SPLIT_ROW + " and c.id = coalesce("
+            + "(select h.category_id from transaction_category h where h.transaction_id = t.id), "
+            + "case when exists (select 1 from transaction_no_category m where m.transaction_id = t.id) then null else t.rule_category_id end))";
+
+    /** Rows with a named category first, then split rows (the page shows only the word), then transfers and rows without a category. */
+    private static final String CATEGORY_TIER = "(case when " + CATEGORY_NAME + " is not null then 0 when t.is_transfer = 0 and " + SPLIT_ROW
+            + " then 1 else 2 end)";
 }

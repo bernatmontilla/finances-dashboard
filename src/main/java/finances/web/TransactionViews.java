@@ -278,13 +278,14 @@ final class TransactionViews {
     record SortHeader(String href, boolean current, String ariaSort, String orderKey) {
     }
 
-    /** The three sortable headers of the transactions table. */
-    record SortView(SortHeader date, SortHeader counterparty, SortHeader amount) {
+    /** The sortable headers of the transactions table (issue #487 added description, category and account). */
+    record SortView(SortHeader date, SortHeader counterparty, SortHeader description, SortHeader category, SortHeader account, SortHeader amount) {
     }
 
     static SortView sortView(String path, FilterForm form, TransactionSort sort) {
         return new SortView(header(path, form, sort, TransactionSort.Column.DATE), header(path, form, sort, TransactionSort.Column.COUNTERPARTY),
-                header(path, form, sort, TransactionSort.Column.AMOUNT));
+                header(path, form, sort, TransactionSort.Column.DESCRIPTION), header(path, form, sort, TransactionSort.Column.CATEGORY),
+                header(path, form, sort, TransactionSort.Column.ACCOUNT), header(path, form, sort, TransactionSort.Column.AMOUNT));
     }
 
     private static SortHeader header(String path, FilterForm form, TransactionSort sort, TransactionSort.Column column) {

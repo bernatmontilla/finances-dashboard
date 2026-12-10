@@ -109,6 +109,11 @@ class TransactionViewsTest {
         assertThat(view.date().href()).isEqualTo("/transactions?scope=private");
         assertThat(view.counterparty().ariaSort()).isEqualTo("none");
         assertThat(view.counterparty().href()).isEqualTo("/transactions?scope=private&sort=counterparty&order=asc");
+        assertThat(view.description().href()).isEqualTo("/transactions?scope=private&sort=description&order=asc");
+        assertThat(view.category().href()).isEqualTo("/transactions?scope=private&sort=category&order=asc");
+        assertThat(view.account().href()).isEqualTo("/transactions?scope=private&sort=account&order=asc");
+        assertThat(TransactionViews.sortView("/transactions", form, new TransactionSort(TransactionSort.Column.CATEGORY, TransactionSort.Order.ASC)).category().orderKey())
+                .isEqualTo("transactions.sort.category.asc");
         TransactionViews.SortView standard = TransactionViews.sortView("/transactions", TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT);
         assertThat(standard.date().ariaSort()).isEqualTo("descending");
         assertThat(standard.date().href()).isEqualTo("/transactions?sort=date&order=asc");

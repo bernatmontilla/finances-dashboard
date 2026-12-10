@@ -165,6 +165,8 @@ class OverviewController {
         // Values of an earlier after-tax source that are set apart (issue #45): a count and dates, no figure, so no age; null when none.
         model.addAttribute("afterTaxSourceChanged", afterTax.sourceChange().isPresent());
         // The same for the business-fixed-costs list of an earlier source (issue #626): the Still to come list is empty until the new source answers.
+        // The private-expenses source changed its address and fetching waits for the owner's answer (issue #681).
+        model.addAttribute("privateExpensesSourceChanged", privateExpenses.sourceChange().isPresent());
         model.addAttribute("businessFixedCostsSourceChanged", businessFixedCosts.sourceChange().isPresent());
         // The splits whose transaction has another amount now than the one they were made for (issue #154): a count of rows, no age either.
         model.addAttribute("splitReview", categories.splitReviewCount());

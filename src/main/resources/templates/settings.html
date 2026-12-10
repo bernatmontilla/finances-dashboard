@@ -154,6 +154,7 @@
       <details th:replace="~{fragments :: help('privateexpenses.title', 'privateexpenses.intro')}"></details>
       <p th:if="${privateExpenses.hasNotice()}" class="notice" role="status" th:text="#{${privateExpenses.noticeKey}}"></p>
       <p th:unless="${privateExpenses.configured}" class="muted" th:text="#{privateexpenses.notConfigured}"></p>
+      <th:block th:replace="~{fragments :: privateExpensesSourceChange(${privateExpenses.sourceChange}, true)}"></th:block>
       <th:block th:if="${privateExpenses.configured}">
         <p th:text="${privateExpenses.https} ? #{privateexpenses.configured.https} : #{privateexpenses.configured.http}"></p>
         <p th:text="${privateExpenses.tokenPresent} ? #{privateexpenses.token.present} : #{privateexpenses.token.absent}"></p>
@@ -202,6 +203,7 @@
             <strong th:if="${fetch.guarded()}" class="error source-status" th:text="#{privateexpenses.fetch.guarded(${fetch.wouldRemove})}"></strong>
             <strong th:if="${fetch.failed()}" class="error source-status" th:text="#{privateexpenses.fetch.failed(#{${fetch.reasonKey}})}"></strong>
             <span th:if="${fetch.failed() and fetch.hasField()}" class="muted" th:text="#{privateexpenses.fetch.field(${fetch.field})}"></span>
+            <span th:if="${fetch.earlierSource}" class="muted" th:text="#{privateexpenses.fetch.earlierSource}"></span>
           </li>
         </ul>
         </details>

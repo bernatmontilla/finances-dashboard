@@ -240,8 +240,30 @@ class SettingsController {
             case OK -> "?privateExpenses=ok#private-expenses";
             case FAILED -> "?privateExpenses=failed#private-expenses";
             case BUSY -> "?privateExpenses=busy#private-expenses";
+            case SOURCE_CHANGED -> "?privateExpenses=sourcechanged#private-expenses";
             case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "";
         };
+    }
+
+    /** "Same source" (issue #681): fetching goes on with the usual guard. Idempotent; nothing is deleted either way. */
+    @PostMapping("/settings/private-expenses/old-source/same")
+    String keepSamePrivateExpensesSource() {
+        boolean wasHeld = privateExpenses.keepSameSource();
+        return "redirect:/settings?privateExpenses=" + (wasHeld ? "kept" : "none") + "#private-expenses";
+    }
+
+    /** The confirm page of "Another source": what is held right now, and a button that does nothing else. It changes nothing itself. */
+    @GetMapping("/settings/private-expenses/old-source/another")
+    String confirmAnotherPrivateExpensesSource(Model model) {
+        model.addAttribute("change", PrivateExpensesViews.sourceChange(privateExpenses, clock.getZone()));
+        return "private-expenses-another-source";
+    }
+
+    /** Marks the stored expenses no longer reported (nothing is deleted); with nothing held it changes nothing and says so. */
+    @PostMapping("/settings/private-expenses/old-source/another")
+    String anotherPrivateExpensesSource() {
+        int marked = privateExpenses.anotherSource();
+        return "redirect:/settings?privateExpenses=" + (marked >= 0 ? "another" : "none") + "#private-expenses";
     }
 
     // ----- business-fixed-costs source (issue #175)
@@ -437,6 +459,7 @@ class SettingsController {
         try {
             backups.restore(token, confirm);
             afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
+            privateExpenses.claimUnmarked(); // so does the applied answer of a backup from before V63 (issue #681)
             businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
@@ -477,6 +500,7 @@ class SettingsController {
         try {
             backups.undoRestore(confirm);
             afterTax.claimUnmarked();
+            privateExpenses.claimUnmarked();
             businessFixedCosts.claimUnmarked();
             categories.catchUpAfterChange();
             fixedCosts.afterChange();

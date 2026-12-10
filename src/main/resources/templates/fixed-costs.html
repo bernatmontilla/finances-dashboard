@@ -50,6 +50,7 @@
           <th:block th:each="row : ${group.running}"><tr th:replace="~{fragments :: fixedCostRow(${row})}"></tr></th:block>
         </tbody>
       </table>
+      <th:block th:if="${group.slug == 'business'}"><th:block th:replace="~{fragments :: businessFixedCostsSourceChange(${businessSourceChange}, false)}"></th:block></th:block>
       <div th:if="${fromTool != null and group.slug == 'business'}" id="business-fixed-costs" class="business-fixed-costs">
         <h3 th:text="#{businessfixedcosts.heading}"></h3>
         <p class="scope-total">

@@ -230,6 +230,7 @@
       <p th:text="#{businessfixedcosts.intro}"></p>
       <p th:if="${businessFixedCosts.hasNotice()}" class="notice" role="status" th:text="#{${businessFixedCosts.noticeKey}}"></p>
       <p th:unless="${businessFixedCosts.configured}" class="muted" th:text="#{businessfixedcosts.notConfigured}"></p>
+      <th:block th:replace="~{fragments :: businessFixedCostsSourceChange(${businessFixedCosts.sourceChange}, true)}"></th:block>
       <th:block th:if="${businessFixedCosts.configured}">
         <p th:text="${businessFixedCosts.https} ? #{businessfixedcosts.configured.https} : #{businessfixedcosts.configured.http}"></p>
         <p th:text="${businessFixedCosts.tokenPresent} ? #{businessfixedcosts.token.present} : #{businessfixedcosts.token.absent}"></p>
@@ -266,6 +267,7 @@
             <span th:if="${fetch.ok() and fetch.olderNote}" class="muted" th:text="#{${fetch.reasonKey}}"></span>
             <strong th:if="${fetch.failed()}" class="error source-status" th:text="#{businessfixedcosts.fetch.failed(#{${fetch.reasonKey}})}"></strong>
             <span th:if="${fetch.failed() and fetch.hasField()}" class="muted" th:text="#{businessfixedcosts.fetch.field(${fetch.field})}"></span>
+            <span th:if="${fetch.earlierSource}" class="muted" th:text="#{businessfixedcosts.fetch.earlierSource}"></span>
           </li>
         </ul>
 

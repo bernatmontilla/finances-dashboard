@@ -22,6 +22,13 @@ class BusinessFixedCostsStore {
 
     private static final String COLUMNS = "started_at, finished_at, trigger, outcome, reason, reason_field, as_of, stored, older_note";
 
+    /**
+     * Whether the stored list is the current source's (issue #626): its state row has no fingerprint yet or the same one as the configured
+     * address. A list stamped with another one is set apart. With no fingerprint (no source configured) nothing is set apart. The text is a
+     * fixed constant; the fingerprint is always a parameter.
+     */
+    private static final String SET_APART = "source_fingerprint is not null and source_fingerprint <> ?";
+
     private final JdbcClient jdbc;
 
     BusinessFixedCostsStore(JdbcClient jdbc) {
@@ -33,14 +40,28 @@ class BusinessFixedCostsStore {
         jdbc.sql("update business_fixed_costs_state set id = id where 0").update();
     }
 
-    /** The moment of the newest answer applied, or empty while none has been. */
-    Optional<Instant> appliedAsOf() {
+    /** Whether the stored list is set apart: stamped with a source other than {@code fingerprint}. Never with no fingerprint. */
+    private boolean setApart(String fingerprint) {
+        if (fingerprint == null) {
+            return false;
+        }
+        return jdbc.sql("select count(*) from business_fixed_costs_state where id = 1 and " + SET_APART).param(fingerprint).query(Integer.class)
+                .single() > 0;
+    }
+
+    /** The moment of the newest answer of the current source applied, or empty while none has been (and while the list is set apart). */
+    Optional<Instant> appliedAsOf(String fingerprint) {
+        if (setApart(fingerprint)) {
+            return Optional.empty();
+        }
         return jdbc.sql("select applied_as_of from business_fixed_costs_state where id = 1").query(String.class).optional().map(Instant::parse);
     }
 
-    void setAppliedAsOf(Instant asOf) {
-        jdbc.sql("insert into business_fixed_costs_state (id, applied_as_of) values (1, ?) on conflict (id) do update set applied_as_of = excluded.applied_as_of")
-                .param(asOf.toString())
+    /** Stores the moment of the answer applied, stamped with the source it came from (null when none is configured). */
+    void setAppliedAsOf(Instant asOf, String fingerprint) {
+        jdbc.sql("insert into business_fixed_costs_state (id, applied_as_of, source_fingerprint) values (1, ?, ?) "
+                + "on conflict (id) do update set applied_as_of = excluded.applied_as_of, source_fingerprint = excluded.source_fingerprint")
+                .params(asOf.toString(), fingerprint)
                 .update();
     }
 
@@ -54,34 +75,74 @@ class BusinessFixedCostsStore {
         }
     }
 
-    /** The stored list, in the order of the names (then the ids, so the order is the same every time). */
-    List<BusinessFixedCost> costs() {
+    /** The stored list of the current source, in the order of the names (then the ids, so the order is the same every time); empty while it is set apart. */
+    List<BusinessFixedCost> costs(String fingerprint) {
+        if (setApart(fingerprint)) {
+            return List.of();
+        }
         return jdbc.sql("select id, name, amount_cents, rhythm, next_due, counterparty from business_fixed_cost order by name collate nocase, id")
                 .query(BusinessFixedCostsStore::cost)
                 .list();
     }
 
-    /** Records a fetch and drops the oldest ones beyond {@value #KEEP_FETCHES}. */
+    /** What is set apart: how many costs and the moment of their answer; empty when nothing is, and always with no fingerprint. */
+    Optional<BusinessFixedCostsSourceChange> setApartList(String fingerprint) {
+        if (!setApart(fingerprint)) {
+            return Optional.empty();
+        }
+        int count = jdbc.sql("select count(*) from business_fixed_cost").query(Integer.class).single();
+        Instant asOf = jdbc.sql("select applied_as_of from business_fixed_costs_state where id = 1").query(String.class).single().transform(Instant::parse);
+        return Optional.of(new BusinessFixedCostsSourceChange(count, asOf));
+    }
+
+    /** Stamps the list and the fetch records that have no fingerprint yet with the current one. A source with no fingerprint does nothing. */
+    void claimUnmarked(String fingerprint) {
+        if (fingerprint == null) {
+            return;
+        }
+        jdbc.sql("update business_fixed_costs_state set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
+        jdbc.sql("update business_fixed_costs_fetch set source_fingerprint = ? where source_fingerprint is null").param(fingerprint).update();
+    }
+
+    /** "Same source": the set-apart list and the fetch records of the other address become the current source's. Idempotent. */
+    void keepOldList(String fingerprint) {
+        if (fingerprint == null) {
+            return;
+        }
+        jdbc.sql("update business_fixed_costs_state set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
+        jdbc.sql("update business_fixed_costs_fetch set source_fingerprint = ? where " + SET_APART).params(fingerprint, fingerprint).update();
+    }
+
+    /** Records a fetch with no source stamp (tests of the list of fetches); the service always says which source. */
     void insertFetch(BusinessFixedCostsFetchRow row) {
-        jdbc.sql("insert into business_fixed_costs_fetch (" + COLUMNS + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        insertFetch(row, null);
+    }
+
+    /** Records a fetch made from the source with {@code fingerprint} (null when none is configured) and drops the oldest ones beyond {@value #KEEP_FETCHES}. */
+    void insertFetch(BusinessFixedCostsFetchRow row, String fingerprint) {
+        jdbc.sql("insert into business_fixed_costs_fetch (" + COLUMNS + ", source_fingerprint) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .params(row.startedAt().toString(), row.finishedAt().toString(), row.trigger(), row.outcome(), row.reason(), row.reasonField(),
-                        row.asOf() == null ? null : row.asOf().toString(), row.stored(), row.olderNote() ? 1 : 0)
+                        row.asOf() == null ? null : row.asOf().toString(), row.stored(), row.olderNote() ? 1 : 0, fingerprint)
                 .update();
         jdbc.sql("delete from business_fixed_costs_fetch where id not in (select id from business_fixed_costs_fetch order by id desc limit ?)")
                 .param(KEEP_FETCHES)
                 .update();
     }
 
-    /** The newest fetches, newest first. */
-    List<BusinessFixedCostsFetchRow> fetches(int limit) {
-        return jdbc.sql("select " + COLUMNS + " from business_fixed_costs_fetch order by id desc limit ?")
+    /**
+     * The newest fetches, newest first. A fetch stamped with a source other than {@code fingerprint} is marked
+     * {@link BusinessFixedCostsFetchRow#earlierSource()}; an unstamped one reads as the current source's, and with no fingerprint nothing is
+     * marked (issue #626).
+     */
+    List<BusinessFixedCostsFetchRow> fetches(int limit, String fingerprint) {
+        return jdbc.sql("select " + COLUMNS + ", source_fingerprint from business_fixed_costs_fetch order by id desc limit ?")
                 .param(limit)
-                .query(BusinessFixedCostsStore::fetch)
+                .query((rs, row) -> fetch(rs, fingerprint))
                 .list();
     }
 
     Optional<BusinessFixedCostsFetchRow> newest() {
-        return fetches(1).stream().findFirst();
+        return fetches(1, null).stream().findFirst();
     }
 
     int fetchCount() {
@@ -93,10 +154,12 @@ class BusinessFixedCostsStore {
                 LocalDate.parse(rs.getString("next_due")), rs.getString("counterparty"));
     }
 
-    private static BusinessFixedCostsFetchRow fetch(ResultSet rs, int row) throws SQLException {
+    private static BusinessFixedCostsFetchRow fetch(ResultSet rs, String current) throws SQLException {
         String asOf = rs.getString("as_of");
+        String stamped = rs.getString("source_fingerprint");
+        boolean earlier = current != null && stamped != null && !stamped.equals(current);
         return new BusinessFixedCostsFetchRow(Instant.parse(rs.getString("started_at")), Instant.parse(rs.getString("finished_at")),
                 rs.getString("trigger"), rs.getString("outcome"), rs.getString("reason"), rs.getString("reason_field"),
-                asOf == null ? null : Instant.parse(asOf), rs.getInt("stored"), rs.getInt("older_note") == 1);
+                asOf == null ? null : Instant.parse(asOf), rs.getInt("stored"), rs.getInt("older_note") == 1, earlier);
     }
 }

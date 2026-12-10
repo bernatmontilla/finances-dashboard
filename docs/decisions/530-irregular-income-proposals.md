@@ -18,7 +18,7 @@ Issue #530, closing the M8 line "An irregular income is proposed with an expecte
   `expectedMonth`. `IncomeService.create(..., expectedMonth, expected)` writes the source and its `income_expected` row in one
   transaction. Only this month is written: future months would be guessing for the owner. A repeating source with an expected amount is
   refused (`EXPECTED_IRREGULAR_ONLY`).
-- **Migration V59** drops and recreates the two derived tables (`income_proposal`, `income_proposal_charge`) with `kind`, and with `rhythm`
+- **Migration V61** drops and recreates the two derived tables (`income_proposal`, `income_proposal_charge`) with `kind`, and with `rhythm`
   and `first_due` nullable (a check ties them to the kind). SQLite cannot loosen a `not null` in place; the tables hold no owner data and
   fill again at the next detection (the start-up runs it, #527). `income_rejection` is not touched. `kind` has the default `repeating`, so
   an insert written for V46 still works.

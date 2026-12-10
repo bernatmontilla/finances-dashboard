@@ -11,8 +11,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
-/** A database at version 58 migrates to 59: the proposal tables get a kind, the owner's rejections stay (issue #530). Fictional data only. */
-class MigrationV59Test {
+/** A database at version 60 migrates to 61: the proposal tables get a kind, the owner's rejections stay (issue #530). Fictional data only. */
+class MigrationV61Test {
 
     private static SQLiteDataSource source(Path folder) {
         SQLiteConfig config = new SQLiteConfig();
@@ -23,9 +23,9 @@ class MigrationV59Test {
     }
 
     @Test
-    void aVersion58DatabaseKeepsItsRejectionAndItsIncomeSourcesAndRefillsTheProposalTablesLater(@TempDir Path folder) {
+    void aVersion60DatabaseKeepsItsRejectionAndItsIncomeSourcesAndRefillsTheProposalTablesLater(@TempDir Path folder) {
         SQLiteDataSource dataSource = source(folder);
-        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("58").load().migrate();
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("60").load().migrate();
         JdbcClient jdbc = JdbcClient.create(dataSource);
         jdbc.sql("insert into income_proposal (group_key, name, name_key, amount_cents, rhythm, first_due, latest_booked, detected_at) values "
                 + "('i|NL53SHOP0000000103', 'Example Client BV', 'example client bv', 10000, 'monthly', '2026-12-02', '2026-12-02', "

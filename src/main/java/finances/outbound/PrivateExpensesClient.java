@@ -89,6 +89,14 @@ public class PrivateExpensesClient {
         return timeout;
     }
 
+    /**
+     * Which source the configured address is (issue #681): the rule of {@link SourceFingerprint}, or empty when no source is configured. Stored
+     * with the applied answer and the fetch records; never shown, logged, exported or put in an exception message.
+     */
+    public Optional<String> sourceFingerprint() {
+        return SourceFingerprint.of(url);
+    }
+
     /** Whether a source is configured. */
     public boolean configured() {
         return url != null;

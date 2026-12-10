@@ -31,12 +31,14 @@ public enum PrivateExpensesReason {
     STORE_FAILED("store_failed"),
     /** The answer would mark too many stored expenses removed and was not applied until the owner confirms (the fetch is recorded as guarded). */
     WOULD_REMOVE("would_remove"),
+    /** The address of the source changed and the owner has not answered yet: nothing is fetched (the source shows as stale, issue #681). */
+    SOURCE_CHANGED("source_changed"),
     /** Not a failure: a valid answer whose moment is older than the newest applied one, so it wrote nothing. */
     OLDER_THAN_KNOWN("older_than_known");
 
     /** The codes of this source that the after-tax source does not have: a stale mark of another page needs to know them apart. */
     public static final Set<String> OWN_CODES = Arrays.stream(new PrivateExpensesReason[] {FROM_MISMATCH, DUPLICATE_ID, ID_TOO_LONG, BEFORE_FROM,
-            WOULD_REMOVE}).map(PrivateExpensesReason::code).collect(Collectors.toUnmodifiableSet());
+            WOULD_REMOVE, SOURCE_CHANGED}).map(PrivateExpensesReason::code).collect(Collectors.toUnmodifiableSet());
 
     private final String code;
 

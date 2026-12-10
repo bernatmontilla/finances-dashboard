@@ -228,6 +228,24 @@ public class TransactionService {
         return jdbc.sql("select count(*) from transactions where account_id = ?").param(accountId).query(Long.class).single();
     }
 
+    /** How many transactions of the account are counted, that is not marked as no longer reported (the private-expenses source change, issue #681). */
+    public long countedCount(long accountId) {
+        return jdbc.sql("select count(*) from transactions where account_id = ? and no_longer_reported_at is null").param(accountId).query(Long.class)
+                .single();
+    }
+
+    /**
+     * Marks every counted transaction of the account as no longer reported, as of now, and returns how many (issue #681: the owner says the
+     * private-expenses source is another one). The same mark a delivery sets: nothing is deleted, and the note, category, split and advances stay;
+     * a later delivery that lists the same reference brings the transaction back. Joins the caller's transaction when there is one.
+     */
+    public int markAllNoLongerReported(long accountId) {
+        String now = Instant.now(clock).toString();
+        return jdbc.sql("update transactions set no_longer_reported_at = ? where account_id = ? and no_longer_reported_at is null")
+                .params(now, accountId)
+                .update();
+    }
+
     /**
      * How many counted transactions of the account have a split that was made for another amount (the rule of issue #99: the amounts
      * differ), worked out when read: the private-expenses status says so, a delivery rescales nothing.

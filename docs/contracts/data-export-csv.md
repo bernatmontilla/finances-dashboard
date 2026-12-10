@@ -176,6 +176,7 @@ Running, paused and ended fixed costs.
 | `changed_at` | when the owner last edited it (UTC); empty until then |
 | `category_id` | the category the owner gave it by hand (issue #194); may be empty |
 | `category` | that category's name |
+| `transfer_by_hand` | `yes` when the owner marked it as a transfer to one of their own accounts (issue #482), otherwise `no`; added at the end, the earlier columns are unchanged |
 
 ## after_tax_values.csv
 

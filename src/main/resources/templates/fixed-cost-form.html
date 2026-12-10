@@ -80,6 +80,13 @@
         </select>
       </div>
       <p th:if="${categoryOffered}" class="muted" id="category-offered" th:text="#{fixedcost.categoryOffered}"></p>
+      <div class="field">
+        <div class="field-head">
+          <label class="check"><input id="transfer" name="transfer" type="checkbox" th:value="${yesValue}" th:checked="${transfer}"><span th:text="#{fixedcost.field.transfer}"></span></label>
+          <details th:replace="~{fragments :: help('fixedcost.field.transfer', 'fixedcost.transferHint')}"></details>
+        </div>
+        <p th:if="${transferByIban}" class="muted" id="transfer-by-iban" th:text="#{fixedcost.transferByIban}"></p>
+      </div>
       <p class="muted" th:text="#{fixedcost.tickHint}"></p>
       <p class="actions">
         <button type="submit" th:text="#{fixedcost.save}"></button>

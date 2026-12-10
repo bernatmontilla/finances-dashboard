@@ -550,6 +550,55 @@ class FixedCostsPagesTest {
         assertThat(overview).as("the line at the top counts accounts in use only").doesNotContain("id=\"attention\"");
     }
 
+    // ----- the owner's mark "this is a transfer to one of my own accounts" (issue #482)
+
+    private int storedMark(String name) {
+        return jdbc.sql("select transfer_by_hand from fixed_cost where name = ?").param(name).query(Integer.class).single();
+    }
+
+    @Test
+    void theTransferBoxIsStoredOnlyWhenSentAndAnEditWithoutItClearsIt() throws Exception {
+        assertThat(get("/fixed-costs/new").body()).contains("name=\"transfer\"").contains("This is a transfer to one of my own accounts")
+                .doesNotContain("checked");
+        Map<String, String> marked = form("Example Wallet move", "private", "10.00", "monthly", today().toString());
+        marked.put("transfer", "yes");
+        assertThat(post("/fixed-costs", marked).statusCode()).isEqualTo(302);
+        post("/fixed-costs", form("Example Plain", "private", "10.00", "monthly", today().toString()));
+        assertThat(storedMark("Example Wallet move")).isEqualTo(1);
+        assertThat(storedMark("Example Plain")).isZero();
+        long id = idOf("Example Wallet move");
+
+        assertThat(get("/fixed-costs/" + id + "/edit").body()).containsPattern("name=\"transfer\"[^>]*checked").doesNotContain("transfer-by-iban");
+
+        assertThat(post("/fixed-costs/" + id, form("Example Wallet move", "private", "10.00", "monthly", today().toString())).statusCode())
+                .isEqualTo(302);
+        assertThat(storedMark("Example Wallet move")).as("a save without the box clears it").isZero();
+    }
+
+    @Test
+    void aRefusedFormShowsTheBoxAsItWasSent() throws Exception {
+        Map<String, String> refused = form("Example Wallet move", "private", "0,00", "monthly", today().toString());
+        refused.put("transfer", "yes");
+
+        HttpResponse<String> response = post("/fixed-costs", refused);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).containsPattern("name=\"transfer\"[^>]*checked");
+    }
+
+    @Test
+    void theEditFormSaysWhyWhenTheIbanAloneMakesTheCostATransfer() throws Exception {
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        Map<String, String> byIban = form("Example Saving", "private", "10.00", "monthly", today().toString());
+        byIban.put("iban", "NL24XMPL0000000002");
+        post("/fixed-costs", byIban);
+
+        String edit = get("/fixed-costs/" + idOf("Example Saving") + "/edit").body();
+
+        assertThat(edit).contains("transfer-by-iban").contains("Its IBAN is already one of your own");
+        assertThat(edit).doesNotContainPattern("name=\"transfer\"[^>]*checked");
+    }
+
     // ----- refusals
 
     @Test

@@ -920,6 +920,24 @@ class BudgetServiceTest {
     }
 
     @Test
+    void aFixedCostMarkedAsATransferByHandIsNotCommittedAndUnmarkingItCommitsItAgain() {
+        clock.set("2026-10-05");
+        budgets.set(groceries, 10000, "EUR");
+        FixedCost cost = payingTo(null, "Example Landlord");
+        assertThat(committed(groceries, "2026-10")).as("not marked").isEqualTo(2500);
+
+        fixedCosts.update(cost.id(), cost.name(), Scope.PRIVATE, cost.amount(), cost.rhythm(), cost.firstDue(), "Example Landlord", null, null,
+                groceries, true);
+        assertThat(committed(groceries, "2026-10")).as("marked").isZero();
+        assertThat(row(groceries, "2026-10").progress().leftCents()).isEqualTo(10000);
+
+        fixedCosts.update(cost.id(), cost.name(), Scope.PRIVATE, cost.amount(), cost.rhythm(), cost.firstDue(), "Example Landlord", null, null,
+                groceries, false);
+        assertThat(committed(groceries, "2026-10")).as("unmarked").isEqualTo(2500);
+        assertThat(fixedCosts.get(cost.id()).categoryId()).as("the owner's category stays").isEqualTo(groceries);
+    }
+
+    @Test
     void addingAndRemovingAnOwnIbanChangesTheFigureOnTheNextReadWithNothingStored() {
         clock.set("2026-10-05");
         budgets.set(groceries, 10000, "EUR");

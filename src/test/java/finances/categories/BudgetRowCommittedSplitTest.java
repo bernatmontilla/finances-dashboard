@@ -21,7 +21,7 @@ class BudgetRowCommittedSplitTest {
 
     private static FixedCostMonth month(long id, long cents, LocalDate expected, boolean overdue) {
         FixedCost cost = new FixedCost(id, "Example Cost " + id, Scope.PRIVATE, Money.eur(cents), Rhythm.MONTHLY, LocalDate.of(2026, 1, 1), null, null, null,
-                null, null, Instant.EPOCH, Instant.EPOCH, 1L);
+                null, null, Instant.EPOCH, Instant.EPOCH, 1L, false);
         return new FixedCostMonth(cost, FixedCostMonth.Status.STILL_TO_COME, Optional.of(expected), Optional.empty(), overdue, Optional.empty(), false);
     }
 

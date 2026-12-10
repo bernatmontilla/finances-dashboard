@@ -525,6 +525,22 @@ class ForecastServiceTest {
         assertThat(events(estimate, Forecast.Kind.FIXED_COST)).extracting(e -> e.label() + " " + e.amount().format()).contains("Monthly saving -€25.00");
     }
 
+    @Test
+    void aFixedCostMarkedAsATransferByHandLeavesInFullButTakesNothingOutOfTheBudgetsSpread() {
+        long sport = sport();
+        h.fixedCosts.create("Monthly move", Scope.PRIVATE, eur("25.00"), Rhythm.MONTHLY, day("2027-03-15"), null, null, null, sport, true);
+        fixedIn(sport, "Example Gym", "50.00", Rhythm.MONTHLY, "2027-03-16", null);
+
+        ForecastService.Estimate estimate = estimate();
+
+        for (int month = 3; month <= 6; month++) {
+            assertThat(fixedCents(estimate, YearMonth.of(2027, month))).as("both leave in full in month " + month).isEqualTo(-7_500);
+            assertThat(budgetCents(estimate, YearMonth.of(2027, month))).as("only the gym is taken out of the spread in month " + month)
+                    .isEqualTo(-5_000);
+        }
+        assertThat(events(estimate, Forecast.Kind.FIXED_COST)).extracting(e -> e.label() + " " + e.amount().format()).contains("Monthly move -€25.00");
+    }
+
     // ----- a fixed cost between two counted accounts (issue #453)
 
     private static final String CURRENT_A = "NL51XMPL0000000001";

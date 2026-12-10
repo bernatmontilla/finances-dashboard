@@ -11,9 +11,11 @@ import java.time.LocalDate;
  * charge and sets the day and the months; {@code pausedAt} is null while it runs; {@code endedOn} is null until the owner ends it
  * (the last day it may be charged). The counterparty, its IBAN and {@code accountId} (the account it leaves from) are optional, and so is
  * {@code categoryId} (issue #194): the category the owner chose by hand, which a budget of that category counts as committed.
+ * {@code transferByHand} (issue #482) is the owner's mark that it moves money to one of their own accounts, so it counts as a transfer
+ * even without an own IBAN; only the owner's form writes it.
  */
 public record FixedCost(long id, String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
-        String counterpartyIban, Long accountId, Instant pausedAt, LocalDate endedOn, Instant createdAt, Instant changedAt, Long categoryId) {
+        String counterpartyIban, Long accountId, Instant pausedAt, LocalDate endedOn, Instant createdAt, Instant changedAt, Long categoryId, boolean transferByHand) {
 
     public boolean isPaused() {
         return pausedAt != null;

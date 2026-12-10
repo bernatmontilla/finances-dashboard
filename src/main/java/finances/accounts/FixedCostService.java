@@ -48,7 +48,7 @@ public class FixedCostService {
 
     private static final String COLUMNS = """
             id, name, scope, amount_cents, currency, rhythm, first_due, counterparty_name, counterparty_iban, account_id, paused_at,
-            ended_on, created_at, changed_at, category_id""";
+            ended_on, created_at, changed_at, category_id, transfer_by_hand""";
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -155,9 +155,17 @@ public class FixedCostService {
     /**
      * The ids of the fixed costs that are a transfer between own accounts (issue #422): the counterparty IBAN is that of any account or an
      * entry of the list of own IBANs (compared compact and upper case, as decision 96 does), and not the IBAN of the fixed cost's own
-     * account. The IBAN is the only evidence. Worked out on read, nothing is stored; the stored category stays (hard rule 10).
+     * account, or the owner marked it by hand (issue #482, {@code transfer_by_hand}). Nothing is guessed from a name. The mark only adds:
+     * an own IBAN still makes a transfer when the box is unchecked. Worked out on read; the stored category stays (hard rule 10).
      */
     public Set<Long> transferCosts() {
+        Set<Long> ids = transferCostsByIban();
+        jdbc.sql("select id from fixed_cost where transfer_by_hand = 1").query((RowCallbackHandler) rs -> ids.add(rs.getLong("id")));
+        return ids;
+    }
+
+    /** The IBAN rule of {@link #transferCosts()} alone (issue #482): why the form says a cost is a transfer when its box is unchecked. */
+    public Set<Long> transferCostsByIban() {
         Set<String> own = TransferService.ownIbans(jdbc);
         Set<Long> ids = new HashSet<>();
         if (own.isEmpty()) {
@@ -552,10 +560,17 @@ public class FixedCostService {
         return create(name, scope, amount, rhythm, firstDue, counterpartyName, counterpartyIban, accountId, null);
     }
 
-    /** As above, with the category the owner chose by hand (issue #194); null for none. */
+    /** As above, with the category the owner chose by hand (issue #194); null for none. Not marked as a transfer. */
     @Transactional
     public FixedCost create(String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
             String counterpartyIban, Long accountId, Long categoryId) {
+        return create(name, scope, amount, rhythm, firstDue, counterpartyName, counterpartyIban, accountId, categoryId, false);
+    }
+
+    /** As above, with the owner's mark that this is a transfer to one of their own accounts (issue #482). */
+    @Transactional
+    public FixedCost create(String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
+            String counterpartyIban, Long accountId, Long categoryId, boolean transferByHand) {
         String cleanName = cleanName(name);
         requireScope(scope);
         requireRhythm(rhythm);
@@ -568,10 +583,10 @@ public class FixedCostService {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
                 insert into fixed_cost (name, scope, amount_cents, rhythm, first_due, counterparty_name, counterparty_iban, account_id,
-                    created_at, category_id)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    created_at, category_id, transfer_by_hand)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(cleanName, scope.code(), amount.cents(), rhythm.code(), firstDue.toString(), cleanCounterparty, cleanIban,
-                        accountId, now(), categoryId)
+                        accountId, now(), categoryId, transferByHand ? 1 : 0)
                 .update(key);
         matchPayments();
         return get(key.getKey().longValue());
@@ -587,11 +602,19 @@ public class FixedCostService {
     /**
      * Changes a fixed cost and sets its category (issue #194); null takes the category away. The ticks stay. An ended fixed cost is not
      * edited. Keeping the stored category passes even when it has been archived since; a new or changed one, and the stored one after a
-     * change of scope, must be active and fit the scope.
+     * change of scope, must be active and fit the scope. The transfer mark stays as stored (issue #482).
      */
     @Transactional
     public FixedCost update(long id, String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
             String counterpartyIban, Long accountId, Long categoryId) {
+        return update(id, name, scope, amount, rhythm, firstDue, counterpartyName, counterpartyIban, accountId, categoryId,
+                get(id).transferByHand());
+    }
+
+    /** As above, with the owner's mark that this is a transfer to one of their own accounts (issue #482). */
+    @Transactional
+    public FixedCost update(long id, String name, Scope scope, Money amount, Rhythm rhythm, LocalDate firstDue, String counterpartyName,
+            String counterpartyIban, Long accountId, Long categoryId, boolean transferByHand) {
         FixedCost current = get(id);
         requireNotEnded(current);
         String cleanName = cleanName(name);
@@ -619,9 +642,9 @@ public class FixedCostService {
         }
         jdbc.sql("""
                 update fixed_cost set name = ?, scope = ?, amount_cents = ?, rhythm = ?, first_due = ?, counterparty_name = ?,
-                    counterparty_iban = ?, account_id = ?, category_id = ?, changed_at = ? where id = ?""")
+                    counterparty_iban = ?, account_id = ?, category_id = ?, transfer_by_hand = ?, changed_at = ? where id = ?""")
                 .params(cleanName, scope.code(), amount.cents(), rhythm.code(), firstDue.toString(), cleanCounterparty, cleanIban,
-                        accountId, categoryId, now(), id)
+                        accountId, categoryId, transferByHand ? 1 : 0, now(), id)
                 .update();
         // What was matched under the old terms may no longer fit, but only when a field that matching uses changed (a new name or
         // nothing at all leaves every link): then the links of this month and later go and are worked out again. The owner's ticks and
@@ -1612,7 +1635,7 @@ public class FixedCostService {
                 LocalDate.parse(rs.getString("first_due")), rs.getString("counterparty_name"), rs.getString("counterparty_iban"),
                 accountText == null ? null : Long.valueOf(accountText), instant(rs.getString("paused_at")),
                 ended == null ? null : LocalDate.parse(ended), Instant.parse(rs.getString("created_at")), instant(rs.getString("changed_at")),
-                rs.getObject("category_id") == null ? null : rs.getLong("category_id"));
+                rs.getObject("category_id") == null ? null : rs.getLong("category_id"), rs.getInt("transfer_by_hand") == 1);
     }
 
     private static Instant instant(String text) {

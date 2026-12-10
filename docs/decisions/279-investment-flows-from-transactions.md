@@ -40,7 +40,7 @@ proposed again.
 
 ## Data
 
-Migration `V66__investment_flow_transactions.sql` (the next free number on `main` when the branch was cut; a later duplicate takes the
+Migration `V67__investment_flow_transactions.sql` (the next free number on `main` when the branch was cut; a later duplicate takes the
 next one): a nullable `transaction_id` on `investment_flow` with a partial unique index (one transaction backs at most one flow), and
 the table `investment_flow_rejection`. Existing rows keep their meaning (typed by hand); an older backup restores as before (only
 columns and a table are added) and a restored copy of the same data stores nothing twice.

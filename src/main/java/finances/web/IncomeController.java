@@ -100,7 +100,7 @@ class IncomeController {
                 IncomeProposal p = open.get();
                 if (p.kind() == IncomeKind.IRREGULAR) {
                     // An irregular source has no amount, rhythm or date: the typical month becomes this month's expected amount (issue #530).
-                    return form(model, null, p.name(), IncomeKind.IRREGULAR.code(), "", Rhythm.MONTHLY.code(), "", "",
+                    return form(model, null, p.name(), IncomeKind.IRREGULAR.code(), "", "", "", "",
                             p.counterpartyName() == null ? "" : p.counterpartyName(), p.counterpartyIban() == null ? "" : p.counterpartyIban(),
                             AccountsController.plainAmount(p.amount()), income.thisMonth().toString());
                 }

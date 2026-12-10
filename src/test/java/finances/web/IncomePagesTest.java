@@ -743,6 +743,8 @@ class IncomePagesTest {
                 .containsPattern("name=\"iban\"[^>]*value=\"" + CLIENT_IBAN + "\"").containsPattern("name=\"expected\"[^>]*value=\"100.00\"")
                 .containsPattern("name=\"expectedMonth\"[^>]*value=\"" + thisMonth() + "\"").contains("Expected in " + thisMonth());
         assertThat(filled).containsPattern("name=\"amount\"[^>]*value=\"\"");
+        // "How often" is "Does not repeat": an irregular source takes no rhythm, so the form as it opens can be saved.
+        assertThat(filled).containsPattern("value=\"\"\\s+selected").doesNotContainPattern("value=\"monthly\"\\s+selected");
 
         Map<String, String> create = source("Example Client BV", "irregular", "", "", "");
         create.put("payer", "Example Client BV");

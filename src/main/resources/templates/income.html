@@ -130,7 +130,7 @@
             <span class="row-name" th:text="${proposal.name}"></span>
             <span class="row-amount">
               <span th:if="${!proposal.irregular}" class="amount" th:text="${proposal.amount}"></span>
-              <span th:if="${proposal.irregular}" class="amount" th:text="#{income.proposal.about(${proposal.amount})}"></span>
+              <span th:if="${proposal.irregular}" class="amount wraps" th:text="#{income.proposal.about(${proposal.amount})}"></span>
               <span th:if="${!proposal.irregular}" class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
               <span th:if="${proposal.irregular}" class="rhythm muted" th:text="#{income.proposal.irregular}"></span>
             </span>

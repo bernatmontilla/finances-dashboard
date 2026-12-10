@@ -405,6 +405,8 @@ ul.rows > li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(
 ul.rows > li > .row-name { grid-column: 1; grid-row: 1; min-width: 0; font-weight: 600; }
 ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min-width: 0; }
 .row-amount .amount { white-space: nowrap; font-weight: 600; }
+/* "about 350.00 a month" (issue #530) is a phrase: it may wrap at phone width instead of running off the screen. */
+.row-amount .amount.wraps { white-space: normal; }
 /* Under the figure: what dates or qualifies it (age, type note, stale mark, rhythm), smaller, each on its own line. */
 .row-amount .rhythm, .row-amount .balance > span > :not(.amount), .row-amount > details { display: block; font-size: 0.875rem; }
 .row-amount details.age { display: block; }

@@ -389,7 +389,10 @@ public class PrivateExpensesService {
         boolean wasHeld = Boolean.TRUE.equals(inTransaction.execute(tx -> {
             store.takeWriter();
             boolean before = store.heldAsOf(fingerprint).isPresent();
-            store.keepSameSource(fingerprint);
+            if (before) {
+                // Only while held: with nothing held the fetch records of an earlier address keep their mark.
+                store.keepSameSource(fingerprint);
+            }
             return before;
         }));
         if (wasHeld) {

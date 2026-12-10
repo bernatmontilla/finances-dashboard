@@ -232,6 +232,7 @@ class PrivateExpensesSourceChangeTest {
         assertThat(after.keepSameSource()).isFalse();
 
         assertThat(count("select count(*) from transactions where no_longer_reported_at is not null")).isEqualTo(marked);
+        assertThat(after.recentFetches(10)).as("the fetches of the earlier address keep their mark").allMatch(PrivateExpensesFetchRow::earlierSource);
         assertThat(before.anotherSource()).as("the address that was never changed").isEqualTo(-1);
         assertThat(stored()).hasSize(1);
     }

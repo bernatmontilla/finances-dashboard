@@ -15,7 +15,7 @@ address *from the previous source*. No notification is sent (as for #45).
 - **One rule of "which source".** `finances.outbound.SourceFingerprint.of(URI)` holds the rule of #45 (SHA-256 of scheme, host and path; port, user info, query
   and fragment are not part of it). `AfterTaxClient.sourceFingerprint()` delegates to it, so the two sources can never drift apart; `AfterTaxSourceFingerprintTest`
   is unchanged. This is not a shared transport class (decision 175 keeps the transports as copies): the identity of a source is one rule.
-- **One stamp for the whole list.** The list is one answer that replaces the last, so `business_fixed_costs_state.source_fingerprint` (migration `V62`, SQL,
+- **One stamp for the whole list.** The list is one answer that replaces the last, so `business_fixed_costs_state.source_fingerprint` (migration `V60`, SQL,
   nullable) says where the list came from; `business_fixed_cost` rows get no stamp. `replaceAll` and `setAppliedAsOf` write the current fingerprint together.
 - **Set apart** = the state row's fingerprint is not null and differs from the configured one. Null reads as the current source, so the claim at start and the
   first fetch can run in either order. With no address nothing is set apart. The filter is in `BusinessFixedCostsStore` only (`costs`, `appliedAsOf`), so the
@@ -28,7 +28,7 @@ address *from the previous source*. No notification is sent (as for #45).
   transaction. Idempotent, no confirm page (nothing is deleted either way), redirects to Settings.
 - **No "remove" button.** The set-apart rows hold nothing the owner entered and the next valid answer replaces them (decision 175), so there is nothing to ask.
 - **Fetch marks** as #625: `insertFetch(row, fingerprint)` stamps every fetch, a failed one too; `BusinessFixedCostsFetchRow.earlierSource` is worked out on read, never stored.
-  An unstamped record (from before `V62`) reads as the current source.
+  An unstamped record (from before `V60`) reads as the current source.
 - **Notice.** Count and local date (clock zone) of the set-apart answer; an empty list has its own wording. The fixed costs page gets the business group even
   when the owner entered no business fixed cost of their own, so the notice has somewhere to sit. The overview's Needs you card counts it as an item.
 - **Not exported, not in a notification, never logged**: the fingerprint and the address. One INFO line says the source was kept as the same one.
@@ -36,7 +36,7 @@ address *from the previous source*. No notification is sent (as for #45).
 ## Assumptions
 
 - Applying #45 to a source whose answer replaces the whole list means "set apart until the owner says same source, or until the new source answers": there is no history to keep or delete.
-- The migration is `V62`, not the `V60` the spec reserved: open pull requests of the same bundle round already hold `V60` and `V61`. Flyway allows the gap.
+- The migration is `V60`, as the spec reserved. Other open pull requests of the round hold `V60` too (and `V61`); whichever merges second fails CI on the duplicate version and takes the next free number. A higher number taken now would instead fail at deploy if a lower one merged after it (Flyway runs with `outOfOrder` off).
 - `FakeBusinessFixedCostsSource` (test support) got `alias(path)`, as `FakeAfterTaxSource` has. Two existing tests are untouched: `BusinessFixedCostsFetchRow` keeps its nine-argument
   constructor and `BusinessFixedCostsStore.insertFetch(row)` stays as an unstamped insert.
 

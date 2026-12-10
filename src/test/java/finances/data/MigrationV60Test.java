@@ -11,7 +11,7 @@ import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
 /** A database at version 59 (an older backup) migrates with its business fixed costs and fetch records kept and not stamped yet (issue #626). */
-class MigrationV62Test {
+class MigrationV60Test {
 
     private static SQLiteDataSource source(Path folder) {
         SQLiteConfig config = new SQLiteConfig();
@@ -35,7 +35,7 @@ class MigrationV62Test {
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
 
         assertThat(jdbc.sql("select max(version + 0) from flyway_schema_history where success = 1").query(Integer.class).single())
-                .isEqualTo(NewestMigration.version()).isGreaterThanOrEqualTo(62);
+                .isEqualTo(NewestMigration.version()).isGreaterThanOrEqualTo(60);
         assertThat(jdbc.sql("select count(*) from business_fixed_cost").query(Long.class).single()).isEqualTo(1L);
         assertThat(jdbc.sql("select applied_as_of from business_fixed_costs_state").query(String.class).single()).isEqualTo("2026-11-26T06:00:00Z");
         assertThat(jdbc.sql("select count(*) from business_fixed_costs_state where source_fingerprint is null").query(Long.class).single()).isEqualTo(1L);

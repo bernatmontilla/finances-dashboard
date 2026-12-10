@@ -222,8 +222,18 @@ final class TransactionViews {
     /** The same, with the ids of the rows that are one side of a proposed transfer (issue #228). */
     static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
             Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable) {
-        // The rows of the transactions page remember the list they are in (issue #137); the page of an account has no list to go back to.
-        String back = sortable ? backQuery(form, sort, page.page()) : null;
+        // The rows of the transactions page remember the list they are in (issue #137).
+        return page(page, path, form, sort, assignments, transfers, proposed, sortable, sortable);
+    }
+
+    /** The page of one account in the order of {@code sort} (issue #488): sortable headers, no filters, and rows that have no list to go back to. */
+    static PageView accountPage(TransactionPage page, String path, TransactionSort sort, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
+        return page(page, path, FilterForm.EMPTY, sort, assignments, transfers, java.util.Set.of(), true, false);
+    }
+
+    private static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
+            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean rowsRememberTheList) {
+        String back = rowsRememberTheList ? backQuery(form, sort, page.page()) : null;
         return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back, proposed.contains(t.id()))).toList(), page.page(), page.hasPrevious(),
                 page.hasNext(), href(path, form, sort, page.page() - 1), href(path, form, sort, page.page() + 1), !form.equals(FilterForm.EMPTY),
                 sortable ? sortView(path, form, sort) : null);

@@ -444,7 +444,12 @@ public class TransactionService {
 
     /** Newest booking date first, then the last stored first. {@code page} counts from 0. */
     public TransactionPage forAccount(long accountId, int page) {
-        return page(" where t.account_id = ?", List.of(accountId), page);
+        return forAccount(accountId, TransactionSort.DEFAULT, page);
+    }
+
+    /** The same in the order of {@code sort} (issue #488); ties end with the newest booking date and the highest id. */
+    public TransactionPage forAccount(long accountId, TransactionSort sort, int page) {
+        return page(" where t.account_id = ?", List.of(accountId), orderPage(sort), page);
     }
 
     /** The same, across all accounts, archived ones included: their history is kept. */

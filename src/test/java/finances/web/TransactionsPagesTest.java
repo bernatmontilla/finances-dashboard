@@ -574,6 +574,36 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void theTableOfAnAccountPageSortsByAColumnAndKeepsTheOrderInItsLinks() throws Exception {
+        long id = accounts.addManual("Account Sorted", Scope.PRIVATE, Kind.CURRENT, "").id();
+        List<DeliveredTransaction> many = new ArrayList<>();
+        many.add(booked(LocalDate.of(2026, 2, 1), -1234, "Quokka Alpha", "Accsort small", "AS-S"));
+        many.add(booked(LocalDate.of(2026, 2, 2), -123456, "Quokka Beta", "Accsort large", "AS-L"));
+        for (int i = 0; i < TransactionService.PAGE_SIZE; i++) {
+            many.add(booked(LocalDate.of(2026, 3, 1).plusDays(i % 20), -100, "Quokka Gamma", "Accsort filler " + i, "AS-" + i));
+        }
+        transactions.deliver(id, Source.CSV, many);
+        String base = "/accounts/" + id;
+
+        String plain = get(base).body();
+        assertThat(plain).containsOnlyOnce("aria-sort=\"descending\"").contains("newest first")
+                .contains("href=\"" + base + "?sort=date&amp;order=asc\"")
+                .contains("href=\"" + base + "?sort=category&amp;order=asc\"")
+                .doesNotContain("sort=account")
+                .doesNotContain("?back=");
+
+        String byAmount = get(base + "?sort=amount&order=desc").body();
+        assertThat(byAmount).contains("largest first").containsOnlyOnce("aria-sort=\"descending\"")
+                .contains("href=\"" + base + "?sort=amount&amp;order=asc\"")
+                .contains("href=\"" + base + "?sort=amount&amp;order=desc&amp;page=1\"")
+                .doesNotContain("?back=");
+        assertThat(byAmount.indexOf("Accsort large")).isPositive().isLessThan(byAmount.indexOf("Accsort small"));
+        assertThat(byAmount.indexOf("Accsort small")).isLessThan(byAmount.indexOf("Accsort filler"));
+
+        assertThat(get(base + "?sort=bogus&order=x").body()).contains("newest first").doesNotContain("sort=bogus");
+    }
+
+    @Test
     void aFilterThatCannotBeReadShowsItsErrorAndNeitherListNorTotals() throws Exception {
         for (String query : List.of("from=2026-13-01", "min=abc", "from=2026-10-31&to=2026-10-01", "min=50&max=10", "scope=other",
                 "direction=sideways", "account=abc", "max=-3")) {

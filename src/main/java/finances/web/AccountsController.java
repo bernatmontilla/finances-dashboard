@@ -17,6 +17,7 @@ import finances.accounts.Scope;
 import finances.accounts.Source;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionPage;
+import finances.accounts.TransactionSort;
 import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
 import finances.categories.CategoryService;
@@ -303,8 +304,9 @@ class AccountsController {
     // ----- the page of one account, with its balance history
 
     @GetMapping("/accounts/{id}")
-    String detail(@PathVariable long id, @RequestParam(defaultValue = "0") String page, Model model) {
-        return detailPage(model, found(id), "", "", TransactionViews.pageNumber(page));
+    String detail(@PathVariable long id, @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String sort,
+            @RequestParam(defaultValue = "") String order, Model model) {
+        return detailPage(model, found(id), "", "", TransactionViews.pageNumber(page), TransactionSort.parse(sort, order));
     }
 
     @PostMapping("/accounts/{id}/balances")
@@ -558,9 +560,13 @@ class AccountsController {
     }
 
     private String detailPage(Model model, Account account, String amount, String date, int page) {
+        return detailPage(model, account, amount, date, page, TransactionSort.DEFAULT);
+    }
+
+    private String detailPage(Model model, Account account, String amount, String date, int page, TransactionSort sort) {
         LocalDate today = accounts.today();
-        TransactionPage found = transactions.forAccount(account.id(), page);
-        model.addAttribute("transactions", TransactionViews.page(found, "/accounts/" + account.id(),
+        TransactionPage found = transactions.forAccount(account.id(), sort, page);
+        model.addAttribute("transactions", TransactionViews.accountPage(found, "/accounts/" + account.id(), sort,
                 categories.assignments(found.items().stream().map(Transaction::id).toList()),
                 transfers.transfers(found.items().stream().map(Transaction::id).toList())));
         model.addAttribute("delivery", transactions.lastDelivered(account.id())

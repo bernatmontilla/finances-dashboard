@@ -382,6 +382,24 @@ class YearlyReviewPagesTest {
     }
 
     @Test
+    void aSourceOfTheYearLinksToItsPaymentsByBookingDateAndThePageSaysAPaymentMayBeMissing() throws Exception {
+        notInJanuary();
+        yearSoFar();
+        jdbc.sql("insert into income_source (name, kind, counterparty_iban, created_at) values ('Odd jobs', 'irregular', 'NL53SHOP0000000103', '2026-01-01T00:00:00Z')").update();
+        long source = jdbc.sql("select id from income_source where name = 'Odd jobs'").query(Long.class).single();
+        book(LocalDate.of(thisYear(), 1, 5), 100000, "Example Client BV", "NL53SHOP0000000103", null);
+
+        String page = get("/yearly-review").body();
+        String income = page.substring(page.indexOf("<section id=\"income\""));
+
+        assertThat(income).containsPattern("href=\"/transactions\\?from=" + thisYear() + "-\\d\\d-01&amp;to=" + thisYear() + "-\\d\\d-\\d\\d&amp;income=" + source + "\"")
+                .contains("Show the payments").contains("A payment booked in another year may be missing from the list");
+        // The link leads to a page that lists the payment of the source.
+        String list = get("/transactions?from=" + thisYear() + "-01-01&to=" + thisYear() + "-12-31&income=" + source).body();
+        assertThat(list).contains("Example Client BV").contains("income source Odd jobs");
+    }
+
+    @Test
     void readingThePageWritesNothingAndLogsNoNameIbanOrAmount() throws Exception {
         notInJanuary();
         yearSoFar();

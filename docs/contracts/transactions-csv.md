@@ -50,6 +50,7 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `advances` | empty unless the split of the transaction has parts advanced for a person (issue #156); then each as `<person>: <amount>`, joined by `; `, in order, e.g. `Robin Example: -30.00; Alex Sample: -30.00` |
 | `no_category_parts` | (written as it is, without the formula guard of the text columns: only digits, signs, points and `; ` can be in it) empty unless the split of the transaction has parts without a category (issue #258); then the amount of each, decimal euros with the sign of the transaction, joined by `; `, in order, e.g. `-12.00; -3.00` |
 | `removed` | `yes` when the source stopped reporting this transaction and the dashboard keeps it anyway (a pending row that has a note, a removed private expense; issue #172), else `no`. The row is listed like any other, but it is not counted on the page |
+| `debt` | the name of the debt account this transaction is a confirmed payment of (issue #561), as the owner confirmed it on the debt's page; empty when it is not linked to a debt. A text column, with the formula guard |
 
 ## Adding it up like the page
 
@@ -70,6 +71,6 @@ transaction's amount, they may no longer add up to `amount`.
 ## Example
 
 ```
-id,booking_date,value_date,account,scope,status,amount,amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,delivered_counterparty,delivered_description,advances,no_category_parts,removed
-42,2026-10-10,,Everyday,private,booked,-12.34,-1234,EUR,Corner Grocery,NL10SHOP0000000101,Weekly groceries,Groceries,,no,,CORNER GROCERY,Weekly groceries,,,no
+id,booking_date,value_date,account,scope,status,amount,amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,delivered_counterparty,delivered_description,advances,no_category_parts,removed,debt
+42,2026-10-10,,Everyday,private,booked,-12.34,-1234,EUR,Corner Grocery,NL10SHOP0000000101,Weekly groceries,Groceries,,no,,CORNER GROCERY,Weekly groceries,,,no,
 ```

@@ -214,9 +214,11 @@
             <span class="row-detail">
               <span th:if="${source.hasExpected()}" th:text="#{monthlyReview.income.expected(${source.expected})}"></span>
               <span th:unless="${source.hasExpected()}" th:text="#{monthlyReview.income.expectedNone}"></span>
+              <a th:if="${source.hasHref()}" th:href="${source.href}" th:text="#{yearlyReview.income.payments}"></a>
             </span>
           </li>
         </ul>
+        <p class="muted" th:if="${view.hasSources()}" th:text="#{yearlyReview.income.paymentsNote}"></p>
         <dl class="fields">
           <dt th:text="#{monthlyReview.income.other}"></dt>
           <dd class="amount" th:text="${view.other}"></dd>

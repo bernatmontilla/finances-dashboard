@@ -383,6 +383,59 @@ class TransactionSearchTest {
         assertThat(transactions.forAccount(everyday.id(), 0).items()).hasSize(1);
     }
 
+    // ----- the bookkeeping category hint (issue #590)
+
+    /** What the bookkeeping tool reports now: a delivery is the whole list (decision 117), so every expense is delivered with the earlier ones. */
+    private final java.util.Map<String, DeliveredTransaction> reported = new java.util.LinkedHashMap<>();
+
+    private void expense(Account bookkeeping, String reference, String description, String hintJson) {
+        String raw = "{\"reference\":\"" + reference + "\"" + hintJson + "}";
+        reported.put(reference, new DeliveredTransaction(LocalDate.of(2026, 10, 2), null, -4000, "EUR", "Corner Grocery", null, description,
+                TransactionStatus.BOOKED, reference, raw));
+        transactions.deliverFromBookkeeping(bookkeeping.id(), List.copyOf(reported.values()), LocalDate.of(2026, 10, 1), Removal.GUARDED);
+    }
+
+    @Test
+    void theHintFilterListsTheRowsWithThatWholeHintIgnoringAsciiCaseAndNoOtherRow() {
+        Account bookkeeping = new AccountService(jdbc, CLOCK).ensureBookkeepingAccount();
+        expense(bookkeeping, "H1", "hint-food", ",\"category_hint\":\"Groceries\"");
+        expense(bookkeeping, "H2", "hint-pet-food", ",\"category_hint\":\"pet groceries\"");
+        expense(bookkeeping, "H3", "no-hint", "");
+        expense(bookkeeping, "H6", "spaced-hint", ",\"category_hint\":\" Spaced \"");
+        expense(bookkeeping, "H4", "blank-hint", ",\"category_hint\":\"\"");
+        deliver(everyday, booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "csv-row", "H5"));
+        long csvRow = jdbc.sql("select id from transactions where reference = 'H5'").query(Long.class).single();
+        jdbc.sql("update transactions set raw = '{\"category_hint\":\"groceries\"}' where id = ?").param(csvRow).update(); // only a bookkeeping row has a hint
+
+        TransactionFilter byHint = TransactionFilter.none().withHint(" groceries ");
+
+        assertThat(found(byHint)).containsExactly("hint-food");
+        assertThat(found(TransactionFilter.none().withHint("PET GROCERIES"))).containsExactly("hint-pet-food");
+        assertThat(found(TransactionFilter.none().withHint("grocer"))).isEmpty();
+        assertThat(found(TransactionFilter.none().withHint("spaced"))).containsExactly("spaced-hint");
+        assertThat(found(TransactionFilter.none().withHint("  "))).hasSize(6);
+        assertThat(byHint.isEmpty()).isFalse();
+        assertThat(transactions.totals(byHint).count()).isEqualTo(1);
+        // The value is bound, never joined into the query.
+        assertThat(found(TransactionFilter.none().withHint("x' or 1=1 --"))).isEmpty();
+    }
+
+    @Test
+    void theHintOfARowIsReadFromItsRawAndOnlyForTheBookkeepingSourceAndOnlyWhenNotBlank() {
+        Account bookkeeping = new AccountService(jdbc, CLOCK).ensureBookkeepingAccount();
+        expense(bookkeeping, "G1", "with", ",\"category_hint\":\"Groceries\"");
+        expense(bookkeeping, "G2", "without", "");
+        expense(bookkeeping, "G3", "blank", ",\"category_hint\":\"  \"");
+        deliver(everyday, booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "csv-row", "G4"));
+        java.util.function.Function<String, Long> id = ref -> jdbc.sql("select id from transactions where reference = ?").param(ref).query(Long.class).single();
+
+        assertThat(transactions.categoryHint(id.apply("G1"))).contains("Groceries");
+        assertThat(transactions.categoryHint(id.apply("G2"))).isEmpty();
+        assertThat(transactions.categoryHint(id.apply("G3"))).isEmpty();
+        assertThat(transactions.categoryHint(id.apply("G4"))).isEmpty();
+        assertThat(transactions.categoryHint(-5)).isEmpty();
+    }
+
     // ----- the order (issue #397)
 
     private List<String> order(TransactionSort sort) {
@@ -445,6 +498,70 @@ class TransactionSearchTest {
     }
 
     @Test
+    void accountSortsByTheAccountNameWithoutCaseAndTiesGoNewestFirst() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "e-old", "A1"),
+                booked(LocalDate.of(2026, 10, 5), -100, "Corner Grocery", "e-new", "A2"));
+        deliver(business, booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "c", "A3"));
+
+        assertThat(order(sort(TransactionSort.Column.ACCOUNT, TransactionSort.Order.ASC))).containsExactly("c", "e-new", "e-old");
+        assertThat(order(sort(TransactionSort.Column.ACCOUNT, TransactionSort.Order.DESC))).containsExactly("e-new", "e-old", "c");
+    }
+
+    @Test
+    void descriptionSortsByTheShownDescriptionAndRowsWithoutOneComeLastBothWays() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "Zebra", "B1"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "", "B2"),
+                booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "apple", "B3"),
+                booked(LocalDate.of(2026, 10, 4), -100, "Corner Grocery", "raw text", "B4"));
+        jdbc.sql("update transactions set clean_counterparty = 'Corner Grocery', clean_description = 'Mango' where reference = 'B4'").update();
+
+        assertThat(order(sort(TransactionSort.Column.DESCRIPTION, TransactionSort.Order.ASC))).containsExactly("apple", "Mango", "Zebra", "");
+        assertThat(order(sort(TransactionSort.Column.DESCRIPTION, TransactionSort.Order.DESC))).containsExactly("Zebra", "Mango", "apple", "");
+    }
+
+    @Test
+    void categorySortsByTheNameShownNamedFirstThenSplitRowsThenTransfersAndRowsWithoutOneBothWays() {
+        deliver(everyday,
+                booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "by-rule", "K1"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "by-hand", "K2"),
+                booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "none", "K3"),
+                booked(LocalDate.of(2026, 10, 4), -100, "Corner Grocery", "split", "K4"),
+                booked(LocalDate.of(2026, 10, 5), -100, "Corner Grocery", "no-category-by-hand", "K5"),
+                booked(LocalDate.of(2026, 10, 6), -100, "Corner Grocery", "hand-over-rule", "K6"));
+        long food = category("Zz Food");
+        long fun = category("aa fun");
+        jdbc.sql("update transactions set rule_category_id = ? where reference in ('K1', 'K5', 'K6')").param(food).update();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) select id, ?, '2026-11-01T00:00:00Z' from transactions where reference in ('K2', 'K6')")
+                .param(fun).update();
+        jdbc.sql("insert into transaction_no_category (transaction_id, set_at) select id, '2026-11-01T00:00:00Z' from transactions where reference = 'K5'").update();
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) select id, -100, '2026-11-01T00:00:00Z' from transactions where reference = 'K4'").update();
+        jdbc.sql("update transactions set rule_category_id = ? where reference = 'K4'").param(food).update(); // under a split the rule's category does not show
+
+        // by-hand and hand-over-rule both show "aa fun" and tie, newest first; the rows that show no name keep newest first, a split row before them
+        assertThat(order(sort(TransactionSort.Column.CATEGORY, TransactionSort.Order.ASC)))
+                .containsExactly("hand-over-rule", "by-hand", "by-rule", "split", "no-category-by-hand", "none");
+        assertThat(order(sort(TransactionSort.Column.CATEGORY, TransactionSort.Order.DESC)))
+                .containsExactly("by-rule", "hand-over-rule", "by-hand", "split", "no-category-by-hand", "none");
+    }
+
+    @Test
+    void aTransferHasNoCategoryNameInTheCategorySort() {
+        deliver(everyday, booked(LocalDate.of(2026, 10, 1), -100, "Corner Grocery", "plain", "T1"),
+                booked(LocalDate.of(2026, 10, 2), -100, "Corner Grocery", "transfer", "T2"));
+        jdbc.sql("update transactions set rule_category_id = ? where reference in ('T1', 'T2')").param(category("Zz Food")).update();
+        jdbc.sql("update transactions set is_transfer = 1 where reference = 'T2'").update();
+
+        assertThat(order(sort(TransactionSort.Column.CATEGORY, TransactionSort.Order.ASC))).containsExactly("plain", "transfer");
+        assertThat(order(sort(TransactionSort.Column.CATEGORY, TransactionSort.Order.DESC))).containsExactly("plain", "transfer");
+    }
+
+    private long category(String name) {
+        jdbc.sql("insert into category (name, archived, created_at) values (?, 0, '2026-11-01T00:00:00Z')").param(name).update(); // names no migration seeds
+        return jdbc.sql("select id from category where name = ?").param(name).query(Long.class).single();
+    }
+
+    @Test
     void dateAscendingGivesTheOldestFirstAndTheLowestIdFirstOnTheSameDay() {
         deliver(everyday,
                 booked(LocalDate.of(2026, 10, 3), -100, "Corner Grocery", "late", "E1"),
@@ -500,6 +617,9 @@ class TransactionSearchTest {
     void parseReadsTheColumnAndOrderAndFallsBackWithoutAnError() {
         assertThat(TransactionSort.parse("amount", "asc")).isEqualTo(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.ASC));
         assertThat(TransactionSort.parse("counterparty", null)).isEqualTo(sort(TransactionSort.Column.COUNTERPARTY, TransactionSort.Order.ASC));
+        assertThat(TransactionSort.parse("category", null)).isEqualTo(sort(TransactionSort.Column.CATEGORY, TransactionSort.Order.ASC));
+        assertThat(TransactionSort.parse("account", "desc")).isEqualTo(sort(TransactionSort.Column.ACCOUNT, TransactionSort.Order.DESC));
+        assertThat(TransactionSort.parse("description", null)).isEqualTo(sort(TransactionSort.Column.DESCRIPTION, TransactionSort.Order.ASC));
         assertThat(TransactionSort.parse("amount", "x")).isEqualTo(sort(TransactionSort.Column.AMOUNT, TransactionSort.Order.DESC));
         assertThat(TransactionSort.parse(null, null)).isEqualTo(TransactionSort.DEFAULT);
         assertThat(TransactionSort.parse("", "")).isEqualTo(TransactionSort.DEFAULT);

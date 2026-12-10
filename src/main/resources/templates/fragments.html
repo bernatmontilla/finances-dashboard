@@ -683,9 +683,21 @@
             <span th:if="${view.sort.counterparty.current}" class="sort-order" th:text="#{${view.sort.counterparty.orderKey}}"></span>
           </th>
           <th role="columnheader" scope="col" class="col-who" th:unless="${view.hasSort()}" th:text="#{transaction.counterparty}"></th>
-          <th role="columnheader" scope="col" class="col-description" th:text="#{transaction.description}"></th>
-          <th role="columnheader" scope="col" class="col-category" th:text="#{transaction.category}"></th>
-          <th role="columnheader" scope="col" class="col-account" th:if="${showAccount}" th:text="#{transaction.account}"></th>
+          <th role="columnheader" scope="col" class="col-description sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.description.ariaSort}">
+            <a th:href="${view.sort.description.href}" th:text="#{transaction.description}"></a>
+            <span th:if="${view.sort.description.current}" class="sort-order" th:text="#{${view.sort.description.orderKey}}"></span>
+          </th>
+          <th role="columnheader" scope="col" class="col-description" th:unless="${view.hasSort()}" th:text="#{transaction.description}"></th>
+          <th role="columnheader" scope="col" class="col-category sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.category.ariaSort}">
+            <a th:href="${view.sort.category.href}" th:text="#{transaction.category}"></a>
+            <span th:if="${view.sort.category.current}" class="sort-order" th:text="#{${view.sort.category.orderKey}}"></span>
+          </th>
+          <th role="columnheader" scope="col" class="col-category" th:unless="${view.hasSort()}" th:text="#{transaction.category}"></th>
+          <th role="columnheader" scope="col" class="col-account sortable" th:if="${showAccount and view.hasSort()}" th:attr="aria-sort=${view.sort.account.ariaSort}">
+            <a th:href="${view.sort.account.href}" th:text="#{transaction.account}"></a>
+            <span th:if="${view.sort.account.current}" class="sort-order" th:text="#{${view.sort.account.orderKey}}"></span>
+          </th>
+          <th role="columnheader" scope="col" class="col-account" th:if="${showAccount and !view.hasSort()}" th:text="#{transaction.account}"></th>
           <th role="columnheader" scope="col" class="col-amount sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.amount.ariaSort}">
             <a th:href="${view.sort.amount.href}" th:text="#{transaction.amount}"></a>
             <span th:if="${view.sort.amount.current}" class="sort-order" th:text="#{${view.sort.amount.orderKey}}"></span>

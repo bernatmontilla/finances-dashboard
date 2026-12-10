@@ -26,8 +26,15 @@ public final class YearlyReview {
     private YearlyReview() {
     }
 
-    /** What an income source brought in per month: only the months that had a figure are in the maps. */
-    public record SourceFacts(String name, Map<YearMonth, Long> expectedByMonth, Map<YearMonth, Long> receivedByMonth) {
+    /**
+     * What an income source brought in per month: only the months that had a figure are in the maps. {@code id} is the source's id when the
+     * transactions page can list its payments (issue #576), 0 when it cannot (the source the dashboard keeps itself, or none known).
+     */
+    public record SourceFacts(String name, Map<YearMonth, Long> expectedByMonth, Map<YearMonth, Long> receivedByMonth, long id) {
+
+        public SourceFacts(String name, Map<YearMonth, Long> expectedByMonth, Map<YearMonth, Long> receivedByMonth) {
+            this(name, expectedByMonth, receivedByMonth, 0);
+        }
     }
 
     /**
@@ -59,7 +66,11 @@ public final class YearlyReview {
     }
 
     /** What one income source brought in over the counted months: {@code expectedCents} is empty when no month had an expected amount. */
-    public record SourceLine(String name, OptionalLong expectedCents, long receivedCents) {
+    public record SourceLine(String name, OptionalLong expectedCents, long receivedCents, long id) {
+
+        public SourceLine(String name, OptionalLong expectedCents, long receivedCents) {
+            this(name, expectedCents, receivedCents, 0);
+        }
     }
 
     /** How far the year before can be compared with. */
@@ -242,7 +253,7 @@ public final class YearlyReview {
             }
         }
         return new SourceLine(source.name(), anyExpected ? OptionalLong.of(expected) : OptionalLong.empty(),
-                sum(source.receivedByMonth(), from, to));
+                sum(source.receivedByMonth(), from, to), source.id());
     }
 
     private static long sum(Map<YearMonth, Long> byMonth, YearMonth from, YearMonth to) {

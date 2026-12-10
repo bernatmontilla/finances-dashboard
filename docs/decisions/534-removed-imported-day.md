@@ -4,7 +4,7 @@ Part of bundle #642 (M8). Needs the mark of [533-imported-balance-rows.md](533-i
 
 ## What was decided
 
-- Migration `V60__balance_import_removal.sql`: a new table `balance_import_removal (account_id, balance_date, removed_at)`, one row per
+- Migration `V61__balance_import_removal.sql`: a new table `balance_import_removal (account_id, balance_date, removed_at)`, one row per
   account and date. A new table only; no existing row changes.
 - `AccountService.removeBalance` writes a row when the row it removes is **marked imported** (#533). A typed, corrected (the owner's
   correction clears the mark), bank or older unmarked row leaves no mark: what the owner entered is not "an import they declined".

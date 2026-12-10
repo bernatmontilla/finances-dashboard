@@ -188,7 +188,7 @@
       <th:block th:if="${chart.hasMark()}" th:text="#{chart.caption.forecast(${chart.first}, ${chart.last}, ${chart.mark.amount}, ${chart.mark.date}, ${chart.highest})}"></th:block>
       <th:block th:if="${!chart.owed and !chart.hasMark()}" th:text="#{chart.caption(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
       <th:block th:if="${chart.owed}" th:text="#{chart.caption.owed(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
-      <th:block th:if="${chart.hasPutIn()}" th:text="${chart.secondIsReserved()} ? #{chart.reservedNote} : #{chart.putInNote}"></th:block>
+      <th:block th:if="${chart.hasPutIn()}" th:text="${chart.secondIsReservedOfAvailable()} ? #{chart.availableReservedNote} : (${chart.secondIsReserved()} ? #{chart.reservedNote} : #{chart.putInNote})"></th:block>
       <th:block th:if="${!chart.hasMark()}" th:text="#{chart.gapNote}"></th:block>
     </figcaption>
   </figure>

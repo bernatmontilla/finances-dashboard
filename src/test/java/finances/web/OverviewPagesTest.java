@@ -500,7 +500,7 @@ class OverviewPagesTest {
     }
 
     @Test
-    void thePrivateAndBusinessNumbersAreNeverSummedAnywhereOnThePage() throws Exception {
+    void thePrivateAndBusinessNumbersAreSummedOnlyInTheYoursInTotalFold() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
         SOURCE.answer(FakeAfterTaxSource.available(Instant.now(clock).minusSeconds(600), 10_000));
@@ -512,7 +512,12 @@ class OverviewPagesTest {
 
         String headlines = page.substring(page.indexOf("id=\"headlines\""), page.indexOf("</section>", page.indexOf("id=\"headlines\"")));
         assertThat(headlines).contains("€1,234.56").contains("€100.00");
-        assertThat(page).as("private plus business after tax appears nowhere").doesNotContain("1,334.56");
+        // Issue #631 changes this test: the sum is *Yours in total*, folded below the two numbers and nowhere else (decision 19 said nowhere).
+        int fold = page.indexOf("<section class=\"yours-total\"");
+        assertThat(page.substring(fold, page.indexOf("</section>", fold))).as("the fold holds the sum").contains("€1,334.56");
+        assertThat(headlines).as("not among the two numbers").doesNotContain("1,334.56");
+        assertThat(page.replace(page.substring(fold, page.indexOf("</section>", fold)), "")).as("private plus business after tax is on no other part")
+                .doesNotContain("1,334.56");
         assertThat(card(page, "wealth-card")).contains("€1,384.56");
     }
 

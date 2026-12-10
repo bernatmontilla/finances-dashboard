@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -49,7 +50,10 @@ class HeadlinePagesTest {
     private static final FakeAfterTaxSource SOURCE = startSource();
     private static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
-    /** Private 1,234.56 + 100.00 = 1,334.56 and business 12,345.00: their sum, 13,679.56, must be on no page. */
+    /**
+     * Private 1,234.56 + 100.00 = 1,334.56 and business 12,345.00: their sum, 13,679.56, is *Yours in total* (issue #631), folded on the
+     * overview and on no other page (it changes decision 19's "no page shows their sum").
+     */
     private static final String SUM_OF_BOTH = "13,679.56";
 
     @DynamicPropertySource
@@ -119,7 +123,7 @@ class HeadlinePagesTest {
     @BeforeEach
     void emptyDatabase() {
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run", "bank_account",
-                "bank_consent", "transactions", "balance", "account", "reservation", "business_available_day"}) {
+                "bank_consent", "reservation", "transactions", "balance", "account", "business_available_day", "private_free_day"}) {
             jdbc.sql("delete from " + table).update();
         }
         now = Instant.now(clock);
@@ -186,6 +190,13 @@ class HeadlinePagesTest {
         return total.group(1);
     }
 
+    /** The part of the overview that is the fold *Yours in total* (issue #631); fails when there is none. */
+    private static String yoursInTotal(String page) {
+        int start = page.indexOf("<section class=\"yours-total\"");
+        assertThat(start).as("the Yours in total fold").isGreaterThanOrEqualTo(0);
+        return page.substring(start, page.indexOf("</section>", start));
+    }
+
     private static final String PRIVATE = "Private free to spend";
     private static final String BUSINESS = "Business available";
 
@@ -206,7 +217,7 @@ class HeadlinePagesTest {
         assertThat(business).containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("Stale")
                 .contains("href=\"/build-up/business\"");
         assertThat(page.indexOf(PRIVATE)).as("the numbers come first").isLessThan(page.indexOf("Everyday"));
-        assertThat(page).doesNotContain(SUM_OF_BOTH);
+        assertThat(yoursInTotal(page)).contains(">" + "€" + SUM_OF_BOTH + "<");
     }
 
     @Test
@@ -539,12 +550,88 @@ class HeadlinePagesTest {
     // ----- what must never happen
 
     @Test
-    void noPageEverShowsTheTwoNumbersAddedTogether() throws Exception {
+    void noPageButTheOverviewShowsTheTwoNumbersAddedTogether() throws Exception {
         theUsualAccounts();
         fetchAfterTax();
 
-        for (String path : List.of("/", "/build-up/private", "/build-up/business", "/accounts", "/settings")) {
+        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings")) {
             assertThat(get(path)).as(path).doesNotContain(SUM_OF_BOTH).doesNotContain("13679.56").doesNotContain("1367956");
+        }
+    }
+
+    // ----- Yours in total (issue #631)
+
+    @Test
+    void yoursInTotalIsFoldedBelowTheTwoNumbersAndOpensToBothPartsWithTheirAge() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+
+        String page = get("/");
+
+        String fold = yoursInTotal(page);
+        assertThat(page.indexOf("class=\"yours-total\"")).as("below the two numbers").isGreaterThan(page.indexOf(BUSINESS));
+        assertThat(fold).contains("<details class=\"yours-total-fold\">").as("closed by default").doesNotContain(" open");
+        assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain("Stale")
+                .doesNotContain("Not shown");
+        assertThat(fold).contains("href=\"/build-up/private\"").contains("href=\"/build-up/business\"").contains("€1,334.56")
+                .contains("€12,345.00");
+        assertThat(fold).contains("as of ");
+        assertThat(headline(page, BUSINESS)).as("the headline numbers themselves are unchanged").doesNotContain("Yours in total");
+    }
+
+    @Test
+    void yoursInTotalIsNotShownWithoutTheBusinessNumberAndSaysWhyNeverAPartialSum() throws Exception {
+        theUsualAccounts();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("Yours in total").contains("Not shown: it needs both numbers")
+                .contains("Not shown: the after-tax source has not given a valid value yet.").doesNotContain("yours-total-amount")
+                .doesNotContain("€13,679.56").doesNotContain("€1,334.56").contains("href=\"/settings\"");
+    }
+
+    @Test
+    void yoursInTotalIsNotShownWithoutAPrivateNumberEither() throws Exception {
+        fetchAfterTax();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("Not shown: there is no private current account yet.").contains("href=\"/accounts/new\"")
+                .doesNotContain("yours-total-amount").doesNotContain("€12,345.00");
+    }
+
+    @Test
+    void yoursInTotalIsStaleWhenAPartIsAndNamesWhich() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        SOURCE.answer(500, "");
+        fetchAfterTax();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("€13,679.56").contains("Stale").contains("This total rests on a figure that may be out of date")
+                .contains("Business available").contains("After-tax available");
+        assertThat(fold).as("only the stale part is named").doesNotContain("Everyday");
+    }
+
+    @Test
+    void aNegativeYoursInTotalStaysNegativeAndSaysBelowZero() throws Exception {
+        account("Everyday", Scope.PRIVATE, Kind.CURRENT, -2_000_000L);
+        SOURCE.answer(FakeAfterTaxSource.valid(justNow()));
+        fetchAfterTax();
+
+        String fold = yoursInTotal(get("/"));
+
+        assertThat(fold).contains("-€7,655.00").contains("Below zero");
+    }
+
+    @Test
+    void yoursInTotalIsOnlyOnTheOverview() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+
+        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings", "/forecast", "/wealth")) {
+            assertThat(get(path)).as(path).doesNotContain("Yours in total");
         }
     }
 
@@ -727,8 +814,9 @@ class HeadlinePagesTest {
         String section = availableHistory(buildUp);
 
         assertThat(section).contains("<svg").contains("Recording started on " + LocalDate.now(clock).minusDays(6))
-                .contains("not guessed from the reservations of today").contains("lowest €10,000.00, highest €12,000.00").doesNotContain("chart-zero");
-        assertThat(section.split("<path ", -1).length - 1).as("two separate lines: a break where a day has no record").isEqualTo(2);
+                .contains("not guessed from the reservations of today").contains("lowest €0.00, highest €12,000.00").doesNotContain("chart-zero");
+        // Issue #598 adds the dashed reserved line (here 0 every day), so the scale reaches 0 and the paths are counted by kind.
+        assertThat(solidPaths(section)).as("two separate lines: a break where a day has no record").isEqualTo(2);
         assertThat(storedDays()).as("a GET records nothing").isEqualTo(before);
     }
 
@@ -744,9 +832,9 @@ class HeadlinePagesTest {
 
         String section = availableHistory(get("/build-up/business"));
 
-        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €10,000.00, highest €11,000.00");
+        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €0.00, highest €11,000.00");
         assertThat(section).contains("to " + LocalDate.now(clock).minusDays(1) + ":");
-        assertThat(section.split("<path ", -1).length - 1).isEqualTo(2);
+        assertThat(solidPaths(section)).isEqualTo(2);
     }
 
     @Test
@@ -802,6 +890,229 @@ class HeadlinePagesTest {
             assertThat(storedDays()).as("a row of today after " + change[0]).isEqualTo(1);
         }
         assertThat(jdbc.sql("select reserved_cents from business_available_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
+    }
+
+    // ----- Private free to spend over time (issue #601)
+
+    private void privateDay(int daysAgo, long cents, boolean stale) {
+        jdbc.sql("insert into private_free_day values (?, ?, 0, ?, ?)")
+                .params(LocalDate.now(clock).minusDays(daysAgo).toString(), cents, stale ? 1 : 0, now.toString()).update();
+    }
+
+    private int storedPrivateDays() {
+        return jdbc.sql("select count(*) from private_free_day").query(Integer.class).single();
+    }
+
+    @Test
+    void withoutARecordedDayThePrivateBuildUpSaysRecordingStartsWithTheNextDailyRunAndDrawsNoChart() throws Exception {
+        theUsualAccounts();
+
+        String section = availableHistory(get("/build-up/private"));
+
+        assertThat(section).contains("Private free to spend over time").contains("recorded once a day from the next daily run")
+                .doesNotContain("<svg").doesNotContain("Business available");
+    }
+
+    @Test
+    void onePrivateDayGivesTheNotEnoughSentenceAndSeveralDaysAChartWithABreakAtAStaleDay() throws Exception {
+        theUsualAccounts();
+        privateDay(1, 130_000, false);
+
+        String one = availableHistory(get("/build-up/private"));
+
+        assertThat(one).contains("A chart needs Private free to spend from two different days.")
+                .contains("started on " + LocalDate.now(clock).minusDays(1)).doesNotContain("<svg");
+
+        privateDay(6, 120_000, false);
+        privateDay(5, 121_000, false);
+        privateDay(4, 125_000, true);
+        privateDay(3, 126_000, false);
+        privateDay(2, 128_000, false);
+        String several = get("/build-up/private");
+        String chart = several.substring(several.indexOf("id=\"buildup-available-history\""));
+        chart = chart.substring(chart.indexOf("<figure"), chart.indexOf("</figure>"));
+
+        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €1,200.00, highest €1,300.00").doesNotContain("style=");
+        assertThat(chart.split("<path ", -1).length - 1).as("the stale day is a break: two lines").isEqualTo(2);
+        assertThat(several).contains("Private free to spend over time").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(several.indexOf("<svg")).isGreaterThan(several.indexOf("Private free to spend over time"));
+    }
+
+    @Test
+    void thePrivateHistoryIsOnlyOnThePrivateBuildUpAndTheBusinessOneOnlyOnTheBusinessBuildUp() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        privateDay(2, 130_000, false);
+        day(2, 1_200_000, false);
+
+        String privatePage = get("/build-up/private");
+        String businessPage = get("/build-up/business");
+
+        assertThat(privatePage).contains("Private free to spend over time").doesNotContain("Business available over time");
+        assertThat(businessPage).contains("Business available over time").doesNotContain("Private free to spend over time");
+        assertThat(get("/")).doesNotContain("over time");
+    }
+
+    @Test
+    void withoutAPrivateNumberThePrivateBuildUpShowsNoHistory() throws Exception {
+        privateDay(2, 130_000, false);
+
+        assertThat(get("/build-up/private")).doesNotContain("Private free to spend over time");
+    }
+
+    @Test
+    void everySuccessfulReservationChangeRecordsPrivateFreeToSpendForAPrivateReservationAndRefusedOnesRecordNothing() throws Exception {
+        theUsualAccounts();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+
+        assertThat(formPost("/reservations", "name=&scope=private&amount=300.00&due=" + due)).isEqualTo(400);
+        assertThat(storedPrivateDays()).isZero();
+
+        assertThat(formPost("/reservations", "name=Example+Insurance+premium&scope=private&amount=300.00&reserved=100.00&due=" + due)).isEqualTo(302);
+        assertThat(jdbc.sql("select free_cents, reserved_cents, stale from private_free_day where day = ?")
+                .param(LocalDate.now(clock).toString()).query().singleRow())
+                .containsEntry("free_cents", 123_456).containsEntry("reserved_cents", 10_000).containsEntry("stale", 0);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        String[][] changes = {
+            {"/reservations/" + id, "name=Example+Insurance+premium&scope=private&amount=400.00&due=" + due},
+            {"/reservations/" + id + "/reserved", "reserved=150.00"},
+            {"/reservations/" + id + "/close", ""},
+            {"/reservations/" + id + "/reopen", ""},
+            {"/reservations/" + id + "/remove", ""}};
+        for (String[] change : changes) {
+            jdbc.sql("delete from private_free_day").update();
+            assertThat(formPost(change[0], change[1])).as(change[0]).isEqualTo(302);
+            assertThat(storedPrivateDays()).as("a row of today after " + change[0]).isEqualTo(1);
+        }
+        assertThat(jdbc.sql("select reserved_cents from private_free_day").query(Long.class).single()).as("nothing is reserved after the removal").isZero();
+    }
+
+    // ----- the reserved amount on the Business available history (issue #598)
+
+    private void dayReserved(int daysAgo, long cents, long reserved, boolean stale) {
+        jdbc.sql("insert into business_available_day values (?, ?, ?, ?, ?)")
+                .params(LocalDate.now(clock).minusDays(daysAgo).toString(), cents, reserved, stale ? 1 : 0, now.toString()).update();
+    }
+
+    @Test
+    void theBusinessAvailableChartDrawsTheReservedAmountAsADashedLineWithItsOwnWordsAndAColumn() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        dayReserved(3, 1_000_000, 20_000, false);
+        dayReserved(2, 1_010_000, 20_000, false);
+        dayReserved(1, 990_000, 30_000, false);
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(section).contains("class=\"put-in\"").contains("Solid line: Business available. Dashed line: the amount reserved that day")
+                .doesNotContain("gross balance").doesNotContain("amount put in");
+        assertThat(section).contains("<th scope=\"col\">Reserved</th>").contains("reserved €200.00").contains("reserved €300.00")
+                .contains("lowest €200.00, highest €10,100.00");
+        assertThat(solidPaths(section)).isEqualTo(1);
+    }
+
+    @Test
+    void aStaleDayBreaksTheReservedLineWhereItBreaksTheAvailableLine() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        dayReserved(6, 1_000_000, 20_000, false);
+        dayReserved(5, 1_010_000, 20_000, false);
+        dayReserved(4, 900_000, 90_000, true);
+        dayReserved(3, 1_020_000, 25_000, false);
+        dayReserved(2, 1_030_000, 25_000, false);
+
+        String section = availableHistory(get("/build-up/business"));
+
+        assertThat(solidPaths(section)).as("two solid lines").isEqualTo(2);
+        assertThat(java.util.regex.Pattern.compile("<path class=\"put-in\"").matcher(section).results().count()).as("two dashed lines").isEqualTo(2);
+        assertThat(section).doesNotContain("900.00").doesNotContain("9,000.00");
+    }
+
+    @Test
+    void thePrivateHistoryChartStaysASingleLine() throws Exception {
+        theUsualAccounts();
+        privateDay(3, 120_000, false);
+        privateDay(2, 125_000, false);
+
+        String section = availableHistory(get("/build-up/private"));
+
+        assertThat(section).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("Dashed line").doesNotContain("<th scope=\"col\">Reserved</th>");
+    }
+
+    // ----- every way a reservation is closed records the day (issue #600)
+
+    /** A booked payment of {@code cents} from the business current account, as a bank sync or an import would leave it. */
+    private long businessPayment(String reference, long cents) {
+        long business = jdbc.sql("select id from account where scope = 'business' and kind = 'current'").query(Long.class).single();
+        return jdbc.sql("insert into transactions (account_id, booking_date, amount_cents, counterparty_name, description, status, source, fingerprint, "
+                + "occurrence, reference, raw, first_seen_at, last_seen_at) values (?, ?, ?, 'Example Telecom', 'Fictional payment', 'booked', 'csv', ?, 1, ?, "
+                + "'raw line', ?, ?) returning id")
+                .params(business, LocalDate.now(clock).minusDays(1).toString(), -cents, "f" + reference, reference, now.toString(), now.toString())
+                .query(Long.class).single();
+    }
+
+    private Map<String, Object> todaysBusinessRow() {
+        return jdbc.sql("select available_cents, reserved_cents, stale from business_available_day where day = ?")
+                .param(LocalDate.now(clock).toString()).query().singleRow();
+    }
+
+    @Test
+    void closingAReservationAgainstAPaymentRecordsBusinessAvailableLikeEveryOtherWayOfClosingIt() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        long payment = businessPayment("REF-600", 30_000);
+        jdbc.sql("delete from business_available_day").update();
+
+        assertThat(formPost("/reservations/" + id + "/close", "transaction=" + payment)).isEqualTo(302);
+
+        assertThat(jdbc.sql("select count(*) from reservation where closed_at is not null and transaction_id = ?").param(payment)
+                .query(Integer.class).single()).as("closed against the payment").isEqualTo(1);
+        assertThat(todaysBusinessRow()).as("the row of today, with nothing reserved any more")
+                .containsEntry("available_cents", 1_234_500).containsEntry("reserved_cents", 0).containsEntry("stale", 0);
+    }
+
+    @Test
+    void closingAYearlyReservationAgainstAPaymentRecordsTheNextRoundToo() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&yearly=on&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        long payment = businessPayment("REF-600Y", 36_000);
+        jdbc.sql("delete from business_available_day").update();
+
+        assertThat(formPost("/reservations/" + id + "/close", "transaction=" + payment + "&usePaid=on")).isEqualTo(302);
+
+        assertThat(jdbc.sql("select count(*) from reservation where closed_at is null").query(Integer.class).single()).as("next year's round is open").isEqualTo(1);
+        long nextRound = jdbc.sql("select amount_cents from reservation where closed_at is null").query(Long.class).single();
+        assertThat(nextRound).as("it takes the paid amount").isEqualTo(36_000);
+        assertThat(storedDays()).isEqualTo(1);
+        Map<String, Object> row = todaysBusinessRow();
+        assertThat(((Number) row.get("available_cents")).longValue()).as("the figure of the headline now")
+                .isEqualTo(1_234_500 - ((Number) row.get("reserved_cents")).longValue());
+    }
+
+    @Test
+    void movingOrRemovingThePaymentOfAClosedReservationChangesNothingThatNeedsRecording() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        String due = LocalDate.now(clock).plusDays(30).toString();
+        formPost("/reservations", "name=Example+Telecom+bundle&scope=business&amount=300.00&reserved=100.00&due=" + due);
+        long id = jdbc.sql("select id from reservation").query(Long.class).single();
+        long first = businessPayment("REF-600A", 30_000);
+        long second = businessPayment("REF-600B", 30_000);
+        formPost("/reservations/" + id + "/close", "transaction=" + first);
+        String before = amountOf(headline(get("/"), BUSINESS));
+        jdbc.sql("delete from business_available_day").update();
+
+        assertThat(formPost("/reservations/" + id + "/link", "transaction=" + second)).isEqualTo(302);
+        assertThat(formPost("/reservations/" + id + "/link", "transaction=")).isEqualTo(302);
+
+        assertThat(amountOf(headline(get("/"), BUSINESS))).as("the number does not move, so there is nothing to record").isEqualTo(before);
+        assertThat(storedDays()).isZero();
     }
 
     private int formPost(String path, String body) throws Exception {

@@ -356,6 +356,28 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .headline-negative { margin: 0; font-weight: 700; color: var(--over); }
 .headline-negative::before { content: "\26A0\FE0E "; }
 .headline-age { margin: 0 0 var(--space-2); font-size: 0.875rem; }
+/* Yours in total (issue #631): one folded line below the two numbers; the sum, its age and a stale word are on the line, the rest inside. */
+.yours-total { margin: calc(-1 * var(--space-2)) 0 var(--space-4); border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); }
+.yours-total-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); cursor: pointer; min-height: 44px; padding: var(--space-2) var(--card-padding); }
+/* A flex summary loses the native marker, so the fold gets its own, like details.clip: the line must look tappable. */
+.yours-total-fold > summary { list-style: none; }
+.yours-total-fold > summary::-webkit-details-marker { display: none; }
+.yours-total-fold > summary::after { content: "\25BE"; margin-left: auto; color: var(--accent); }
+.yours-total-fold[open] > summary::after { content: "\25B4"; }
+.yours-total-title { font-weight: 600; color: var(--muted); }
+.yours-total-amount { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.yours-total-amount.negative { color: var(--over); }
+.yours-total-stale { font-size: 0.875rem; font-weight: 600; color: var(--over); }
+.yours-total-body { padding: 0 var(--card-padding) var(--card-padding); min-width: 0; }
+.yours-total-body > p { margin: 0 0 var(--space-2); }
+.yours-total-parts { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.yours-total-parts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); padding: var(--space-1) 0; }
+.yours-total-parts .amount { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.yours-total-parts .amount.negative { color: var(--over); }
+.yours-total-stale-parts { font-size: 0.875rem; }
+.yours-total-stale-parts > p { margin: 0; }
+.yours-total-hidden { margin: 0; padding-left: var(--space-5); }
+
 .headline-hidden { margin: 0 0 var(--space-2); }
 .headline-stale .stale-parts { margin: var(--space-1) 0 0; padding-left: var(--space-5); font-weight: 400; }
 #wealth-investments .wealth-age { margin-top: var(--space-2); }

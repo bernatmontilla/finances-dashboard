@@ -301,4 +301,24 @@ class LineChartTest {
         assertThat(chart.points()).extracting(LineChart.Point::value).noneMatch(value -> value.contains("€"));
         assertThat(chart.paths()).hasSize(1);
     }
+
+    @Test
+    void theAvailableAndReservedChartDrawsTheReservedAmountAsTheSecondLineOnTheSameScaleWithItsOwnKind() {
+        List<DayValue> available = List.of(new DayValue(START, 1_000_000), new DayValue(START.plusDays(1), 900_000));
+        List<DayValue> reserved = List.of(new DayValue(START, 20_000), new DayValue(START.plusDays(1), 120_000));
+
+        LineChart chart = LineChart.ofAvailableAndReserved(BalanceSeries.of(available, START.plusDays(2), 1),
+                BalanceSeries.of(reserved, START.plusDays(2), 1)).orElseThrow();
+
+        assertThat(chart.secondIsReserved()).isTrue();
+        assertThat(chart.secondIsReservedOfAvailable()).isTrue();
+        assertThat(chart.hasPutIn()).isTrue();
+        assertThat(chart.highest()).isEqualTo("€10,000.00");
+        assertThat(chart.lowest()).isEqualTo("€200.00");
+        assertThat(chart.points()).extracting(LineChart.Point::value, LineChart.Point::putIn)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("€10,000.00", "€200.00"),
+                        org.assertj.core.groups.Tuple.tuple("€9,000.00", "€1,200.00"));
+        assertThat(LineChart.ofGrossAndReserved(BalanceSeries.of(available, START.plusDays(2), 1), BalanceSeries.of(reserved, START.plusDays(2), 1))
+                .orElseThrow().secondIsReservedOfAvailable()).as("the gross balance chart keeps its own words").isFalse();
+    }
 }

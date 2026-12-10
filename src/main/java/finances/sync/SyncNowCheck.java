@@ -43,6 +43,7 @@ public class SyncNowCheck {
     private final Duration waitCap;
     private final Duration poll;
     private BusinessAvailableHistory history;
+    private PrivateFreeToSpendHistory privateHistory;
     private final AtomicBoolean pending = new AtomicBoolean();
     private final AtomicBoolean pendingLink = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
@@ -95,6 +96,12 @@ public class SyncNowCheck {
         this.history = history;
     }
 
+    /** Set by Spring (issue #601); a test that builds the check by hand records nothing. */
+    @Autowired(required = false)
+    void setPrivateHistory(PrivateFreeToSpendHistory privateHistory) {
+        this.privateHistory = privateHistory;
+    }
+
     /** Queues the check and returns at once; does nothing when one is already pending or the application is stopping. */
     public void afterSyncNow() {
         queue(pending, true);
@@ -122,6 +129,18 @@ public class SyncNowCheck {
         }
     }
 
+    /** Records today's figure after Sync now; a failure is logged by its class only and never stops the checks. */
+    private static void record(DailyHistory recorder, String figure) {
+        if (recorder == null) {
+            return;
+        }
+        try {
+            recorder.record();
+        } catch (RuntimeException e) {
+            LOG.warn("Recording {} after Sync now failed ({}).", figure, e.getClass().getSimpleName());
+        }
+    }
+
     private void run(AtomicBoolean flag, boolean everything) {
         boolean waited = false;
         try {
@@ -136,14 +155,8 @@ public class SyncNowCheck {
             return;
         }
         if (everything) {
-            BusinessAvailableHistory recorder = history;
-            if (recorder != null) {
-                try {
-                    recorder.record();
-                } catch (RuntimeException e) {
-                    LOG.warn("Recording Business available after Sync now failed ({}).", e.getClass().getSimpleName());
-                }
-            }
+            record(history, "Business available");
+            record(privateHistory, "Private free to spend");
         }
         String after = everything ? "Sync now" : "a bank link's first sync";
         try {

@@ -95,7 +95,8 @@ mention the test here.
   template or a view never adds, subtracts or compares amounts. The after-tax "current" value is picked by the `as_of` instant, never by
   the receipt order or by SQL text order. A record that has a method `isX()` and a component `x` shows the boolean to a template reading
   `.x`: name the method `hasX()`.
-
+  *Yours in total* (#631) is `BuildUp.yoursInTotal` and shown only on the overview, folded; no other code adds the two numbers (`docs/decisions/631-yours-in-total.md`).
+  Daily history of a headline number (#276, #601): `finances.sync.DailyHistory` is the one implementation (`BusinessAvailableHistory`, `PrivateFreeToSpendHistory` only name the table and the headline result); a new write that changes either number calls both `record()`s (`docs/decisions/601-private-free-history.md`).
 - Reservations (#20): "reserved so far" is never stored, it is `finances.money.Reserving` from an anchor (day plus amount); only
   `ReservationService` writes `reservation` and works out what a reservation stands at today, so a view never adds amounts. Anything that
   changes a reservation's amount or due date must re-anchor (`docs/decisions/20-reservations.md`).

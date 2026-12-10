@@ -12,6 +12,69 @@
         <div th:replace="~{fragments :: headline(${headline}, true)}"></div>
       </th:block>
     </section>
+    <!-- Yours in total (issue #631): the two numbers above added, folded; never a partial sum, and the age and stale parts are the two numbers' own. -->
+    <section class="yours-total" id="yours-in-total" aria-labelledby="yours-in-total-title">
+      <details class="yours-total-fold">
+        <summary>
+          <span id="yours-in-total-title" class="yours-total-title" th:text="#{yoursTotal.title}"></span>
+          <th:block th:if="${yoursTotal.shown()}">
+            <span class="yours-total-amount" th:classappend="${yoursTotal.negative} ? 'negative'" th:text="${yoursTotal.amount}"></span>
+            <span class="yours-total-age muted" th:text="#{${yoursTotal.oldest.shortAge().key}(${yoursTotal.oldest.shortAge().arg})}"></span>
+            <span th:if="${yoursTotal.hasStale()}" class="yours-total-stale" th:text="#{stale.mark}"></span>
+          </th:block>
+        </summary>
+        <div class="yours-total-body">
+          <p class="muted" th:text="#{yoursTotal.explain}"></p>
+          <th:block th:if="${yoursTotal.shown()}">
+            <p th:if="${yoursTotal.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
+            <div class="age-line muted">
+              <span th:text="#{headline.oldest}"></span>
+              <th:block th:replace="~{fragments :: ageBadge(${yoursTotal.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
+            </div>
+            <div th:if="${yoursTotal.hasStale()}" class="stale yours-total-stale-parts">
+              <p th:text="#{yoursTotal.stale.intro}"></p>
+              <ul class="stale-parts">
+                <li th:each="part : ${yoursTotal.staleParts()}">
+                  <strong th:text="#{${part.titleKey}}"></strong>
+                  <ul>
+                    <li th:each="stalePart : ${part.stale}">
+                      <strong th:if="${stalePart.hasName()}" th:text="${stalePart.name}"></strong>
+                      <strong th:unless="${stalePart.hasName()}" th:text="#{${stalePart.nameKey}}"></strong>
+                      <span th:if="${!stalePart.stale.hasDetail()}" th:text="#{${stalePart.stale.key}(${stalePart.stale.arg})}"></span>
+                      <span th:if="${stalePart.stale.hasDetail()}" th:text="#{${stalePart.stale.key}(#{${stalePart.stale.detailKey}})}"></span>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </div>
+          </th:block>
+          <th:block th:unless="${yoursTotal.shown()}">
+            <p class="headline-hidden" th:if="${yoursTotal.tooLarge}" th:text="#{yoursTotal.tooLarge}"></p>
+            <th:block th:unless="${yoursTotal.tooLarge}">
+              <p class="headline-hidden" th:text="#{yoursTotal.hidden}"></p>
+              <ul class="yours-total-hidden">
+                <li th:each="part : ${yoursTotal.hiddenParts()}">
+                  <strong th:text="#{${part.titleKey}}"></strong>
+                  <span th:text="#{${part.hidden.textKey}}"></span>
+                  <ul th:if="${part.hidden.hasLinks()}" class="attention headline-links">
+                    <li th:each="link : ${part.hidden.links}">
+                      <a th:href="@{${link.href}}" th:text="${link.hasKey()} ? #{${link.textKey}} : ${link.text}"></a>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </th:block>
+          </th:block>
+          <ul class="yours-total-parts" th:if="${yoursTotal.shown()}">
+            <li th:each="part : ${yoursTotal.parts}" th:if="${part.shown()}">
+              <a th:href="@{/build-up/{slug}(slug=${part.slug})}" th:text="#{${part.titleKey}}"></a>
+              <span class="amount" th:classappend="${part.negative} ? 'negative'" th:text="${part.amount}"></span>
+              <th:block th:replace="~{fragments :: ageBadge(${part.oldest}, 'balance.asOf', null, null)}"></th:block>
+            </li>
+          </ul>
+        </div>
+      </details>
+    </section>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
     <div class="cards">
       <section class="card" id="needs-you" aria-labelledby="needs-you-title"

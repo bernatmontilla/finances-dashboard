@@ -708,4 +708,87 @@ class IncomePagesTest {
         assertThat(reject.statusCode()).isEqualTo(400);
         assertThat(reject.body()).contains("This proposal is no longer open");
     }
+
+    // ----- irregular proposals (issue #530)
+
+    /** Payments of 12.34, 1,234.56 and 100.00 in the last three months, on no rhythm: an irregular proposal of about 100.00 a month. */
+    private void irregularClientPayments(long account) {
+        pay(account, today().minusMonths(2), 1234, "Example Client BV", CLIENT_IBAN, "IRR-2");
+        pay(account, today().minusMonths(1), 123456, "Example Client BV", CLIENT_IBAN, "IRR-1");
+        pay(account, today(), 10000, "Example Client BV", CLIENT_IBAN, "IRR-0");
+    }
+
+    @Test
+    void anIrregularProposalIsListedWithItsTypicalMonthItsMonthCountAndItsAge() throws Exception {
+        irregularClientPayments(account());
+
+        proposals.detect();
+
+        String page = get("/income").body();
+        assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("about €100.00 a month")
+                .contains("irregular").contains("Paid in 3 of the last 12 months").contains("3 payments")
+                .contains("the latest booked " + today()).contains("Add as income source").contains("Not an income source")
+                .doesNotContain("every month");
+        assertThat(page).doesNotContain("style=");
+    }
+
+    @Test
+    void addingAnIrregularProposalFillsTheFormWithTheKindThePayerAndTheExpectedAmountAndPostingItShowsExpectedAgainstReceived() throws Exception {
+        irregularClientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        String filled = get("/income/new?proposal=" + id).body();
+        assertThat(filled).containsPattern("value=\"irregular\"\\s+selected").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
+                .containsPattern("name=\"iban\"[^>]*value=\"" + CLIENT_IBAN + "\"").containsPattern("name=\"expected\"[^>]*value=\"100.00\"")
+                .containsPattern("name=\"expectedMonth\"[^>]*value=\"" + thisMonth() + "\"").contains("Expected in " + thisMonth());
+        assertThat(filled).containsPattern("name=\"amount\"[^>]*value=\"\"");
+
+        Map<String, String> create = source("Example Client BV", "irregular", "", "", "");
+        create.put("payer", "Example Client BV");
+        create.put("iban", CLIENT_IBAN);
+        create.put("expected", "100.00");
+        create.put("expectedMonth", thisMonth().toString());
+        assertThat(post("/income", create).statusCode()).isEqualTo(302);
+
+        String page = get("/income").body();
+        assertThat(page).doesNotContain("Found in your transactions").contains("expected €100.00").contains("received €100.00");
+        assertThat(jdbc.sql("select count(*) from income_expected").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void anExpectedAmountForARepeatingSourceOrABadOneIsRefusedAndStoresNothing() throws Exception {
+        Map<String, String> repeating = source("Contract", "repeating", "100.00", "monthly", today().toString());
+        repeating.put("expected", "10.00");
+        repeating.put("expectedMonth", thisMonth().toString());
+        HttpResponse<String> refusedRepeating = post("/income", repeating);
+
+        Map<String, String> zero = source("Extras", "irregular", "", "", "");
+        zero.put("expected", "0");
+        zero.put("expectedMonth", thisMonth().toString());
+        HttpResponse<String> refusedZero = post("/income", zero);
+
+        assertThat(refusedRepeating.statusCode()).isEqualTo(400);
+        assertThat(refusedRepeating.body()).contains("Only an irregular source takes an expected amount per month")
+                .containsPattern("name=\"expected\"[^>]*value=\"10.00\"");
+        assertThat(refusedZero.statusCode()).isEqualTo(400);
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from income_expected").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void anIrregularProposalCanBeRejectedAndTakenBackAndCountsOnTheOverview() throws Exception {
+        irregularClientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+        assertThat(get("/").body()).contains("1 possible income source to look at");
+
+        assertThat(post("/income/proposals/" + id + "/reject", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).doesNotContain("Found in your transactions").contains("Not income sources (1)");
+        assertThat(get("/").body()).doesNotContain("id=\"income-proposals\"");
+
+        long rejection = jdbc.sql("select id from income_rejection").query(Long.class).single();
+        assertThat(post("/income/rejections/" + rejection + "/undo", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/income").body()).contains("Found in your transactions (1)").contains("about €100.00 a month");
+    }
 }

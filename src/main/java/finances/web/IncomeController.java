@@ -98,6 +98,12 @@ class IncomeController {
             Optional<IncomeProposal> open = proposals.open(proposal);
             if (open.isPresent()) {
                 IncomeProposal p = open.get();
+                if (p.kind() == IncomeKind.IRREGULAR) {
+                    // An irregular source has no amount, rhythm or date: the typical month becomes this month's expected amount (issue #530).
+                    return form(model, null, p.name(), IncomeKind.IRREGULAR.code(), "", Rhythm.MONTHLY.code(), "", "",
+                            p.counterpartyName() == null ? "" : p.counterpartyName(), p.counterpartyIban() == null ? "" : p.counterpartyIban(),
+                            AccountsController.plainAmount(p.amount()), income.thisMonth().toString());
+                }
                 return form(model, null, p.name(), IncomeKind.REPEATING.code(), AccountsController.plainAmount(p.amount()), p.rhythm().code(),
                         p.firstDue().toString(), "", p.counterpartyName() == null ? "" : p.counterpartyName(),
                         p.counterpartyIban() == null ? "" : p.counterpartyIban());
@@ -112,14 +118,18 @@ class IncomeController {
     String create(@RequestParam(defaultValue = "") String name, @RequestParam(defaultValue = "") String kind,
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String endedOn,
-            @RequestParam(defaultValue = "") String payer, @RequestParam(defaultValue = "") String iban, Model model,
+            @RequestParam(defaultValue = "") String payer, @RequestParam(defaultValue = "") String iban,
+            @RequestParam(defaultValue = "") String expected, @RequestParam(defaultValue = "") String expectedMonth, Model model,
             HttpServletResponse response) {
         try {
+            Money expectedAmount = parseAmount(expected);
             income.create(name, parseKind(kind), parseAmount(amount), parseRhythm(rhythm), parseDate(firstDue, Reason.FIRST_DUE_INVALID),
-                    parseDate(endedOn, Reason.END_DATE_INVALID), payer, iban);
+                    parseDate(endedOn, Reason.END_DATE_INVALID), payer, iban, expectedAmount == null ? null : parseMonth(expectedMonth),
+                    expectedAmount);
             return "redirect:/income";
         } catch (IncomeException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, null, name, kind, amount, rhythm, firstDue, endedOn, payer, iban));
+            return refused(response, model, e,
+                    form(model, null, name, kind, amount, rhythm, firstDue, endedOn, payer, iban, expected, expectedMonth));
         }
     }
 
@@ -275,6 +285,14 @@ class IncomeController {
 
     private String form(Model model, IncomeSource source, String name, String kind, String amount, String rhythm, String firstDue,
             String endedOn, String payer, String iban) {
+        return form(model, source, name, kind, amount, rhythm, firstDue, endedOn, payer, iban, "", income.thisMonth().toString());
+    }
+
+    /** {@code expected} is the amount of {@code expectedMonth} that adding an irregular source also stores (issue #530); only the add form has it. */
+    private String form(Model model, IncomeSource source, String name, String kind, String amount, String rhythm, String firstDue,
+            String endedOn, String payer, String iban, String expected, String expectedMonth) {
+        model.addAttribute("expected", expected);
+        model.addAttribute("expectedMonth", expectedMonth.isBlank() ? income.thisMonth().toString() : expectedMonth);
         model.addAttribute("source", source);
         model.addAttribute("name", name);
         model.addAttribute("kind", kind);

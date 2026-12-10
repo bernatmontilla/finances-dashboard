@@ -129,10 +129,13 @@
           <li th:each="proposal : ${proposals}" class="income-proposal">
             <span class="row-name" th:text="${proposal.name}"></span>
             <span class="row-amount">
-              <span class="amount" th:text="${proposal.amount}"></span>
-              <span class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
+              <span th:if="${!proposal.irregular}" class="amount" th:text="${proposal.amount}"></span>
+              <span th:if="${proposal.irregular}" class="amount" th:text="#{income.proposal.about(${proposal.amount})}"></span>
+              <span th:if="${!proposal.irregular}" class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
+              <span th:if="${proposal.irregular}" class="rhythm muted" th:text="#{income.proposal.irregular}"></span>
             </span>
             <span class="row-detail">
+              <span th:if="${proposal.irregular}" th:text="#{income.proposal.months(${proposal.months})}"></span>
               <span th:text="#{income.proposal.seen(${proposal.charges})}"></span>
               <span class="nowrap" th:text="#{income.proposal.latest(${proposal.latestBooked})}"></span>
             </span>

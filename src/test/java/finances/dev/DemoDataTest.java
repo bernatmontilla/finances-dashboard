@@ -310,6 +310,8 @@ class DemoDataTest {
         assertThat(jdbc.sql("select count(*) from transactions where amount_cents >= 10000000").query(Long.class).single())
                 .isGreaterThanOrEqualTo(1);
         assertThat(proposals.proposals()).extracting(proposal -> proposal.name()).contains("Example Gym");
+        // Issue #530: one payer of no rhythm is proposed as an irregular income source with the typical month.
+        assertThat(page("/income")).contains("Alex Sample").contains("about €350.00 a month").contains("Paid in 3 of the last 12 months");
         assertThat(jdbc.sql("select count(*) from transactions where is_transfer = 1").query(Long.class).single()).isGreaterThanOrEqualTo(2);
         // Issue #612 added the proposal by name (15,000 to the investments account, which has no IBAN here) to the one without any IBAN (7,500).
         assertThat(transfers.proposals()).extracting(proposal -> proposal.amount().cents()).containsExactlyInAnyOrder(7_500L, 15_000L);

@@ -234,6 +234,10 @@ final class CategoryViews {
         }
     }
 
+    /** One rule the clear-limits page lists (issue #537): its parts, with the account it is limited to, and the category it sets. */
+    record ClearLimitRow(long id, List<Part> parts, String categoryName) {
+    }
+
     static List<RuleRow> ruleRows(List<CategoryRule> rules, Map<Long, String> categoryNames, Function<Long, String> accountName,
             Function<Long, Scope> accountScope) {
         List<RuleRow> rows = new ArrayList<>();
@@ -500,7 +504,12 @@ final class CategoryViews {
      * is refused), what it would catch ({@code caught} is null when that could not be counted) and the message key of why it was refused.
      */
     record OfferView(long sourceId, String sourceDate, String sourceCounterparty, String sourceAmount, String counterparty, String iban,
-            String direction, String category, String categoryName, Long caught, List<String> others, int page, String error) {
+            String direction, String category, String categoryName, Long caught, List<String> others, int page, String error, String hint) {
+
+        /** Whether the form shows the hint field: only a rule from a row with a hint (issue #589), or a form that came back with one. */
+        public boolean hasHint() {
+            return hint != null && !hint.isBlank();
+        }
 
         public boolean hasSourceCounterparty() {
             return sourceCounterparty != null && !sourceCounterparty.isBlank();
@@ -519,10 +528,11 @@ final class CategoryViews {
         }
     }
 
-    /** The form of an offered rule: the IBAN or the counterparty, the direction and the category, nothing else. */
+    /** The form of an offered rule: the IBAN or the counterparty, the direction, the category and a bookkeeping hint when the row has one, nothing else. */
     static RuleForm offerForm(RuleOffer offer) {
         return new RuleForm(offer.counterparty(), offer.iban(), "", "", "",
-                offer.direction() == null ? "" : offer.direction() == TransactionFilter.Direction.IN ? "in" : "out", String.valueOf(offer.categoryId()));
+                offer.direction() == null ? "" : offer.direction() == TransactionFilter.Direction.IN ? "in" : "out", String.valueOf(offer.categoryId()),
+                offer.hint());
     }
 
     /** The offer for these values: counted, or with the reason it was refused and no count. Reads only. */
@@ -553,7 +563,7 @@ final class CategoryViews {
         }
         return new OfferView(source.id(), source.bookingDate().toString(), source.shownCounterparty(), source.amount().format(), form.counterparty(),
                 form.iban(), form.direction(), form.category(), name, caught == null ? null : caught.count(),
-                caught == null ? List.of() : caught.counterparties(), page, error);
+                caught == null ? List.of() : caught.counterparties(), page, error, form.hint());
     }
 
     // ----- splitting a transaction (issue #99)

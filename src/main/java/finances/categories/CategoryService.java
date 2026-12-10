@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -195,12 +196,13 @@ public class CategoryService {
     }
 
     /**
-     * Archived: no longer offered. Refused while a rule sets it (the count says how many) and while a budget limit applies to it this
-     * month (issue #119: the owner removes the budget first); its past budget months stay readable.
+     * Archived: no longer offered. Refused while a rule sets it (the count says how many; a rule that can never match, issue #538, is not
+     * counted) and while a budget limit applies to it this month (issue #119: the owner removes the budget first); its past budget months stay
+     * readable.
      */
     public synchronized void archive(long id) {
         category(id);
-        long rules = usage(id).rules();
+        long rules = rulesThatCanMatch(id);
         if (rules > 0) {
             throw new CategoryException(CategoryException.Reason.IN_USE, "category", rules);
         }
@@ -221,6 +223,20 @@ public class CategoryService {
                 throw new CategoryException(CategoryException.Reason.BUDGET_CURRENT, "category");
             }
         });
+    }
+
+    /**
+     * How many rules set the category and can still match something (issue #538): a rule flagged as never matching its account (issue #359,
+     * {@link RuleMatcher#contradicts}) catches nothing, so it does not stop the category being archived. It stays in place, flagged, and the rule
+     * form refuses it unchanged until its category is another. The category's delete guard still counts every rule ({@link #usage}).
+     */
+    private long rulesThatCanMatch(long categoryId) {
+        Map<Long, Scope> accountScopes = new HashMap<>();
+        jdbc.sql("select id, scope from account").query((RowCallbackHandler) rs -> accountScopes.put(rs.getLong("id"), Scope.parse(rs.getString("scope"))));
+        return rules().stream().filter(rule -> rule.categoryId() == categoryId)
+                .filter(rule -> rule.accountId() == null || accountScopes.get(rule.accountId()) == null
+                        || !RuleMatcher.contradicts(rule, accountScopes.get(rule.accountId())))
+                .count();
     }
 
     /** How many budget rows a category has (issue #119), a removed budget and past months included; any row means it cannot be deleted. */
@@ -404,6 +420,55 @@ public class CategoryService {
                         clean.categoryId(), now, clean.hint(), id)
                 .update());
         return rule(id);
+    }
+
+    /**
+     * The rules the rules page flags as never matching (issue #359): limited to an account whose current scope their scope limit or their
+     * category's scope contradicts ({@link RuleMatcher#contradicts}), in rule order. Every account counts, archived ones too. Read only.
+     */
+    public List<CategoryRule> neverMatchingRules() {
+        Map<Long, Scope> accountScopes = new HashMap<>();
+        jdbc.sql("select id, scope from account").query((RowCallbackHandler) rs -> accountScopes.put(rs.getLong("id"), Scope.parse(rs.getString("scope"))));
+        return rules().stream().filter(rule -> rule.accountId() != null && accountScopes.get(rule.accountId()) != null
+                && RuleMatcher.contradicts(rule, accountScopes.get(rule.accountId()))).toList();
+    }
+
+    /**
+     * The flagged rules whose limit {@link #clearAccountLimits} may remove (issue #537): not the ones that set an archived category. Freeing such a
+     * rule would make it start setting a category that is no longer offered, which the rule form refuses; they stay flagged until the owner
+     * picks another category for them or deletes them.
+     */
+    public List<CategoryRule> clearableRules() {
+        Set<Long> archived = new HashSet<>(jdbc.sql("select id from category where archived = 1").query(Long.class).list());
+        return neverMatchingRules().stream().filter(rule -> !archived.contains(rule.categoryId())).toList();
+    }
+
+    /** What {@link #clearAccountLimits} did: {@code cleared} is false when the flagged rules were no longer the ones shown, and nothing was changed. */
+    public record LimitsCleared(boolean cleared, int count) {
+    }
+
+    /**
+     * Removes the account limit of the flagged rules that {@link #clearableRules} lists, in one step (issue #537, the way #503 does it for rows): only when
+     * they are exactly {@code shown}, the ids the owner saw and confirmed, else nothing is changed. Each such rule then applies to
+     * every account of the scope its own limits name, as a rule without an account limit does. Nothing else of a rule changes, no transaction
+     * changes until the owner applies the rules, and no rule is deleted (hard rule 10). Nothing here logs.
+     */
+    public synchronized LimitsCleared clearAccountLimits(Set<Long> shown) {
+        LimitsCleared cleared = inTransaction.execute(status -> {
+            List<CategoryRule> flagged = clearableRules();
+            if (shown.isEmpty() || !flagged.stream().map(CategoryRule::id).collect(Collectors.toSet()).equals(shown)) {
+                return new LimitsCleared(false, 0);
+            }
+            String now = Instant.now(clock).toString();
+            int count = 0;
+            for (CategoryRule rule : flagged) {
+                count += jdbc.sql("update category_rule set account_id = null, updated_at = ? where id = ? and account_id = ?")
+                        .params(now, rule.id(), rule.accountId())
+                        .update();
+            }
+            return new LimitsCleared(true, count);
+        });
+        return cleared == null ? new LimitsCleared(false, 0) : cleared;
     }
 
     /** Swaps the rule with the one before it (or after it) in the order; false when it is already first (last). */
@@ -2125,7 +2190,8 @@ public class CategoryService {
                 .param(transactionId)
                 .query(CategoryService::row)
                 .optional()
-                .flatMap(row -> RuleOffer.of(row.subject().counterparty(), row.subject().iban(), row.subject().amountCents(), hand.get()));
+                .flatMap(row -> RuleOffer.of(row.subject().counterparty(), row.subject().iban(), row.subject().amountCents(), hand.get(),
+                        row.subject().categoryHint()));
     }
 
     /**

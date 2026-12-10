@@ -113,10 +113,11 @@ class ReviewController {
     @PostMapping(PATH + "/rule")
     String rule(@RequestParam long source, @RequestParam(defaultValue = "") String counterparty, @RequestParam(defaultValue = "") String iban,
             @RequestParam(defaultValue = "") String direction, @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "") String hint,
             @RequestParam(defaultValue = "save") String action, @RequestParam(defaultValue = "0") String page, Model model) {
         int number = TransactionViews.pageNumber(page);
         Transaction from = transaction(source);
-        CategoryViews.RuleForm form = new CategoryViews.RuleForm(counterparty, iban, "", "", "", direction, category);
+        CategoryViews.RuleForm form = new CategoryViews.RuleForm(counterparty, iban, "", "", "", direction, category, hint);
         if (action.equals("check")) {
             return show(model, number, null, CategoryViews.offer(categories, from, form, number), null, null);
         }

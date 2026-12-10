@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -430,6 +431,36 @@ class CategoryServiceTest {
         assertThat(categories.assignment(txId("R1")).has()).isFalse();
         categories.delete(groceries);
         assertThat(categories.categories()).extracting(Category::name).doesNotContain("Groceries");
+    }
+
+    @Test
+    void archivingIgnoresARuleThatCanNeverMatchItsAccountAndStillCountsTheOthers() {
+        long gym = categories.add("Gym", Scope.PRIVATE).id();
+        long dead = categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), null, null, gym)).id();
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+        categories.addRule(byCounterparty("example gym club", gym)); // no account limit: it can still match
+        assertThatThrownBy(() -> categories.archive(gym)).isInstanceOfSatisfying(CategoryException.class, e -> {
+            assertThat(e.reason()).isEqualTo(Reason.IN_USE);
+            assertThat(e.count()).isEqualTo(1);
+        });
+        categories.deleteRule(categories.rules().stream().filter(r -> r.id() != dead).findFirst().orElseThrow().id());
+
+        categories.archive(gym);
+
+        assertThat(categories.category(gym).archived()).isTrue();
+        assertThat(categories.rules()).extracting(CategoryRule::id).containsExactly(dead);
+        assertThat(categories.usage(gym).rules()).isEqualTo(1);
+        assertThatThrownBy(() -> categories.delete(gym)).isInstanceOf(CategoryException.class);
+    }
+
+    @Test
+    void archivingIsStillRefusedForARuleLimitedToAnAccountThatFitsIt() {
+        long gym = categories.add("Gym", Scope.PRIVATE).id();
+        categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), null, null, gym));
+
+        assertThatThrownBy(() -> categories.archive(gym)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.IN_USE));
+        assertThat(categories.category(gym).archived()).isFalse();
     }
 
     @Test
@@ -3613,6 +3644,67 @@ class CategoryServiceTest {
         assertThat(categories.outOfScopeRules(everyday.id(), Scope.PRIVATE)).isEmpty();
         assertThat(jdbc.sql("select group_concat(id || position || coalesce(account_id, '') || coalesce(scope, '') || category_id) from category_rule")
                 .query(String.class).single()).isEqualTo(before);
+    }
+
+    // ----- removing the account limit of the rules that never match (issue #537)
+
+    @Test
+    void clearingTheAccountLimitsChangesOnlyTheFlaggedRulesAndOnlyTheLimit() {
+        long flaggedFirst = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, everyday.id(), null, null, groceries)).id();
+        long fits = categories.addRule(new CategoryService.RuleInput("example client", null, null, company.id(), null, null, income)).id();
+        long noLimit = categories.addRule(byCounterparty("example energy", energy)).id();
+        long flaggedSecond = categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), Scope.PRIVATE, null, income)).id();
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+        deliver(everyday, on(DAY, -1234, "Corner Grocery", "K1"));
+        categories.categoriseNew();
+        String before = jdbc.sql("select group_concat(id || '|' || position || '|' || coalesce(counterparty, '') || '|' || coalesce(scope, '') || '|' || category_id"
+                + " || '|' || coalesce(category_hint, ''), ';') from category_rule order by id").query(String.class).single();
+        long transactionsBefore = jdbc.sql("select count(*) from transactions where rule_id is not null").query(Long.class).single();
+
+        assertThat(categories.neverMatchingRules()).extracting(CategoryRule::id).containsExactly(flaggedFirst, flaggedSecond);
+        CategoryService.LimitsCleared done = categories.clearAccountLimits(Set.of(flaggedFirst, flaggedSecond));
+
+        assertThat(done).isEqualTo(new CategoryService.LimitsCleared(true, 2));
+        assertThat(categories.rules()).extracting(CategoryRule::id, CategoryRule::accountId)
+                .containsExactly(org.assertj.core.api.Assertions.tuple(flaggedFirst, null), org.assertj.core.api.Assertions.tuple(fits, company.id()),
+                        org.assertj.core.api.Assertions.tuple(noLimit, null), org.assertj.core.api.Assertions.tuple(flaggedSecond, null));
+        assertThat(jdbc.sql("select group_concat(id || '|' || position || '|' || coalesce(counterparty, '') || '|' || coalesce(scope, '') || '|' || category_id"
+                + " || '|' || coalesce(category_hint, ''), ';') from category_rule order by id").query(String.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from transactions where rule_id is not null").query(Long.class).single()).isEqualTo(transactionsBefore);
+        assertThat(categories.neverMatchingRules()).isEmpty();
+    }
+
+    @Test
+    void aFlaggedRuleOnAnArchivedCategoryIsNotFreed() {
+        long gym = categories.add("Gym", Scope.PRIVATE).id();
+        long archivedRule = categories.addRule(new CategoryService.RuleInput("example gym", null, null, everyday.id(), null, null, gym)).id();
+        long other = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, everyday.id(), null, null, groceries)).id();
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+        categories.archive(gym);
+
+        assertThat(categories.neverMatchingRules()).extracting(CategoryRule::id).containsExactly(archivedRule, other);
+        assertThat(categories.clearableRules()).extracting(CategoryRule::id).containsExactly(other);
+        assertThat(categories.clearAccountLimits(Set.of(archivedRule, other))).isEqualTo(new CategoryService.LimitsCleared(false, 0));
+        assertThat(categories.clearAccountLimits(Set.of(other))).isEqualTo(new CategoryService.LimitsCleared(true, 1));
+
+        assertThat(categories.rule(archivedRule).accountId()).isEqualTo(everyday.id());
+        assertThat(categories.rule(other).accountId()).isNull();
+    }
+
+    @Test
+    void clearingTheAccountLimitsChangesNothingWhenTheFlaggedRulesAreNotTheOnesShown() {
+        long first = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, everyday.id(), null, null, groceries)).id();
+        long second = categories.addRule(new CategoryService.RuleInput("example gym", null, null, company.id(), null, null, income)).id();
+        jdbc.sql("update account set scope = 'business' where id = ?").param(everyday.id()).update();
+
+        assertThat(categories.clearAccountLimits(Set.of())).isEqualTo(new CategoryService.LimitsCleared(false, 0));
+        assertThat(categories.clearAccountLimits(Set.of(first, second))).isEqualTo(new CategoryService.LimitsCleared(false, 0));
+        assertThat(categories.clearAccountLimits(Set.of(first, 99999L))).isEqualTo(new CategoryService.LimitsCleared(false, 0));
+        jdbc.sql("update account set scope = 'private' where id = ?").param(everyday.id()).update();
+        assertThat(categories.clearAccountLimits(Set.of(first))).isEqualTo(new CategoryService.LimitsCleared(false, 0));
+
+        assertThat(categories.rule(first).accountId()).isEqualTo(everyday.id());
+        assertThat(categories.rule(second).accountId()).isEqualTo(company.id());
     }
 
     // ----- advances: a part of a split advanced for a person (issue #156)

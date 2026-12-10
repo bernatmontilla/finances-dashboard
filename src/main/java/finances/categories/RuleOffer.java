@@ -19,8 +19,14 @@ import java.util.stream.Collectors;
  * @param counterparty text contained in the clean counterparty, or null
  * @param iban the counterparty's IBAN, compact and upper case, or null
  * @param direction in or out, or null for an amount of zero
+ * @param hint the {@code category_hint} of the bookkeeping tool the row carries (issue #589), as the tool wrote it, or null; the owner can clear it
  */
-public record RuleOffer(String counterparty, String iban, TransactionFilter.Direction direction, long categoryId) {
+public record RuleOffer(String counterparty, String iban, TransactionFilter.Direction direction, long categoryId, String hint) {
+
+    /** An offer without a hint condition. */
+    public RuleOffer(String counterparty, String iban, TransactionFilter.Direction direction, long categoryId) {
+        this(counterparty, iban, direction, categoryId, null);
+    }
 
     /** A counterparty text needs at least this many letters of its own to be a rule (the words of {@link #GENERIC_WORDS} do not count). */
     static final int MIN_LETTERS = 3;
@@ -49,6 +55,14 @@ public record RuleOffer(String counterparty, String iban, TransactionFilter.Dire
      * has neither a counterparty nor an IBAN a rule could use.
      */
     public static Optional<RuleOffer> of(String counterparty, String iban, long amountCents, long categoryId) {
+        return of(counterparty, iban, amountCents, categoryId, null);
+    }
+
+    /**
+     * The same, with the {@code category_hint} the transaction carries (issue #589): pre-filled as the tool wrote it, so the owner sees it and can
+     * clear it. A blank hint, or one longer than {@link CategoryService#MAX_TEXT_LENGTH} (a rule would refuse it), is not offered.
+     */
+    public static Optional<RuleOffer> of(String counterparty, String iban, long amountCents, long categoryId, String hint) {
         String name = counterparty == null ? "" : counterparty.strip().replaceAll("\\s+", " ");
         String compact = RuleMatcher.compact(iban);
         boolean usableIban = !compact.isEmpty() && AccountService.isValidIban(compact);
@@ -57,7 +71,11 @@ public record RuleOffer(String counterparty, String iban, TransactionFilter.Dire
         }
         TransactionFilter.Direction direction = amountCents > 0 ? TransactionFilter.Direction.IN
                 : amountCents < 0 ? TransactionFilter.Direction.OUT : null;
-        return Optional.of(new RuleOffer(usableIban || name.isEmpty() ? null : name, usableIban ? compact : null, direction, categoryId));
+        String offeredHint = hint == null ? "" : hint.strip();
+        if (offeredHint.isEmpty() || offeredHint.length() > CategoryService.MAX_TEXT_LENGTH) {
+            offeredHint = null;
+        }
+        return Optional.of(new RuleOffer(usableIban || name.isEmpty() ? null : name, usableIban ? compact : null, direction, categoryId, offeredHint));
     }
 
     /**
@@ -74,8 +92,8 @@ public record RuleOffer(String counterparty, String iban, TransactionFilter.Dire
         return letters < MIN_LETTERS;
     }
 
-    /** The rule as the rule service takes it: only the offered parts are set. */
+    /** The rule as the rule service takes it: only the offered parts are set. The hint stays a second condition: an offer always has a counterparty or an IBAN. */
     public CategoryService.RuleInput toInput() {
-        return new CategoryService.RuleInput(counterparty, iban, null, null, null, direction, categoryId);
+        return new CategoryService.RuleInput(counterparty, iban, null, null, null, direction, categoryId, hint);
     }
 }

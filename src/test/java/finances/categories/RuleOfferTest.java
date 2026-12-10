@@ -80,4 +80,19 @@ class RuleOfferTest {
         assertThat(input.direction()).isEqualTo(TransactionFilter.Direction.OUT);
         assertThat(input.categoryId()).isEqualTo(3);
     }
+    @Test
+    void aHintIsOfferedAsTheToolWroteItAndOnlyWhenARuleCanTakeIt() {
+        assertThat(RuleOffer.of("Corner Grocery", null, -1234, 3, "  Fresh Food ").orElseThrow().hint()).isEqualTo("Fresh Food");
+        assertThat(RuleOffer.of("Corner Grocery", null, -1234, 3, "   ").orElseThrow().hint()).isNull();
+        assertThat(RuleOffer.of("Corner Grocery", null, -1234, 3, null).orElseThrow().hint()).isNull();
+        assertThat(RuleOffer.of("Corner Grocery", null, -1234, 3, "x".repeat(CategoryService.MAX_TEXT_LENGTH + 1)).orElseThrow().hint()).isNull();
+        assertThat(RuleOffer.of("Corner Grocery", null, -1234, 3).orElseThrow().hint()).isNull();
+    }
+
+    @Test
+    void theHintGoesIntoTheRuleInputBesideTheCounterparty() {
+        CategoryService.RuleInput input = RuleOffer.of("Corner Grocery", null, -1234, 3, "groceries").orElseThrow().toInput();
+        assertThat(input.hint()).isEqualTo("groceries");
+        assertThat(input.counterparty()).isEqualTo("Corner Grocery");
+    }
 }

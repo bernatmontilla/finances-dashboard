@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{rules.clearLimits.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{rules.clearLimits.title}"></h1>
+    <p class="purpose" th:text="#{rules.clearLimits.purpose}"></p>
+    <p th:if="${error != null}" class="notice warning" role="alert" th:text="#{${error}}"></p>
+    <p th:if="${flagged.empty}" th:text="#{rules.clearLimits.none}"></p>
+    <th:block th:unless="${flagged.empty}">
+      <p th:text="#{rules.clearLimits.count(${flagged.size()})}"></p>
+      <ul class="list">
+        <li th:each="row : ${flagged}">
+          <span th:each="part : ${row.parts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
+          <strong th:text="#{rules.sets(${row.categoryName})}"></strong>
+        </li>
+      </ul>
+      <p class="notice warning" th:text="#{rules.clearLimits.warning}"></p>
+      <form method="post" th:action="@{/rules/clear-limits}">
+        <input type="hidden" name="ids" th:each="row : ${flagged}" th:value="${row.id}">
+        <p class="actions">
+          <button type="submit" th:text="#{rules.clearLimits.confirm}"></button>
+          <a th:href="@{/rules}" th:text="#{rule.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <p th:if="${flagged.empty}"><a th:href="@{/rules}" th:text="#{rules.clearLimits.back}"></a></p>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

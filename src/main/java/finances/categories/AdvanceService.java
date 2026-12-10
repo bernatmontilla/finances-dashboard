@@ -77,6 +77,10 @@ public class AdvanceService {
         }
     }
 
+    /** An incoming row that could pay an advance back, for the picker of the Advances page (issue #519). */
+    public record Candidate(long transactionId, LocalDate booked, String counterparty, String description, long amountCents) {
+    }
+
     // ----- the list
 
     /** Every advance that counts, oldest first (booking date, then transaction, then position), with what is open of it. */
@@ -120,6 +124,51 @@ public class AdvanceService {
     public List<Advance> openFor(long incomingTransaction) {
         return load(" where (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null)", Map.of(), incomingTransaction).stream()
                 .filter(Advance::hasOpenRest).toList();
+    }
+
+    /** The advance with this id when it counts and something is still owed on it; empty otherwise. */
+    public Optional<Advance> openAdvance(long advanceId) {
+        return open().stream().filter(a -> a.id() == advanceId).findFirst();
+    }
+
+    /**
+     * The incoming rows the owner may pick to pay this advance back (issue #519): booked on or after the advance, not yet linked to any advance,
+     * and passing the same checks as {@link #refusal} (a private account, not the bookkeeping account, not a transfer, no split, no link on the
+     * Income page, not from an own IBAN). Newest first, at most {@code limit}. Empty when the advance is not open.
+     */
+    public List<Candidate> candidatesFor(long advanceId, int limit) {
+        Optional<Advance> advance = openAdvance(advanceId);
+        if (advance.isEmpty()) {
+            return List.of();
+        }
+        Set<String> own = TransferService.ownIbans(jdbc);
+        List<Candidate> found = new ArrayList<>();
+        jdbc.sql("""
+                        select t.id, t.booking_date, t.amount_cents,
+                               case when t.clean_description is not null then t.clean_counterparty else t.counterparty_name end as counterparty,
+                               case when t.clean_description is not null then t.clean_description else t.description end as description,
+                               coalesce(t.clean_counterparty_iban, t.counterparty_iban) as iban
+                        from transactions t join account a on a.id = t.account_id
+                        where t.amount_cents > 0 and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null
+                          and a.scope = 'private' and a.source <> 'bookkeeping' and t.booking_date >= ?
+                          and not exists (select 1 from advance_settlement s where s.transaction_id = t.id)
+                          and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                          and not exists (select 1 from income_choice c where c.transaction_id = t.id)
+                        order by t.booking_date desc, t.id desc
+                        """)
+                .param(advance.get().booked().toString())
+                .query(rs -> {
+                    if (found.size() >= limit) {
+                        return;
+                    }
+                    String iban = FixedCostService.compactIban(rs.getString("iban"));
+                    if (iban != null && !iban.isEmpty() && own.contains(iban)) {
+                        return;
+                    }
+                    found.add(new Candidate(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), rs.getString("counterparty"),
+                            rs.getString("description"), rs.getLong("amount_cents")));
+                });
+        return List.copyOf(found);
     }
 
     /** What an incoming row pays back, oldest advance first; empty when it is linked to nothing. */

@@ -214,6 +214,49 @@ class AdvancesPagesTest {
         assertThat(page).contains("Nobody owes you anything").doesNotContain("Robin Example").contains("€0.00");
     }
 
+    // ----- starting from the advance (issue #519)
+
+    @Test
+    void anOpenAdvanceOffersALinkAndThePickerListsTheIncomingRowsThatCouldPayItBackAndThePickFillsInTheAdvance() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long back = paidBack(2000);
+        long own = book(account, today(), 5000, "Savings pot", "NL24XMPL0000000002");
+        long before = book(account, today().minusDays(10), 4000, "Example Client BV", "NL10SHOP0000000101");
+        long linkedElsewhere = paidBack(1000);
+        assertThat(link(linkedElsewhere, advanceOf(dinner, 2), "10.00").statusCode()).isEqualTo(302);
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+
+        assertThat(get("/advances").body()).contains("href=\"/advances/" + robin + "/payback\"").contains("Link money paid back");
+
+        HttpResponse<String> picker = get("/advances/" + robin + "/payback");
+        String page = picker.body();
+
+        assertThat(picker.statusCode()).isEqualTo(200);
+        assertThat(page).contains("Which money paid this back?").contains("Robin Example").contains("still owed: €30.00")
+                .contains("href=\"/transactions/" + back + "/payback?advance=" + robin + "\"").contains("€20.00")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+        assertThat(page).as("not before the advance, not from an own account, not already linked")
+                .doesNotContain("/transactions/" + before + "/").doesNotContain("/transactions/" + own + "/")
+                .doesNotContain("/transactions/" + linkedElsewhere + "/");
+
+        String form = get("/transactions/" + back + "/payback?advance=" + robin).body();
+        assertThat(form).as("the advance the owner started from is filled in with what the money can pay").contains("value=\"20.00\"");
+        assertThat(get("/transactions/" + back + "/payback").body()).as("without the parameter nothing is filled in").doesNotContain("value=\"20.00\"");
+    }
+
+    @Test
+    void thePickerOfAnAdvanceThatIsNotOpenIsNotFoundAndWithNothingToPickItSaysSo() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+
+        assertThat(get("/advances/" + robin + "/payback").body()).contains("There is no incoming money since this advance");
+        assertThat(get("/advances/999999/payback").statusCode()).isEqualTo(404);
+
+        assertThat(link(paidBack(3000), robin, "30.00").statusCode()).isEqualTo(302);
+        assertThat(get("/advances/" + robin + "/payback").statusCode()).as("paid back in full: nothing left to link").isEqualTo(404);
+    }
+
     // ----- linking
 
     @Test

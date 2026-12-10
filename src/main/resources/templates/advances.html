@@ -36,6 +36,7 @@
             <td role="cell" class="col-what">
               <a th:if="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.whatFor}"></a>
               <a th:unless="${row.hasWhatFor()}" th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="#{transactions.noCounterparty}"></a>
+              <span class="advance-action"><a th:href="@{/advances/{id}/payback(id=${row.advanceId})}" th:text="#{advances.link}"></a></span>
             </td>
             <td role="cell" class="col-since" th:text="${row.since}"></td>
             <td role="cell" class="col-open">

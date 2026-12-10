@@ -43,7 +43,7 @@ final class AdvanceViews {
      * One advance in a list. {@code whatFor} is the part's note, else the shown counterparty of the transaction (null when there is neither).
      * {@code of} is the whole amount and is shown only when {@code partly}: some of it was paid back and some is still owed.
      */
-    record Row(long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
+    record Row(long advanceId, long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
 
         public boolean hasWhatFor() {
             return whatFor != null && !whatFor.isBlank();
@@ -74,8 +74,41 @@ final class AdvanceViews {
 
     private static Row row(Advance advance) {
         String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
-        return new Row(advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
+        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
                 Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
+    }
+
+    // ----- the picker of the incoming transaction (issue #519)
+
+    /** One incoming row to pick; {@code description} may be empty. */
+    record CandidateRow(long transactionId, String date, String counterparty, String description, String amount) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    /** The page that lists the incoming rows to pick for one open advance. */
+    record Picker(long advanceId, String person, String whatFor, String since, String open, List<CandidateRow> rows) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+
+        public boolean hasRows() {
+            return !rows.isEmpty();
+        }
+    }
+
+    static Picker picker(Advance advance, List<AdvanceService.Candidate> candidates) {
+        return new Picker(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+                Money.eur(advance.openCents()).format(),
+                candidates.stream().map(c -> new CandidateRow(c.transactionId(), c.booked().toString(), c.counterparty(),
+                        c.description() == null ? "" : c.description(), Money.eur(c.amountCents()).format())).toList());
     }
 
     // ----- the transaction page of an incoming row
@@ -147,7 +180,7 @@ final class AdvanceViews {
      * The form: every open advance of {@code open} with what was typed ({@code typed}), else the amount this row already pays back, else empty.
      */
     static PaybackForm payback(Transaction t, List<Advance> open, List<AdvanceService.Link> links, List<AdvanceService.Entry> typed, String error,
-            String errorValue) {
+            String errorValue, Long preferred) {
         Map<Long, String> filled = new HashMap<>();
         if (typed != null) {
             typed.forEach(entry -> {
@@ -159,6 +192,11 @@ final class AdvanceViews {
             });
         } else {
             links.forEach(link -> filled.put(link.advanceId(), CategoryViews.plain(link.amountCents())));
+            // Coming from the Advances page (issue #519): the advance the owner started from is filled in with what it can take of this money.
+            if (links.isEmpty() && preferred != null) {
+                open.stream().filter(a -> a.id() == preferred)
+                        .forEach(a -> filled.put(a.id(), CategoryViews.plain(Math.min(a.openCents(), t.amount().cents()))));
+            }
         }
         List<PaybackRow> rows = open.stream()
                 .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), a.booked().toString(),

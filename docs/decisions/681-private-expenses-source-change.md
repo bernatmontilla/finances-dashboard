@@ -18,7 +18,7 @@ The fetch list marks fetches made from the earlier address *from the previous so
 ## Decisions
 
 - **One rule of "which source".** `SourceFingerprint.of(URI)` (#626); `PrivateExpensesClient.sourceFingerprint()` delegates to it.
-- **One stamp for the whole answer.** `private_expenses_state.source_fingerprint` (migration `V63`, SQL, nullable) says which source the applied answer came
+- **One stamp for the whole answer.** `private_expenses_state.source_fingerprint` (migration `V66`, SQL, nullable) says which source the applied answer came
   from; `transactions` gets no column. **Held** = the state row's fingerprint is not null and differs from the configured one. Null reads as the current
   source, so the claim at start and the first fetch can run in either order. With no address nothing is held.
 - **Held fetches are not recorded.** The `outcome` check of `V21` allows only ok, failed and guarded, and changing it needs a table rebuild. No fetch row also
@@ -44,7 +44,7 @@ The fetch list marks fetches made from the earlier address *from the previous so
   note back. Follow-up #684 if the owner wants that closed (a migration on `transactions`, risk:high).
 - After *another source* no fetch starts by itself (#685).
 - The count in the notice covers counted expenses only.
-- The migration is `V63`. If another open pull request merges a `V63` first, the later one takes the next free number (Flyway runs with `outOfOrder` off).
+- The migration is `V66` (V63 to V65 were taken by other pull requests merged first). Flyway runs with `outOfOrder` off.
 
 ## What stays as it was
 

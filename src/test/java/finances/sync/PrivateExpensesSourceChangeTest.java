@@ -292,7 +292,7 @@ class PrivateExpensesSourceChangeTest {
         source.answer(500, "");
         before.test(); // a failed fetch is stamped too
         store.insertFetch(new PrivateExpensesFetchRow(AS_OF, AS_OF, "scheduled", "ok", null, null, java.time.LocalDate.parse(DAILY_FROM), AS_OF, 0, 0, 0, 0,
-                0, false)); // from before V63: no stamp
+                0, false)); // from before V66: no stamp
         after.anotherSource();
         fetch(after, AS_OF.plusSeconds(60), groceries());
 

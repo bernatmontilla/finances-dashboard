@@ -100,21 +100,64 @@ public class CsvImportService {
      * exist and its date format reads the first rows), otherwise a proposal from the file itself.
      */
     public CsvMapping propose(long accountId, byte[] file) {
+        boolean investment = accounts.get(accountId).kind() == Kind.INVESTMENT;
         Optional<CsvMapping> saved = savedMapping(accountId);
-        if (saved.isPresent() && fits(saved.get(), file)) {
+        // A saved mapping of values belongs to an investment account: after a change of kind it fits nothing (issue #280).
+        if (saved.isPresent() && (investment || !saved.get().valuesOnly()) && fits(saved.get(), file)) {
             return saved.get();
         }
-        return CsvDetector.detect(file);
+        CsvMapping detected = CsvDetector.detect(file);
+        if (investment) {
+            return asValuesFile(detected, columnsOf(detected, file));
+        }
+        // A file of a date and a balance on an account that is not an investment is no file of values: leave the column unmapped, so
+        // the preview opens and asks for the amount, as it did before values files existed (issue #280).
+        if (detected.valuesOnly()) {
+            CsvMapping.Builder b = detected.toBuilder();
+            b.balance = -1;
+            return b.build();
+        }
+        return detected;
+    }
+
+    /** The number of columns of the widest of the first rows of a file, read with the delimiter and encoding of the mapping. */
+    private static int columnsOf(CsvMapping mapping, byte[] file) {
+        String text = CsvFile.decode(file, mapping.encoding());
+        return CsvFile.head(text, mapping.delimiter()).stream().mapToInt(List::size).max().orElse(0);
+    }
+
+    /**
+     * A file of an investment account that holds nothing but a date and one number is a file of values (issue #280), not a list of
+     * transactions: the number is read as the value of the account on that date. Any other column keeps the file a list of
+     * transactions, one the detector did not map as well (a third column of numbers without a known header); the owner can change
+     * either way in the preview.
+     *
+     * @param columns the number of columns of the widest row of the file
+     */
+    private static CsvMapping asValuesFile(CsvMapping detected, int columns) {
+        if (columns != 2 || detected.date() < 0 || detected.amount() < 0 || detected.balance() >= 0 || detected.debit() >= 0
+                || detected.credit() >= 0 || detected.name() >= 0 || detected.iban() >= 0 || detected.description() >= 0
+                || detected.reference() >= 0) {
+            return detected;
+        }
+        CsvMapping.Builder b = detected.toBuilder();
+        b.balance = detected.amount();
+        b.amount = -1;
+        return b.build();
+    }
+
+    /** A file of values is for an account of kind investment only: another account would store a balance a day from it (issue #280). */
+    private void requireValuesAccount(long accountId, CsvMapping mapping) {
+        if (mapping.valuesOnly() && accounts.get(accountId).kind() != Kind.INVESTMENT) {
+            throw new CsvImportException(CsvImportException.Reason.MAPPING_INCOMPLETE);
+        }
     }
 
     private boolean fits(CsvMapping mapping, byte[] file) {
         if (!mapping.isComplete()) {
             return false;
         }
-        String text = CsvFile.decode(file, mapping.encoding());
-        List<List<String>> head = CsvFile.head(text, mapping.delimiter());
-        int columns = head.stream().mapToInt(List::size).max().orElse(0);
-        if (mapping.highestColumn() >= columns) {
+        if (mapping.highestColumn() >= columnsOf(mapping, file)) {
             return false;
         }
         // Only the first rows: the full parse happens once, for the preview.
@@ -140,6 +183,7 @@ public class CsvImportService {
 
     /** What the file would give with this mapping for the account, without storing anything. */
     public ParsedFile preview(long accountId, byte[] file, CsvMapping mapping) {
+        requireValuesAccount(accountId, mapping);
         return CsvFile.parse(file, mapping, accounts.today(), conflictsIn(accountId));
     }
 
@@ -216,6 +260,7 @@ public class CsvImportService {
      */
     public ImportReport importParsed(long accountId, ParsedFile parsed, CsvMapping mapping, boolean confirmed) {
         importable(accountId);
+        requireValuesAccount(accountId, mapping);
         if (!confirmed && check(accountId, mapping, parsed).needsConfirmation()) {
             throw new CsvImportException(CsvImportException.Reason.CONFIRMATION_REQUIRED);
         }
@@ -228,20 +273,24 @@ public class CsvImportService {
                 matchFixedCosts();
             }
         }
-        if (!parsed.transactions().isEmpty()) {
+        if (!parsed.transactions().isEmpty() || mapping.valuesOnly() && !parsed.dailyBalances().isEmpty()) {
             saveMapping(accountId, mapping); // a mapping that read nothing is not worth offering again
         }
 
         BalanceResult balance = BalanceResult.NONE;
         int daysAdded = 0;
         int daysKept = 0;
+        int daysCompleted = 0;
+        int daysRemoved = 0;
         if (mapping.balance() >= 0) {
             if (!parsed.dailyBalances().isEmpty()) {
                 ImportedBalances recorded = accounts.recordImportedBalances(accountId, parsed.dailyBalances().stream()
-                        .map(b -> new ImportedBalances.Day(Money.eur(b.cents()), b.date())).toList());
+                        .map(b -> new ImportedBalances.Day(Money.eur(b.cents()), b.date(), b.partial())).toList());
                 balance = BalanceResult.valueOf(recorded.newest().name());
                 daysAdded = recorded.added();
                 daysKept = recorded.kept();
+                daysCompleted = recorded.completed();
+                daysRemoved = recorded.removed();
             }
             if (parsed.balanceUndeterminable()) {
                 balance = BalanceResult.NOT_DETERMINABLE; // the newest day cannot be told, whatever the older days gave
@@ -250,7 +299,10 @@ public class CsvImportService {
         List<RefusedRow> refused = parsed.refused();
         int refusedTotal = refused.size() + delivery.refused();
         return new ImportReport(parsed.rows(), delivery.added(), delivery.updated(), delivery.known(), refusedTotal,
-                refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance, daysAdded, daysKept);
+                refused.size() > ImportReport.LISTED ? refused.subList(0, ImportReport.LISTED) : refused, balance, daysAdded, daysKept, daysCompleted, daysRemoved,
+                mapping.balance() >= 0 && parsed.balanceDaysLeftOut().size() > ImportReport.LISTED ? parsed.balanceDaysLeftOut().subList(0, ImportReport.LISTED)
+                        : mapping.balance() >= 0 ? parsed.balanceDaysLeftOut() : List.of(),
+                mapping.balance() >= 0 && parsed.balanceDaysUnplaced());
     }
 
     /**

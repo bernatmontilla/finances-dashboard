@@ -17,6 +17,10 @@ public enum RefusalReason {
     /** A debit or credit column holds a sign: which way it points would be a guess. */
     SIGN_IN_DEBIT_CREDIT,
     BALANCE_INVALID,
+    /** A file of values: the row has no value (issue #280). */
+    BALANCE_EMPTY,
+    /** A file of values: the same date comes with a different value in another row, so which one counts would be a guess (issue #280). */
+    DATE_REPEATED,
     /** The same reference came earlier in the file: a reference identifies one transaction, so a repeat would overwrite it. */
     DUPLICATE_REFERENCE,
     /** The account already holds a transaction with this reference but another date or amount: a repeat would overwrite it. */

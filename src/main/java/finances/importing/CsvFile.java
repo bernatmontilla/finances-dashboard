@@ -142,6 +142,12 @@ public final class CsvFile {
         private LocalDate previousDate;
         private boolean wentBack; // a row is dated before the row above it
         private boolean wentForward; // a row is dated after the row above it
+        private LocalDate rowDate; // the date of the row being read, once it could be read (a refused row's day is known from it)
+        private LocalDate oldestDate; // the oldest and newest date of every row whose date could be read, refused rows too
+        private LocalDate newestDate;
+        private final java.util.TreeSet<LocalDate> refusedDays = new java.util.TreeSet<>(); // days that hold a refused row
+        private final java.util.TreeSet<LocalDate> refusedDaysWithBalance = new java.util.TreeSet<>(); // refused rows that had a balance cell
+        private boolean refusedWithoutDay; // a refused row whose date could not be read: its day is not known
         private final TreeMap<LocalDate, List<Long>> balancesByDay = new TreeMap<>(); // per booking date, one entry per row in file order (null: no balance cell)
 
         private final Predicate<DeliveredTransaction> conflicts;
@@ -170,10 +176,19 @@ public final class CsvFile {
                 return;
             }
             rows++;
+            rowDate = null;
             try {
                 read(cells);
             } catch (RowRefused e) {
                 refused.add(new RefusedRow(record, e.reason));
+                if (rowDate != null) {
+                    refusedDays.add(rowDate);
+                    if (!optional(cells, mapping.balance()).isEmpty()) {
+                        refusedDaysWithBalance.add(rowDate);
+                    }
+                } else {
+                    refusedWithoutDay = true;
+                }
             }
             if (maxRows > 0 && rows >= maxRows) {
                 throw new StopReading();
@@ -183,6 +198,10 @@ public final class CsvFile {
         private void read(List<String> cells) {
             String dateCell = required(cells, mapping.date());
             LocalDate date = date(dateCell);
+            if (mapping.valuesOnly()) {
+                readValue(cells, date);
+                return;
+            }
             long cents;
             if (mapping.amount() >= 0) {
                 cents = amount(required(cells, mapping.amount()));
@@ -216,17 +235,33 @@ public final class CsvFile {
             }
             transactions.add(delivered);
 
-            if (firstDate == null) {
-                firstDate = date;
-            }
-            lastDate = date;
-            if (previousDate != null) {
-                wentBack |= date.isBefore(previousDate);
-                wentForward |= date.isAfter(previousDate);
-            }
-            previousDate = date;
             // Empty rows are kept too: the row that ends a day may be one of them (result() decides).
             balancesByDay.computeIfAbsent(date, d -> new ArrayList<>()).add(balance);
+        }
+
+        /**
+         * A file of values (issue #280): the row is the value of the account on its date. No transaction is made. The same date with
+         * the same value twice is one value; with another value it is refused and the date is left out, as no row can be called the
+         * right one.
+         */
+        private void readValue(List<String> cells, LocalDate date) {
+            String cell = required(cells, mapping.balance());
+            if (cell.isEmpty()) {
+                throw new RowRefused(RefusalReason.BALANCE_EMPTY);
+            }
+            long value;
+            try {
+                value = Amounts.parse(cell, mapping.decimal()).cents();
+            } catch (AmountFormatException e) {
+                throw new RowRefused(RefusalReason.BALANCE_INVALID);
+            }
+            List<Long> seen = balancesByDay.get(date);
+            if (seen != null && !seen.contains(value)) {
+                refusedDays.add(date);
+                refusedDaysWithBalance.add(date);
+                throw new RowRefused(RefusalReason.DATE_REPEATED);
+            }
+            balancesByDay.computeIfAbsent(date, d -> new ArrayList<>()).add(value);
         }
 
         private String required(List<String> cells, int column) {
@@ -240,16 +275,34 @@ public final class CsvFile {
             return column < 0 || column >= cells.size() ? "" : cells.get(column).strip();
         }
 
+        /**
+         * The date of a row. From here on the row's day is known, so a later refusal of the row (its amount, its balance, its reference)
+         * still names the day it belongs to, and the day counts for the order of the file and for its first and last date.
+         */
         private LocalDate date(String cell) {
+            LocalDate date;
             try {
-                LocalDate date = LocalDate.parse(cell, mapping.dateFormatter());
-                if (date.isAfter(today)) {
-                    throw new RowRefused(RefusalReason.DATE_IN_FUTURE);
-                }
-                return date;
+                date = LocalDate.parse(cell, mapping.dateFormatter());
             } catch (DateTimeParseException e) {
                 throw new RowRefused(RefusalReason.DATE_INVALID);
             }
+            rowDate = date;
+            if (firstDate == null) {
+                firstDate = date;
+            }
+            lastDate = date;
+            if (previousDate != null) {
+                wentBack |= date.isBefore(previousDate);
+                wentForward |= date.isAfter(previousDate);
+            }
+            previousDate = date;
+            oldestDate = oldestDate == null || date.isBefore(oldestDate) ? date : oldestDate;
+            if (date.isAfter(today)) {
+                // A refused row in the future is not part of the file's days: it must not make today look like a day that is complete.
+                throw new RowRefused(RefusalReason.DATE_IN_FUTURE);
+            }
+            newestDate = newestDate == null || date.isAfter(newestDate) ? date : newestDate;
+            return date;
         }
 
         private long amount(String cell) {
@@ -278,26 +331,36 @@ public final class CsvFile {
          * it. Otherwise the order of the file tells which row is the last of the day, but only when the dates of the whole
          * file are in one order; the balance of that row is the day's, and when that row has none the day is left out (the
          * balance of another row of the day is not the end of the day). A day that cannot be told is left out; when that is
-         * the newest day, the file's newest balance is undeterminable. When a row was refused, no day is used: the
-         * refused row may be the last of any day.
+         * the newest day, the file's newest balance is undeterminable. A day that holds a refused row is left out, and named
+         * in {@code balanceDaysLeftOut}: the refused row may be the last of that day. The other days are kept (issue #535).
+         * When a refused row has no readable date its day is not known, so no day is used. A refused row on or after the
+         * newest day that has a balance may hold the newest balance, so that one is undeterminable too.
          */
         ParsedFile result() {
             List<ParsedFile.Balance> days = new ArrayList<>();
+            java.util.TreeSet<LocalDate> leftOut = new java.util.TreeSet<>(refusedDaysWithBalance);
             boolean undeterminable = false;
             LocalDate newestDay = null;
             for (var day : balancesByDay.entrySet()) {
                 if (day.getValue().stream().anyMatch(Objects::nonNull)) {
                     newestDay = day.getKey();
+                    if (refusedDays.contains(day.getKey())) {
+                        leftOut.add(day.getKey());
+                    }
                 }
             }
-            if (newestDay != null && !refused.isEmpty()) {
+            boolean hasBalances = newestDay != null || !refusedDaysWithBalance.isEmpty();
+            boolean unplaced = false;
+            if (hasBalances && refusedWithoutDay && !mapping.valuesOnly()) {
                 undeterminable = true;
-            } else if (newestDay != null) {
+                unplaced = true;
+                leftOut.clear();
+            } else if (hasBalances) {
                 boolean newestFirst = firstDate.isAfter(lastDate) && !wentForward;
                 boolean oldestFirst = firstDate.isBefore(lastDate) && !wentBack;
                 for (var day : balancesByDay.entrySet()) {
                     List<Long> values = day.getValue();
-                    if (values.stream().allMatch(Objects::isNull)) {
+                    if (values.stream().allMatch(Objects::isNull) || refusedDays.contains(day.getKey())) {
                         continue;
                     }
                     Long end;
@@ -311,15 +374,21 @@ public final class CsvFile {
                         end = null;
                     }
                     if (end != null) {
-                        days.add(new ParsedFile.Balance(end, day.getKey()));
+                        days.add(new ParsedFile.Balance(end, day.getKey(),
+                                !mapping.valuesOnly() && (day.getKey().equals(oldestDate) || day.getKey().equals(newestDate))));
                     } else if (day.getKey().equals(newestDay)) {
                         undeterminable = true;
                     }
                 }
+                // A refused row on or after the newest day that has a balance may be the newest row of the file: its balance is not known.
+                if (!leftOut.isEmpty() && (newestDay == null || !leftOut.last().isBefore(newestDay))
+                        || !refusedDays.isEmpty() && newestDay != null && refusedDays.last().isAfter(newestDay)) {
+                    undeterminable = true;
+                }
             }
             ParsedFile.Balance newest = !undeterminable && !days.isEmpty() ? days.get(days.size() - 1) : null;
             return new ParsedFile(rows, List.copyOf(transactions), List.copyOf(refused), List.copyOf(head), columns, newest,
-                    undeterminable, List.copyOf(days));
+                    undeterminable, List.copyOf(days), List.copyOf(leftOut), unplaced);
         }
     }
 

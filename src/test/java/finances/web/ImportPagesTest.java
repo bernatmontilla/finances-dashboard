@@ -222,6 +222,70 @@ class ImportPagesTest {
     }
 
     @Test
+    void aRefusedRowLeavesOutOnlyItsBalanceDayAndThePreviewAndTheReportNameIt() throws Exception {
+        long id = createAccount("Refused day", "csv");
+        byte[] file = ("Date;Description;Amount;Balance\n2026-06-01;Corner Grocery;-1.00;99.00\n2026-06-02;Corner Grocery;12.5x;97.00\n"
+                + "2026-06-03;Corner Grocery;-1.00;96.00\n").getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).contains("1 cannot be read").contains("These days have a balance but will not be stored")
+                .contains("2026-06-02");
+
+        HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
+        assertThat(report.body()).contains("Balance days not stored, because a row of that day was refused: 2026-06-02.")
+                .contains("Balance days added to the history: 2.");
+        assertThat(get("/accounts/" + id).body()).contains("as of 2026-06-03");
+    }
+
+    @Test
+    void anInvestmentAccountTakesAFileOfDatesAndValuesAndShowsThemAsValuesNotTransactions() throws Exception {
+        long id = createAccount("Example fund", "csv", "investment");
+        byte[] file = "Date,Value\n2026-06-01,1000.00\n2026-06-08,1050.00\n".getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).contains("2 rows read: 2 values can be stored, 0 cannot be read.")
+                .contains("The newest value in the file is €1,050.00 on 2026-06-08.");
+
+        HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
+        assertThat(report.body()).contains("Balance days added to the history: 2.").doesNotContain("Already known");
+        assertThat(get("/accounts/" + id).body()).contains("€1,050.00").contains("as of 2026-06-08");
+    }
+
+    @Test
+    void anAccountThatWasAnInvestmentAndHasASavedValuesMappingStillShowsAPreviewAndConfirmRefusesInsteadOfFailing() throws Exception {
+        long id = createAccount("Former fund", "csv", "investment");
+        byte[] file = "Date,Value\n2026-06-01,1000.00\n2026-06-08,1050.00\n".getBytes(StandardCharsets.UTF_8);
+        Map<String, String> values = formOf(upload("/accounts/" + id + "/import", file).body());
+        assertThat(post("/accounts/" + id + "/import/confirm", values).statusCode()).isEqualTo(200);
+        assertThat(post("/accounts/" + id, Map.of("name", "Former fund", "scope", "private", "kind", "savings", "iban", "")).statusCode())
+                .isEqualTo(302);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).doesNotContain("values can be stored");
+
+        // the old values mapping posted back on the new kind: refused with the page, not an error page
+        Map<String, String> old = new LinkedHashMap<>(values);
+        old.put("token", formOf(preview.body()).get("token"));
+        HttpResponse<String> confirm = post("/accounts/" + id + "/import/confirm", old);
+        assertThat(confirm.statusCode()).isEqualTo(400);
+        assertThat(confirm.body()).contains("Choose the booking date column and the amount first.");
+    }
+
+    @Test
+    void aFileOfDatesAndBalancesOnAnAccountThatIsNotAnInvestmentShowsThePreviewWithTheAmountToChoose() throws Exception {
+        long id = createAccount("Plain savings", "csv", "savings");
+        byte[] file = "Date;Balance\n2026-06-01;1000,00\n2026-06-08;1050,00\n".getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).doesNotContain("values can be stored");
+    }
+
+    @Test
     void aSettingThatIsNotOneOfTheAllowedOnesIsRefusedAndAMissingColumnShowsNoResultYet() throws Exception {
         long id = createAccount("Strict", "csv");
         Map<String, String> form = formOf(upload("/accounts/" + id + "/import", resource("comma-signed.csv")).body());

@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -469,24 +470,50 @@ public class AccountService {
     @Transactional
     public BalanceEntry correctBalance(long accountId, long entryId, Money amount, LocalDate date) {
         Account account = requireEditable(accountId);
-        getEntry(accountId, entryId);
+        BalanceEntry before = getEntry(accountId, entryId);
         checkBalance(account, amount, date);
+        // A day an import made, moved to another date by the owner, is gone from its old date for good: the same file again does not
+        // bring it back (hard rule 10, issue #534).
+        boolean moved = !before.date().equals(date) && mayHaveBeenImported(account, entryId);
         // What the owner corrects is theirs from then on: it no longer counts as something a bank reported (hard rule 10), so thinning
         // (issue #123) and the bank figures never take it for a bank row.
         jdbc.sql("""
-                        update balance set amount_cents = ?, currency = ?, balance_date = ?, balance_type = null, as_of = null, as_of_basis = null
+                        update balance set amount_cents = ?, currency = ?, balance_date = ?, balance_type = null, as_of = null, as_of_basis = null, imported = 0
                         where id = ? and account_id = ?
                         """)
                 .params(amount.cents(), amount.currency(), date.toString(), entryId, accountId)
                 .update();
+        if (moved) {
+            rememberRemovedImportDay(accountId, before.date());
+        }
         return getEntry(accountId, entryId);
     }
 
     @Transactional
     public void removeBalance(long accountId, long entryId) {
-        requireEditable(accountId);
-        getEntry(accountId, entryId);
+        Account account = requireEditable(accountId);
+        BalanceEntry entry = getEntry(accountId, entryId);
+        // A day a CSV import made and the owner removes is remembered, so the same file again does not bring it back (issue #534). On a CSV
+        // account a row without a bank mark counts, whoever made it: a row an earlier version imported carries no mark and looks like a typed
+        // one. The record only stops imports; the owner can still type a balance on that date.
+        boolean imported = mayHaveBeenImported(account, entryId);
         jdbc.sql("delete from balance where id = ? and account_id = ?").params(entryId, accountId).update();
+        if (imported) {
+            rememberRemovedImportDay(accountId, entry.date());
+        }
+    }
+
+    /** True for a row a CSV import made: marked, or on a CSV account without a bank mark (an import before the mark existed). */
+    private boolean mayHaveBeenImported(Account account, long entryId) {
+        return jdbc.sql("select imported = 1 or (as_of_basis is null and ?) from balance where id = ? and account_id = ?")
+                .params(account.source() == Source.CSV, entryId, account.id())
+                .query(Boolean.class).single();
+    }
+
+    private void rememberRemovedImportDay(long accountId, LocalDate date) {
+        jdbc.sql("insert or ignore into balance_import_removal (account_id, balance_date, removed_at) values (?, ?, ?)")
+                .params(accountId, date.toString(), Instant.now(clock).toString())
+                .update();
     }
 
     /** The balance a CSV file ended with, as one day: see {@link #recordImportedBalances(long, List)}. */
@@ -518,34 +545,60 @@ public class AccountService {
         if (days.stream().anyMatch(d -> d.date().isAfter(today) || (debt && d.amount().isNegative()))) {
             return new ImportedBalances(ImportedBalance.REFUSED, 0, 0);
         }
-        Map<String, Set<Long>> existing = new HashMap<>();
-        jdbc.sql("select balance_date, amount_cents from balance where account_id = ?")
+        // What the history holds per date: the amounts, and the id and mark of every row (an imported row is the only kind that may be replaced).
+        record Row(long id, long cents, boolean imported) {
+        }
+        Map<String, List<Row>> existing = new HashMap<>();
+        jdbc.sql("select id, balance_date, amount_cents, imported from balance where account_id = ?")
                 .param(accountId)
                 .query((rs, n) -> {
-                    existing.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getLong(2));
+                    existing.computeIfAbsent(rs.getString(2), k -> new ArrayList<>()).add(new Row(rs.getLong(1), rs.getLong(3), rs.getInt(4) == 1));
                     return 0;
                 })
                 .list();
+        Set<String> removed = new HashSet<>(jdbc.sql("select balance_date from balance_import_removal where account_id = ?")
+                .param(accountId).query(String.class).list());
         String entered = Instant.now(clock).toString();
         int added = 0;
         int kept = 0;
+        int completed = 0;
+        int gone = 0;
         ImportedBalance newest = ImportedBalance.UPDATED;
         for (int i = 0; i < days.size(); i++) {
             ImportedBalances.Day day = days.get(i);
-            Set<Long> there = existing.get(day.date().toString());
-            if (there == null) {
-                jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, ?, ?, ?, ?)")
+            List<Row> there = existing.get(day.date().toString());
+            boolean last = i == days.size() - 1;
+            if (there == null && removed.contains(day.date().toString())) {
+                // The owner removed what an earlier import stored for this date (issue #534): it stays removed.
+                gone++;
+                if (last) {
+                    newest = ImportedBalance.REMOVED;
+                }
+            } else if (there == null) {
+                jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at, imported) values (?, ?, ?, ?, ?, 1)")
                         .params(accountId, day.amount().cents(), day.amount().currency(), day.date().toString(), entered)
                         .update();
                 added++;
+            } else if (there.stream().anyMatch(r -> r.cents() == day.amount().cents())) {
+                kept++;
+                if (last) {
+                    newest = ImportedBalance.UNCHANGED;
+                }
+            } else if (!day.partial() && there.stream().allMatch(Row::imported)) {
+                // Only imported rows are on this date and the file holds the whole day: its end-of-day value is the day's (issue #533).
+                long id = there.stream().mapToLong(Row::id).max().orElseThrow();
+                jdbc.sql("update balance set amount_cents = ?, entered_at = ? where id = ? and account_id = ? and imported = 1")
+                        .params(day.amount().cents(), entered, id, accountId)
+                        .update();
+                completed++;
             } else {
                 kept++;
-                if (i == days.size() - 1) {
-                    newest = there.contains(day.amount().cents()) ? ImportedBalance.UNCHANGED : ImportedBalance.OLDER;
+                if (last) {
+                    newest = ImportedBalance.OLDER;
                 }
             }
         }
-        return new ImportedBalances(newest, added, kept);
+        return new ImportedBalances(newest, added, kept, completed, gone);
     }
 
     // ----- rules

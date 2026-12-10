@@ -3,6 +3,7 @@ package finances.web;
 import finances.accounts.Account;
 import finances.accounts.AccountException;
 import finances.accounts.AccountService;
+import finances.accounts.Kind;
 import finances.importing.CsvImportException;
 import finances.importing.CsvImportService;
 import finances.importing.CsvMapping;
@@ -110,7 +111,7 @@ class ImportController {
             try {
                 ImportReport report = importing.importParsed(id, parsed, mapping, ImportViews.confirmKey(mapping).equals(form.get("confirmDuplicates")));
                 uploads.drop(token); // the file does not outlive the import
-                model.addAttribute("view", ImportViews.report(account, report));
+                model.addAttribute("view", ImportViews.report(account, report, mapping));
                 return "import-report";
             } catch (CsvImportException e) {
                 if (e.reason() != CsvImportException.Reason.CONFIRMATION_REQUIRED) {
@@ -157,7 +158,9 @@ class ImportController {
 
     private CsvMapping previewMapping(Map<String, String> form, long id, byte[] bytes) {
         try {
-            return ImportViews.mapping(form);
+            CsvMapping mapping = ImportViews.mapping(form);
+            // A mapping of values on an account that is not an investment was just refused: the page shows what the file would be instead.
+            return mapping.valuesOnly() && accounts.get(id).kind() != Kind.INVESTMENT ? importing.propose(id, bytes) : mapping;
         } catch (CsvImportException e) {
             return importing.propose(id, bytes);
         }

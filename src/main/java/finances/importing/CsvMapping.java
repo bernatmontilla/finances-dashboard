@@ -57,9 +57,20 @@ public record CsvMapping(char delimiter, String encoding, boolean header, String
         }
     }
 
-    /** A booking date and an amount (one column, or both a debit and a credit column) are the least a row needs. */
+    /**
+     * A booking date and an amount (one column, or both a debit and a credit column) are the least a row needs, or a date and a value
+     * only (see {@link #valuesOnly}).
+     */
     public boolean isComplete() {
-        return date >= 0 && (amount >= 0 || (debit >= 0 && credit >= 0));
+        return date >= 0 && (amount >= 0 || (debit >= 0 && credit >= 0) || valuesOnly());
+    }
+
+    /**
+     * A file of values: a date and a value per row and no amount (issue #280). It holds no transactions; each row is the value of an
+     * investment account on that date, stored as a balance. Only an account of kind investment takes one.
+     */
+    public boolean valuesOnly() {
+        return date >= 0 && balance >= 0 && amount < 0 && debit < 0 && credit < 0;
     }
 
     public Charset charset() {

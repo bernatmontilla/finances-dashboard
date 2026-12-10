@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.DebtService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
@@ -62,12 +63,14 @@ class TransactionsController {
     private final TransactionExport export;
     private final PrivateExpensesService privateExpenses;
     private final IncomeService income;
+    private final DebtService debts;
     private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
             FixedCostService fixedCosts, CategoryService categories, AdvanceService advances, TransferService transfers,
-            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, Clock clock) {
+            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, DebtService debts, Clock clock) {
         this.income = income;
+        this.debts = debts;
         this.advances = advances;
         this.export = export;
         this.privateExpenses = privateExpenses;
@@ -523,6 +526,7 @@ class TransactionsController {
         model.addAttribute("transaction", TransactionViews.detail(transaction, raw, reservations.closedAgainst(id),
                 fixedCosts.matchOf(id).orElse(null), transactions.zone(), transfers.transfer(id)));
         model.addAttribute("categoryHint", transactions.categoryHint(id).orElse(null));
+        model.addAttribute("debtLink", debts.debtsOf(List.of(id)).get(id));
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
         model.addAttribute("pairDays", TransferService.PAIR_DAYS);

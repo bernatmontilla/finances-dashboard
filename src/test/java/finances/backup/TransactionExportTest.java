@@ -6,6 +6,8 @@ import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
+import finances.accounts.DebtKind;
+import finances.accounts.DebtService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
@@ -13,6 +15,7 @@ import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.accounts.TransferService;
+import finances.money.Money;
 import finances.categories.CategoryService;
 import finances.categories.SplitParts;
 import java.io.ByteArrayOutputStream;
@@ -63,7 +66,8 @@ class TransactionExportTest {
         transactions = new TransactionService(jdbc, CLOCK, manager);
         transfers = new TransferService(jdbc, CLOCK, manager);
         categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), transfers);
-        export = new TransactionExport(transactions, categories, transfers, accounts);
+        debts = new DebtService(jdbc, CLOCK, accounts);
+        export = new TransactionExport(transactions, categories, transfers, accounts, debts);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         business = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
     }
@@ -75,6 +79,14 @@ class TransactionExportTest {
 
     private void deliver(Account account, DeliveredTransaction... batch) {
         transactions.deliver(account.id(), Source.CSV, List.of(batch));
+    }
+
+    private DebtService debts;
+
+    /** The same row paid to another IBAN: a debt only suggests the rows that go to its lender. */
+    private static DeliveredTransaction toIban(DeliveredTransaction t, String iban) {
+        return new DeliveredTransaction(t.bookingDate(), t.valueDate(), t.amountCents(), t.currency(), t.counterpartyName(), iban, t.description(),
+                t.status(), t.reference(), t.raw());
     }
 
     private long idOf(String reference) {
@@ -113,7 +125,7 @@ class TransactionExportTest {
         assertThat(file).startsWith(0xEF, 0xBB, 0xBF);
         assertThat(new String(file, StandardCharsets.UTF_8)).isEqualTo("﻿id,booking_date,value_date,account,scope,status,amount,"
                 + "amount_cents,currency,counterparty,counterparty_iban,description,category,split_parts,transfer,note,"
-                + "delivered_counterparty,delivered_description,advances,no_category_parts,removed\r\n");
+                + "delivered_counterparty,delivered_description,advances,no_category_parts,removed,debt\r\n");
     }
 
     @Test
@@ -200,10 +212,36 @@ class TransactionExportTest {
     }
 
     @Test
-    void theColumnsEndWithNoCategoryPartsAndRemovedAndTheEarlierOnesAreUnchanged() {
+    void theColumnsEndWithDebtAndTheEarlierOnesAreUnchanged() {
         assertThat(TransactionExport.COLUMNS).containsExactly("id", "booking_date", "value_date", "account", "scope", "status", "amount",
                 "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-                "delivered_counterparty", "delivered_description", "advances", "no_category_parts", "removed");
+                "delivered_counterparty", "delivered_description", "advances", "no_category_parts", "removed", "debt");
+    }
+
+    @Test
+    void theDebtColumnNamesTheDebtAConfirmedLinkPointsToAndIsEmptyForEveryOtherRow() throws IOException {
+        Account loan = accounts.addManual("Car loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        debts.addTerms(loan.id(), DebtKind.GENERAL, DAY.minusMonths(3), 6_000, Money.parse("200.00"));
+        Account other = accounts.addManual("=Odd loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000005");
+        debts.addTerms(other.id(), DebtKind.GENERAL, DAY.minusMonths(3), 6_000, Money.parse("200.00"));
+        accounts.addBalance(loan.id(), Money.parse("5000.00"), DAY.minusDays(40)); // a suggestion needs a balance to start from
+        accounts.addBalance(other.id(), Money.parse("5000.00"), DAY.minusDays(40));
+        deliver(everyday, toIban(booked(DAY, -20000, "Example Bank", "linked", "D1"), "NL67XMPL0000000004"),
+                toIban(booked(DAY, -20000, "Example Bank", "proposed only", "D2"), "NL67XMPL0000000004"),
+                toIban(booked(DAY, -20000, "Example Bank", "linked formula", "D3"), "NL67XMPL0000000005"), booked(DAY, 5000, "Example Bank", "money in", "D4"));
+        debts.link(loan.id(), idOf("D1"));
+        debts.link(other.id(), idOf("D3"));
+        jdbc.sql("insert into debt_link_rejection (account_id, transaction_id, rejected_at) values (?, ?, '2026-11-01T00:00:00Z')")
+                .params(loan.id(), idOf("D2")).update();
+
+        Map<String, String> byDescription = new java.util.HashMap<>();
+        rows(TransactionFilter.none()).forEach(r -> byDescription.put(r.get("description"), r.get("debt")));
+
+        assertThat(byDescription).containsEntry("linked", "Car loan").containsEntry("proposed only", "").containsEntry("money in", "")
+                .containsEntry("linked formula", "'=Odd loan");
+        // The earlier columns of a linked row are what they were.
+        assertThat(rows(TransactionFilter.none()).stream().filter(r -> r.get("description").equals("linked")).findFirst().orElseThrow())
+                .containsEntry("amount_cents", "-20000").containsEntry("removed", "no");
     }
 
     @Test

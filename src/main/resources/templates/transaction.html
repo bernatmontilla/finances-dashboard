@@ -231,9 +231,12 @@
       </th:block>
     </section>
 
-    <section th:if="${transaction.hasLinks()}">
+    <section th:if="${transaction.hasLinks() or debtLink != null}">
       <h2 th:text="#{transaction.links}"></h2>
       <ul class="list">
+        <li th:if="${debtLink != null}">
+          <a th:href="@{/accounts/{id}(id=${debtLink.accountId})}" th:text="#{transaction.debt(${debtLink.accountName})}"></a>
+        </li>
         <li th:each="link : ${transaction.reservations}">
           <a th:href="@{/reservations} + ${'#reservation-' + link.id}" th:text="#{transaction.reservation(${link.name})}"></a>
         </li>

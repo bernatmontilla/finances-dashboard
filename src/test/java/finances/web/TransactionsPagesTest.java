@@ -3,6 +3,7 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
+import finances.accounts.DebtKind;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCostService;
 import finances.accounts.Removal;
@@ -79,6 +80,9 @@ class TransactionsPagesTest {
 
     @Autowired
     TransactionService transactions;
+
+    @Autowired
+    finances.accounts.DebtService debts;
 
     @Autowired
     JdbcClient jdbc;
@@ -548,6 +552,24 @@ class TransactionsPagesTest {
 
         HttpResponse<String> csv = post("/transactions/export", Map.of("q", "tapir", "hint", "tapir-food"));
         assertThat(csv.body()).contains("Tapir with hint").doesNotContain("Tapir without hint");
+    }
+
+    @Test
+    void aTransactionThatIsAConfirmedPaymentOfADebtSaysSoAndLinksToTheDebtAndAnotherOneDoesNot() throws Exception {
+        long everyday = accounts.addManual("Debt Link Everyday", Scope.PRIVATE, Kind.CURRENT, "").id();
+        var loan = accounts.addManual("Tapir Loan", Scope.PRIVATE, Kind.DEBT, "NL67XMPL0000000004");
+        debts.addTerms(loan.id(), DebtKind.GENERAL, LocalDate.of(2026, 1, 1), 6_000, Money.parse("200.00"));
+        accounts.addBalance(loan.id(), Money.parse("5000.00"), LocalDate.of(2026, 2, 1));
+        transactions.deliver(everyday, Source.CSV, List.of(
+                new DeliveredTransaction(LocalDate.of(2026, 3, 2), null, -20000, "EUR", "Example Bank", "NL67XMPL0000000004", "Tapir loan month", TransactionStatus.BOOKED, "DL-1", "raw"),
+                booked(LocalDate.of(2026, 3, 3), -20000, "Example Bank", "Tapir not linked", "DL-2")));
+        long linked = idOf(everyday, "DL-1");
+        long plain = idOf(everyday, "DL-2");
+        debts.link(loan.id(), linked);
+
+        assertThat(get("/transactions/" + linked).body()).contains("Confirmed as a payment on the debt Tapir Loan")
+                .contains("href=\"/accounts/" + loan.id() + "\"");
+        assertThat(get("/transactions/" + plain).body()).doesNotContain("Confirmed as a payment on the debt");
     }
 
     @Test

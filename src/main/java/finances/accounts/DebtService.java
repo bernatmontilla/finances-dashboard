@@ -11,8 +11,11 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -254,6 +257,32 @@ public class DebtService {
                 .query((rs, row) -> new DebtLink(rs.getLong("transaction_id"), rs.getLong("account_id"), LocalDate.parse(rs.getString("booking_date")),
                         rs.getString("account_name"), Money.eur(Math.negateExact(rs.getLong("amount_cents"))), Instant.parse(rs.getString("linked_at"))))
                 .list();
+    }
+
+    /** The debt a transaction is linked to (issue #561): the account of the debt and its name. */
+    public record DebtOf(long accountId, String accountName) {
+    }
+
+    /**
+     * The debt each of these transactions is a confirmed link of (issue #561), for the page of a transaction and the transactions file: a
+     * transaction without a link is not in the map, and neither is one whose row is no longer spending, because the calculation leaves it out
+     * as well ({@link #links}). Reads only; one query for the whole page of ids.
+     */
+    public Map<Long, DebtOf> debtsOf(Collection<Long> transactionIds) {
+        Map<Long, DebtOf> found = new HashMap<>();
+        if (transactionIds.isEmpty()) {
+            return found;
+        }
+        jdbc.sql("""
+                        select l.transaction_id, l.account_id, a.name
+                        from debt_link l join transactions t on t.id = l.transaction_id join account a on a.id = l.account_id
+                        where l.transaction_id in (:ids) and t.amount_cents < 0
+                        """)
+                .param("ids", transactionIds)
+                .query(rs -> {
+                    found.put(rs.getLong("transaction_id"), new DebtOf(rs.getLong("account_id"), rs.getString("name")));
+                });
+        return found;
     }
 
     /** The confirmed payments as the calculation takes them: the booking day and what was paid, in positive cents. */

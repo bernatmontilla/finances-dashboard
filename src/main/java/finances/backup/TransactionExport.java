@@ -3,6 +3,7 @@ package finances.backup;
 import finances.accounts.Account;
 import finances.accounts.AccountService;
 import finances.accounts.AccountSummary;
+import finances.accounts.DebtService;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
@@ -35,7 +36,7 @@ public class TransactionExport {
     /** The column names, in order. The format is a public interface: columns are only ever added at the end. */
     public static final List<String> COLUMNS = List.of("id", "booking_date", "value_date", "account", "scope", "status", "amount",
             "amount_cents", "currency", "counterparty", "counterparty_iban", "description", "category", "split_parts", "transfer", "note",
-            "delivered_counterparty", "delivered_description", "advances", "no_category_parts", "removed");
+            "delivered_counterparty", "delivered_description", "advances", "no_category_parts", "removed", "debt");
 
     /** Rows per read. */
     static final int BATCH = 200;
@@ -46,12 +47,15 @@ public class TransactionExport {
     private final CategoryService categories;
     private final TransferService transfers;
     private final AccountService accounts;
+    private final DebtService debts;
 
-    public TransactionExport(TransactionService transactions, CategoryService categories, TransferService transfers, AccountService accounts) {
+    public TransactionExport(TransactionService transactions, CategoryService categories, TransferService transfers, AccountService accounts,
+            DebtService debts) {
         this.transactions = transactions;
         this.categories = categories;
         this.transfers = transfers;
         this.accounts = accounts;
+        this.debts = debts;
     }
 
     /** Writes the file for the filter to {@code out} and flushes it; does not close {@code out}. */
@@ -79,8 +83,11 @@ public class TransactionExport {
             Map<Long, Assignment> assignments = categories.assignments(ids);
             Map<Long, Split> splits = categories.splits(ids);
             Map<Long, Transfer> transferViews = transfers.transfers(ids);
+            Map<Long, DebtService.DebtOf> debtViews = debts.debtsOf(ids);
             for (Transaction t : batch) {
-                csv.record(row(t, scopes.get(t.accountId()), assignments.get(t.id()), splits.get(t.id()), transferViews.get(t.id())), NUMERIC);
+                DebtService.DebtOf debt = debtViews.get(t.id());
+                csv.record(row(t, scopes.get(t.accountId()), assignments.get(t.id()), splits.get(t.id()), transferViews.get(t.id()),
+                        debt == null ? "" : debt.accountName()), NUMERIC);
             }
             writer.flush();
             Transaction last = batch.get(batch.size() - 1);
@@ -92,7 +99,7 @@ public class TransactionExport {
         writer.flush();
     }
 
-    private static List<String> row(Transaction t, String scope, Assignment assignment, Split split, Transfer transfer) {
+    private static List<String> row(Transaction t, String scope, Assignment assignment, Split split, Transfer transfer, String debt) {
         boolean isTransfer = transfer != null && transfer.isTransferKind();
         String category = "";
         if (!isTransfer && split == null && assignment != null && assignment.has()) {
@@ -121,6 +128,7 @@ public class TransactionExport {
         row.add(split == null ? "" : advances(split));
         row.add(split == null ? "" : noCategoryParts(split));
         row.add(t.noLongerReported() ? "yes" : "no");
+        row.add(debt);
         return row;
     }
 

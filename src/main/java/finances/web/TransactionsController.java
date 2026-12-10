@@ -436,7 +436,7 @@ class TransactionsController {
             if (e.reason() == AdvanceException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
-            boolean hasDifference = e.reason() == AdvanceException.Reason.SUM_SHORT || e.reason() == AdvanceException.Reason.SUM_OVER;
+            boolean hasDifference = e.reason() == AdvanceException.Reason.SUM_OVER;
             showPayback(id, model, entries, AdvanceViews.errorKey(e.reason()), hasDifference ? Money.eur(e.count()).format() : "", null);
             return "transaction-payback";
         }
@@ -548,7 +548,7 @@ class TransactionsController {
         // What this row pays back (issue #156): a row that cannot be split because it is linked to advances, and the link form when it could be.
         List<AdvanceService.Link> links = advances.linksOf(id);
         model.addAttribute("canSplit", !transaction.amount().isZero() && links.isEmpty());
-        model.addAttribute("payback", AdvanceViews.paybackSection(links, advances.refusal(id).isEmpty() && !advances.openFor(id).isEmpty()));
+        model.addAttribute("payback", AdvanceViews.paybackSection(links, advances.refusal(id).isEmpty() && !advances.openFor(id).isEmpty(), advances.restOf(id)));
         model.addAttribute("noteText", typedNote != null ? typedNote : transaction.note() == null ? "" : transaction.note());
         if (error != null) {
             model.addAttribute("error", error);

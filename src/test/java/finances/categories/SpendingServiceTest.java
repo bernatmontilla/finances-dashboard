@@ -367,6 +367,42 @@ class SpendingServiceTest {
         assertThat(spending.spent(NOVEMBER)).containsOnlyKeys(eatingOut).containsEntry(eatingOut, 3000L);
     }
 
+    // ----- a repayment larger than what it pays back (issue #518)
+
+    @Test
+    void theRestOfAPartlyLinkedRepaymentWithACategoryIsARefundOfThatSizeAndAWhollyLinkedOneCountsNothing() {
+        long dinner = dinner();
+        long back = deliver(everyday, "2026-11-20", 5000, TransactionStatus.BOOKED, "Robin Example", "NL80SHOP0000000102");
+        categories.setHand(back, eatingOut);
+        long advance = jdbc.sql("select id from split_advance where transaction_id = ? and position = 1").param(dinner).query(Long.class).single();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, 3000, '2026-11-21T10:00:00Z')")
+                .params(advance, back).update();
+
+        assertThat(spending.spent(NOVEMBER)).as("3000 of the dinner, less the 20.00 that is left of the money").containsOnlyKeys(eatingOut)
+                .containsEntry(eatingOut, 1000L);
+
+        jdbc.sql("update transactions set amount_cents = 3000 where id = ?").param(back).update();
+
+        assertThat(spending.spent(NOVEMBER)).as("wholly linked: not a refund").containsEntry(eatingOut, 3000L);
+    }
+
+    @Test
+    void theRestOfAPartlyLinkedRepaymentWithNoCategoryIsLeftOutAsIncomeWithItsSize() {
+        long dinner = dinner();
+        long back = deliver(everyday, "2026-11-20", 5000, TransactionStatus.BOOKED, "Robin Example", "NL80SHOP0000000102");
+        long advance = jdbc.sql("select id from split_advance where transaction_id = ? and position = 1").param(dinner).query(Long.class).single();
+        jdbc.sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, 3000, '2026-11-21T10:00:00Z')")
+                .params(advance, back).update();
+
+        SpendingService.Spending month = spending.spending(java.time.YearMonth.of(2026, 11), java.time.YearMonth.of(2026, 11));
+
+        assertThat(month.leftOut(NOVEMBER)).singleElement().satisfies(row -> {
+            assertThat(row.transactionId()).isEqualTo(back);
+            assertThat(row.cents()).isEqualTo(2000);
+        });
+        assertThat(month.spent(NOVEMBER)).containsOnlyKeys(eatingOut);
+    }
+
     // ----- written-off advances (issue #517)
 
     private long otherCategory() {

@@ -203,8 +203,9 @@ mention the test here.
 
 - Advances (#156): a part of a split advanced for a person is a row of `split_advance` (written only by `CategoryService`, its own positions), never of
   `transaction_split_part`, so every reader of parts, spending and budgets leaves it out by itself; what came back is `advance_settlement` (only
-  `AdvanceService`). A row with a settlement is neither income nor a refund nor in the review inbox: the one `where` of `IncomeService.INCOMING_ROWS`,
-  the `counted` string of `SpendingService` and `REVIEW_INBOX_WHERE` say so, so a new sum of income or spending goes through them and adds no rule. The
+  `AdvanceService`). A row whose settlements take all of it is neither income nor a refund nor in the review inbox; one that takes only a part (#518) counts for the rest, as it
+  would without the link: `TransactionService.PAID_BACK_CENTS` is the one SQL for what was taken, used by `IncomeService.INCOMING_ROWS`/`RECEIVED_CENTS`, the plain-row branch of
+  `SpendingService` and `REVIEW_INBOX_WHERE`, so a new sum of income or spending goes through them and adds no rule. The
   open rest is worked out when read (settlements whose incoming row is still booked, not a transfer, still reported). A split with a settled advance is
   locked. The word "payment" cannot be in any Java string literal (`GuardTest.noCodeCanStartAPaymentOrAskForAPaymentScope`): the web side says `payback`
   (`docs/decisions/156-advances.md`). A written-off advance (#517) is a row of `advance_writeoff` (only `AdvanceService` writes it): nothing is owed on it and its open rest, worked

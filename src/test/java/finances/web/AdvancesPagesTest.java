@@ -355,7 +355,7 @@ class AdvancesPagesTest {
         String form = get("/transactions/" + back + "/payback").body();
         assertThat(form).contains("This pays back an advance").contains("action=\"/transactions/" + back + "/payback\"")
                 .contains("name=\"advance\" value=\"" + robin + "\"").contains("name=\"advance\" value=\"" + advanceOf(dinner, 2) + "\"")
-                .contains("Paid back for Robin Example").contains("still owed €30.00").contains("add up to €30.00 exactly")
+                .contains("Paid back for Robin Example").contains("still owed €30.00").contains("can be at most €30.00")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
         assertThat(get("/transactions/" + back).body()).contains("This pays back an advance").contains("/transactions/" + back + "/payback");
 
@@ -399,20 +399,42 @@ class AdvancesPagesTest {
     }
 
     @Test
-    void aSumThatDoesNotAddUpShowsTheDifferenceKeepsWhatWasTypedAndStoresNothing() throws Exception {
+    void moreThanTheMoneyShowsTheDifferenceKeepsWhatWasTypedAndStoresNothingAndLessIsSavedWithTheRestCountingAsIncome() throws Exception {
         long dinner = dinner();
         long back = paidBack(5000);
 
-        HttpResponse<String> refused = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "25.00",
-                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "20.00");
-
-        assertThat(refused.statusCode()).isEqualTo(200);
-        assertThat(refused.body()).contains("role=\"alert\"").contains("€5.00 less than this money").contains("value=\"25.00\"").contains("value=\"20.00\"")
-                .contains("Nothing was saved");
-        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
         HttpResponse<String> over = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "30.00",
                 "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "30.00");
-        assertThat(over.body()).contains("€10.00 more than this money");
+
+        assertThat(over.statusCode()).isEqualTo(200);
+        assertThat(over.body()).contains("role=\"alert\"").contains("€10.00 more than this money").contains("value=\"30.00\"").contains("Nothing was saved");
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
+
+        HttpResponse<String> less = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "25.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "20.00");
+
+        assertThat(less.statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isEqualTo(2);
+        assertThat(get("/transactions/" + back).body()).contains("id=\"payback-rest\"").contains("€5.00 of this money is not linked to an advance");
+        String income = get("/income").body();
+        assertThat(income).as("the rest is other income").contains("Robin Example").contains("€5.00");
+        assertThat(get("/advances").body()).contains(">€15.00<");
+    }
+
+    @Test
+    void aWhollyLinkedRepaymentShowsNoRestAndNoIncome() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(3000);
+        assertThat(link(back, advanceOf(dinner, 1), "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions/" + back).body()).doesNotContain("payback-rest").contains("is not income and not a refund");
+        assertThat(get("/income").body()).doesNotContain("Robin Example");
+    }
+
+    @Test
+    void theErrorsOfALinkAreShownAndNothingIsStored() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(5000);
         assertThat(link(paidBack(3100), advanceOf(dinner, 1), "31.00").body()).contains("more than what is still owed");
         assertThat(link(back, advanceOf(dinner, 1), "").body()).contains("Fill in an amount");
         assertThat(link(back, advanceOf(dinner, 1), "-5.00").body()).contains("no minus sign");

@@ -205,21 +205,33 @@ class AdvanceServiceTest {
     // ----- what is refused
 
     @Test
-    void theAmountsMustAddUpToTheIncomingAmountExactly() {
+    void theAmountsMayBeLessThanTheIncomingAmountButNeverMore() {
         long dinner = dinner("2026-11-10");
         long back = deliver(everyday, "2026-11-15", 5000, "Robin Example", "NL80SHOP0000000102");
 
-        assertThatThrownBy(() -> advances.link(back, entries(advanceOf(dinner, 1), "25.00", advanceOf(dinner, 2), "20.00")))
-                .isInstanceOfSatisfying(AdvanceException.class, e -> {
-                    assertThat(e.reason()).isEqualTo(Reason.SUM_SHORT);
-                    assertThat(e.count()).isEqualTo(500);
-                });
         assertThatThrownBy(() -> advances.link(back, entries(advanceOf(dinner, 1), "30.00", advanceOf(dinner, 2), "30.00")))
                 .isInstanceOfSatisfying(AdvanceException.class, e -> {
                     assertThat(e.reason()).isEqualTo(Reason.SUM_OVER);
                     assertThat(e.count()).isEqualTo(1000);
                 });
         assertThat(settlements()).isZero();
+        assertThat(advances.restOf(back)).as("nothing linked: all of it counts as it would").isEqualTo(5000);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "25.00", advanceOf(dinner, 2), "20.00"));
+
+        assertThat(settlements()).isEqualTo(2);
+        assertThat(advances.restOf(back)).as("50.00 came in, 45.00 pays back: 5.00 is left").isEqualTo(500);
+        assertThat(advances.totalOwedCents()).isEqualTo(1500);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+
+        assertThat(advances.restOf(back)).isEqualTo(2000);
+        assertThat(settlements()).isEqualTo(1);
+
+        advances.unlink(back);
+
+        assertThat(settlements()).isZero();
+        assertThat(advances.restOf(back)).isEqualTo(5000);
     }
 
     @Test
@@ -487,5 +499,20 @@ class AdvanceServiceTest {
             String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
             assertThat(everything).contains("Wrote off an advance").doesNotContain("Robin", "Alex", "Corner", "30.00", "3000", "NL10SHOP0000000101");
         }
+    }
+
+    @Test
+    void aRepaymentLinkedForOnlyAPartStaysInTheReviewInboxAndAWhollyLinkedOneLeavesIt() {
+        long dinner = dinner("2026-11-10");
+        long back = deliver(everyday, "2026-11-15", 5000, "Robin Example", "NL80SHOP0000000102");
+        String inbox = "select count(*) from transactions t where t.id = ? and " + TransactionService.REVIEW_INBOX_WHERE;
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+        assertThat(jdbc.sql(inbox).param(back).query(Long.class).single()).as("20.00 of it is still to be looked at").isEqualTo(1);
+
+        advances.unlink(back);
+        long whole = payback("2026-11-16", 3000);
+        advances.link(whole, entries(advanceOf(dinner, 1), "30.00"));
+        assertThat(jdbc.sql(inbox).param(whole).query(Long.class).single()).isZero();
     }
 }

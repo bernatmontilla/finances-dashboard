@@ -3,6 +3,7 @@ package finances.categories;
 import static finances.categories.AdvanceException.Reason;
 
 import finances.accounts.FixedCostService;
+import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
@@ -33,8 +34,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>What is still open of an advance is worked out when read: its size minus the repayments whose incoming row is still booked, not a transfer
  * and still reported. An advance is listed and counted only while its own transaction is booked, not a transfer and still reported. So a row that
- * later becomes a transfer changes the figures without anything being deleted. A repayment is always the whole incoming row: the amounts linked
- * add up exactly to the incoming amount. Nothing here logs a name, an amount or a counterparty (hard rule 11); a refusal names its reason only.
+ * later becomes a transfer changes the figures without anything being deleted. A repayment may be larger than what it pays back (issue #518): the
+ * amounts linked are at most the incoming amount, and the rest of the row counts as it would without the link. Nothing here logs a name, an amount or a counterparty (hard rule 11); a refusal names its reason only.
  */
 @Service
 public class AdvanceService {
@@ -160,6 +161,15 @@ public class AdvanceService {
     public List<Advance> openFor(long incomingTransaction) {
         return load(" where (t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null)", Map.of(), incomingTransaction).stream()
                 .filter(Advance::hasOpenRest).toList();
+    }
+
+    /**
+     * What is left of an incoming row after what it pays back, in cents: the whole amount when it is linked to nothing (issue #518). It counts as it
+     * would without the link. The one place that works it out for a page; a view subtracts nothing.
+     */
+    public long restOf(long incomingTransaction) {
+        return jdbc.sql("select t.amount_cents - " + TransactionService.PAID_BACK_CENTS + " from transactions t where t.id = ?")
+                .param(incomingTransaction).query(Long.class).optional().orElse(0L);
     }
 
     /** The advance with this id when it counts and something is still owed on it; empty otherwise. */
@@ -323,8 +333,9 @@ public class AdvanceService {
 
     /**
      * Links an incoming transaction to the advances it pays back, replacing what it paid back before. Only the rows with an amount count. Every
-     * amount is at most what is still open of its advance (not counting what this row paid back before), and together they add up exactly to the
-     * incoming amount: a row is wholly a repayment, so income and spending leave it out whole. Refused with nothing changed when anything is wrong.
+     * amount is at most what is still open of its advance (not counting what this row paid back before), and together they are at most the incoming
+     * amount. Income and spending leave out what is linked and count the rest of the row as they would without the link (issue #518). Refused with
+     * nothing changed when anything is wrong.
      */
     public synchronized void link(long transactionId, List<Entry> entries) {
         long incoming = incomingAmount(transactionId);
@@ -357,8 +368,9 @@ public class AdvanceService {
             }
             sum = Math.addExact(sum, one.getValue());
         }
-        if (sum != incoming) {
-            throw new AdvanceException(sum < incoming ? Reason.SUM_SHORT : Reason.SUM_OVER, Math.abs(incoming - sum));
+        // The money may be more than what it pays back (issue #518): what is left counts as it would without the link. It may not be less.
+        if (sum > incoming) {
+            throw new AdvanceException(Reason.SUM_OVER, sum - incoming);
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> {

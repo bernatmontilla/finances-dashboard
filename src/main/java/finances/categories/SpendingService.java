@@ -1,6 +1,7 @@
 package finances.categories;
 
 import finances.accounts.IncomeService;
+import finances.accounts.TransactionService;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -27,7 +28,8 @@ import org.springframework.stereotype.Service;
  * <p>A part of a split without a category (issue #258) counts in "no category" (the key {@code null}), as a row marked "no category" does.
  *
  * <p>An advanced part of a split (issue #156) is in a table of its own, so it is in no category and no figure here; a row that is linked as the
- * repayment of an advance is left out too: it is neither a refund in a category nor in "no category".
+ * repayment of an advance is left out too: it is neither a refund in a category nor in "no category". A row linked for only a part of its amount
+ * (issue #518) counts for the rest, as it would without the link.
  *
  * <p>Rule 1 (lead, issue #120): an incoming row counts exactly once. A row that is income (counted for an income source, or "other income":
  * counted for none, with no split and no category, see {@link IncomeService#countedAsIncome}) is left out here; any other incoming row is a
@@ -104,7 +106,6 @@ public class SpendingService {
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
         String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
-                + " and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)"
                 + " and t.booking_date >= ? and t.booking_date <= ?";
         String columns = "t.id as id, a.id as account_id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
                 + " else t.counterparty_name end as counterparty";
@@ -115,9 +116,12 @@ public class SpendingService {
                 + " select " + columns + ", null as category_id, n.amount_cents as cents from split_no_category_part n"
                 + " join transactions t on t.id = n.transaction_id join account a on a.id = t.account_id where" + counted
                 + " union all"
-                + " select " + columns + ", coalesce(h.category_id, t.rule_category_id) as category_id, t.amount_cents as cents"
+                + " select " + columns + ", coalesce(h.category_id, t.rule_category_id) as category_id,"
+                // A row linked as the repayment of advances counts for what is left of it (issue #518): nothing when the links take all of it.
+                + " t.amount_cents - " + TransactionService.PAID_BACK_CENTS + " as cents"
                 + " from transactions t join account a on a.id = t.account_id left join transaction_category h on h.transaction_id = t.id"
                 + " where" + counted + " and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)"
+                + " and (t.amount_cents <= 0 or t.amount_cents > " + TransactionService.PAID_BACK_CENTS + ")"
                 // What is still open of a written-off advance (issue #517) is the owner's spending, in the category chosen, in the booking month of the advance.
                 + " union all"
                 + " select " + columns + ", w.category_id as category_id, -" + WRITTEN_OFF_REST + " as cents from split_advance sa"

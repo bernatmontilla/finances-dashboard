@@ -606,7 +606,7 @@ file: a reader that knows the first eight columns keeps working, and the contrac
 ## advance_settlements.csv
 
 What an incoming transaction paid back of an advance (issue #156): one row per advance and incoming transaction. The amounts of one transaction add up
-to its own amount. Added at the end of the zip, after `advances.csv`. Ordered by `advance_id` then `transaction_id`. A file with no rows is still
+to at most its own amount (since issue #518 an incoming transaction may be larger than what it pays back: the rest counts as it would without the link). Added at the end of the zip, after `advances.csv`. Ordered by `advance_id` then `transaction_id`. A file with no rows is still
 there, holding the header line only.
 
 | Column | Content |

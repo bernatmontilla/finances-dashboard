@@ -184,6 +184,13 @@ class SettingsController {
         };
     }
 
+    /** "Same source, keep the list" (issue #626): the set-apart list counts again. Idempotent; nothing is deleted either way. */
+    @PostMapping("/settings/business-fixed-costs/old-list/keep")
+    String keepOldBusinessFixedCostsList() {
+        businessFixedCosts.keepOldList();
+        return "redirect:/settings?businessFixedCosts=kept#business-fixed-costs";
+    }
+
     /**
      * "Same source, keep the history" (issue #45): the set-apart values count again. Asked from Settings or from the business build-up page
      * ({@code from=build-up}); any other {@code from} goes back to Settings. Idempotent.
@@ -430,6 +437,7 @@ class SettingsController {
         try {
             backups.restore(token, confirm);
             afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
+            businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
             return "redirect:/settings?done=restored";
@@ -469,6 +477,7 @@ class SettingsController {
         try {
             backups.undoRestore(confirm);
             afterTax.claimUnmarked();
+            businessFixedCosts.claimUnmarked();
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
             return "redirect:/settings?done=undone";

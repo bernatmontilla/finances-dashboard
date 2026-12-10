@@ -318,6 +318,21 @@
     </form>
   </div>
 
+  <!--
+    The list of an earlier business-fixed-costs source that is set apart (issue #626): the count and the date, and, in Settings, the answer.
+    Elsewhere a link to Settings. Never the address or the host.
+  -->
+  <div th:fragment="businessFixedCostsSourceChange(change, onSettings)" class="notice warning" id="business-fixed-costs-source-change" role="status" th:if="${change != null}">
+    <p th:text="#{${change.messageKey}(${change.count}, ${change.date})}"></p>
+    <p class="muted" th:text="#{businessfixedcosts.sourceChanged.help}"></p>
+    <form th:if="${onSettings}" method="post" th:action="@{/settings/business-fixed-costs/old-list/keep}">
+      <p class="actions">
+        <button type="submit" class="secondary" th:text="#{businessfixedcosts.sourceChanged.keep}"></button>
+      </p>
+    </form>
+    <p th:unless="${onSettings}"><a th:href="@{/settings#business-fixed-costs}" th:text="#{businessfixedcosts.sourceChanged.inSettings}"></a></p>
+  </div>
+
   <!-- How old the list of the private-expenses source is (issue #117, hard rule 9): one short phrase, the day on tap or hover. -->
   <span th:fragment="sourceAge(age)" class="muted source-age">
     <span th:text="#{privateexpenses.asOf.label}"></span>

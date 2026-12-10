@@ -43,8 +43,15 @@ final class BusinessFixedCostsViews {
     record Coming(String total, List<Row> rows, PrivateExpensesViews.AgeView age, AccountViews.StaleView stale) {
     }
 
-    /** One fetch: how it was started and how it ended. */
-    record FetchRow(String when, String triggerKey, String outcome, String reasonKey, String field, boolean olderNote, int stored) {
+    /**
+     * The list of an earlier source that is set apart (issue #626): the message key (an empty list has its own wording), the count and the local
+     * date of the answer it came from. The address, the host and the fingerprint are never in it.
+     */
+    record SourceChange(String messageKey, int count, String date) {
+    }
+
+    /** One fetch: how it was started and how it ended. {@code earlierSource} (issue #626): it was made from an address that is not the configured one any more. */
+    record FetchRow(String when, String triggerKey, String outcome, String reasonKey, String field, boolean olderNote, int stored, boolean earlierSource) {
         public boolean ok() {
             return "ok".equals(outcome);
         }
@@ -60,7 +67,7 @@ final class BusinessFixedCostsViews {
 
     /** The settings section. {@code last} is the newest fetch (null when none). */
     record Section(boolean configured, boolean https, boolean tokenPresent, boolean tokenOverPlainHttp, PrivateExpensesViews.AgeView age,
-            AccountViews.StaleView stale, FetchRow last, List<FetchRow> fetches, String noticeKey) {
+            AccountViews.StaleView stale, FetchRow last, List<FetchRow> fetches, String noticeKey, SourceChange sourceChange) {
         public boolean hasAge() {
             return age != null;
         }
@@ -76,6 +83,10 @@ final class BusinessFixedCostsViews {
         public boolean hasNotice() {
             return noticeKey != null;
         }
+
+        public boolean hasSourceChange() {
+            return sourceChange != null;
+        }
     }
 
     /** Only the outcomes of the Test button become a message: whatever else is in the address is ignored. */
@@ -85,20 +96,28 @@ final class BusinessFixedCostsViews {
         }
         return switch (code) {
             case "ok", "failed", "busy" -> "businessfixedcosts.notice." + code;
+            case "kept" -> "businessfixedcosts.sourceChanged.done.kept";
             default -> null;
         };
     }
 
     static Section section(BusinessFixedCostsService service, Clock clock, String noticeKey) {
         if (!service.configured()) {
-            return new Section(false, false, false, false, null, null, null, List.of(), noticeKey);
+            return new Section(false, false, false, false, null, null, null, List.of(), noticeKey, null);
         }
         ZoneId zone = clock.getZone();
         List<FetchRow> fetches = service.recentFetches(FETCHES_SHOWN).stream().map(row -> fetch(row, zone)).toList();
         Optional<Instant> asOf = service.appliedAsOf();
         return new Section(true, service.https(), service.tokenPresent(), service.tokenOverPlainHttp(),
                 asOf.map(moment -> PrivateExpensesViews.age(moment, LocalDate.now(clock), zone)).orElse(null), stale(service),
-                fetches.isEmpty() ? null : fetches.getFirst(), fetches, noticeKey);
+                fetches.isEmpty() ? null : fetches.getFirst(), fetches, noticeKey, sourceChange(service, zone));
+    }
+
+    /** The notice about a set-apart list, or null when there is none (always null with no source configured). Local date in {@code zone}. */
+    static SourceChange sourceChange(BusinessFixedCostsService service, ZoneId zone) {
+        return service.sourceChange().map(change -> new SourceChange(
+                change.count() == 0 ? "businessfixedcosts.sourceChanged.empty" : "businessfixedcosts.sourceChanged", change.count(),
+                change.asOf().atZone(zone).toLocalDate().toString())).orElse(null);
     }
 
     /** The summary of what is stored; null unless a source is configured and holds at least one cost (nothing about it shows otherwise). */
@@ -162,7 +181,7 @@ final class BusinessFixedCostsViews {
         String reasonKey = row.ok() ? (row.olderNote() ? "businessfixedcosts.reason.older_than_known" : null)
                 : "businessfixedcosts.reason." + reasonCode(row.reason());
         return new FetchRow(BankViews.moment(row.startedAt(), zone), "businessfixedcosts.trigger." + triggerCode(row.trigger()), row.outcome(), reasonKey,
-                row.reasonField(), row.olderNote(), row.stored());
+                row.reasonField(), row.olderNote(), row.stored(), row.earlierSource());
     }
 
     private static String triggerCode(String trigger) {

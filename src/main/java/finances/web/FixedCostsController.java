@@ -103,11 +103,14 @@ class FixedCostsController {
         }
         // The costs the bookkeeping tool reports (issue #175) sit under the business group, even when the owner entered none of their own.
         BusinessFixedCostsViews.Block fromTool = BusinessFixedCostsViews.block(businessFixedCosts, clock);
-        if (fromTool != null && groups.stream().noneMatch(group -> group.slug().equals(Scope.BUSINESS.code()))) {
+        BusinessFixedCostsViews.SourceChange businessSourceChange = BusinessFixedCostsViews.sourceChange(businessFixedCosts, clock.getZone());
+        // A set-apart list of an earlier source shows no costs, but its notice needs the business group to sit in (issue #626).
+        if ((fromTool != null || businessSourceChange != null) && groups.stream().noneMatch(group -> group.slug().equals(Scope.BUSINESS.code()))) {
             groups.add(FixedCostViews.group(Scope.BUSINESS, fixedCosts.summary(Scope.BUSINESS), List.of(), this::accountName, this::categoryName, null,
                     Map.of()));
         }
         model.addAttribute("fromTool", fromTool);
+        model.addAttribute("businessSourceChange", businessSourceChange);
         model.addAttribute("groups", groups);
         model.addAttribute("categoryProposalCount", fixedCosts.categoryProposals().size());
         Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();

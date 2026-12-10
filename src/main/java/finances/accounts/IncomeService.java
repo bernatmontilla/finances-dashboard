@@ -395,7 +395,26 @@ public class IncomeService {
     @Transactional
     public IncomeSource create(String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn,
             String payerName, String payerIban) {
+        return create(name, kind, amount, rhythm, firstDue, endedOn, payerName, payerIban, null, null);
+    }
+
+    /**
+     * Adds a source and, for an irregular one (issue #530, confirming a proposal), the amount expected in {@code expectedMonth}, in one
+     * transaction: both are stored or neither. A null {@code expected} adds no amount; one for a repeating source is refused.
+     */
+    @Transactional
+    public IncomeSource create(String name, IncomeKind kind, Money amount, Rhythm rhythm, LocalDate firstDue, LocalDate endedOn,
+            String payerName, String payerIban, YearMonth expectedMonth, Money expected) {
         Valid valid = validate(name, kind, amount, rhythm, firstDue, endedOn, payerName, payerIban, null);
+        if (expected != null) {
+            if (kind != IncomeKind.IRREGULAR) {
+                throw new IncomeException(Reason.EXPECTED_IRREGULAR_ONLY);
+            }
+            if (expectedMonth == null) {
+                throw new IncomeException(Reason.MONTH_INVALID);
+            }
+            checkAmount(expected);
+        }
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
                 insert into income_source (name, kind, amount_cents, rhythm, first_due, ended_on, counterparty_name, counterparty_iban,
@@ -404,7 +423,12 @@ public class IncomeService {
                 .params(valid.name(), kind.code(), cents(amount), code(rhythm), text(firstDue), text(endedOn), valid.payerName(), valid.payerIban(),
                         now())
                 .update(key);
-        return get(key.getKey().longValue());
+        long id = key.getKey().longValue();
+        if (expected != null) {
+            jdbc.sql("insert into income_expected (source_id, month, amount_cents, set_at) values (?, ?, ?, ?)")
+                    .params(id, expectedMonth.toString(), expected.cents(), now()).update();
+        }
+        return get(id);
     }
 
     /**

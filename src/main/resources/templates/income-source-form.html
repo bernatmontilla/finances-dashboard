@@ -57,6 +57,14 @@
         </div>
         <input id="endedOn" name="endedOn" type="date" th:value="${endedOn}">
       </div>
+      <div class="field" th:if="${source == null}">
+        <div class="field-head">
+          <label for="expected" th:text="#{income.field.expected(${expectedMonth})}"></label>
+          <details th:replace="~{fragments :: help('income.field.expectedName', 'income.expectedHint')}"></details>
+        </div>
+        <input id="expected" name="expected" type="text" inputmode="decimal" autocomplete="off" th:value="${expected}">
+        <input type="hidden" name="expectedMonth" th:value="${expectedMonth}">
+      </div>
       <div class="field">
         <div class="field-head">
           <label for="payer" th:text="#{income.field.payer}"></label>

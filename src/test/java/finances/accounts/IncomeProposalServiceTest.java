@@ -161,7 +161,10 @@ class IncomeProposalServiceTest {
 
         proposals.detect();
 
-        assertThat(proposals.proposals()).isEmpty(); // 11.50 twice, and the two older ones are too far from it
+        // 11.50 twice, and the two older ones are too far from it: no run, so no repeating proposal. Since #530 four months of paying are an
+        // irregular proposal instead, at the lower middle of the monthly totals 100.00, 100.00, 115.00 and 115.00.
+        assertThat(proposals.proposals()).extracting(IncomeProposal::kind, p -> p.amount().cents())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(IncomeKind.IRREGULAR, 10000L));
     }
 
     @Test
@@ -342,6 +345,111 @@ class IncomeProposalServiceTest {
         assertThat(after.expectedTotal()).isEqualTo(before.expectedTotal());
         assertThat(after.receivedFromSources()).isEqualTo(before.receivedFromSources());
         assertThat(after.otherTotal()).isEqualTo(before.otherTotal());
+    }
+
+    // ----- an irregular proposal (issue #530)
+
+    private List<String> kinds() {
+        return proposals.proposals().stream().map(p -> p.name() + ":" + p.kind().code() + ":" + p.amount().format()).toList();
+    }
+
+    /** Payments of 12.34, 1,234.56 and 100.00 in the last three months: no rhythm, the typical month is 100.00. */
+    private void irregularClient(String name, String iban) {
+        receive("2026-10-05", 1234, name, iban);
+        receive("2026-11-14", 123456, name, iban);
+        receive("2026-12-03", 10000, name, iban);
+    }
+
+    @Test
+    void aPayerOfSeveralRecentMonthsOnNoRhythmIsProposedAsIrregularWithTheMedianMonth() {
+        irregularClient("Example Client BV", CLIENT_IBAN);
+
+        assertThat(proposals.detect()).isEqualTo(1);
+
+        IncomeProposal proposal = proposals.proposals().getFirst();
+        assertThat(kinds()).containsExactly("Example Client BV:irregular:€100.00");
+        assertThat(proposal.rhythm()).isNull();
+        assertThat(proposal.firstDue()).isNull();
+        assertThat(proposal.latestBooked()).isEqualTo(LocalDate.of(2026, 12, 3));
+        assertThat(proposal.charges()).isEqualTo(3);
+        assertThat(proposals.charges().get(proposal.id())).extracting(IncomeProposalCharge::bookingDate)
+                .containsExactly(LocalDate.of(2026, 12, 3), LocalDate.of(2026, 11, 14), LocalDate.of(2026, 10, 5));
+    }
+
+    @Test
+    void aPayerWithARhythmStaysARepeatingProposalAndIsNotProposedTwice() {
+        monthly(10, 12, 2, 10000, "Example Client BV", CLIENT_IBAN);
+
+        proposals.detect();
+
+        assertThat(kinds()).containsExactly("Example Client BV:repeating:€100.00");
+        assertThat(proposals.proposals().getFirst().rhythm()).isEqualTo(Rhythm.MONTHLY);
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void twoMonthsOrAPayerThatHasStoppedGiveNoIrregularProposal() {
+        receive("2026-11-14", 123456, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-03", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-04-05", 1234, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-05-14", 123456, "Example Landlord", LANDLORD_IBAN);
+        receive("2026-08-03", 10000, "Example Landlord", LANDLORD_IBAN);
+
+        assertThat(proposals.detect()).isZero();
+    }
+
+    @Test
+    void anIncomeSourceOfEitherKindHidesAnIrregularProposalByIbanOrByNameWithoutAnIban() {
+        irregularClient("Example Client BV", CLIENT_IBAN);
+        irregularClient("Alex Sample", null);
+        proposals.detect();
+        assertThat(proposals.proposals()).hasSize(2);
+
+        income.create("Contract", IncomeKind.REPEATING, Money.parse("100.00"), Rhythm.MONTHLY, LocalDate.of(2026, 12, 3), null, null, CLIENT_IBAN);
+        income.create("Extras", IncomeKind.IRREGULAR, null, null, null, null, "alex  SAMPLE", null);
+
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void aRejectionHidesAnIrregularProposalWhileTheMedianStaysCloseAndItComesBackWhenItMovesAway() {
+        irregularClient("Example Client BV", CLIENT_IBAN);
+        proposals.detect();
+        proposals.reject(proposals.proposals().getFirst().id());
+        assertThat(proposals.proposals()).isEmpty();
+
+        // November now totals 2,234.56 and December 1,000.00: the median moves far beyond the tolerance of 100.00.
+        receive("2026-12-10", 90000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-11-20", 100000, "Example Client BV", CLIENT_IBAN);
+        proposals.detect();
+
+        assertThat(kinds()).containsExactly("Example Client BV:irregular:€1,000.00");
+        assertThat(jdbc.sql("select count(*) from income_rejection").query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void rowsTheOwnerDecidedAboutAndPendingRowsNeverTakePartInAnIrregularProposal() {
+        long first = receive("2026-10-05", 1234, "Example Client BV", CLIENT_IBAN);
+        receive("2026-11-14", 123456, "Example Client BV", CLIENT_IBAN);
+        pay(everyday, "2026-12-03", 10000, TransactionStatus.PENDING, "Example Client BV", CLIENT_IBAN);
+        long source = income.create("Other", IncomeKind.IRREGULAR, null, null, null, null, null, null).id();
+        income.link(first, source, YearMonth.of(2026, 10));
+
+        assertThat(proposals.detect()).as("one month decided, one pending: one month left").isZero();
+    }
+
+    @Test
+    void detectingTwiceStoresTheSameIrregularRowsAndTouchesNoTableOfTheOwner() {
+        irregularClient("Example Client BV", CLIENT_IBAN);
+        Map<String, Integer> before = ownerTables();
+
+        proposals.detect();
+        long id = proposals.proposals().getFirst().id();
+        proposals.detect();
+
+        assertThat(proposals.proposals().getFirst().id()).isEqualTo(id);
+        assertThat(jdbc.sql("select count(*) from income_proposal_charge").query(Integer.class).single()).isEqualTo(3);
+        assertThat(ownerTables()).isEqualTo(before);
     }
 
     private static final class FixedDay extends Clock {

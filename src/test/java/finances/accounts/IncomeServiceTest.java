@@ -1137,4 +1137,33 @@ class IncomeServiceTest {
         assertThat(transactions.search(none, 0).items()).isEmpty();
         assertThat(transactions.totals(none).count()).isZero();
     }
+
+    // ----- adding an irregular source with this month's expected amount (issue #530)
+
+    @Test
+    void anIrregularSourceIsAddedWithTheExpectedAmountOfThisMonthInOneStep() {
+        IncomeSource source = income.create("Extras", IncomeKind.IRREGULAR, null, null, null, null, "Example Client BV", CLIENT_IBAN,
+                month("2026-12"), eur("1234.56"));
+
+        assertThat(income.expectedOf(source.id(), month("2026-12"))).contains(eur("1234.56"));
+        assertThat(jdbc.sql("select count(*) from income_expected").query(Integer.class).single()).isEqualTo(1);
+        IncomeSource plain = income.create("More", IncomeKind.IRREGULAR, null, null, null, null, null, null, null, null);
+        assertThat(income.expectedOf(plain.id(), month("2026-12"))).isEmpty();
+    }
+
+    @Test
+    void aRefusedExpectedAmountStoresNeitherTheSourceNorTheAmount() {
+        refuse(Reason.AMOUNT_NOT_POSITIVE, () -> income.create("A", IncomeKind.IRREGULAR, null, null, null, null, null, null, month("2026-12"),
+                eur("0.00")));
+        refuse(Reason.AMOUNT_NOT_POSITIVE, () -> income.create("B", IncomeKind.IRREGULAR, null, null, null, null, null, null, month("2026-12"),
+                Money.eur(-100)));
+        refuse(Reason.AMOUNT_TOO_LARGE, () -> income.create("C", IncomeKind.IRREGULAR, null, null, null, null, null, null, month("2026-12"),
+                eur("100000000.01")));
+        refuse(Reason.MONTH_INVALID, () -> income.create("D", IncomeKind.IRREGULAR, null, null, null, null, null, null, null, eur("10.00")));
+        refuse(Reason.EXPECTED_IRREGULAR_ONLY, () -> income.create("E", IncomeKind.REPEATING, eur("100.00"), Rhythm.MONTHLY, date("2026-12-01"),
+                null, null, null, month("2026-12"), eur("10.00")));
+
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from income_expected").query(Integer.class).single()).isZero();
+    }
 }

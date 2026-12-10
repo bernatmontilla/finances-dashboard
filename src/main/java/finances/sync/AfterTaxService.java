@@ -195,7 +195,7 @@ public class AfterTaxService {
             inTransaction.executeWithoutResult(tx -> {
                 // The first statement is a write, so the single SQLite writer is taken (and waited for) up front instead of
                 // upgrading a read lock halfway, which fails at once when the bank sync committed in between.
-                long fetchId = store.insertFetch(row(trigger, started, failure, status));
+                long fetchId = store.insertFetch(row(trigger, started, failure, status), fingerprint());
                 if (value != null) {
                     Optional<AfterTaxValue> current = store.current(fingerprint());
                     // A valid answer calculated before the value shown is kept in the history but does not replace it. It is not a
@@ -217,7 +217,7 @@ public class AfterTaxService {
             return failure;
         } catch (RuntimeException e) {
             try {
-                inTransaction.executeWithoutResult(tx -> store.insertFetch(row(trigger, started, AfterTaxReason.STORE_FAILED, null)));
+                inTransaction.executeWithoutResult(tx -> store.insertFetch(row(trigger, started, AfterTaxReason.STORE_FAILED, null), fingerprint()));
                 unrecordedFailure = null;
             } catch (RuntimeException again) {
                 unrecordedFailure = AfterTaxReason.STORE_FAILED.code();
@@ -451,7 +451,7 @@ public class AfterTaxService {
 
     /** The newest fetches, newest first. */
     public List<AfterTaxFetchRow> recentFetches(int limit) {
-        return store.fetches(limit);
+        return store.fetches(limit, fingerprint());
     }
 
     /** The reason code of the newest fetch when it failed, else null; a failure that could not be recorded counts as the newest. */

@@ -168,6 +168,21 @@ class AfterTaxSourceChangePagesTest {
         assertThat(get("/build-up/business").body()).doesNotContain("are set apart").doesNotContain("Same source, keep the history");
     }
 
+    // ----- the fetch list (issue #625)
+
+    @Test
+    void theFetchListSaysWhichFetchesWereMadeFromThePreviousSourceAndNeverShowsTheAddress() throws Exception {
+        jdbc.sql("insert into after_tax_fetch (started_at, finished_at, trigger, outcome, source_fingerprint) values ('2026-01-02T04:30:00Z', '2026-01-02T04:30:01Z', 'scheduled', 'ok', ?)")
+                .param(EARLIER).update();
+        jdbc.sql("insert into after_tax_fetch (started_at, finished_at, trigger, outcome) values ('2026-01-03T04:30:00Z', '2026-01-03T04:30:01Z', 'scheduled', 'ok')").update();
+
+        String settings = get("/settings").body();
+
+        assertThat(settings).contains("from the previous source");
+        assertThat(settings.split("from the previous source", -1).length - 1).as("only the fetch of the earlier address is marked").isEqualTo(1);
+        assertNothingSecretIn(settings);
+    }
+
     // ----- same source
 
     @Test

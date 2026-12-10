@@ -23,12 +23,12 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
   `follows_id` a reservation's `id`, `value_id` an after-tax value's `id`, `fixed_cost_id` a fixed
-  cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv`, `source_id` an income source's
+  cost's `id` in `fixed_costs.csv`, `proposal_id` a proposal's `id` in `fixed_cost_proposals.csv` (in `income_proposal_charges.csv`: in `income_proposals.csv`), `source_id` an income source's
   `id` in `income_sources.csv`, `advance_id` an advance's `id` in `advances.csv`; `with_transaction_id`, `out_transaction_id` and `in_transaction_id`
   are transaction ids in `transactions.csv`.
 
@@ -51,7 +51,7 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`), `proposal_id` then `transaction_id` (`income_proposal_charges.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
   `transaction_id` then `position`, not by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
@@ -740,3 +740,47 @@ header line only.
 | `from_month` | the first month it expects nothing (the month it was paused in), `yyyy-MM` |
 | `until_month` | the first month it expects again (the month it was resumed in); empty while it is still paused |
 | `created_at` | when it was paused (UTC) |
+
+## income_proposals.csv
+
+Every stored proposal of an income source (issue #167), also one that is hidden now because an income source or a rejection covers it. Added at
+the end of the zip, after `income_pauses.csv`, so the first 46 entries are unchanged and the contract stays at version 1. A proposal is detected
+from the incoming transactions; each detection brings its amount, rhythm and dates up to date, so `latest_booked` dates the amount, while
+`detected_at` says when the proposal was first stored. A file with no rows is still there, holding the header line only.
+
+| Column | Content |
+|---|---|
+| `id` | the proposal's number |
+| `name` | the name it was given (the payer) |
+| `counterparty` | who paid; may be empty |
+| `counterparty_iban` | the IBAN of who paid; may be empty |
+| `amount` | the amount of the newest payment, decimal euros, positive |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
+| `first_due` | the booking date of the newest payment of the run (the day it would be due) |
+| `latest_booked` | the booking date of the newest payment |
+| `detected_at` | when the proposal was first stored (UTC); the other columns follow the newest detection |
+
+## income_proposal_charges.csv
+
+The payments each income proposal rests on. Ordered by `proposal_id` then `transaction_id`.
+
+| Column | Content |
+|---|---|
+| `proposal_id` | the proposal, in `income_proposals.csv` |
+| `transaction_id` | the payment, in `transactions.csv` |
+
+## income_rejections.csv
+
+What the owner said is not an income source ("not an income source"). This is the owner's own data (hard rule 10); the backup holds it too.
+
+| Column | Content |
+|---|---|
+| `id` | the rejection's number |
+| `name` | the name of the proposal that was rejected |
+| `counterparty_iban` | its IBAN; may be empty |
+| `amount` | its amount, decimal euros |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rejected_at` | when it was rejected (UTC) |

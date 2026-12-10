@@ -10,6 +10,8 @@ import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostRejection;
 import finances.accounts.FixedCostService;
 import finances.accounts.FixedCostTick;
+import finances.accounts.IncomeProposalService;
+import finances.accounts.IncomeRejection;
 import finances.accounts.IncomeService;
 import finances.accounts.IncomeSource;
 import finances.accounts.InvestmentFlow;
@@ -30,6 +32,7 @@ import finances.accounts.StoredDebtRejection;
 import finances.accounts.StoredFixedCostMatch;
 import finances.accounts.StoredIncomeChoice;
 import finances.accounts.StoredIncomeExpected;
+import finances.accounts.StoredIncomeProposal;
 import finances.accounts.StoredProposal;
 import finances.accounts.StoredProposalCharge;
 import finances.accounts.StoredTransferChoice;
@@ -130,6 +133,9 @@ public class DataExport {
     public static final String OWN_IBANS_ENTRY = "own_ibans.csv";
     public static final String NO_CATEGORY_MARKS_ENTRY = "no_category_marks.csv";
     public static final String INCOME_PAUSES_ENTRY = "income_pauses.csv";
+    public static final String INCOME_PROPOSALS_ENTRY = "income_proposals.csv";
+    public static final String INCOME_PROPOSAL_CHARGES_ENTRY = "income_proposal_charges.csv";
+    public static final String INCOME_REJECTIONS_ENTRY = "income_rejections.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -141,7 +147,7 @@ public class DataExport {
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
             FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY,
             DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY,
-            INCOME_PAUSES_ENTRY);
+            INCOME_PAUSES_ENTRY, INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_REJECTIONS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -199,6 +205,11 @@ public class DataExport {
     public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note",
             "written_off_at", "written_off_category_id", "written_off_category");
     public static final List<String> INCOME_PAUSE_COLUMNS = List.of("id", "source_id", "source", "from_month", "until_month", "created_at");
+    public static final List<String> INCOME_PROPOSAL_COLUMNS = List.of("id", "name", "counterparty", "counterparty_iban", "amount", "amount_cents",
+            "currency", "rhythm", "first_due", "latest_booked", "detected_at");
+    public static final List<String> INCOME_PROPOSAL_CHARGE_COLUMNS = List.of("proposal_id", "transaction_id");
+    public static final List<String> INCOME_REJECTION_COLUMNS = List.of("id", "name", "counterparty_iban", "amount", "amount_cents", "currency",
+            "rejected_at");
     public static final List<String> SPLIT_NO_CATEGORY_PART_COLUMNS = List.of("id", "transaction_id", "position", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS = List.of("transaction_id", "excluded_at");
@@ -258,7 +269,10 @@ public class DataExport {
             Map.entry(DEBT_FIXED_COSTS_ENTRY, DEBT_FIXED_COST_COLUMNS),
             Map.entry(OWN_IBANS_ENTRY, OWN_IBAN_COLUMNS),
             Map.entry(NO_CATEGORY_MARKS_ENTRY, NO_CATEGORY_MARK_COLUMNS),
-            Map.entry(INCOME_PAUSES_ENTRY, INCOME_PAUSE_COLUMNS));
+            Map.entry(INCOME_PAUSES_ENTRY, INCOME_PAUSE_COLUMNS),
+            Map.entry(INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_COLUMNS),
+            Map.entry(INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_PROPOSAL_CHARGE_COLUMNS),
+            Map.entry(INCOME_REJECTIONS_ENTRY, INCOME_REJECTION_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -284,6 +298,7 @@ public class DataExport {
     private final FixedCostProposalService proposals;
     private final AfterTaxService afterTax;
     private final IncomeService income;
+    private final IncomeProposalService incomeProposals;
     private final BudgetService budgets;
     private final TransferService transfers;
     private final OwnIbanService ownIbans;
@@ -293,7 +308,8 @@ public class DataExport {
 
     public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
-            TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, Clock clock, PlatformTransactionManager manager) {
+            TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, IncomeProposalService incomeProposals, Clock clock,
+            PlatformTransactionManager manager) {
         this.accounts = accounts;
         this.investments = investments;
         this.savingsGoals = savingsGoals;
@@ -307,6 +323,7 @@ public class DataExport {
         this.proposals = proposals;
         this.afterTax = afterTax;
         this.income = income;
+        this.incomeProposals = incomeProposals;
         this.budgets = budgets;
         this.transfers = transfers;
         this.ownIbans = ownIbans;
@@ -680,6 +697,26 @@ public class DataExport {
             for (IncomeService.Pause p : income.pauses()) {
                 csv.row(List.of(Long.toString(p.id()), Long.toString(p.sourceId()), name(sourceNames, p.sourceId()), p.from().toString(),
                         p.until() == null ? "" : p.until().toString(), moment(p.createdAt())));
+            }
+        });
+
+        // Income proposals and what the owner rejected (issue #528): the proposals are derived, the rejections are the owner's.
+        table(zip, INCOME_PROPOSALS_ENTRY, now, csv -> {
+            for (StoredIncomeProposal p : incomeProposals.storedProposals()) {
+                csv.row(List.of(Long.toString(p.id()), p.name(), text(p.counterpartyName()), text(p.counterpartyIban()), p.amount().plain(),
+                        Long.toString(p.amount().cents()), p.amount().currency(), p.rhythm().code(), p.firstDue().toString(),
+                        p.latestBooked().toString(), moment(p.detectedAt())));
+            }
+        });
+        table(zip, INCOME_PROPOSAL_CHARGES_ENTRY, now, csv -> {
+            for (StoredProposalCharge c : incomeProposals.storedCharges()) {
+                csv.row(List.of(Long.toString(c.proposalId()), Long.toString(c.transactionId())));
+            }
+        });
+        table(zip, INCOME_REJECTIONS_ENTRY, now, csv -> {
+            for (IncomeRejection r : incomeProposals.rejections().stream().sorted(Comparator.comparingLong(IncomeRejection::id)).toList()) {
+                csv.row(List.of(Long.toString(r.id()), r.name(), text(r.counterpartyIban()), r.amount().plain(), Long.toString(r.amount().cents()),
+                        r.amount().currency(), moment(r.rejectedAt())));
             }
         });
 

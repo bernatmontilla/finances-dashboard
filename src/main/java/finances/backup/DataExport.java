@@ -53,9 +53,12 @@ import finances.categories.StoredReviewSkip;
 import finances.categories.StoredSplit;
 import finances.categories.StoredSplitPart;
 import finances.categories.InboxStartService;
+import finances.money.Money;
 import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
 import finances.sync.AfterTaxValue;
+import finances.sync.BusinessFixedCost;
+import finances.sync.BusinessFixedCostsService;
 import finances.sync.NotificationService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -136,6 +139,7 @@ public class DataExport {
     public static final String INCOME_PROPOSALS_ENTRY = "income_proposals.csv";
     public static final String INCOME_PROPOSAL_CHARGES_ENTRY = "income_proposal_charges.csv";
     public static final String INCOME_REJECTIONS_ENTRY = "income_rejections.csv";
+    public static final String BUSINESS_FIXED_COSTS_ENTRY = "business_fixed_costs.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -147,7 +151,8 @@ public class DataExport {
             NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SWITCHES_ENTRY, ADVANCES_ENTRY, ADVANCE_SETTLEMENTS_ENTRY,
             FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY,
             DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY,
-            INCOME_PAUSES_ENTRY, INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_REJECTIONS_ENTRY);
+            INCOME_PAUSES_ENTRY, INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_REJECTIONS_ENTRY,
+            BUSINESS_FIXED_COSTS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -210,6 +215,9 @@ public class DataExport {
     public static final List<String> INCOME_PROPOSAL_CHARGE_COLUMNS = List.of("proposal_id", "transaction_id");
     public static final List<String> INCOME_REJECTION_COLUMNS = List.of("id", "name", "counterparty_iban", "amount", "amount_cents", "currency",
             "rejected_at");
+    /** {@code source_ref}, not {@code id}: it is the tool's own text identifier and must be guarded as text. */
+    public static final List<String> BUSINESS_FIXED_COST_COLUMNS = List.of("source_ref", "name", "amount", "amount_cents", "currency", "rhythm",
+            "next_due", "counterparty", "as_of");
     public static final List<String> SPLIT_NO_CATEGORY_PART_COLUMNS = List.of("id", "transaction_id", "position", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
     public static final List<String> FIXED_COST_PROPOSAL_EXCLUSION_COLUMNS = List.of("transaction_id", "excluded_at");
@@ -272,7 +280,8 @@ public class DataExport {
             Map.entry(INCOME_PAUSES_ENTRY, INCOME_PAUSE_COLUMNS),
             Map.entry(INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_COLUMNS),
             Map.entry(INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_PROPOSAL_CHARGE_COLUMNS),
-            Map.entry(INCOME_REJECTIONS_ENTRY, INCOME_REJECTION_COLUMNS));
+            Map.entry(INCOME_REJECTIONS_ENTRY, INCOME_REJECTION_COLUMNS),
+            Map.entry(BUSINESS_FIXED_COSTS_ENTRY, BUSINESS_FIXED_COST_COLUMNS));
 
     /** Balance rows per read. */
     static final int BATCH = 200;
@@ -283,7 +292,7 @@ public class DataExport {
             "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
             "skipped_at", "matched_at", "kept_at", "latest_booked", "detected_at", "rejected_at", "from_month", "limit", "limit_cents", "set_at",
             "chosen_at", "flow_date", "target", "target_cents", "target_date", "share", "share_cents", "applies_from", "rate_percent",
-            "rate_thousandths", "monthly_amount", "monthly_amount_cents", "excluded_at", "linked_at");
+            "rate_thousandths", "monthly_amount", "monthly_amount_cents", "excluded_at", "linked_at", "next_due");
 
     private final AccountService accounts;
     private final InvestmentService investments;
@@ -299,6 +308,7 @@ public class DataExport {
     private final AfterTaxService afterTax;
     private final IncomeService income;
     private final IncomeProposalService incomeProposals;
+    private final BusinessFixedCostsService businessFixedCosts;
     private final BudgetService budgets;
     private final TransferService transfers;
     private final OwnIbanService ownIbans;
@@ -308,8 +318,8 @@ public class DataExport {
 
     public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
-            TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, IncomeProposalService incomeProposals, Clock clock,
-            PlatformTransactionManager manager) {
+            TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, IncomeProposalService incomeProposals,
+            BusinessFixedCostsService businessFixedCosts, Clock clock, PlatformTransactionManager manager) {
         this.accounts = accounts;
         this.investments = investments;
         this.savingsGoals = savingsGoals;
@@ -324,6 +334,7 @@ public class DataExport {
         this.afterTax = afterTax;
         this.income = income;
         this.incomeProposals = incomeProposals;
+        this.businessFixedCosts = businessFixedCosts;
         this.budgets = budgets;
         this.transfers = transfers;
         this.ownIbans = ownIbans;
@@ -717,6 +728,16 @@ public class DataExport {
             for (IncomeRejection r : incomeProposals.rejections().stream().sorted(Comparator.comparingLong(IncomeRejection::id)).toList()) {
                 csv.row(List.of(Long.toString(r.id()), r.name(), text(r.counterpartyIban()), r.amount().plain(), Long.toString(r.amount().cents()),
                         r.amount().currency(), moment(r.rejectedAt())));
+            }
+        });
+
+        // The business fixed costs the bookkeeping tool last told (issue #492): shown only, never part of a figure. Every row carries the
+        // moment of the answer they come from (hard rule 9); nothing stored means no rows. The tool's own id is text, so it is guarded.
+        table(zip, BUSINESS_FIXED_COSTS_ENTRY, now, csv -> {
+            String asOf = businessFixedCosts.appliedAsOf().map(Instant::toString).orElse("");
+            for (BusinessFixedCost c : businessFixedCosts.costs().stream().sorted(Comparator.comparing(BusinessFixedCost::id)).toList()) {
+                csv.row(List.of(c.id(), c.name(), Money.eur(c.amountCents()).plain(), Long.toString(c.amountCents()), EUR, c.rhythm().code(),
+                        c.nextDue().toString(), text(c.counterparty()), asOf));
             }
         });
 

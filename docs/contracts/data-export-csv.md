@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`, `business_fixed_costs.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -51,7 +51,7 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`), `proposal_id` then `transaction_id` (`income_proposal_charges.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`), `proposal_id` then `transaction_id` (`income_proposal_charges.csv`), `source_ref` (`business_fixed_costs.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
   `transaction_id` then `position`, not by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
@@ -784,3 +784,23 @@ What the owner said is not an income source ("not an income source"). This is th
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `rejected_at` | when it was rejected (UTC) |
+
+## business_fixed_costs.csv
+
+The business fixed costs the bookkeeping tool last told (issue #175, `docs/contracts/business-fixed-costs-source.md`): the list of its newest valid
+answer, as it is stored. They are shown only and are part of no figure; they are not the owner's own business fixed costs in `fixed_costs.csv`.
+Added at the end of the zip, after `income_rejections.csv`, so the first 49 entries are unchanged and the contract stays at version 1. Ordered by
+`source_ref`. Every row carries the moment of the answer it comes from (`as_of`), so no amount is without its age. Nothing is stored until a
+valid answer has come, and a valid empty list empties the file: then it holds the header line only, as every file with no rows does.
+
+| Column | Content |
+|---|---|
+| `source_ref` | the tool's own identifier of the cost; text, so guarded like a name |
+| `name` | what the tool calls it |
+| `amount` | the amount of one charge, decimal euros, 0 or more |
+| `amount_cents` | the same in whole cents |
+| `currency` | `EUR` |
+| `rhythm` | how often it is charged: `monthly`, `two_monthly`, `quarterly`, `half_yearly` or `yearly` |
+| `next_due` | the date of the next charge the tool has not seen paid |
+| `counterparty` | who is paid, as the tool knows it; may be empty |
+| `as_of` | when the tool's books were last brought up to date, from the answer these rows come from (UTC); the same in every row |

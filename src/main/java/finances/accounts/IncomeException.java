@@ -13,6 +13,8 @@ public class IncomeException extends RuntimeException {
         AMOUNT_NOT_POSITIVE,
         AMOUNT_TOO_LARGE,
         REPEATING_ONLY_FIELDS,
+        /** An expected amount for this month is only for an irregular source (issue #530). */
+        EXPECTED_IRREGULAR_ONLY,
         FIRST_DUE_REQUIRED,
         FIRST_DUE_INVALID,
         FIRST_DUE_TOO_FAR,

@@ -82,6 +82,14 @@ public class BusinessFixedCostsClient {
         }
     }
 
+    /**
+     * Which source the configured address is (issue #626): the rule of {@link SourceFingerprint}, or empty when no source is configured. Stored
+     * with the list and the fetch records; never shown, logged, exported or put in an exception message.
+     */
+    public Optional<String> sourceFingerprint() {
+        return SourceFingerprint.of(url);
+    }
+
     /** The most the whole exchange may take. */
     public Duration timeout() {
         return timeout;

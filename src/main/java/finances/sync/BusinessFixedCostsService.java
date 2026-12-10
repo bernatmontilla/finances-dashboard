@@ -19,6 +19,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -180,29 +182,31 @@ public class BusinessFixedCostsService {
      * taken (and waited for) up front instead of upgrading a read lock halfway. Returns the short code that is logged.
      */
     private String record(Trigger trigger, Instant started, BusinessFixedCostsMapping.Answer answer, BusinessFixedCostsMapping.Refusal refusal) {
+        String fingerprint = fingerprint();
         try {
             String code = inTransaction.execute(tx -> {
                 store.takeWriter();
                 if (answer == null) {
-                    store.insertFetch(row(trigger, started, "failed", refusal.reason(), refusal.field(), null));
+                    store.insertFetch(row(trigger, started, "failed", refusal.reason(), refusal.field(), null), fingerprint);
                     return refusal.reason().code();
                 }
-                Optional<Instant> applied = store.appliedAsOf();
+                // A list of an earlier source is set apart: nothing is older than it, the new source's first answer replaces it (issue #626).
+                Optional<Instant> applied = store.appliedAsOf(fingerprint);
                 if (applied.isPresent() && answer.asOf().isBefore(applied.get())) {
                     // A valid answer calculated before the newest one applied changes nothing: the source answered, it is not a failure.
-                    store.insertFetch(row(trigger, started, "ok", null, null, answer.asOf()).withOlderNote());
+                    store.insertFetch(row(trigger, started, "ok", null, null, answer.asOf()).withOlderNote(), fingerprint);
                     return "ok";
                 }
                 store.replaceAll(answer.costs());
-                store.setAppliedAsOf(answer.asOf());
-                store.insertFetch(row(trigger, started, "ok", null, null, answer.asOf()).withStored(answer.costs().size()));
+                store.setAppliedAsOf(answer.asOf(), fingerprint);
+                store.insertFetch(row(trigger, started, "ok", null, null, answer.asOf()).withStored(answer.costs().size()), fingerprint);
                 return "ok";
             });
             unrecordedFailure = null;
             return code;
         } catch (RuntimeException e) {
             try {
-                inTransaction.executeWithoutResult(tx -> store.insertFetch(row(trigger, started, "failed", BusinessFixedCostsReason.STORE_FAILED, null, null)));
+                inTransaction.executeWithoutResult(tx -> store.insertFetch(row(trigger, started, "failed", BusinessFixedCostsReason.STORE_FAILED, null, null), fingerprint));
                 unrecordedFailure = null;
             } catch (RuntimeException again) {
                 unrecordedFailure = BusinessFixedCostsReason.STORE_FAILED.code();
@@ -213,7 +217,7 @@ public class BusinessFixedCostsService {
     }
 
     private BusinessFixedCostsFetchRow row(Trigger trigger, Instant started, String outcome, BusinessFixedCostsReason reason, String field, Instant asOf) {
-        return new BusinessFixedCostsFetchRow(started, Instant.now(clock), trigger.code(), outcome, reason == null ? null : reason.code(), field, asOf, 0, false);
+        return new BusinessFixedCostsFetchRow(started, Instant.now(clock), trigger.code(), outcome, reason == null ? null : reason.code(), field, asOf, 0, false, false);
     }
 
     // ----- what the pages show
@@ -236,19 +240,59 @@ public class BusinessFixedCostsService {
         return client.configured() && !client.https() && client.tokenPresent() && !client.loopbackHost();
     }
 
-    /** The stored list, in the order of the names; empty while nothing is stored. */
+    /** The fingerprint of the configured source, or null when none is configured (nothing is set apart then). Never logged. */
+    private String fingerprint() {
+        return client.sourceFingerprint().orElse(null);
+    }
+
+    /** The stored list of the current source, in the order of the names; empty while nothing is stored, and while the list is set apart. */
     public List<BusinessFixedCost> costs() {
-        return store.costs();
+        return store.costs(fingerprint());
     }
 
-    /** The moment ({@code as_of}) of the newest answer applied, or empty while none has been: the age of what is stored. */
+    /**
+     * The moment ({@code as_of}) of the newest answer applied, or empty while none has been: the age of what is stored. Empty too while the
+     * list is set apart (issue #626): it is not the current source's, so it has no age to show.
+     */
     public Optional<Instant> appliedAsOf() {
-        return store.appliedAsOf();
+        return store.appliedAsOf(fingerprint());
     }
 
-    /** The newest fetches, newest first. */
+    /** The newest fetches, newest first; one made from an earlier address is marked (issue #626). */
     public List<BusinessFixedCostsFetchRow> recentFetches(int limit) {
-        return store.fetches(limit);
+        return store.fetches(limit, fingerprint());
+    }
+
+    /**
+     * The list of an earlier source, set apart since the address changed (issue #626): how many costs and the moment of their answer; empty when
+     * none is, and always empty with no source configured. It is not shown as the current list, and the next valid answer of the new source replaces it.
+     */
+    public Optional<BusinessFixedCostsSourceChange> sourceChange() {
+        return store.setApartList(fingerprint());
+    }
+
+    /** "Same source, keep the list": the set-apart list counts again. Idempotent. */
+    public void keepOldList() {
+        inTransaction.executeWithoutResult(tx -> store.keepOldList(fingerprint()));
+        LOG.info("The business-fixed-costs source was kept as the same one.");
+    }
+
+    /**
+     * Stamps the list and the fetch records that have no fingerprint yet with the current one, so they count as this source's (issue #626). Does
+     * nothing without a configured source. At start, and after a restore or an undo in Settings; the result is the same whether it runs before
+     * or after the first fetch, because an unstamped list counts as the current source's anyway.
+     */
+    public void claimUnmarked() {
+        try {
+            inTransaction.executeWithoutResult(tx -> store.claimUnmarked(fingerprint()));
+        } catch (RuntimeException e) {
+            LOG.warn("Stamping the stored business fixed costs failed ({}).", e.getClass().getSimpleName());
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    void claimAtStart() {
+        claimUnmarked();
     }
 
     /** The reason code of the newest fetch when it failed, else null; a failure that could not be recorded counts as the newest. */

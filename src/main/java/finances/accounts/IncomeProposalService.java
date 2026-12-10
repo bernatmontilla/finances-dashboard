@@ -32,7 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Income source proposals (issue #167): repeating incoming private money that looks like an income source, the way
  * {@link FixedCostProposalService} proposes fixed costs. {@link #detect()} reads the booked incoming rows of the private accounts as a
  * stream in date order, groups them by payer, asks {@link RepeatingCharges} (the same rule and thresholds as for fixed costs) whether a
- * group repeats, and keeps the result in {@code income_proposal}. A proposal changes no number: only the owner's confirmation, through the
+ * group repeats and, when it has no rhythm, {@link IrregularIncome} (issue #530) whether it paid in several recent months, and keeps the
+ * result in {@code income_proposal}. The first is a repeating proposal, the second an irregular one with the typical monthly total. A proposal changes no number: only the owner's confirmation, through the
  * add form and {@link IncomeService#create}, makes an income source.
  *
  * <p>The rows are the ones {@code IncomeService} reads as income (booked, private, not a transfer, not on a bookkeeping account), minus
@@ -111,6 +112,22 @@ public class IncomeProposalService {
                 + "order by name collate nocase, id").query(IncomeProposalService::mapRejection).list();
     }
 
+    /** Every stored proposal, also one that an income source or a rejection now hides, in {@code id} order (the CSV export, issue #528). */
+    public List<StoredIncomeProposal> storedProposals() {
+        return jdbc.sql("""
+                select id, name, counterparty_name, counterparty_iban, amount_cents, rhythm, first_due, latest_booked, detected_at
+                from income_proposal order by id""").query((rs, row) -> new StoredIncomeProposal(rs.getLong("id"), rs.getString("name"),
+                        rs.getString("counterparty_name"), rs.getString("counterparty_iban"), Money.eur(rs.getLong("amount_cents")),
+                        Rhythm.parse(rs.getString("rhythm")), LocalDate.parse(rs.getString("first_due")),
+                        LocalDate.parse(rs.getString("latest_booked")), Instant.parse(rs.getString("detected_at")))).list();
+    }
+
+    /** Every stored charge of every stored proposal, by proposal then transaction (the CSV export, issue #528). */
+    public List<StoredProposalCharge> storedCharges() {
+        return jdbc.sql("select proposal_id, transaction_id from income_proposal_charge order by proposal_id, transaction_id")
+                .query((rs, row) -> new StoredProposalCharge(rs.getLong(1), rs.getLong(2))).list();
+    }
+
     // ----- the owner's answers
 
     /** "Not an income source": stores the rejection of an open proposal. Refused when the proposal is not open. */
@@ -152,7 +169,9 @@ public class IncomeProposalService {
         }
     }
 
-    private record Found(Group group, Run run) {
+    /** What detection found for one payer: a rhythm ({@code rhythm} and {@code firstDue} set) or none (irregular). {@code cents} is the amount. */
+    private record Found(Group group, IncomeKind kind, long cents, Rhythm rhythm, LocalDate firstDue, LocalDate latestBooked,
+            List<Charge> charges) {
     }
 
     /**
@@ -169,10 +188,19 @@ public class IncomeProposalService {
         List<Found> found = new ArrayList<>();
         for (Group group : groups.values()) {
             Optional<Run> run = RepeatingCharges.find(group.charges, today);
-            if (run.isEmpty() || blocked(group.iban, group.nameKey, run.get().newest().cents(), owned, rejections)) {
-                continue;
+            if (run.isPresent()) {
+                Run repeating = run.get();
+                if (!blocked(group.iban, group.nameKey, repeating.newest().cents(), owned, rejections)) {
+                    found.add(new Found(group, IncomeKind.REPEATING, repeating.newest().cents(), repeating.rhythm(),
+                            repeating.newest().booked(), repeating.newest().booked(), repeating.charges()));
+                }
+                continue; // a payer with a rhythm is never proposed as an irregular one as well
             }
-            found.add(new Found(group, run.get()));
+            Optional<IrregularIncome.Found> irregular = IrregularIncome.find(group.charges, today);
+            if (irregular.isPresent() && !blocked(group.iban, group.nameKey, irregular.get().expectedCents(), owned, rejections)) {
+                found.add(new Found(group, IncomeKind.IRREGULAR, irregular.get().expectedCents(), null, null,
+                        irregular.get().newest().booked(), irregular.get().charges()));
+            }
         }
         String at = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> store(found, at));
@@ -224,27 +252,26 @@ public class IncomeProposalService {
         Set<String> kept = new HashSet<>();
         for (Found item : found) {
             Group group = item.group();
-            Charge newest = item.run().newest();
             String name = group.name != null ? group.name : group.iban;
             kept.add(group.key);
             Long id = existing.get(group.key);
             if (id == null) {
                 jdbc.sql("""
                         insert into income_proposal (group_key, name, counterparty_name, counterparty_iban, name_key, amount_cents,
-                            rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                        .params(group.key, name, group.name, group.iban, group.nameKey, newest.cents(), item.run().rhythm().code(),
-                                newest.booked().toString(), newest.booked().toString(), at)
+                            kind, rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                        .params(group.key, name, group.name, group.iban, group.nameKey, item.cents(), item.kind().code(), rhythmCode(item),
+                                text(item.firstDue()), item.latestBooked().toString(), at)
                         .update();
                 id = jdbc.sql("select id from income_proposal where group_key = ?").param(group.key).query(Long.class).single();
             } else {
                 jdbc.sql("""
                         update income_proposal set name = ?, counterparty_name = ?, counterparty_iban = ?, name_key = ?, amount_cents = ?,
-                            rhythm = ?, first_due = ?, latest_booked = ? where id = ?""")
-                        .params(name, group.name, group.iban, group.nameKey, newest.cents(), item.run().rhythm().code(),
-                                newest.booked().toString(), newest.booked().toString(), id).update();
+                            kind = ?, rhythm = ?, first_due = ?, latest_booked = ? where id = ?""")
+                        .params(name, group.name, group.iban, group.nameKey, item.cents(), item.kind().code(), rhythmCode(item),
+                                text(item.firstDue()), item.latestBooked().toString(), id).update();
                 jdbc.sql("delete from income_proposal_charge where proposal_id = ?").param(id).update();
             }
-            for (Charge charge : item.run().charges()) {
+            for (Charge charge : item.charges()) {
                 jdbc.sql("insert into income_proposal_charge (proposal_id, transaction_id) values (?, ?)").params(id, charge.id()).update();
             }
         }
@@ -253,6 +280,14 @@ public class IncomeProposalService {
                 jdbc.sql("delete from income_proposal where id = ?").param(old.getValue()).update();
             }
         }
+    }
+
+    private static String rhythmCode(Found item) {
+        return item.rhythm() == null ? null : item.rhythm().code();
+    }
+
+    private static String text(LocalDate date) {
+        return date == null ? null : date.toString();
     }
 
     // ----- what hides a proposal
@@ -296,11 +331,13 @@ public class IncomeProposalService {
 
     private List<IncomeProposal> stored() {
         return jdbc.sql("""
-                select p.id, p.name, p.counterparty_name, p.counterparty_iban, p.name_key, p.amount_cents, p.rhythm, p.first_due,
+                select p.id, p.name, p.counterparty_name, p.counterparty_iban, p.name_key, p.amount_cents, p.kind, p.rhythm, p.first_due,
                        p.latest_booked, (select count(*) from income_proposal_charge c where c.proposal_id = p.id) as charges
                 from income_proposal p""").query((rs, row) -> new IncomeProposal(rs.getLong("id"), rs.getString("name"),
                         rs.getString("counterparty_name"), rs.getString("counterparty_iban"), rs.getString("name_key"),
-                        Money.eur(rs.getLong("amount_cents")), Rhythm.parse(rs.getString("rhythm")), LocalDate.parse(rs.getString("first_due")),
+                        IncomeKind.parse(rs.getString("kind")), Money.eur(rs.getLong("amount_cents")),
+                        rs.getString("rhythm") == null ? null : Rhythm.parse(rs.getString("rhythm")),
+                        rs.getString("first_due") == null ? null : LocalDate.parse(rs.getString("first_due")),
                         LocalDate.parse(rs.getString("latest_booked")), rs.getInt("charges"))).list();
     }
 

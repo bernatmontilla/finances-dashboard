@@ -5,7 +5,7 @@ every taken date alone. Part of bundle #642 (M8).
 
 ## What was decided
 
-- Migration `V63__balance_imported.sql`: `balance.imported integer not null default 0` (0 or 1). A new column only; no existing row
+- Migration `V64__balance_imported.sql`: `balance.imported integer not null default 0` (0 or 1). A new column only; no existing row
   changes. **Every row that exists now is 0**: it cannot be told from a typed one, so it is never replaced (hard rule 10). Rows made
   by `AccountService.recordImportedBalances` are 1; `addBalance`, `addBankBalance` and a correction are 0 (`correctBalance` clears the
   mark: what the owner corrects is theirs from then on, as it already clears the bank columns).

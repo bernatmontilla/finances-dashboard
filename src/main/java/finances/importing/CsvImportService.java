@@ -107,7 +107,17 @@ public class CsvImportService {
             return saved.get();
         }
         CsvMapping detected = CsvDetector.detect(file);
-        return investment ? asValuesFile(detected, columnsOf(detected, file)) : detected;
+        if (investment) {
+            return asValuesFile(detected, columnsOf(detected, file));
+        }
+        // A file of a date and a balance on an account that is not an investment is no file of values: leave the column unmapped, so
+        // the preview opens and asks for the amount, as it did before values files existed (issue #280).
+        if (detected.valuesOnly()) {
+            CsvMapping.Builder b = detected.toBuilder();
+            b.balance = -1;
+            return b.build();
+        }
+        return detected;
     }
 
     /** The number of columns of the widest of the first rows of a file, read with the delimiter and encoding of the mapping. */

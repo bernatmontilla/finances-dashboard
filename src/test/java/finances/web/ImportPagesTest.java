@@ -275,6 +275,17 @@ class ImportPagesTest {
     }
 
     @Test
+    void aFileOfDatesAndBalancesOnAnAccountThatIsNotAnInvestmentShowsThePreviewWithTheAmountToChoose() throws Exception {
+        long id = createAccount("Plain savings", "csv", "savings");
+        byte[] file = "Date;Balance\n2026-06-01;1000,00\n2026-06-08;1050,00\n".getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
+
+        assertThat(preview.statusCode()).isEqualTo(200);
+        assertThat(preview.body()).doesNotContain("values can be stored");
+    }
+
+    @Test
     void aSettingThatIsNotOneOfTheAllowedOnesIsRefusedAndAMissingColumnShowsNoResultYet() throws Exception {
         long id = createAccount("Strict", "csv");
         Map<String, String> form = formOf(upload("/accounts/" + id + "/import", resource("comma-signed.csv")).body());

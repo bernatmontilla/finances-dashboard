@@ -196,7 +196,8 @@ public class DataExport {
     public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time",
             "business_available_below_cents", "forecast_warn_below_cents");
     public static final List<String> NOTIFICATION_SWITCHES_COLUMNS = List.of("kind", "enabled", "changed_at");
-    public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note");
+    public static final List<String> ADVANCE_COLUMNS = List.of("id", "transaction_id", "position", "person", "amount", "amount_cents", "currency", "note",
+            "written_off_at", "written_off_category_id", "written_off_category");
     public static final List<String> INCOME_PAUSE_COLUMNS = List.of("id", "source_id", "source", "from_month", "until_month", "created_at");
     public static final List<String> SPLIT_NO_CATEGORY_PART_COLUMNS = List.of("id", "transaction_id", "position", "amount", "amount_cents", "currency", "note");
     public static final List<String> ADVANCE_SETTLEMENT_COLUMNS = List.of("advance_id", "transaction_id", "amount", "amount_cents", "currency", "set_at");
@@ -616,7 +617,8 @@ public class DataExport {
         table(zip, ADVANCES_ENTRY, now, csv -> {
             for (StoredAdvance a : categories.storedAdvances()) {
                 csv.row(List.of(Long.toString(a.id()), Long.toString(a.transactionId()), Integer.toString(a.position()), a.person(), a.amount().plain(),
-                        Long.toString(a.amount().cents()), a.amount().currency(), text(a.note())));
+                        Long.toString(a.amount().cents()), a.amount().currency(), text(a.note()), moment(a.writtenOffAt()),
+                        a.writtenOffCategoryId() == null ? "" : Long.toString(a.writtenOffCategoryId()), text(a.writtenOffCategory())));
             }
         });
         table(zip, ADVANCE_SETTLEMENTS_ENTRY, now, csv -> {

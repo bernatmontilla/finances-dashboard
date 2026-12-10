@@ -514,8 +514,15 @@ public class TransactionService {
     }
 
     /**
-     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category (and not "no category") chosen by the owner, none from a rule, no split (issue #99), not linked as the repayment of an
-     * advance (issue #156) and not left out by the owner. A
+     * What the advance repayments linked to an incoming row (alias {@code t}) add up to, in cents (issue #518): 0 when it is linked to none. The one
+     * piece of SQL that says how much of a row was paid back; what is left of the row ({@code t.amount_cents - this}) counts as it would without the
+     * link: as income, or as a refund when it has a category.
+     */
+    public static final String PAID_BACK_CENTS = "coalesce((select sum(r.amount_cents) from advance_settlement r where r.transaction_id = t.id), 0)";
+
+    /**
+     * What is in the review inbox (issue #92): booked, not removed in its source (issue #117), no category (and not "no category") chosen by the owner, none from a rule, no split (issue #99), not wholly linked as the repayment of
+     * advances (issue #156, #518) and not left out by the owner. A
      * pending row is not in it (a bank sync may remove it). The one {@code where} of the inbox page, its count and the writes of a
      * remembered rule ({@code CategoryService}), on the alias {@code t}.
      */
@@ -524,8 +531,8 @@ public class TransactionService {
               and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
               and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
               and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
-              and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)
-              and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""";
+              and (not exists (select 1 from advance_settlement r where r.transaction_id = t.id) or t.amount_cents > %s)
+              and not exists (select 1 from transaction_review_skip s where s.transaction_id = t.id)""".formatted(PAID_BACK_CENTS);
 
     /**
      * What the review inbox lists and counts (issue #309): {@link #REVIEW_INBOX_WHERE} for a row booked on or after the inbox start date. The

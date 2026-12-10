@@ -94,7 +94,7 @@ class AdvancesPagesTest {
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed booking dates (issue #309)
-        for (String table : new String[] {"advance_settlement", "split_advance", "income_choice", "income_expected", "income_source", "budget",
+        for (String table : new String[] {"advance_writeoff", "advance_settlement", "split_advance", "income_choice", "income_expected", "income_source", "budget",
                 "transaction_split_part", "transaction_split", "transaction_category", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
@@ -181,7 +181,8 @@ class AdvancesPagesTest {
         assertThat(page).as("the age of what it rests on").contains("Read from transactions").contains("only as current as the latest delivery");
         assertThat(page.indexOf("Owed to you")).as("the total comes first").isLessThan(page.indexOf("advances-table"));
         assertThat(page).doesNotContain(" of €30.00").doesNotContain("id=\"repaid\"").doesNotContain("Nobody owes you anything");
-        assertThat(page.indexOf("Robin Example")).as("oldest first, in the order of the split").isLessThan(page.indexOf("Alex Sample"));
+        String table = page.substring(page.indexOf("class=\"advances-table\""));
+        assertThat(table.indexOf("Robin Example")).as("oldest first, in the order of the split").isLessThan(table.indexOf("Alex Sample"));
         assertThat(page).as("a help mark holds the intro").contains("<details class=\"help\">").contains("This pays back an advance");
     }
 
@@ -205,6 +206,32 @@ class AdvancesPagesTest {
     }
 
     @Test
+    void theTotalIsAlsoShownPerPersonWithTheirOpenRestAndNobodyWithNothingOpen() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long second = book(account, today().minusDays(1), -2000, "Example Gym", "NL53SHOP0000000103");
+        categories.setSplit(second, List.of(new SplitParts.Row("", "Robin Example", "5.00", ""), new SplitParts.Row("", "Alex Sample", "15.00", "")));
+
+        String page = get("/advances").body();
+
+        assertThat(page).contains("id=\"owed-people\"").contains("Owed per person");
+        String people = page.substring(page.indexOf("id=\"owed-people\""), page.indexOf("</ul>", page.indexOf("id=\"owed-people\"")));
+        assertThat(people).contains("Robin Example").contains("2 advances").contains("€35.00").contains("Alex Sample").contains("€45.00");
+        assertThat(people.indexOf("Alex Sample")).as("the largest first").isLessThan(people.indexOf("Robin Example"));
+        assertThat(page).contains(">€80.00<");
+
+        assertThat(link(paidBack(3000), robin, "30.00").statusCode()).isEqualTo(302);
+        String after = get("/advances").body();
+        String peopleAfter = after.substring(after.indexOf("id=\"owed-people\""), after.indexOf("</ul>", after.indexOf("id=\"owed-people\"")));
+        assertThat(peopleAfter).contains("€5.00").contains("1 advance<").contains("€45.00");
+    }
+
+    @Test
+    void withNothingOwedThereIsNoPersonList() throws Exception {
+        assertThat(get("/advances").body()).doesNotContain("owed-people");
+    }
+
+    @Test
     void anAdvanceWhoseTransactionIsATransferIsNotListed() throws Exception {
         long dinner = dinner();
         jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(dinner).update();
@@ -212,6 +239,108 @@ class AdvancesPagesTest {
         String page = get("/advances").body();
 
         assertThat(page).contains("Nobody owes you anything").doesNotContain("Robin Example").contains("€0.00");
+    }
+
+    // ----- starting from the advance (issue #519)
+
+    @Test
+    void anOpenAdvanceOffersALinkAndThePickerListsTheIncomingRowsThatCouldPayItBackAndThePickFillsInTheAdvance() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long back = paidBack(2000);
+        long own = book(account, today(), 5000, "Savings pot", "NL24XMPL0000000002");
+        long before = book(account, today().minusDays(10), 4000, "Example Client BV", "NL10SHOP0000000101");
+        long linkedElsewhere = paidBack(1000);
+        assertThat(link(linkedElsewhere, advanceOf(dinner, 2), "10.00").statusCode()).isEqualTo(302);
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+
+        assertThat(get("/advances").body()).contains("href=\"/advances/" + robin + "/payback\"").contains("Link money paid back");
+
+        HttpResponse<String> picker = get("/advances/" + robin + "/payback");
+        String page = picker.body();
+
+        assertThat(picker.statusCode()).isEqualTo(200);
+        assertThat(page).contains("Which money paid this back?").contains("Robin Example").contains("still owed: €30.00")
+                .contains("href=\"/transactions/" + back + "/payback?advance=" + robin + "\"").contains("€20.00")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+        assertThat(page).as("not before the advance, not from an own account, not already linked")
+                .doesNotContain("/transactions/" + before + "/").doesNotContain("/transactions/" + own + "/")
+                .doesNotContain("/transactions/" + linkedElsewhere + "/");
+
+        String form = get("/transactions/" + back + "/payback?advance=" + robin).body();
+        assertThat(form).as("the advance the owner started from is filled in with what the money can pay").contains("value=\"20.00\"");
+        assertThat(get("/transactions/" + back + "/payback").body()).as("without the parameter nothing is filled in").doesNotContain("value=\"20.00\"");
+    }
+
+    @Test
+    void thePickerOfAnAdvanceThatIsNotOpenIsNotFoundAndWithNothingToPickItSaysSo() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+
+        assertThat(get("/advances/" + robin + "/payback").body()).contains("There is no incoming money since this advance");
+        assertThat(get("/advances/999999/payback").statusCode()).isEqualTo(404);
+
+        assertThat(link(paidBack(3000), robin, "30.00").statusCode()).isEqualTo(302);
+        assertThat(get("/advances/" + robin + "/payback").statusCode()).as("paid back in full: nothing left to link").isEqualTo(404);
+    }
+
+    // ----- writing off (issue #517)
+
+    @Test
+    void anAdvanceIsWrittenOffFromItsFormCountsAsSpendingLeavesTheOwedListAndCanBeUndone() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long gifts = categories.add("Gifts", Scope.PRIVATE).id();
+        assertThat(get("/advances").body()).contains("href=\"/advances/" + robin + "/write-off\"").contains(">Write off<");
+
+        String form = get("/advances/" + robin + "/write-off").body();
+        assertThat(form).contains("Write off an advance").contains("action=\"/advances/" + robin + "/write-off\"").contains("Robin Example")
+                .contains("<option value=\"" + gifts + "\">Gifts</option>").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
+
+        HttpResponse<String> saved = post("/advances/" + robin + "/write-off", "category", String.valueOf(gifts));
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/advances#written-off");
+        String page = get("/advances").body();
+        assertThat(page).contains(">€30.00<").doesNotContain(">€60.00<").contains("<details id=\"written-off\"").contains("Written off (1)")
+                .contains("in Gifts").contains("action=\"/advances/" + robin + "/write-off/undo\"");
+        String open = page.substring(page.indexOf("id=\"open\""), page.indexOf("<details id=\"written-off\""));
+        assertThat(open).contains("Alex Sample").doesNotContain("Robin Example");
+        assertThat(get("/transactions/" + dinner).body()).contains("Written off: €30.00 counts as your spending");
+        assertThat(get("/transactions/" + dinner + "/split").statusCode()).isEqualTo(200);
+        assertThat(post("/transactions/" + dinner + "/split/remove").statusCode()).as("the split is locked").isEqualTo(200);
+        assertThat(get("/advances/" + robin + "/write-off").statusCode()).as("not open any more").isEqualTo(404);
+        assertThat(post("/advances/" + robin + "/write-off", "category", String.valueOf(gifts)).headers().firstValue("Location").orElse(""))
+                .as("writing off twice just shows the list").endsWith("/advances#written-off");
+
+        HttpResponse<String> undone = post("/advances/" + robin + "/write-off/undo");
+
+        assertThat(undone.statusCode()).isEqualTo(302);
+        assertThat(get("/advances").body()).contains(">€60.00<").doesNotContain("id=\"written-off\"");
+        assertThat(post("/advances/" + robin + "/write-off/undo").statusCode()).as("nothing to undo").isEqualTo(404);
+    }
+
+    @Test
+    void aWriteOffWithoutAUsableCategoryShowsTheFormAgainAndStoresNothingAndALinkToAWrittenOffAdvanceIsRefused() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        long business = categories.add("Business only", Scope.BUSINESS).id();
+
+        HttpResponse<String> refused = post("/advances/" + robin + "/write-off", "category", String.valueOf(business));
+        HttpResponse<String> empty = post("/advances/" + robin + "/write-off", "category", "x");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("That category cannot be used").contains("Write off an advance");
+        assertThat(empty.body()).contains("That category cannot be used");
+        assertThat(post("/advances/999999/write-off", "category", "1").statusCode()).isEqualTo(404);
+        assertThat(jdbc.sql("select count(*) from advance_writeoff").query(Long.class).single()).isZero();
+
+        jdbc.sql("insert into advance_writeoff (advance_id, category_id, written_off_at) values (?, ?, '2026-11-25T10:00:00Z')")
+                .params(robin, category("Eating out")).update();
+        HttpResponse<String> linked = link(paidBack(3000), robin, "30.00");
+        assertThat(linked.statusCode()).isEqualTo(200);
+        assertThat(linked.body()).contains("An advance was written off");
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
     }
 
     // ----- linking
@@ -226,7 +355,7 @@ class AdvancesPagesTest {
         String form = get("/transactions/" + back + "/payback").body();
         assertThat(form).contains("This pays back an advance").contains("action=\"/transactions/" + back + "/payback\"")
                 .contains("name=\"advance\" value=\"" + robin + "\"").contains("name=\"advance\" value=\"" + advanceOf(dinner, 2) + "\"")
-                .contains("Paid back for Robin Example").contains("still owed €30.00").contains("add up to €30.00 exactly")
+                .contains("Paid back for Robin Example").contains("still owed €30.00").contains("can be at most €30.00")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
         assertThat(get("/transactions/" + back).body()).contains("This pays back an advance").contains("/transactions/" + back + "/payback");
 
@@ -270,20 +399,42 @@ class AdvancesPagesTest {
     }
 
     @Test
-    void aSumThatDoesNotAddUpShowsTheDifferenceKeepsWhatWasTypedAndStoresNothing() throws Exception {
+    void moreThanTheMoneyShowsTheDifferenceKeepsWhatWasTypedAndStoresNothingAndLessIsSavedWithTheRestCountingAsIncome() throws Exception {
         long dinner = dinner();
         long back = paidBack(5000);
 
-        HttpResponse<String> refused = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "25.00",
-                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "20.00");
-
-        assertThat(refused.statusCode()).isEqualTo(200);
-        assertThat(refused.body()).contains("role=\"alert\"").contains("€5.00 less than this money").contains("value=\"25.00\"").contains("value=\"20.00\"")
-                .contains("Nothing was saved");
-        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
         HttpResponse<String> over = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "30.00",
                 "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "30.00");
-        assertThat(over.body()).contains("€10.00 more than this money");
+
+        assertThat(over.statusCode()).isEqualTo(200);
+        assertThat(over.body()).contains("role=\"alert\"").contains("€10.00 more than this money").contains("value=\"30.00\"").contains("Nothing was saved");
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
+
+        HttpResponse<String> less = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "25.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "20.00");
+
+        assertThat(less.statusCode()).isEqualTo(302);
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isEqualTo(2);
+        assertThat(get("/transactions/" + back).body()).contains("id=\"payback-rest\"").contains("€5.00 of this money is not linked to an advance");
+        String income = get("/income").body();
+        assertThat(income).as("the rest is other income").contains("Robin Example").contains("€5.00");
+        assertThat(get("/advances").body()).contains(">€15.00<");
+    }
+
+    @Test
+    void aWhollyLinkedRepaymentShowsNoRestAndNoIncome() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(3000);
+        assertThat(link(back, advanceOf(dinner, 1), "30.00").statusCode()).isEqualTo(302);
+
+        assertThat(get("/transactions/" + back).body()).doesNotContain("payback-rest").contains("is not income and not a refund");
+        assertThat(get("/income").body()).doesNotContain("Robin Example");
+    }
+
+    @Test
+    void theErrorsOfALinkAreShownAndNothingIsStored() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(5000);
         assertThat(link(paidBack(3100), advanceOf(dinner, 1), "31.00").body()).contains("more than what is still owed");
         assertThat(link(back, advanceOf(dinner, 1), "").body()).contains("Fill in an amount");
         assertThat(link(back, advanceOf(dinner, 1), "-5.00").body()).contains("no minus sign");

@@ -154,7 +154,7 @@ final class BackupFixtures {
     /** Every row the owner could see, as text, so two databases can be compared exactly. */
     String content() {
         return Stream.of("account", "balance", "transactions", "transaction_note", "category", "category_rule", "transaction_category",
-                "transaction_split", "transaction_split_part", "split_advance", "split_no_category_part", "advance_settlement", "transfer_choice", "transfer_rejection")
+                "transaction_split", "transaction_split_part", "advance_writeoff", "split_advance", "split_no_category_part", "advance_settlement", "transfer_choice", "transfer_rejection")
                 .filter(this::has)
                 .map(table -> table + ": " + jdbc.sql("select * from " + table + " order by 1").query().listOfRows().stream()
                         .map(Object::toString).collect(Collectors.joining(" | ")))

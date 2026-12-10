@@ -5,6 +5,7 @@ import finances.accounts.AccountSummary;
 import finances.accounts.BankBalanceInfo;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionService;
@@ -54,6 +55,7 @@ class OverviewController {
     private final ReservationService reservations;
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService proposals;
+    private final IncomeProposalService incomeProposals;
     private final TransactionService transactions;
     private final BudgetService budgets;
     private final ForecastService forecast;
@@ -71,7 +73,7 @@ class OverviewController {
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
-            FixedCostProposalService proposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
+            FixedCostProposalService proposals, IncomeProposalService incomeProposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
             Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory) {
@@ -88,6 +90,7 @@ class OverviewController {
         this.reservations = reservations;
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
+        this.incomeProposals = incomeProposals;
         this.transactions = transactions;
         this.budgets = budgets;
         this.forecast = forecast;
@@ -149,6 +152,8 @@ class OverviewController {
         model.addAttribute("businessComing", BusinessFixedCostsViews.coming(businessFixedCosts, clock));
         // The line counts what needs a look: the flags and the open proposals (issue #71).
         model.addAttribute("fixedCostFlags", fixedCosts.flags().size() + proposals.proposals().size());
+        // The open income proposals of the income page (issue #529): a count of rows, no figure from a source, so no age.
+        model.addAttribute("incomeProposals", incomeProposals.proposals().size());
         // The transactions waiting in the review inbox (issue #92): a count of rows, no figure from a source, so no age.
         model.addAttribute("reviewInbox", transactions.reviewInboxCount());
         // The pairs of transactions that look like a transfer but have no IBAN to say so (issue #148): a count of rows, no age either.

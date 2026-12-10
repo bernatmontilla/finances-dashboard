@@ -150,6 +150,7 @@ mention the test here.
   `income_proposal`, `income_proposal_charge` and `income_rejection`; proposals are derived data, a rejection is the owner's and only its undo deletes it. The payer
   is grouped on the delivered IBAN, else the delivered name (as `IncomeAttribution` matches it), never the `clean_*` columns, and rows with an `income_choice` are left out
   (`docs/decisions/167-income-proposals.md`).
+  Detection runs after a sync, an import and `FixedCostCatchUp.afterChange()` (restore, undo, start-up, daily run), last of its steps (#527); the open ones are a line of the overview's Needs you card (#529).
 
 - Clean transaction fields (#81): `clean_*` on `transactions` is derived data, written only by `TransactionService.storeOne` and `CleaningService` and never part of
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row

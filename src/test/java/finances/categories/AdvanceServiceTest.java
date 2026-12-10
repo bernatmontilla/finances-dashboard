@@ -515,4 +515,21 @@ class AdvanceServiceTest {
         advances.link(whole, entries(advanceOf(dinner, 1), "30.00"));
         assertThat(jdbc.sql(inbox).param(whole).query(Long.class).single()).isZero();
     }
+
+    @Test
+    void savingARepaymentAgainKeepsItsLinkToAnAdvanceThatWasWrittenOffSince() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long alex = advanceOf(dinner, 2);
+        long back = deliver(everyday, "2026-11-15", 3500, "Robin Example", "NL80SHOP0000000102");
+        advances.link(back, entries(robin, "10.00"));
+        advances.writeOff(robin, otherCategory());
+
+        advances.link(back, entries(alex, "25.00"));
+
+        assertThat(settlements()).as("both links stand").isEqualTo(2);
+        assertThat(advances.writtenOff()).singleElement().satisfies(a -> assertThat(a.writeOff().cents()).isEqualTo(2000));
+        refused(Reason.SUM_OVER, () -> advances.link(back, entries(alex, "26.00")));
+        assertThat(settlements()).isEqualTo(2);
+    }
 }

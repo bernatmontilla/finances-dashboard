@@ -368,13 +368,18 @@ public class AdvanceService {
             }
             sum = Math.addExact(sum, one.getValue());
         }
+        // What this row paid back of an advance that was written off since stays: the form does not offer that advance, and saving must not drop the
+        // link (hard rule 10); the owner unlinks it on purpose or undoes the write-off.
+        long kept = jdbc.sql("select coalesce(sum(amount_cents), 0) from advance_settlement where transaction_id = ?"
+                + " and advance_id in (select advance_id from advance_writeoff)").param(transactionId).query(Long.class).single();
         // The money may be more than what it pays back (issue #518): what is left counts as it would without the link. It may not be less.
-        if (sum > incoming) {
-            throw new AdvanceException(Reason.SUM_OVER, sum - incoming);
+        if (Math.addExact(sum, kept) > incoming) {
+            throw new AdvanceException(Reason.SUM_OVER, Math.addExact(sum, kept) - incoming);
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> {
-            jdbc.sql("delete from advance_settlement where transaction_id = ?").param(transactionId).update();
+            jdbc.sql("delete from advance_settlement where transaction_id = ? and advance_id not in (select advance_id from advance_writeoff)")
+                    .param(transactionId).update();
             wanted.forEach((advance, cents) -> jdbc
                     .sql("insert into advance_settlement (advance_id, transaction_id, amount_cents, set_at) values (?, ?, ?, ?)")
                     .params(advance, transactionId, cents, now).update());

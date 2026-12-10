@@ -24,9 +24,14 @@ public class AdvanceException extends RuntimeException {
         DUPLICATE_ADVANCE,
         /** An amount is more than what is still open of its advance. */
         MORE_THAN_OPEN,
-        /** The amounts add up to less (more) than the incoming amount; {@link #count()} is the difference in cents. */
-        SUM_SHORT,
-        SUM_OVER
+        /** The amounts add up to more than the incoming amount; {@link #count()} is the difference in cents. (Less is allowed since issue #518.) */
+        SUM_OVER,
+        /** A repayment cannot be linked to an advance that was written off: undo the write-off first (issue #517). */
+        WRITTEN_OFF,
+        /** The advance is already written off (issue #517). */
+        ALREADY_WRITTEN_OFF,
+        /** The category of a write-off is not one that can be chosen: unknown, archived or only for the business (issue #517). */
+        CATEGORY_INVALID
     }
 
     private final Reason reason;

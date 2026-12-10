@@ -1012,10 +1012,20 @@ details.fold-marker[open] > summary::after { content: "\25B4"; }
 .advances-table td.col-what { grid-column: 1; grid-row: 2; }
 .advances-table td.col-since { grid-column: 2; grid-row: 2; text-align: right; color: var(--muted); white-space: nowrap; }
 .advances-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.owed-people { margin: var(--space-2) 0; }
+.owed-people li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
+.owed-people .amount { margin-left: auto; white-space: nowrap; font-weight: 600; }
+.advances-table .advance-action { display: block; }
+.advance-candidates li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
+.advance-candidates a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.advance-candidates .amount { margin-left: auto; white-space: nowrap; }
 .advances-repaid-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .advances-repaid-list a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .advances-repaid-list .amount { margin-left: auto; white-space: nowrap; }
 details.advances-repaid > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
+/* The flex summary loses the browser's triangle: show one, so it is clear that the fold opens (issue #517). */
+details.advances-repaid > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+details.advances-repaid[open] > summary::after { content: "\25B4"; }
 @media (min-width: 64rem) {
   .advances-table { display: table; border-collapse: collapse; table-layout: fixed; }
   .advances-table th.col-person { width: 25%; }

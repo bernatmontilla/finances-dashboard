@@ -934,7 +934,7 @@ class CsvImportServiceTest {
     @Test
     void aDayAnEarlierVersionImportedAndTheOwnerRemovesIsNotBroughtBackEither() {
         importing.importFile(csv.id(), text(OLDEST_FIRST), balanceMapping());
-        // the rows as the upgrade left them: no mark (V60 sets 0 on every existing row)
+        // the rows as the upgrade left them: no mark (V63 sets 0 on every existing row)
         jdbc.sql("update balance set imported = 0").update();
         accounts.removeBalance(csv.id(), idOfDay(csv.id(), "2026-06-02"));
 

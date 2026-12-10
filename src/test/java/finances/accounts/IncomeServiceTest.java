@@ -1047,6 +1047,33 @@ class IncomeServiceTest {
     }
 
     @Test
+    void aRepaymentLargerThanWhatItPaysBackCountsTheRestAsIncomeOfItsSourceOrAsOtherIncome() {
+        IncomeSource allowance = irregular("Pocket money from Robin", "Robin Example", ALLOWANCE_IBAN);
+        long back = repayment("Robin Example", ALLOWANCE_IBAN);
+        jdbc.sql("update transactions set amount_cents = 5000 where id = ?").param(back).update(); // 50.00 came in, 30.00 of it pays back the advance
+
+        IncomeMonth partly = income.month(month("2026-11"));
+
+        assertThat(row(partly, allowance).rows()).extracting(IncomeMonth.Received::transactionId).containsExactly(back);
+        assertThat(row(partly, allowance).received()).as("only the rest of it is income").isEqualTo(eur("20.00"));
+        assertThat(income.countedForASource(date("2026-11-01"), date("2026-11-30"))).contains(back);
+
+        jdbc.sql("update transactions set counterparty_name = 'Somebody Else', counterparty_iban = 'NL53SHOP0000000103' where id = ?").param(back).update();
+
+        IncomeMonth other = income.month(month("2026-11"));
+        assertThat(other.other()).singleElement().satisfies(r -> {
+            assertThat(r.transactionId()).isEqualTo(back);
+            assertThat(r.amount()).isEqualTo(eur("20.00"));
+        });
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).contains(back);
+
+        jdbc.sql("update transactions set amount_cents = 3000 where id = ?").param(back).update(); // linked for all of it again
+
+        assertThat(income.month(month("2026-11")).other()).isEmpty();
+        assertThat(income.countedAsIncome(date("2026-11-01"), date("2026-11-30"))).doesNotContain(back);
+    }
+
+    @Test
     void aLinkedRepaymentWithNoMatchingSourceIsNotOtherIncomeAndComesBackWhenUnlinked() {
         long back = repayment("Robin Example", ALLOWANCE_IBAN);
 

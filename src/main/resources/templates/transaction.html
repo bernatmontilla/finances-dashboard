@@ -209,6 +209,7 @@
       <h2 th:text="#{transaction.payback}"></h2>
       <th:block th:if="${payback.linked()}">
         <p class="muted" th:text="#{transaction.payback.intro}"></p>
+        <p th:if="${payback.hasRest()}" class="muted" id="payback-rest" th:text="#{transaction.payback.rest(${payback.rest})}"></p>
         <ul class="list payback-links">
           <li th:each="link : ${payback.links}">
             <strong th:text="${link.person}"></strong>

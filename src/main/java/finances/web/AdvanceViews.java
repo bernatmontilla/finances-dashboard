@@ -32,8 +32,10 @@ final class AdvanceViews {
             case UNKNOWN_ADVANCE -> "error.payback.unknown_advance";
             case DUPLICATE_ADVANCE -> "error.payback.duplicate";
             case MORE_THAN_OPEN -> "error.payback.more_than_open";
-            case SUM_SHORT -> "error.payback.sum_short";
             case SUM_OVER -> "error.payback.sum_over";
+            case WRITTEN_OFF -> "error.payback.written_off";
+            case ALREADY_WRITTEN_OFF -> "error.writeoff.already";
+            case CATEGORY_INVALID -> "error.writeoff.category";
         };
     }
 
@@ -43,15 +45,35 @@ final class AdvanceViews {
      * One advance in a list. {@code whatFor} is the part's note, else the shown counterparty of the transaction (null when there is neither).
      * {@code of} is the whole amount and is shown only when {@code partly}: some of it was paid back and some is still owed.
      */
-    record Row(long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
+    record Row(long advanceId, long transactionId, String person, String whatFor, String since, String open, String of, boolean partly) {
 
         public boolean hasWhatFor() {
             return whatFor != null && !whatFor.isBlank();
         }
     }
 
+    /** One written-off advance (issue #517): what counts as the owner's spending now, and the category it counts in. */
+    record WrittenOffRow(long advanceId, long transactionId, String person, String whatFor, String since, String amount, String category) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+    }
+
+    /** What one person owes (issue #520): the sum of their open advances and how many advances that is. */
+    record Person(String person, String owed, int advances) {
+    }
+
     /** The page: what is owed in all, the open advances oldest first, the ones paid back in full, and what the figures rest on. */
-    record Page(String owed, List<Row> open, List<Row> repaid, IncomeViews.Basis basis) {
+    record Page(String owed, List<Person> people, List<Row> open, List<Row> repaid, List<WrittenOffRow> writtenOff, IncomeViews.Basis basis) {
+
+        public boolean hasWrittenOff() {
+            return !writtenOff.isEmpty();
+        }
+
+        public boolean hasPeople() {
+            return !people.isEmpty();
+        }
 
         public boolean hasOpen() {
             return !open.isEmpty();
@@ -68,14 +90,74 @@ final class AdvanceViews {
 
     static Page page(List<Advance> advances, IncomeViews.Basis basis) {
         List<Row> open = advances.stream().filter(Advance::hasOpenRest).map(AdvanceViews::row).toList();
-        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest()).map(AdvanceViews::row).toList();
-        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), open, repaid, basis);
+        List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest() && !a.hasWriteOff()).map(AdvanceViews::row).toList();
+        List<WrittenOffRow> writtenOff = advances.stream().filter(Advance::hasWriteOff).map(AdvanceViews::writtenOffRow).toList();
+        List<Person> people = AdvanceService.totalsPerPerson(advances).stream()
+                .map(p -> new Person(p.person(), Money.eur(p.openCents()).format(), p.advances())).toList();
+        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), people, open, repaid, writtenOff, basis);
+    }
+
+    private static WrittenOffRow writtenOffRow(Advance advance) {
+        return new WrittenOffRow(advance.id(), advance.transactionId(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(),
+                advance.booked().toString(), Money.eur(advance.writeOff().cents()).format(), advance.writeOff().categoryName());
     }
 
     private static Row row(Advance advance) {
         String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
-        return new Row(advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
+        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
                 Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
+    }
+
+    // ----- writing off (issue #517)
+
+    /** The form that writes one open advance off: the categories a private row can have, and why the last try was refused ({@code error}, a message key). */
+    record WriteOffForm(long advanceId, String person, String whatFor, String since, String open, List<CategoryViews.Option> categories, String error) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+
+        public boolean hasError() {
+            return error != null;
+        }
+    }
+
+    static WriteOffForm writeOffForm(Advance advance, List<CategoryViews.Option> categories, String error) {
+        return new WriteOffForm(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+                Money.eur(advance.openCents()).format(), categories, error);
+    }
+
+    // ----- the picker of the incoming transaction (issue #519)
+
+    /** One incoming row to pick; {@code description} may be empty. */
+    record CandidateRow(long transactionId, String date, String counterparty, String description, String amount) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    /** The page that lists the incoming rows to pick for one open advance. */
+    record Picker(long advanceId, String person, String whatFor, String since, String open, List<CandidateRow> rows) {
+
+        public boolean hasWhatFor() {
+            return whatFor != null && !whatFor.isBlank();
+        }
+
+        public boolean hasRows() {
+            return !rows.isEmpty();
+        }
+    }
+
+    static Picker picker(Advance advance, List<AdvanceService.Candidate> candidates) {
+        return new Picker(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+                Money.eur(advance.openCents()).format(),
+                candidates.stream().map(c -> new CandidateRow(c.transactionId(), c.booked().toString(), c.counterparty(),
+                        c.description() == null ? "" : c.description(), Money.eur(c.amountCents()).format())).toList());
     }
 
     // ----- the transaction page of an incoming row
@@ -89,7 +171,12 @@ final class AdvanceViews {
     }
 
     /** The section of the transaction page: what the row pays back, or the offer to link it. {@code canLink}: there are open advances to link. */
-    record PaybackSection(List<LinkView> links, boolean canLink) {
+    record PaybackSection(List<LinkView> links, boolean canLink, String rest) {
+
+        /** Some of the money is not linked to an advance (issue #518): it counts as it would without the link. */
+        public boolean hasRest() {
+            return rest != null;
+        }
 
         public boolean linked() {
             return !links.isEmpty();
@@ -97,11 +184,12 @@ final class AdvanceViews {
     }
 
     /** Null when the row pays back nothing and cannot be linked (no section is shown). */
-    static PaybackSection paybackSection(List<AdvanceService.Link> links, boolean canLink) {
+    static PaybackSection paybackSection(List<AdvanceService.Link> links, boolean canLink, long restCents) {
         if (links.isEmpty() && !canLink) {
             return null;
         }
-        return new PaybackSection(links.stream().map(AdvanceViews::link).toList(), canLink);
+        return new PaybackSection(links.stream().map(AdvanceViews::link).toList(), canLink,
+                !links.isEmpty() && restCents > 0 ? Money.eur(restCents).format() : null);
     }
 
     private static LinkView link(AdvanceService.Link link) {
@@ -147,7 +235,7 @@ final class AdvanceViews {
      * The form: every open advance of {@code open} with what was typed ({@code typed}), else the amount this row already pays back, else empty.
      */
     static PaybackForm payback(Transaction t, List<Advance> open, List<AdvanceService.Link> links, List<AdvanceService.Entry> typed, String error,
-            String errorValue) {
+            String errorValue, Long preferred) {
         Map<Long, String> filled = new HashMap<>();
         if (typed != null) {
             typed.forEach(entry -> {
@@ -159,6 +247,11 @@ final class AdvanceViews {
             });
         } else {
             links.forEach(link -> filled.put(link.advanceId(), CategoryViews.plain(link.amountCents())));
+            // Coming from the Advances page (issue #519): the advance the owner started from is filled in with what it can take of this money.
+            if (links.isEmpty() && preferred != null) {
+                open.stream().filter(a -> a.id() == preferred)
+                        .forEach(a -> filled.put(a.id(), CategoryViews.plain(Math.min(a.openCents(), t.amount().cents()))));
+            }
         }
         List<PaybackRow> rows = open.stream()
                 .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), a.booked().toString(),

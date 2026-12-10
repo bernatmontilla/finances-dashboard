@@ -113,7 +113,7 @@ public class IncomeService {
         Set<Long> shownAccounts = new TreeSet<>();
         List<IncomeMonth.Received> other = new ArrayList<>();
         List<IncomeMonth.Received> categorised = new ArrayList<>();
-        jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,"
+        jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, " + RECEIVED_CENTS + " as amount_cents, t.currency, t.counterparty_name,"
                         + " t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month,"
                         + " " + CATEGORISED + " as categorised " + INCOMING_ROWS
                         + " and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?) order by t.booking_date, t.id")
@@ -259,16 +259,20 @@ public class IncomeService {
 
     /**
      * The one {@code from} and {@code where} of every query for income: booked incoming rows of the private accounts that are not transfers,
-     * the bookkeeping account left out (a positive row there is a refund, never income, #170), and a row that is linked as the repayment of an
-     * advance left out (issue #156: it is not income and not a refund either). {@link #month} and the two methods below share it, so "is this
-     * row income" is answered in one place.
+     * the bookkeeping account left out (a positive row there is a refund, never income, #170), and a row that is wholly linked as the repayment of
+     * advances left out (issue #156: it is not income and not a refund either). A row linked for only a part of its amount (issue #518) stays: the
+     * rest counts as it would without the link, and {@link #RECEIVED_CENTS} is that rest. {@link #month} and the two methods below share it, so "is
+     * this row income" is answered in one place.
      */
     private static final String INCOMING_ROWS = """
             from transactions t
             join account a on a.id = t.account_id
             left join income_choice c on c.transaction_id = t.id
             where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0 and t.is_transfer = 0
-              and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)""";
+              and t.amount_cents > %s""".formatted(TransactionService.PAID_BACK_CENTS);
+
+    /** What counts of an incoming row (alias {@code t}): its amount without what advance repayments took of it (issue #518). */
+    private static final String RECEIVED_CENTS = "(t.amount_cents - " + TransactionService.PAID_BACK_CENTS + ")";
 
     /** 1 when the row has a split or a category (the owner's choice, else a rule's), else 0. */
     private static final String CATEGORISED = """

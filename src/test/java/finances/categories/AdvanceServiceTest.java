@@ -205,21 +205,33 @@ class AdvanceServiceTest {
     // ----- what is refused
 
     @Test
-    void theAmountsMustAddUpToTheIncomingAmountExactly() {
+    void theAmountsMayBeLessThanTheIncomingAmountButNeverMore() {
         long dinner = dinner("2026-11-10");
         long back = deliver(everyday, "2026-11-15", 5000, "Robin Example", "NL80SHOP0000000102");
 
-        assertThatThrownBy(() -> advances.link(back, entries(advanceOf(dinner, 1), "25.00", advanceOf(dinner, 2), "20.00")))
-                .isInstanceOfSatisfying(AdvanceException.class, e -> {
-                    assertThat(e.reason()).isEqualTo(Reason.SUM_SHORT);
-                    assertThat(e.count()).isEqualTo(500);
-                });
         assertThatThrownBy(() -> advances.link(back, entries(advanceOf(dinner, 1), "30.00", advanceOf(dinner, 2), "30.00")))
                 .isInstanceOfSatisfying(AdvanceException.class, e -> {
                     assertThat(e.reason()).isEqualTo(Reason.SUM_OVER);
                     assertThat(e.count()).isEqualTo(1000);
                 });
         assertThat(settlements()).isZero();
+        assertThat(advances.restOf(back)).as("nothing linked: all of it counts as it would").isEqualTo(5000);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "25.00", advanceOf(dinner, 2), "20.00"));
+
+        assertThat(settlements()).isEqualTo(2);
+        assertThat(advances.restOf(back)).as("50.00 came in, 45.00 pays back: 5.00 is left").isEqualTo(500);
+        assertThat(advances.totalOwedCents()).isEqualTo(1500);
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+
+        assertThat(advances.restOf(back)).isEqualTo(2000);
+        assertThat(settlements()).isEqualTo(1);
+
+        advances.unlink(back);
+
+        assertThat(settlements()).isZero();
+        assertThat(advances.restOf(back)).isEqualTo(5000);
     }
 
     @Test
@@ -371,5 +383,153 @@ class AdvanceServiceTest {
             assertThat(everything).contains("Linked money paid back to 1 advances").contains("Unlinked money paid back")
                     .doesNotContain("Robin", "Alex", "Corner", "30.00", "3000", "NL80SHOP0000000102", "NL10SHOP0000000101");
         }
+    }
+
+    // ----- writing off (issue #517)
+
+    private long otherCategory() {
+        return categories.categories().stream().filter(c -> c.id() != eatingOut && c.appliesTo(Scope.PRIVATE)).findFirst().orElseThrow().id();
+    }
+
+    @Test
+    void aWrittenOffAdvanceOwesNothingAndIsListedAsWrittenOffWithWhatCountedAsSpending() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long other = otherCategory();
+
+        advances.writeOff(robin, other);
+
+        assertThat(advances.open()).extracting(Advance::person).containsExactly("Alex Sample");
+        assertThat(advances.totalOwedCents()).isEqualTo(3000);
+        assertThat(advances.repaid()).isEmpty();
+        assertThat(advances.writtenOff()).singleElement().satisfies(a -> {
+            assertThat(a.person()).isEqualTo("Robin Example");
+            assertThat(a.writeOff().cents()).isEqualTo(3000);
+            assertThat(a.writeOff().categoryId()).isEqualTo(other);
+            assertThat(a.openCents()).isZero();
+        });
+    }
+
+    @Test
+    void aPartlyRepaidAdvanceIsWrittenOffForTheRestAndUndoBringsItBack() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        advances.link(payback("2026-11-20", 1000), entries(robin, "10.00"));
+
+        advances.writeOff(robin, otherCategory());
+
+        assertThat(advances.writtenOff()).singleElement().satisfies(a -> assertThat(a.writeOff().cents()).isEqualTo(2000));
+        assertThat(advances.totalOwedCents()).isEqualTo(3000);
+
+        advances.undoWriteOff(robin);
+
+        assertThat(advances.writtenOff()).isEmpty();
+        assertThat(advances.open()).extracting(Advance::openCents).containsExactly(2000L, 3000L);
+        advances.undoWriteOff(robin); // nothing happens
+    }
+
+    @Test
+    void linkingARepaymentToAWrittenOffAdvanceIsRefusedAndNothingIsStored() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        advances.writeOff(robin, otherCategory());
+
+        refused(Reason.WRITTEN_OFF, () -> advances.link(payback("2026-11-20", 3000), entries(robin, "30.00")));
+
+        assertThat(settlements()).isZero();
+        assertThat(advances.openFor(payback("2026-11-21", 100))).extracting(Advance::id).doesNotContain(robin);
+    }
+
+    @Test
+    void anAdvanceThatIsNotOpenAlreadyWrittenOffOrWithAnUnusableCategoryIsRefused() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long business = categories.add("Business only", Scope.BUSINESS).id();
+        long archived = categories.add("Old", null).id();
+        categories.archive(archived);
+
+        refused(Reason.CATEGORY_INVALID, () -> advances.writeOff(robin, business));
+        refused(Reason.CATEGORY_INVALID, () -> advances.writeOff(robin, archived));
+        refused(Reason.CATEGORY_INVALID, () -> advances.writeOff(robin, 999999));
+        refused(Reason.UNKNOWN_ADVANCE, () -> advances.writeOff(999999, otherCategory()));
+        advances.writeOff(robin, otherCategory());
+        refused(Reason.ALREADY_WRITTEN_OFF, () -> advances.writeOff(robin, otherCategory()));
+        advances.link(payback("2026-11-20", 3000), entries(advanceOf(dinner, 2), "30.00"));
+        refused(Reason.UNKNOWN_ADVANCE, () -> advances.writeOff(advanceOf(dinner, 2), otherCategory()));
+        assertThat(jdbc.sql("select count(*) from advance_writeoff").query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void aSplitWithAWrittenOffAdvanceIsLockedUntilTheWriteOffIsUndone() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        advances.writeOff(robin, otherCategory());
+
+        assertThatThrownBy(() -> categories.removeSplit(dinner)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.ADVANCE_SETTLED));
+
+        advances.undoWriteOff(robin);
+        categories.removeSplit(dinner);
+    }
+
+    @Test
+    void aCategoryUsedByAWriteOffIsInUseAndIsMovedWhenMerged() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long used = categories.add("Gifts", null).id();
+        long target = categories.add("Presents", null).id();
+        advances.writeOff(robin, used);
+
+        assertThat(categories.usage(used).unused()).isFalse();
+        assertThatThrownBy(() -> categories.delete(used)).isInstanceOfSatisfying(CategoryException.class,
+                e -> assertThat(e.reason()).isEqualTo(CategoryException.Reason.IN_USE));
+
+        categories.merge(used, target);
+
+        assertThat(advances.writtenOff()).singleElement().satisfies(a -> assertThat(a.writeOff().categoryId()).isEqualTo(target));
+    }
+
+    @Test
+    void writingOffLogsNoNameAmountOrCounterparty() {
+        long dinner = dinner("2026-11-10");
+        try (LogCapture log = LogCapture.open()) {
+            advances.writeOff(advanceOf(dinner, 1), otherCategory());
+            advances.undoWriteOff(advanceOf(dinner, 1));
+
+            String everything = String.join("\n", log.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+            assertThat(everything).contains("Wrote off an advance").doesNotContain("Robin", "Alex", "Corner", "30.00", "3000", "NL10SHOP0000000101");
+        }
+    }
+
+    @Test
+    void aRepaymentLinkedForOnlyAPartStaysInTheReviewInboxAndAWhollyLinkedOneLeavesIt() {
+        long dinner = dinner("2026-11-10");
+        long back = deliver(everyday, "2026-11-15", 5000, "Robin Example", "NL80SHOP0000000102");
+        String inbox = "select count(*) from transactions t where t.id = ? and " + TransactionService.REVIEW_INBOX_WHERE;
+
+        advances.link(back, entries(advanceOf(dinner, 1), "30.00"));
+        assertThat(jdbc.sql(inbox).param(back).query(Long.class).single()).as("20.00 of it is still to be looked at").isEqualTo(1);
+
+        advances.unlink(back);
+        long whole = payback("2026-11-16", 3000);
+        advances.link(whole, entries(advanceOf(dinner, 1), "30.00"));
+        assertThat(jdbc.sql(inbox).param(whole).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void savingARepaymentAgainKeepsItsLinkToAnAdvanceThatWasWrittenOffSince() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long alex = advanceOf(dinner, 2);
+        long back = deliver(everyday, "2026-11-15", 3500, "Robin Example", "NL80SHOP0000000102");
+        advances.link(back, entries(robin, "10.00"));
+        advances.writeOff(robin, otherCategory());
+
+        advances.link(back, entries(alex, "25.00"));
+
+        assertThat(settlements()).as("both links stand").isEqualTo(2);
+        assertThat(advances.writtenOff()).singleElement().satisfies(a -> assertThat(a.writeOff().cents()).isEqualTo(2000));
+        refused(Reason.SUM_OVER, () -> advances.link(back, entries(alex, "26.00")));
+        assertThat(settlements()).isEqualTo(2);
     }
 }

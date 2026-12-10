@@ -594,14 +594,19 @@ file with no rows is still there, holding the header line only.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `note` | the owner's note; may be empty |
+| `written_off_at` | when the owner wrote the advance off (UTC); empty when it was not (issue #517, added at the end) |
+| `written_off_category_id` | the category the written-off rest counts in, a `category_id` of `categories.csv`; empty when not written off (issue #517) |
+| `written_off_category` | that category's name (text); empty when not written off (issue #517) |
 
 What is still open of an advance is not a column: it is the size minus the matching rows of `advance_settlements.csv` whose transaction is still
-booked, not a transfer and still reported (worked out by the reader).
+booked, not a transfer and still reported (worked out by the reader). An advance with a `written_off_at` owes nothing: the same rest (never below 0)
+counts as the owner's spending, in the booking month of `transaction_id`, in the written-off category. The three columns are new at the end of the
+file: a reader that knows the first eight columns keeps working, and the contract stays at version 1.
 
 ## advance_settlements.csv
 
 What an incoming transaction paid back of an advance (issue #156): one row per advance and incoming transaction. The amounts of one transaction add up
-to its own amount. Added at the end of the zip, after `advances.csv`. Ordered by `advance_id` then `transaction_id`. A file with no rows is still
+to at most its own amount (since issue #518 an incoming transaction may be larger than what it pays back: the rest counts as it would without the link). Added at the end of the zip, after `advances.csv`. Ordered by `advance_id` then `transaction_id`. A file with no rows is still
 there, holding the header line only.
 
 | Column | Content |

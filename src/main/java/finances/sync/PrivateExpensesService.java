@@ -31,6 +31,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -71,7 +73,9 @@ public class PrivateExpensesService {
 
     /** How a fetch the owner waited for ended. */
     public enum Result {
-        NOT_CONFIGURED, OK, FAILED, BUSY, NOTHING_TO_CONFIRM
+        NOT_CONFIGURED, OK, FAILED, BUSY, NOTHING_TO_CONFIRM,
+        /** The address of the source changed and the owner has not answered yet: nothing was requested (issue #681). */
+        SOURCE_CHANGED
     }
 
     private final PrivateExpensesClient client;
@@ -123,7 +127,7 @@ public class PrivateExpensesService {
 
     /** Starts a fetch and returns at once. Does nothing without a configured source, and when one is already running. */
     public void start(Trigger trigger) {
-        if (!client.configured() || !busy.compareAndSet(false, true)) {
+        if (!client.configured() || held() || !busy.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -159,6 +163,9 @@ public class PrivateExpensesService {
         if (!client.configured()) {
             return Result.NOT_CONFIGURED;
         }
+        if (held()) {
+            return Result.SOURCE_CHANGED;
+        }
         if (wouldRemove().isEmpty()) {
             return Result.NOTHING_TO_CONFIRM;
         }
@@ -168,6 +175,9 @@ public class PrivateExpensesService {
     private Result fetchAndWait(Trigger trigger) {
         if (!client.configured()) {
             return Result.NOT_CONFIGURED;
+        }
+        if (held()) {
+            return Result.SOURCE_CHANGED;
         }
         if (!busy.compareAndSet(false, true)) {
             return Result.BUSY;
@@ -211,7 +221,7 @@ public class PrivateExpensesService {
     LocalDate window(Trigger trigger) {
         LocalDate today = LocalDate.now(clock);
         if (trigger == Trigger.CONFIRM) {
-            Optional<PrivateExpensesFetchRow> newest = store.newest().filter(PrivateExpensesFetchRow::guarded);
+            Optional<PrivateExpensesFetchRow> newest = guardedNewest();
             if (newest.isPresent()) {
                 return newest.get().requestedFrom();
             }
@@ -265,17 +275,18 @@ public class PrivateExpensesService {
      */
     private Recorded record(Trigger trigger, Instant started, LocalDate from, PrivateExpensesMapping.Answer answer,
             PrivateExpensesMapping.Refusal refusal) {
+        String fingerprint = fingerprint();
         try {
             Recorded recorded = inTransaction.execute(tx -> {
                 store.takeWriter();
                 if (answer == null) {
-                    store.insertFetch(row(trigger, started, from, "failed", refusal.reason(), refusal.field(), null));
+                    store.insertFetch(row(trigger, started, from, "failed", refusal.reason(), refusal.field(), null), fingerprint);
                     return new Recorded(false, false, refusal.reason().code());
                 }
                 Optional<Instant> applied = store.appliedAsOf();
                 if (applied.isPresent() && answer.asOf().isBefore(applied.get())) {
                     // A valid answer calculated before the newest one applied changes nothing: the source answered, it is not a failure.
-                    store.insertFetch(row(trigger, started, from, "ok", null, null, answer.asOf()).withOlderNote());
+                    store.insertFetch(row(trigger, started, from, "ok", null, null, answer.asOf()).withOlderNote(), fingerprint);
                     return new Recorded(true, false, "ok");
                 }
                 Account account = accounts.ensureBookkeepingAccount();
@@ -283,16 +294,16 @@ public class PrivateExpensesService {
                         .toList(), from, trigger == Trigger.CONFIRM ? Removal.CONFIRMED : Removal.GUARDED);
                 if (!report.applied()) {
                     store.insertFetch(row(trigger, started, from, "guarded", PrivateExpensesReason.WOULD_REMOVE, null, answer.asOf())
-                            .withCounts(0, 0, 0, 0, report.wouldRemove()));
+                            .withCounts(0, 0, 0, 0, report.wouldRemove()), fingerprint);
                     return new Recorded(false, false, "guarded");
                 }
                 // The built-in income source "Paid by the business" exists as soon as an expense is stored (issue #296).
                 if (transactions.storedCount(account.id()) > 0) {
                     income.ensureBusinessPaidSource();
                 }
-                store.setAppliedAsOf(answer.asOf());
+                store.setAppliedAsOf(answer.asOf(), fingerprint);
                 store.insertFetch(row(trigger, started, from, "ok", null, null, answer.asOf())
-                        .withCounts(report.delivery().added(), report.delivery().updated(), report.removed(), report.restored(), 0));
+                        .withCounts(report.delivery().added(), report.delivery().updated(), report.removed(), report.restored(), 0), fingerprint);
                 return new Recorded(true, true, "ok");
             });
             unrecordedFailure = null;
@@ -300,7 +311,7 @@ public class PrivateExpensesService {
         } catch (RuntimeException e) {
             try {
                 inTransaction.executeWithoutResult(tx -> store.insertFetch(row(trigger, started, from, "failed", PrivateExpensesReason.STORE_FAILED, null,
-                        null)));
+                        null), fingerprint));
                 unrecordedFailure = null;
             } catch (RuntimeException again) {
                 unrecordedFailure = PrivateExpensesReason.STORE_FAILED.code();
@@ -347,14 +358,98 @@ public class PrivateExpensesService {
         return store.appliedAsOf();
     }
 
-    /** The newest fetches, newest first. */
+    /** The newest fetches, newest first; one made from an earlier address is marked (issue #681). */
     public List<PrivateExpensesFetchRow> recentFetches(int limit) {
-        return store.fetches(limit);
+        return store.fetches(limit, fingerprint());
+    }
+
+    /** The fingerprint of the configured source, or null when none is configured (nothing is held then). Never logged. */
+    private String fingerprint() {
+        return client.sourceFingerprint().orElse(null);
+    }
+
+    /** Whether fetching is held: the applied answer is from another address than the configured one and the owner has not answered (issue #681). */
+    private boolean held() {
+        return store.heldAsOf(fingerprint()).isPresent();
+    }
+
+    /**
+     * The source changed its address and the owner has not answered (issue #681): how many counted expenses are stored and the moment of the answer
+     * they came from; empty when not, and always empty with no source configured. Nothing is fetched meanwhile, the stored expenses stay counted, and
+     * the source shows as stale.
+     */
+    public Optional<PrivateExpensesSourceChange> sourceChange() {
+        return store.heldAsOf(fingerprint()).map(asOf -> new PrivateExpensesSourceChange(
+                accounts.bookkeepingAccount().map(account -> (int) transactions.countedCount(account.id())).orElse(0), asOf));
+    }
+
+    /** "Same source": fetching goes on with the usual guard. Returns whether anything was held. Idempotent. */
+    public boolean keepSameSource() {
+        String fingerprint = fingerprint();
+        boolean wasHeld = Boolean.TRUE.equals(inTransaction.execute(tx -> {
+            store.takeWriter();
+            boolean before = store.heldAsOf(fingerprint).isPresent();
+            if (before) {
+                // Only while held: with nothing held the fetch records of an earlier address keep their mark.
+                store.keepSameSource(fingerprint);
+            }
+            return before;
+        }));
+        if (wasHeld) {
+            LOG.info("The private-expenses source was kept as the same one.");
+        }
+        return wasHeld;
+    }
+
+    /**
+     * "Another source": every counted expense is marked no longer reported (nothing is deleted, what the owner entered stays, and an expense the new
+     * source lists again comes back) and the applied answer is forgotten, so the next fetch asks from the start of last year. One transaction.
+     * Returns how many expenses were marked, or -1 when nothing was held (then nothing changed).
+     */
+    public int anotherSource() {
+        String fingerprint = fingerprint();
+        Integer marked = inTransaction.execute(tx -> {
+            store.takeWriter();
+            if (!store.forgetEarlierSource(fingerprint)) {
+                return -1;
+            }
+            return accounts.bookkeepingAccount().map(account -> transactions.markAllNoLongerReported(account.id())).orElse(0);
+        });
+        if (marked != null && marked >= 0) {
+            LOG.info("The private-expenses source was taken as another one.");
+        }
+        return marked == null ? -1 : marked;
+    }
+
+    /**
+     * Stamps the applied answer and the fetch records that have no fingerprint yet with the current one, so they count as this source's (issue #681).
+     * Does nothing without a configured source. At start, and after a restore or an undo in Settings; an unstamped answer counts as the current
+     * source's anyway, so it does not matter whether this or the first fetch runs first.
+     */
+    public void claimUnmarked() {
+        try {
+            inTransaction.executeWithoutResult(tx -> store.claimUnmarked(fingerprint()));
+        } catch (RuntimeException e) {
+            LOG.warn("Stamping the stored private-expenses answer failed ({}).", e.getClass().getSimpleName());
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    void claimAtStart() {
+        claimUnmarked();
+    }
+
+    /**
+     * The newest fetch when it was held back by the guard and was made from the configured source; a guarded fetch from an earlier address
+     * (before "Another source") never drives a confirmation or its window.
+     */
+    private Optional<PrivateExpensesFetchRow> guardedNewest() {
+        return store.fetches(1, fingerprint()).stream().findFirst().filter(PrivateExpensesFetchRow::guarded).filter(row -> !row.earlierSource());
     }
 
     /** How many expenses the newest fetch, when it was held back, would have marked removed; empty when it was not held back. */
     public Optional<Integer> wouldRemove() {
-        return store.newest().filter(PrivateExpensesFetchRow::guarded).map(PrivateExpensesFetchRow::wouldRemove);
+        return guardedNewest().map(PrivateExpensesFetchRow::wouldRemove);
     }
 
     /** Whether any expense is stored (the transactions page shows the source's age line only then). */
@@ -378,6 +473,10 @@ public class PrivateExpensesService {
 
     /** Why what is stored is stale, or empty when it is fresh or nothing is stored: the one rule of a source with its own {@code as_of}. */
     public Optional<Freshness.Stale> standing() {
+        if (held()) {
+            // The expenses are still counted, so the stale mark is what tells the owner the source has to be answered for (issue #681).
+            return Optional.of(new Freshness.Stale(Freshness.Reason.SOURCE_FAILED, Duration.ZERO, PrivateExpensesReason.SOURCE_CHANGED.code()));
+        }
         return Freshness.afterTax(Instant.now(clock), appliedAsOf().orElse(null), lastFailure(), limits.privateExpenses());
     }
 }

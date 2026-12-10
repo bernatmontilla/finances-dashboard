@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{privateexpenses.another.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="narrow">
+    <h1 th:text="#{privateexpenses.another.title}"></h1>
+    <p class="purpose" th:text="#{privateexpenses.another.purpose}"></p>
+    <th:block th:if="${change != null}">
+      <p th:text="#{privateexpenses.sourceChanged(${change.count}, ${change.date})}"></p>
+      <p class="notice warning" th:text="#{privateexpenses.another.warning}"></p>
+      <form method="post" th:action="@{/settings/private-expenses/old-source/another}">
+        <p class="actions">
+          <button type="submit" class="danger" th:text="#{privateexpenses.another.confirm}"></button>
+          <a th:href="@{/settings#private-expenses}" th:text="#{privateexpenses.another.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <th:block th:if="${change == null}">
+      <p th:text="#{privateexpenses.another.nothing}"></p>
+      <p><a th:href="@{/settings#private-expenses}" th:text="#{privateexpenses.another.back}"></a></p>
+    </th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

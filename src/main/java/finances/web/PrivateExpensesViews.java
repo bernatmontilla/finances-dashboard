@@ -4,6 +4,7 @@ import finances.money.Freshness;
 import finances.sync.PrivateExpensesFetchRow;
 import finances.sync.PrivateExpensesReason;
 import finances.sync.PrivateExpensesService;
+import finances.sync.PrivateExpensesSourceChange;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -37,9 +38,19 @@ final class PrivateExpensesViews {
         }
     }
 
-    /** One fetch: how it was started and how it ended, with the counts of one that went well. */
+    /**
+     * The source changed its address and fetching is held (issue #681): the count of expenses stored from the earlier source and the local date of
+     * the answer they came from. The address, the host and the fingerprint are never in it.
+     */
+    record SourceChange(int count, String date) {
+    }
+
+    /**
+     * One fetch: how it was started and how it ended, with the counts of one that went well. {@code earlierSource} (issue #681): it was made from an
+     * address that is not the configured one any more.
+     */
     record FetchRow(String when, String triggerKey, String outcome, String reasonKey, String field, boolean olderNote, int added, int updated,
-            int removed, int restored, int wouldRemove) {
+            int removed, int restored, int wouldRemove, boolean earlierSource) {
         public boolean ok() {
             return "ok".equals(outcome);
         }
@@ -59,7 +70,12 @@ final class PrivateExpensesViews {
 
     /** The settings section. {@code last} is the newest fetch (null when none), {@code wouldRemove} the size of the removal held back (null when none is). */
     record Section(boolean configured, boolean https, boolean tokenPresent, boolean tokenOverPlainHttp, AgeView age, AccountViews.StaleView stale,
-            FetchRow last, long splitMismatches, Integer wouldRemove, List<FetchRow> fetches, String noticeKey) {
+            FetchRow last, long splitMismatches, Integer wouldRemove, List<FetchRow> fetches, String noticeKey,
+            SourceChange sourceChange) {
+        public boolean hasSourceChange() {
+            return sourceChange != null;
+        }
+
         public boolean hasAge() {
             return age != null;
         }
@@ -86,7 +102,7 @@ final class PrivateExpensesViews {
     }
 
     /** The one line of the transactions page: how old the stored list is, and whether it is stale. */
-    record Line(AgeView age, AccountViews.StaleView stale) {
+    record Line(AgeView age, AccountViews.StaleView stale, boolean sourceChanged) {
     }
 
     /** Only the outcomes of the three buttons become a message: whatever else is in the address is ignored. */
@@ -95,21 +111,33 @@ final class PrivateExpensesViews {
             return null;
         }
         return switch (code) {
-            case "ok", "failed", "busy" -> "privateexpenses.notice." + code;
+            case "ok", "failed", "busy", "sourcechanged" -> "privateexpenses.notice." + code;
+            case "kept" -> "privateexpenses.sourceChanged.done.kept";
+            case "another" -> "privateexpenses.sourceChanged.done.another";
+            case "none" -> "privateexpenses.sourceChanged.done.none";
             default -> null;
         };
     }
 
     static Section section(PrivateExpensesService service, Clock clock, String noticeKey) {
         if (!service.configured()) {
-            return new Section(false, false, false, false, null, null, null, 0, null, List.of(), noticeKey);
+            return new Section(false, false, false, false, null, null, null, 0, null, List.of(), noticeKey, null);
         }
         ZoneId zone = clock.getZone();
         List<FetchRow> fetches = service.recentFetches(FETCHES_SHOWN).stream().map(row -> fetch(row, zone)).toList();
         Optional<Instant> asOf = service.appliedAsOf();
         return new Section(true, service.https(), service.tokenPresent(), service.tokenOverPlainHttp(),
                 asOf.map(moment -> age(moment, LocalDate.now(clock), zone)).orElse(null), stale(service), fetches.isEmpty() ? null : fetches.getFirst(),
-                service.splitMismatches(), service.wouldRemove().orElse(null), fetches, noticeKey);
+                service.splitMismatches(), service.wouldRemove().orElse(null), fetches, noticeKey, sourceChange(service, zone));
+    }
+
+    /** The notice about a held source, or null when there is none (always null with no source configured). Local date in {@code zone}. */
+    static SourceChange sourceChange(PrivateExpensesService service, ZoneId zone) {
+        return service.sourceChange().map(change -> sourceChange(change, zone)).orElse(null);
+    }
+
+    static SourceChange sourceChange(PrivateExpensesSourceChange change, ZoneId zone) {
+        return new SourceChange(change.count(), change.asOf().atZone(zone).toLocalDate().toString());
     }
 
     /** The age line of the transactions page: only with a configured source that has stored something (nothing about it shows otherwise). */
@@ -121,7 +149,7 @@ final class PrivateExpensesViews {
         if (asOf.isEmpty()) {
             return null;
         }
-        return new Line(age(asOf.get(), LocalDate.now(clock), clock.getZone()), stale(service));
+        return new Line(age(asOf.get(), LocalDate.now(clock), clock.getZone()), stale(service), service.sourceChange().isPresent());
     }
 
     /** Why what is stored is stale: a held-back answer says how many expenses it would remove, anything else as every source's figure. */
@@ -149,7 +177,7 @@ final class PrivateExpensesViews {
     private static FetchRow fetch(PrivateExpensesFetchRow row, ZoneId zone) {
         String reasonKey = row.ok() ? (row.olderNote() ? "privateexpenses.reason.older_than_known" : null) : "privateexpenses.reason." + reasonCode(row.reason());
         return new FetchRow(BankViews.moment(row.startedAt(), zone), "privateexpenses.trigger." + triggerCode(row.trigger()), row.outcome(), reasonKey,
-                row.reasonField(), row.olderNote(), row.added(), row.updated(), row.removed(), row.restored(), row.wouldRemove());
+                row.reasonField(), row.olderNote(), row.added(), row.updated(), row.removed(), row.restored(), row.wouldRemove(), row.earlierSource());
     }
 
     private static String triggerCode(String trigger) {

@@ -333,6 +333,26 @@
     <p th:unless="${onSettings}"><a th:href="@{/settings#business-fixed-costs}" th:text="#{businessfixedcosts.sourceChanged.inSettings}"></a></p>
   </div>
 
+  <!--
+    The private-expenses source changed its address and fetching waits for the owner (issue #681): the count and the date, and, in Settings, the two
+    answers. Elsewhere a link to Settings. Never the address or the host.
+  -->
+  <div th:fragment="privateExpensesSourceChange(change, onSettings)" class="notice warning" id="private-expenses-source-change" role="status" th:if="${change != null}">
+    <p th:text="#{privateexpenses.sourceChanged(${change.count}, ${change.date})}"></p>
+    <p class="muted" th:text="#{privateexpenses.sourceChanged.help}"></p>
+    <th:block th:if="${onSettings}">
+      <form method="post" th:action="@{/settings/private-expenses/old-source/same}">
+        <p class="actions">
+          <button type="submit" class="secondary" th:text="#{privateexpenses.sourceChanged.same}"></button>
+        </p>
+      </form>
+      <p class="actions">
+        <a class="button secondary" th:href="@{/settings/private-expenses/old-source/another}" th:text="#{privateexpenses.sourceChanged.another}"></a>
+      </p>
+    </th:block>
+    <p th:unless="${onSettings}"><a th:href="@{/settings#private-expenses}" th:text="#{privateexpenses.sourceChanged.inSettings}"></a></p>
+  </div>
+
   <!-- How old the list of the private-expenses source is (issue #117, hard rule 9): one short phrase, the day on tap or hover. -->
   <span th:fragment="sourceAge(age)" class="muted source-age">
     <span th:text="#{privateexpenses.asOf.label}"></span>

@@ -225,6 +225,7 @@ mention the test here.
 - Transactions CSV (#103): a public interface (`docs/contracts/transactions-csv.md`): columns are only added at the end, never renamed or reordered. It is
   streamed in keyset batches (`TransactionService.exportBatch`) and written only to the response; never to disk, `<data>/tmp/` or the log. A new text column goes
   through `CsvWriter` as text (formula guard); only ids, dates and amounts are numeric (`docs/decisions/103-transactions-csv-export.md`).
+  All batches are read inside one transaction (#522, as the zip since #217): `TransactionExport.write` opens it, the zip calls `writeInSnapshot` inside its own.
 
 - Data export zip (#163): a public interface (`docs/contracts/data-export-csv.md`, one `COLUMNS` list per file in `DataExport`, checked against the contract by
   `ExportContractTest`): columns only added at the end, entries never removed. Each entry's `OutputStreamWriter` is flushed, never closed (closing it closes the zip).

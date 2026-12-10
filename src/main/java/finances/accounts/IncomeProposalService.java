@@ -112,6 +112,22 @@ public class IncomeProposalService {
                 + "order by name collate nocase, id").query(IncomeProposalService::mapRejection).list();
     }
 
+    /** Every stored proposal, also one that an income source or a rejection now hides, in {@code id} order (the CSV export, issue #528). */
+    public List<StoredIncomeProposal> storedProposals() {
+        return jdbc.sql("""
+                select id, name, counterparty_name, counterparty_iban, amount_cents, rhythm, first_due, latest_booked, detected_at
+                from income_proposal order by id""").query((rs, row) -> new StoredIncomeProposal(rs.getLong("id"), rs.getString("name"),
+                        rs.getString("counterparty_name"), rs.getString("counterparty_iban"), Money.eur(rs.getLong("amount_cents")),
+                        Rhythm.parse(rs.getString("rhythm")), LocalDate.parse(rs.getString("first_due")),
+                        LocalDate.parse(rs.getString("latest_booked")), Instant.parse(rs.getString("detected_at")))).list();
+    }
+
+    /** Every stored charge of every stored proposal, by proposal then transaction (the CSV export, issue #528). */
+    public List<StoredProposalCharge> storedCharges() {
+        return jdbc.sql("select proposal_id, transaction_id from income_proposal_charge order by proposal_id, transaction_id")
+                .query((rs, row) -> new StoredProposalCharge(rs.getLong(1), rs.getLong(2))).list();
+    }
+
     // ----- the owner's answers
 
     /** "Not an income source": stores the rejection of an open proposal. Refused when the proposal is not open. */

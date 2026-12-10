@@ -99,15 +99,15 @@ public class InvestmentFlowProposals {
             if (cents == 0 || cents == Long.MIN_VALUE) {
                 return;
             }
-            rs.getLong("partner_account");
+            long partner = rs.getLong("partner_account");
             boolean paired = !rs.wasNull();
             Target mine = byAccount.get(account);
             Target target;
             long signed;
             String other;
             if (mine != null) {
-                if (paired && rs.getBoolean("partner_backs")) {
-                    return; // the other side was confirmed already: the same money
+                if (paired && !byAccount.containsKey(partner) && rs.getBoolean("partner_backs")) {
+                    return; // the other side (not an investment account, which has its own proposal) was confirmed already: the same money
                 }
                 target = mine;
                 signed = cents;

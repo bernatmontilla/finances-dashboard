@@ -13,9 +13,9 @@ A **booked transfer** (as `TransferService` decides, `is_transfer = 1`) between 
 - an **unpaired row of another account** whose counterparty IBAN is the investment account's IBAN (the investment account has no
   transactions of its own, the case the issue names): the flow is the row's amount turned round (it left the other account: a deposit).
 
-A paired transfer is proposed once, from the investment account's own row, and not at all when the other side already backs a flow (a
-flow confirmed from the other side before this one arrived). A transfer between two investment accounts is proposed on each account
-by that account's own row only: one transaction backs at most one flow. An archived account, a bookkeeping account, or an IBAN two
+A paired transfer is proposed once, from the investment account's own row, and not at all when the other side, an account that is not an
+investment account, already backs a flow (a flow confirmed from the other side before this one arrived). A transfer between two investment accounts, paired or not, is proposed on each
+account by that account's own row only (a withdrawal on one, a deposit on the other): one transaction backs at most one flow. An archived account, a bookkeeping account, or an IBAN two
 investment accounts share gets none. Spending and income are never proposed. Known limit: a flow confirmed from the investment
 account's own row stays if the pair later breaks (the other row then shows up on the investment IBAN as an unpaired transfer and is
 proposed too, and the owner answers it).

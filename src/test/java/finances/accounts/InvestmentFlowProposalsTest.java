@@ -137,6 +137,21 @@ class InvestmentFlowProposalsTest {
     }
 
     @Test
+    void aPairedTransferBetweenTwoInvestmentAccountsIsAWithdrawalOnOneAndADepositOnTheOtherEvenAfterOneIsConfirmed() {
+        long other = new AccountService(jdbc, NOW).addManual("Other fund", Scope.PRIVATE, Kind.INVESTMENT, OTHER_FUND).id();
+        int out = tx(fund, "2026-06-10", -10_000, OTHER_FUND);
+        int in = tx(other, "2026-06-10", 10_000, FUND);
+        transfers.recognise();
+
+        proposals.confirm(other, in, false);
+
+        assertThat(proposals.proposals(fund)).singleElement().satisfies(p -> {
+            assertThat(p.transactionId()).isEqualTo(out);
+            assertThat(p.amount()).isEqualTo(Money.eur(-10_000));
+        });
+    }
+
+    @Test
     void anArchivedAccountGetsNoProposals() {
         tx(current, "2026-06-10", -10_000, FUND);
         transfers.recognise();

@@ -246,7 +246,7 @@ class SettingsBackupPagesTest {
                 "split_parts.csv", "category_choices.csv", "review_skips.csv", "investment_flows.csv", "savings_goals.csv", "debts.csv", "debt_terms.csv", "appearance.csv", "inbox_start.csv",
                 "notification_settings.csv", "notification_switches.csv", "advances.csv", "advance_settlements.csv",
                 "fixed_cost_proposal_exclusions.csv", "debt_lenders.csv", "debt_links.csv", "debt_link_rejections.csv", "split_no_category_parts.csv", "debt_fixed_costs.csv", "own_ibans.csv", "no_category_marks.csv", "income_pauses.csv",
-                "income_proposals.csv", "income_proposal_charges.csv", "income_rejections.csv", "business_fixed_costs.csv");
+                "income_proposals.csv", "income_proposal_charges.csv", "income_rejections.csv", "business_fixed_costs.csv", "investment_flow_rejections.csv");
         assertThat(Files.exists(scratch) ? listNames(scratch) : List.<String>of()).as("no new file in the scratch folder").isEqualTo(before);
     }
 

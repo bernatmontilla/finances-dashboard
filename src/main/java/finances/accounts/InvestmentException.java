@@ -14,7 +14,11 @@ public class InvestmentException extends RuntimeException {
         DATE_REQUIRED,
         DATE_INVALID,
         DATE_IN_FUTURE,
-        TOTAL_TOO_LARGE
+        TOTAL_TOO_LARGE,
+        PROPOSAL_NOT_OPEN,
+        FLOW_NOT_MATCHING,
+        MATCHING_FLOW,
+        REJECTION_NOT_FOUND
     }
 
     private final Reason reason;

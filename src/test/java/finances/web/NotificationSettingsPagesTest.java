@@ -250,12 +250,12 @@ class NotificationSettingsPagesTest {
             }
         }
 
-        assertThat(names).hasSize(50);
+        assertThat(names).hasSize(51);
         assertThat(names.subList(33, 35)).containsExactly("notification_settings.csv", "notification_switches.csv");
         assertThat(names.subList(35, 37)).containsExactly("advances.csv", "advance_settlements.csv");
         assertThat(names.get(37)).isEqualTo("fixed_cost_proposal_exclusions.csv");
-        assertThat(names.subList(41, 50)).containsExactly("split_no_category_parts.csv", "debt_fixed_costs.csv", "own_ibans.csv", "no_category_marks.csv", "income_pauses.csv",
-                "income_proposals.csv", "income_proposal_charges.csv", "income_rejections.csv", "business_fixed_costs.csv");
+        assertThat(names.subList(41, 51)).containsExactly("split_no_category_parts.csv", "debt_fixed_costs.csv", "own_ibans.csv", "no_category_marks.csv", "income_pauses.csv",
+                "income_proposals.csv", "income_proposal_charges.csv", "income_rejections.csv", "business_fixed_costs.csv", "investment_flow_rejections.csv");
         assertThat(settings).contains("include_amounts_and_names,changed_at,free_to_spend_below_cents,digest_day,digest_time")
                 .contains(",business_available_below_cents,forecast_warn_below_cents").containsPattern("no,[^,\\r\\n]*,0,7,19:00,0,\r\n");
     }

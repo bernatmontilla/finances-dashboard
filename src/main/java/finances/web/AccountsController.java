@@ -10,6 +10,7 @@ import finances.accounts.DebtService;
 import finances.accounts.DebtTerms;
 import finances.accounts.InvestmentException;
 import finances.accounts.InvestmentFlow;
+import finances.accounts.InvestmentFlowProposals;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
 import finances.accounts.SavingsGoalService;
@@ -65,12 +66,14 @@ class AccountsController {
     private final CategoryService categories;
     private final TransferService transfers;
     private final InvestmentService investments;
+    private final InvestmentFlowProposals flowProposals;
     private final SavingsGoalService savingsGoals;
     private final DebtService debts;
 
-    AccountsController(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
+    AccountsController(AccountService accounts, InvestmentService investments, InvestmentFlowProposals flowProposals, SavingsGoalService savingsGoals, DebtService debts, TransactionService transactions, BankStatus bank, FreshnessService freshness,
             CategoryService categories, TransferService transfers) {
         this.investments = investments;
+        this.flowProposals = flowProposals;
         this.savingsGoals = savingsGoals;
         this.debts = debts;
         this.categories = categories;
@@ -375,6 +378,42 @@ class AccountsController {
         }
     }
 
+    // ----- deposits and withdrawals taken from transfers (issue #279)
+
+    @PostMapping("/accounts/{id}/flow-proposals/{transactionId}/confirm")
+    String confirmFlow(@PathVariable long id, @PathVariable long transactionId, @RequestParam(defaultValue = "") String separate, Model model,
+            HttpServletResponse response) {
+        return answer(id, model, response, () -> flowProposals.confirm(id, transactionId, !separate.isEmpty()));
+    }
+
+    @PostMapping("/accounts/{id}/flow-proposals/{transactionId}/link")
+    String linkFlow(@PathVariable long id, @PathVariable long transactionId, @RequestParam long flow, Model model, HttpServletResponse response) {
+        return answer(id, model, response, () -> flowProposals.link(id, transactionId, flow));
+    }
+
+    @PostMapping("/accounts/{id}/flow-proposals/{transactionId}/reject")
+    String rejectFlow(@PathVariable long id, @PathVariable long transactionId, Model model, HttpServletResponse response) {
+        return answer(id, model, response, () -> flowProposals.reject(id, transactionId));
+    }
+
+    @PostMapping("/accounts/{id}/flow-proposals/{transactionId}/undo")
+    String undoFlowRejection(@PathVariable long id, @PathVariable long transactionId, Model model, HttpServletResponse response) {
+        return answer(id, model, response, () -> flowProposals.undoRejection(id, transactionId));
+    }
+
+    private String answer(long id, Model model, HttpServletResponse response, Runnable action) {
+        Account account = found(id);
+        try {
+            action.run();
+            return "redirect:/accounts/" + id;
+        } catch (InvestmentException e) {
+            String view = detailPage(model, account, "", "");
+            model.addAttribute("flowError", errorKey(e));
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return view;
+        }
+    }
+
     @GetMapping("/accounts/{id}/flows/{flowId}/edit")
     String editFlowForm(@PathVariable long id, @PathVariable long flowId, Model model) {
         InvestmentFlow flow = flow(id, flowId);
@@ -607,6 +646,8 @@ class AccountsController {
             var flows = investments.flows(account.id());
             model.addAttribute("investment", InvestmentViews.of(flows, entries.isEmpty() ? null : entries.getFirst()));
             model.addAttribute("flowAllowed", !account.archived());
+            model.addAttribute("flowProposals", InvestmentViews.proposals(flowProposals.proposals(account.id())));
+            model.addAttribute("flowRejections", InvestmentViews.rejected(flowProposals.rejections(account.id())));
         }
         if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
             var days = accounts.dailyHistory(account.id());

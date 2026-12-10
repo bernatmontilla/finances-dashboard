@@ -50,6 +50,8 @@ class TransactionExportTest {
     private TransferService transfers;
     private TransactionExport export;
     private JdbcClient jdbc;
+    private SQLiteDataSource dataSource;
+    private DataSourceTransactionManager manager;
     private Account everyday;
     private Account business;
 
@@ -57,17 +59,19 @@ class TransactionExportTest {
     void open(@TempDir Path folder) {
         SQLiteConfig config = new SQLiteConfig();
         config.enforceForeignKeys(true);
-        SQLiteDataSource dataSource = new SQLiteDataSource(config);
+        config.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        config.setBusyTimeout(1000);
+        dataSource = new SQLiteDataSource(config);
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = JdbcClient.create(dataSource);
-        DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
+        manager = new DataSourceTransactionManager(dataSource);
         accounts = new AccountService(jdbc, CLOCK);
         transactions = new TransactionService(jdbc, CLOCK, manager);
         transfers = new TransferService(jdbc, CLOCK, manager);
         categories = new CategoryService(jdbc, CLOCK, manager, new CleaningService(jdbc, manager), transfers);
         debts = new DebtService(jdbc, CLOCK, accounts);
-        export = new TransactionExport(transactions, categories, transfers, accounts, debts);
+        export = new TransactionExport(transactions, categories, transfers, accounts, debts, manager);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         business = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
     }
@@ -348,5 +352,85 @@ class TransactionExportTest {
         List<Map<String, String>> rows = rows(new TransactionFilter(null, null, null, null, null, null, null, null, category("Groceries")));
 
         assertThat(rows).extracting(r -> r.get("delivered_description")).containsExactly("a");
+    }
+
+    // ----- one snapshot (issue #522)
+
+    private static SQLiteConfig walConfig() {
+        SQLiteConfig config = new SQLiteConfig();
+        config.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        config.setBusyTimeout(1000);
+        return config;
+    }
+
+    /** A second data source on the same file: a writer that is not the export's own connection. */
+    private JdbcClient viaTheOtherConnection() {
+        SQLiteDataSource second = new SQLiteDataSource(walConfig());
+        second.setUrl(dataSource.getUrl());
+        return JdbcClient.create(second);
+    }
+
+    @Test
+    void aChangeCommittedBetweenTwoBatchesDoesNotShowInALaterBatch() throws IOException {
+        for (int i = 0; i < 450; i++) {
+            deliver(everyday, booked(DAY.minusDays(i % 300), -100 - i, "Corner Grocery", "Row " + i, "R" + i));
+        }
+        TransactionService spied = org.mockito.Mockito.spy(transactions);
+        int[] batches = {0};
+        org.mockito.Mockito.doAnswer(call -> {
+            Object batch = call.callRealMethod();
+            if (++batches[0] == 1) {
+                JdbcClient second = viaTheOtherConnection();
+                second.sql("update transactions set amount_cents = -99999 where reference = 'R449'").update();
+                second.sql("delete from transactions where reference = 'R0'").update();
+            }
+            return batch;
+        }).when(spied).exportBatch(org.mockito.Mockito.any(), org.mockito.Mockito.any(), org.mockito.Mockito.anyInt());
+        TransactionExport shared = new TransactionExport(spied, categories, transfers, accounts, debts, manager);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        shared.write(TransactionFilter.none(), out);
+        List<List<String>> records = CsvWriterTest.parse(new String(out.toByteArray(), StandardCharsets.UTF_8).substring(1));
+        List<String> cents = records.subList(1, records.size()).stream().map(r -> r.get(TransactionExport.COLUMNS.indexOf("amount_cents"))).toList();
+
+        assertThat(batches[0]).isGreaterThan(2);
+        assertThat(cents).hasSize(450).contains("-100").doesNotContain("-99999");
+        // The commit did go through: the next file shows the new state.
+        assertThat(rows(TransactionFilter.none())).hasSize(449);
+    }
+
+    @Test
+    void theExportWritesNothingAndLeavesNoTransactionOpen() throws IOException {
+        deliver(everyday, booked(DAY, -1234, "Corner Grocery", "Weekly groceries", "R1"));
+        long before = jdbc.sql("select total_changes()").query(Long.class).single();
+        java.util.List<Long> changes = new ArrayList<>();
+        java.io.OutputStream observed = new java.io.ByteArrayOutputStream() {
+            @Override
+            public void flush() {
+                changes.add(JdbcClient.create(dataSource).sql("select total_changes()").query(Long.class).single());
+            }
+        };
+
+        export.write(TransactionFilter.none(), observed);
+
+        assertThat(changes).isNotEmpty().allMatch(c -> c == 0L);
+        assertThat(before).isGreaterThanOrEqualTo(0L);
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+    }
+
+    @Test
+    void aFailureWhileWritingThrowsTheIoExceptionAndLeavesNoTransactionOpen() {
+        deliver(everyday, booked(DAY, -1234, "Corner Grocery", "Weekly groceries", "R1"));
+        java.io.OutputStream failing = new java.io.OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                throw new IOException("the browser went away");
+            }
+        };
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> export.write(TransactionFilter.none(), failing))
+                .isInstanceOf(IOException.class).hasMessage("the browser went away");
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+        assertThat(jdbc.sql("select count(*) from transactions").query(Long.class).single()).isEqualTo(1L);
     }
 }

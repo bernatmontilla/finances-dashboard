@@ -344,7 +344,7 @@ public class DataExport {
         ZipOutputStream zip = new ZipOutputStream(out);
 
         entry(zip, TRANSACTIONS_ENTRY, now);
-        transactions.write(TransactionFilter.none(), zip);
+        transactions.writeInSnapshot(TransactionFilter.none(), zip);
         zip.closeEntry();
 
         List<Account> every = new ArrayList<>(accounts.everyAccount());

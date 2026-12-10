@@ -16,6 +16,7 @@ import finances.categories.Split;
 import finances.money.Money;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -24,11 +25,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The transactions the page lists for a filter, as a CSV stream (issue #103, {@code docs/contracts/transactions-csv.md}). One batch is read
  * and written before the next is read, so a large export never sits in memory and no database connection waits on a slow browser. Nothing
- * here is written to disk or to the log: the file only ever goes to the stream it is given (hard rules 10 and 11).
+ * here is written to disk or to the log: the file only ever goes to the stream it is given (hard rules 10 and 11). All batches are read
+ * inside one transaction, so the file shows one committed state (issue #522, as the zip does since #217).
  */
 @Service
 public class TransactionExport {
@@ -48,9 +52,11 @@ public class TransactionExport {
     private final TransferService transfers;
     private final AccountService accounts;
     private final DebtService debts;
+    private final TransactionTemplate snapshot;
 
     public TransactionExport(TransactionService transactions, CategoryService categories, TransferService transfers, AccountService accounts,
-            DebtService debts) {
+            DebtService debts, PlatformTransactionManager manager) {
+        this.snapshot = new TransactionTemplate(manager);
         this.transactions = transactions;
         this.categories = categories;
         this.transfers = transfers;
@@ -58,8 +64,30 @@ public class TransactionExport {
         this.debts = debts;
     }
 
-    /** Writes the file for the filter to {@code out} and flushes it; does not close {@code out}. */
+    /**
+     * Writes the file for the filter to {@code out} and flushes it; does not close {@code out}. Every batch is read inside one transaction
+     * (WAL: one committed state, writers not blocked), so a change committed during the download is in the whole file or not at all. The
+     * connection is held until the file is written.
+     */
     public void write(TransactionFilter filter, OutputStream out) throws IOException {
+        try {
+            snapshot.executeWithoutResult(status -> {
+                try {
+                    writeInSnapshot(filter, out);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                } finally {
+                    // Nothing is written; the transaction only holds one committed state to read from.
+                    status.setRollbackOnly();
+                }
+            });
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    /** As {@link #write}, for a caller that already reads inside a transaction (the data export zip, #217): it joins that one. */
+    void writeInSnapshot(TransactionFilter filter, OutputStream out) throws IOException {
         Map<Long, String> scopes = new HashMap<>();
         for (boolean archived : new boolean[] {false, true}) {
             for (AccountSummary summary : accounts.list(archived)) {

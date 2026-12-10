@@ -109,7 +109,7 @@ class DataExportTest {
         proposals = new FixedCostProposalService(jdbc, CLOCK, accounts, manager);
         afterTax = Mockito.mock(AfterTaxService.class);
         Mockito.when(afterTax.history()).thenReturn(List.of());
-        transactionExport = new TransactionExport(transactions, categories, transfers, accounts, new DebtService(jdbc, CLOCK, accounts));
+        transactionExport = new TransactionExport(transactions, categories, transfers, accounts, new DebtService(jdbc, CLOCK, accounts), manager);
         income = new IncomeService(jdbc, CLOCK, accounts, transactions);
         budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
         notifications = new finances.sync.NotificationService(jdbc, new finances.outbound.NtfyClient(null, "", ""), CLOCK, manager);

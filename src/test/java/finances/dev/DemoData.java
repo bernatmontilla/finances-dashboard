@@ -186,6 +186,7 @@ public final class DemoData {
         // Issue #204: what every sync and import does after storing: the clean fields, and with them the repair of a cut-off counterparty name.
         cleaning.rederive();
         transfers.recognise();
+        transfers.markTransfer(jdbc.sql("select id from transactions where description = 'Extra deposit'").query(Long.class).single());
         advance();
 
         accounts.addBalance(current.id(), Money.eur(245_067), today.minusDays(1));
@@ -451,6 +452,8 @@ public final class DemoData {
         // other row has neither. It is proposed by the name (issue #229), never recognised, so it waits for the owner to confirm.
         everyday.add(row(today.minusDays(8), -15_000, INVESTMENTS_NAME, INVESTMENTS_IBAN, "Monthly investment"));
         investmentRows.add(row(today.minusDays(7), 15_000, OWNER, null, "From the current account"));
+        // Issue #279: a deposit the owner marked as a transfer (see fill()), so the investments account shows a proposed deposit to confirm.
+        investmentRows.add(row(today.minusDays(3), 10_000, OWNER, null, "Extra deposit"));
         for (int i = 0; i < 60; i++) {
             everyday.add(row(today.minusDays(1 + (i * 3) / 2), -GROCERY_CENTS[i % GROCERY_CENTS.length], "Corner Grocery", null,
                     "Groceries"));

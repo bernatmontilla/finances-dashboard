@@ -18,6 +18,7 @@ import finances.accounts.InvestmentFlow;
 import finances.accounts.OwnIbanService;
 import finances.accounts.StoredOwnIban;
 import finances.accounts.InvestmentService;
+import finances.accounts.StoredFlowRejection;
 import finances.accounts.SavingsGoal;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.KeptPrice;
@@ -140,6 +141,7 @@ public class DataExport {
     public static final String INCOME_PROPOSAL_CHARGES_ENTRY = "income_proposal_charges.csv";
     public static final String INCOME_REJECTIONS_ENTRY = "income_rejections.csv";
     public static final String BUSINESS_FIXED_COSTS_ENTRY = "business_fixed_costs.csv";
+    public static final String INVESTMENT_FLOW_REJECTIONS_ENTRY = "investment_flow_rejections.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -152,7 +154,7 @@ public class DataExport {
             FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY,
             DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY,
             INCOME_PAUSES_ENTRY, INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_REJECTIONS_ENTRY,
-            BUSINESS_FIXED_COSTS_ENTRY);
+            BUSINESS_FIXED_COSTS_ENTRY, INVESTMENT_FLOW_REJECTIONS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -198,7 +200,8 @@ public class DataExport {
     public static final List<String> CATEGORY_CHOICE_COLUMNS = List.of("transaction_id", "category_id", "category", "set_at");
     public static final List<String> REVIEW_SKIP_COLUMNS = List.of("transaction_id", "set_at");
     public static final List<String> INVESTMENT_FLOW_COLUMNS = List.of("id", "account_id", "account", "flow_date", "direction", "amount",
-            "amount_cents", "currency", "entered_at");
+            "amount_cents", "currency", "entered_at", "transaction_id");
+    public static final List<String> INVESTMENT_FLOW_REJECTION_COLUMNS = List.of("transaction_id", "rejected_at");
     public static final List<String> SAVINGS_GOAL_COLUMNS = List.of("id", "account_id", "account", "name", "target", "target_cents", "currency",
             "target_date", "share", "share_cents", "status", "created_at", "changed_at");
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
@@ -260,6 +263,7 @@ public class DataExport {
             Map.entry(CATEGORY_CHOICES_ENTRY, CATEGORY_CHOICE_COLUMNS),
             Map.entry(REVIEW_SKIPS_ENTRY, REVIEW_SKIP_COLUMNS),
             Map.entry(INVESTMENT_FLOWS_ENTRY, INVESTMENT_FLOW_COLUMNS),
+            Map.entry(INVESTMENT_FLOW_REJECTIONS_ENTRY, INVESTMENT_FLOW_REJECTION_COLUMNS),
             Map.entry(SAVINGS_GOALS_ENTRY, SAVINGS_GOAL_COLUMNS),
             Map.entry(DEBTS_ENTRY, DEBT_COLUMNS),
             Map.entry(DEBT_TERMS_ENTRY, DEBT_TERMS_COLUMNS),
@@ -566,7 +570,7 @@ public class DataExport {
                 for (InvestmentFlow f : batch) {
                     csv.row(List.of(Long.toString(f.id()), Long.toString(f.accountId()), name(accountNames, f.accountId()), f.date().toString(),
                             f.direction().code(), f.amount().plain(), Long.toString(f.amount().cents()), f.amount().currency(),
-                            f.enteredAt().toString()));
+                            f.enteredAt().toString(), f.transactionId() == null ? "" : Long.toString(f.transactionId())));
                 }
                 csv.flush();
                 if (batch.size() < BATCH) {
@@ -738,6 +742,13 @@ public class DataExport {
             for (BusinessFixedCost c : businessFixedCosts.costs().stream().sorted(Comparator.comparing(BusinessFixedCost::id)).toList()) {
                 csv.row(List.of(c.id(), c.name(), Money.eur(c.amountCents()).plain(), Long.toString(c.amountCents()), EUR, c.rhythm().code(),
                         c.nextDue().toString(), text(c.counterparty()), asOf));
+            }
+        });
+
+        // The transfers the owner said are no deposit or withdrawal of an investment account (issue #279).
+        table(zip, INVESTMENT_FLOW_REJECTIONS_ENTRY, now, csv -> {
+            for (StoredFlowRejection r : investments.storedRejections()) {
+                csv.row(List.of(Long.toString(r.transactionId()), moment(r.rejectedAt())));
             }
         });
 

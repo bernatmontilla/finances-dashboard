@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`, `business_fixed_costs.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`, `business_fixed_costs.csv`, `investment_flow_rejections.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -51,7 +51,7 @@ next to this one.
   (`fixed_cost_proposal_charges.csv`), `source_id` then `month` (`income_expected.csv`),
   `transaction_id` (`income_choices.csv`, `transfer_choices.csv`, `splits.csv`, `category_choices.csv`, `review_skips.csv`), `category_id` then
   `from_month` (`budgets.csv`), `out_transaction_id` then `in_transaction_id`
-  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`), `proposal_id` then `transaction_id` (`income_proposal_charges.csv`), `source_ref` (`business_fixed_costs.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
+  (`transfer_rejections.csv`), `kind` (`notification_switches.csv`), `advance_id` then `transaction_id` (`advance_settlements.csv`), `transaction_id` (`fixed_cost_proposal_exclusions.csv`), `id` (`own_ibans.csv`), `transaction_id` (`no_category_marks.csv`), `proposal_id` then `transaction_id` (`income_proposal_charges.csv`), `source_ref` (`business_fixed_costs.csv`), `transaction_id` (`investment_flow_rejections.csv`). `split_parts.csv`, `advances.csv` and `split_no_category_parts.csv` are ordered by
   `transaction_id` then `position`, not by `id`, because editing a split keeps a part's `id` by position, so `id` order is not the
   owner's order. `after_tax_reserved.csv` keeps the source's order.
 - A `month` is `yyyy-MM`, as stored.
@@ -474,6 +474,7 @@ in of an account is the sum of its rows. Ordered by `id`.
 | `amount_cents` | the same in whole cents |
 | `currency` | `EUR` |
 | `entered_at` | when it was typed in (UTC) |
+| `transaction_id` | the transaction it was confirmed from or linked to, in `transactions.csv` (issue #279); empty for an entry no transaction backs |
 
 ## savings_goals.csv
 
@@ -805,3 +806,15 @@ valid answer has come, and a valid empty list empties the file: then it holds th
 | `next_due` | the date of the next charge the tool has not seen paid |
 | `counterparty` | who is paid, as the tool knows it; may be empty |
 | `as_of` | when the tool's books were last brought up to date, from the answer these rows come from (UTC); the same in every row |
+
+## investment_flow_rejections.csv
+
+The transfers the owner said are no deposit or withdrawal of an investment account (issue #279), one
+row per transfer, as stored. A transfer between an investment account and another own account is
+proposed as a deposit or withdrawal; "not a deposit or withdrawal" is kept here so it is not proposed
+again. Ordered by `transaction_id`.
+
+| Column | Content |
+|---|---|
+| `transaction_id` | the transaction, in `transactions.csv` |
+| `rejected_at` | when the owner said so (UTC) |

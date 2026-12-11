@@ -7,9 +7,10 @@ import java.util.Locale;
 
 /**
  * An amount the owner put into an investment account (a deposit) or took out of it (a withdrawal), entered by hand (issue #124).
- * {@code amount} is signed: positive for a deposit, negative for a withdrawal, never zero.
+ * {@code amount} is signed: positive for a deposit, negative for a withdrawal, never zero. {@code transactionId} is the transaction the
+ * owner confirmed it from, or linked it to (issue #279); null for one that no transaction backs.
  */
-public record InvestmentFlow(long id, long accountId, Money amount, LocalDate date, Instant enteredAt) {
+public record InvestmentFlow(long id, long accountId, Money amount, LocalDate date, Instant enteredAt, Long transactionId) {
 
     public enum Direction {
         DEPOSIT,
@@ -27,6 +28,10 @@ public record InvestmentFlow(long id, long accountId, Money amount, LocalDate da
             }
             throw new InvestmentException(InvestmentException.Reason.INVALID_DIRECTION);
         }
+    }
+
+    public boolean linked() {
+        return transactionId != null;
     }
 
     public Direction direction() {

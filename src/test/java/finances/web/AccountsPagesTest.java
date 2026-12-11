@@ -437,6 +437,67 @@ class AccountsPagesTest {
         assertThat(get("/accounts/" + fund).body()).contains("No deposits or withdrawals entered yet.");
     }
 
+    private long transfer(long account, int daysAgo, long cents, String iban) {
+        long id = jdbc.sql("select coalesce(max(id), 0) + 1 from transactions").query(Long.class).single();
+        jdbc.sql("insert into transactions (id, account_id, booking_date, amount_cents, counterparty_iban, status, source, fingerprint, occurrence, "
+                        + "raw, first_seen_at, last_seen_at) values (?, ?, ?, ?, ?, 'booked', 'csv', ?, 1, 'raw line', '2026-01-01T10:00:00Z', "
+                        + "'2026-01-01T10:00:00Z')")
+                .params(id, account, days(daysAgo), cents, iban, "page" + id).update();
+        return id;
+    }
+
+    @Test
+    void aTransferToAnInvestmentAccountIsProposedAndTheOwnerConfirmsLinksOrRejectsIt() throws Exception {
+        long current = createAccount("Proposals Current", "private", "current", "NL51XMPL0000000901");
+        long fund = createAccount("Proposals Fund", "private", "investment", "NL24XMPL0000000902");
+        long toConfirm = transfer(current, 10, -12_300, "NL24XMPL0000000902");
+        long toLink = transfer(current, 20, -5_000, "NL24XMPL0000000902");
+        long toReject = transfer(current, 30, 4_000, "NL24XMPL0000000902");
+        transfers.recognise();
+        post("/accounts/" + fund + "/flows", Map.of("amount", "50,00", "direction", "deposit", "date", days(22)));
+        String flowId = Pattern.compile("/accounts/" + fund + "/flows/(\\d+)/edit").matcher(get("/accounts/" + fund).body()).results()
+                .findFirst().orElseThrow().group(1);
+
+        String page = get("/accounts/" + fund).body();
+
+        assertThat(page).contains("id=\"flow-proposals\"").contains("Proposed from transfers").contains("Nothing counts until you confirm it.")
+                .contains("with Proposals Current").contains("€123.00").contains("€40.00").contains(days(10))
+                .contains("You already entered €50.00 on " + days(22) + ". Is it the same money?").contains("Not a deposit or withdrawal")
+                .doesNotContain("??").contains("Put in: €50.00");
+        assertThat(page).contains("/accounts/" + fund + "/flow-proposals/" + toConfirm + "/confirm");
+
+        assertThat(post("/accounts/" + fund + "/flow-proposals/" + toConfirm + "/confirm", Map.of()).statusCode()).isEqualTo(302);
+        // The one with a typed flow beside it is not counted twice by accident: the plain answer is refused.
+        HttpResponse<String> refused = post("/accounts/" + fund + "/flow-proposals/" + toLink + "/confirm", Map.of());
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("already entered something that looks like the same money");
+        assertThat(post("/accounts/" + fund + "/flow-proposals/" + toLink + "/link", Map.of("flow", flowId)).statusCode()).isEqualTo(302);
+        assertThat(post("/accounts/" + fund + "/flow-proposals/" + toReject + "/reject", Map.of()).statusCode()).isEqualTo(302);
+
+        String after = get("/accounts/" + fund).body();
+        assertThat(after).doesNotContain("id=\"flow-proposals\"").contains("Put in: €173.00").contains("from a transaction")
+                .contains("id=\"flow-rejections\"").contains("Transfers you said are not deposits or withdrawals");
+        assertThat(post("/accounts/" + fund + "/flow-proposals/" + toConfirm + "/confirm", Map.of()).statusCode()).isEqualTo(400);
+
+        assertThat(post("/accounts/" + fund + "/flow-proposals/" + toReject + "/undo", Map.of()).statusCode()).isEqualTo(302);
+        assertThat(get("/accounts/" + fund).body()).contains("id=\"flow-proposals\"").doesNotContain("id=\"flow-rejections\"");
+    }
+
+    @Test
+    void aProposalOfAnotherAccountIsRefusedAndTheCurrentAccountPageShowsNone() throws Exception {
+        long current = createAccount("Refusing Current", "private", "current", "NL51XMPL0000000911");
+        long fund = createAccount("Refusing Fund", "private", "investment", "NL24XMPL0000000912");
+        long other = createAccount("Refusing Other Fund", "private", "investment", "");
+        long out = transfer(current, 5, -1_000, "NL24XMPL0000000912");
+        transfers.recognise();
+
+        assertThat(post("/accounts/" + other + "/flow-proposals/" + out + "/confirm", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(post("/accounts/" + other + "/flow-proposals/" + out + "/reject", Map.of()).statusCode()).isEqualTo(400);
+        assertThat(post("/accounts/" + fund + "/flow-proposals/" + out + "/link", Map.of("flow", "999")).statusCode()).isEqualTo(400);
+        assertThat(get("/accounts/" + current).body()).doesNotContain("flow-proposals");
+        assertThat(get("/accounts/" + fund).body()).contains("id=\"flow-proposals\"");
+    }
+
     @Test
     void anInvestmentAccountWithFlowsCannotChangeItsKind() throws Exception {
         long fund = createAccount("Fixed Kind Fund " + System.nanoTime(), "private", "investment", "");

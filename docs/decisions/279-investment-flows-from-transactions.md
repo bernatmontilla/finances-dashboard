@@ -51,6 +51,16 @@ columns and a table are added) and a restored copy of the same data stores nothi
 (`transaction_id`, `rejected_at`). The tests that count the zip's entries from the end, and the three lists of entries, now list it: the
 spec changes that behaviour (rule 3).
 
+## Review round (CI review of the first version)
+
+- **Both sides unpaired is one proposal.** When a transfer's two rows are more than `PAIR_DAYS` apart, neither is paired. The row of the
+  other account that names the investment IBAN is then not proposed if the investment account has its own unpaired transfer row of the same
+  signed amount within `MATCH_DAYS` (whatever the owner answered to it, rejection included); the own row is the proposal. So confirming
+  one can never leave the other to be counted a second time. Chosen over matching linked flows because it needs no new warning state.
+- **Two confirms at once** answer `PROPOSAL_NOT_OPEN`: `InvestmentService.addLinkedFlow` tells the unique-index violation by the SQLite
+  error code 19 (Spring does not translate it for this driver: SQL state null), not by exception class.
+- **`undoRejection`** checks the account with `requireEditable` first, so an archived account refuses a direct POST.
+
 ## Not built
 
 - A derived flow is not created without the owner's confirmation (the owner's answer says confirm).

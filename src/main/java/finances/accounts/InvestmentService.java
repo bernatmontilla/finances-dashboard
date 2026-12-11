@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -99,6 +101,9 @@ public class InvestmentService {
         return getFlow(accountId, key.getKey().longValue());
     }
 
+    /** The SQLite driver's error code for a violated constraint (a unique index here). */
+    private static final int SQLITE_CONSTRAINT = 19;
+
     /**
      * A flow the owner confirmed from the transaction {@code transactionId} (issue #279): signed as the money moved for the account, dated
      * the booking day, and linked to that transaction so it counts once. Only {@link InvestmentFlowProposals} should be the one to call this, after it has
@@ -113,9 +118,18 @@ public class InvestmentService {
         checkDate(date);
         checkTotal(account.id(), signedCents, null);
         KeyHolder key = new GeneratedKeyHolder();
-        jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, currency, entered_at, transaction_id) values (?, ?, ?, ?, ?, ?)")
-                .params(accountId, date.toString(), signedCents, Money.EUR, Instant.now(clock).toString(), transactionId)
-                .update(key);
+        try {
+            jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, currency, entered_at, transaction_id) values (?, ?, ?, ?, ?, ?)")
+                    .params(accountId, date.toString(), signedCents, Money.EUR, Instant.now(clock).toString(), transactionId)
+                    .update(key);
+        } catch (DataAccessException e) {
+            // Two confirms of one transaction at once: the unique index let the first one in; the second finds the proposal no longer open.
+            // The SQLite driver's constraint error (code 19) is not translated by Spring (state null), so it is told by its code.
+            if (e instanceof DataIntegrityViolationException || e.getCause() instanceof SQLException sql && sql.getErrorCode() == SQLITE_CONSTRAINT) {
+                throw new InvestmentException(InvestmentException.Reason.PROPOSAL_NOT_OPEN);
+            }
+            throw e;
+        }
         return getFlow(accountId, key.getKey().longValue());
     }
 
@@ -172,7 +186,7 @@ public class InvestmentService {
     // ----- rules
 
     /** An account of kind investment, of any source (the amount put in is the owner's own record), that is not archived. */
-    private Account requireEditable(long accountId) {
+    Account requireEditable(long accountId) {
         Account account;
         try {
             account = accounts.get(accountId);

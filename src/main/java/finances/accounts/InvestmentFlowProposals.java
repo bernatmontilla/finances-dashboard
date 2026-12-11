@@ -29,7 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Which transactions: a booked transfer (as {@link TransferService} decides) that is either a row of the investment account itself,
  * its amount as it is; or an unpaired row of another account whose counterparty IBAN is the investment account's, its amount turned
- * round (the case of an investment account with no transactions of its own). When a transfer is paired, only the investment account's side
+ * round (the case of an investment account with no transactions of its own, or whose own row for the same money, within {@link #MATCH_DAYS}
+ * days, is not paired with it: then the own row is the proposal and this one is not). When a transfer is paired, only the investment account's side
  * is proposed, and not at all when the other side already backs a flow. A transfer between two investment accounts is proposed on each
  * account by that account's own row only.
  */
@@ -64,6 +65,20 @@ public class InvestmentFlowProposals {
     private record Target(long id, String name) {
     }
 
+    private record OwnRow(long cents, LocalDate date) {
+    }
+
+    /**
+     * The booked transfers of the open investment accounts that no pairing explains (the account's own side of a transfer whose other side
+     * is not paired with it), whatever the owner answered to them: the money a row of the other account that names this account's IBAN
+     * may also be (see the comment in {@link #all()}).
+     */
+    private static final String OWN_UNPAIRED = """
+            select t.account_id, t.booking_date, t.amount_cents
+            from transactions t join account a on a.id = t.account_id
+            where t.status = 'booked' and t.is_transfer = 1 and t.transfer_with is null
+              and a.kind = 'investment' and a.source <> 'bookkeeping' and a.archived = 0""";
+
     /** The open proposals of one investment account, newest first. Empty for an account that is not an open investment account. */
     public List<InvestmentFlowProposal> proposals(long accountId) {
         return all().stream().filter(p -> p.accountId() == accountId).toList();
@@ -91,6 +106,9 @@ public class InvestmentFlowProposals {
         if (byAccount.isEmpty()) {
             return List.of();
         }
+        Map<Long, List<OwnRow>> ownRows = new HashMap<>();
+        jdbc.sql(OWN_UNPAIRED).query((RowCallbackHandler) rs -> ownRows.computeIfAbsent(rs.getLong("account_id"), id -> new ArrayList<>())
+                .add(new OwnRow(rs.getLong("amount_cents"), LocalDate.parse(rs.getString("booking_date")))));
         Map<Long, List<InvestmentFlow>> unlinked = new HashMap<>();
         List<InvestmentFlowProposal> found = new ArrayList<>();
         jdbc.sql(CANDIDATES).query((RowCallbackHandler) rs -> {
@@ -120,6 +138,13 @@ public class InvestmentFlowProposals {
                 }
                 signed = -cents;
                 other = rs.getString("account_name");
+                LocalDate otherDate = LocalDate.parse(rs.getString("booking_date"));
+                // When both sides are unpaired (dates too far apart for a pairing), the account's own row is the same money as this one:
+                // only the own row is proposed, so confirming it cannot leave this one to be counted a second time.
+                if (ownRows.getOrDefault(target.id(), List.of()).stream()
+                        .anyMatch(r -> r.cents() == signed && Math.abs(ChronoUnit.DAYS.between(r.date(), otherDate)) <= MATCH_DAYS)) {
+                    return;
+                }
             }
             LocalDate date = LocalDate.parse(rs.getString("booking_date"));
             List<InvestmentFlow> flows = unlinked.computeIfAbsent(target.id(), id -> investments.flows(id).stream().filter(f -> !f.linked()).toList());
@@ -167,6 +192,7 @@ public class InvestmentFlowProposals {
     /** Takes a rejection of this account back, so the transfer is proposed again. */
     @Transactional
     public void undoRejection(long accountId, long transactionId) {
+        investments.requireEditable(accountId);
         boolean ours = rejections(accountId).stream().anyMatch(r -> r.transactionId() == transactionId);
         if (!ours || jdbc.sql("delete from investment_flow_rejection where transaction_id = ?").param(transactionId).update() == 0) {
             throw new InvestmentException(Reason.REJECTION_NOT_FOUND);

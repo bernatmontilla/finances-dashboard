@@ -152,6 +152,37 @@ class InvestmentFlowProposalsTest {
     }
 
     @Test
+    void aTransferWithBothSidesUnpairedIsProposedOnceSoItCannotBeCountedTwice() {
+        // Six days apart: more than PAIR_DAYS, so recognise() leaves both unpaired; the same money as the account's own row.
+        tx(current, "2026-06-03", -10_000, FUND);
+        int in = tx(fund, "2026-06-09", 10_000, CURRENT);
+
+        assertThat(open()).singleElement().satisfies(p -> assertThat(p.transactionId()).isEqualTo(in));
+        proposals.confirm(fund, in, false);
+
+        assertThat(open()).isEmpty();
+        assertThat(investments.flows(fund)).hasSize(1);
+    }
+
+    @Test
+    void aRejectedOwnRowAlsoHidesTheOtherAccountsRowOfTheSameMoney() {
+        tx(current, "2026-06-03", -10_000, FUND);
+        int in = tx(fund, "2026-06-09", 10_000, CURRENT);
+        transfers.recognise();
+        proposals.reject(fund, in);
+
+        assertThat(open()).isEmpty();
+    }
+
+    @Test
+    void anotherAccountsRowOfAnotherAmountIsStillProposedBesideTheOwnRow() {
+        int out = tx(current, "2026-06-03", -7_000, FUND);
+        int in = tx(fund, "2026-06-09", 10_000, CURRENT);
+
+        assertThat(open()).extracting(InvestmentFlowProposal::transactionId).containsExactlyInAnyOrder((long) out, (long) in);
+    }
+
+    @Test
     void anArchivedAccountGetsNoProposals() {
         tx(current, "2026-06-10", -10_000, FUND);
         transfers.recognise();
@@ -282,5 +313,28 @@ class InvestmentFlowProposalsTest {
             assertThatThrownBy(answer::run).isInstanceOfSatisfying(InvestmentException.class,
                     e -> assertThat(e.reason()).isEqualTo(Reason.PROPOSAL_NOT_OPEN));
         }
+    }
+
+    @Test
+    void aSecondConfirmOfTheSameTransactionIsRefusedAsNotOpenInsteadOfFailing() {
+        int out = tx(current, "2026-06-10", -10_000, FUND);
+        transfers.recognise();
+        proposals.confirm(fund, out, false);
+
+        assertThatThrownBy(() -> investments.addLinkedFlow(fund, 10_000, LocalDate.of(2026, 6, 10), out))
+                .isInstanceOfSatisfying(InvestmentException.class, e -> assertThat(e.reason()).isEqualTo(Reason.PROPOSAL_NOT_OPEN));
+        assertThat(investments.flows(fund)).hasSize(1);
+    }
+
+    @Test
+    void takingARejectionBackIsRefusedForAnArchivedAccount() {
+        int out = tx(current, "2026-06-10", -10_000, FUND);
+        transfers.recognise();
+        proposals.reject(fund, out);
+        jdbc.sql("update account set archived = 1 where id = ?").param(fund).update();
+
+        assertThatThrownBy(() -> proposals.undoRejection(fund, out))
+                .isInstanceOfSatisfying(InvestmentException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ARCHIVED));
+        assertThat(investments.storedRejections()).hasSize(1);
     }
 }

@@ -83,10 +83,12 @@ public class InvestmentFlowProposals {
     /**
      * The booked transfers of the open investment accounts that no pairing explains (the account's own side of a transfer whose other side
      * is not paired with it), whatever the owner answered to them: the money a row of the other account that names this account's IBAN
-     * may also be (see the comment in {@link #all()}).
+     * may also be (see the comment in {@link #all()}). {@code has_flow} marks a row that already backs a flow of its own: it stays a
+     * candidate for the hiding of the other account's row, but no flow made from another row may use it up (review of #688).
      */
     private static final String OWN_UNPAIRED = """
-            select t.id, t.account_id, t.booking_date, t.amount_cents
+            select t.id, t.account_id, t.booking_date, t.amount_cents,
+                   exists (select 1 from investment_flow f where f.transaction_id = t.id) as has_flow
             from transactions t join account a on a.id = t.account_id
             where t.status = 'booked' and t.is_transfer = 1 and t.transfer_with is null
               and a.kind = 'investment' and a.source <> 'bookkeeping' and a.archived = 0""";
@@ -134,7 +136,9 @@ public class InvestmentFlowProposals {
             long cents = rs.getLong("amount_cents");
             LocalDate date = LocalDate.parse(rs.getString("booking_date"));
             ownRows.computeIfAbsent(account, id -> new ArrayList<>()).add(new OwnRow(cents, date));
-            unpairedOwn.computeIfAbsent(account, id -> new ArrayList<>()).add(new UnpairedRow(rs.getLong("id"), cents, date));
+            if (!rs.getBoolean("has_flow")) {
+                unpairedOwn.computeIfAbsent(account, id -> new ArrayList<>()).add(new UnpairedRow(rs.getLong("id"), cents, date));
+            }
         });
         Map<Long, List<OtherAccountFlow>> fromOthers = new HashMap<>();
         jdbc.sql(FLOWS_FROM_OTHER_ACCOUNTS).query((RowCallbackHandler) rs -> fromOthers.computeIfAbsent(rs.getLong("account_id"), id -> new ArrayList<>())

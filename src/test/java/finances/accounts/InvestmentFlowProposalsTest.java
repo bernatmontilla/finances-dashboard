@@ -299,6 +299,20 @@ class InvestmentFlowProposalsTest {
     }
 
     @Test
+    void anOwnRowThatAlreadyBacksItsOwnFlowIsNotUsedUpByAnotherRowsFlow() {
+        int source = tx(current, "2026-06-09", -10_000, FUND);
+        int own = tx(fund, "2026-06-04", 10_000, CURRENT);
+        int later = tx(fund, "2026-06-15", 10_000, CURRENT);
+        transfers.recognise();
+        investments.addLinkedFlow(fund, 10_000, LocalDate.of(2026, 6, 9), source);
+        investments.addLinkedFlow(fund, 10_000, LocalDate.of(2026, 6, 4), own);
+
+        // The flow of the current account's row stands for the later own row (the earlier one has a flow of its own), so nothing is
+        // proposed a second time.
+        assertThat(openIds()).doesNotContain((long) later).isEmpty();
+    }
+
+    @Test
     void aRejectedOwnRowAlsoHidesTheOtherAccountsRowOfTheSameMoney() {
         tx(current, "2026-06-03", -10_000, FUND);
         int in = tx(fund, "2026-06-09", 10_000, CURRENT);

@@ -188,6 +188,116 @@ class InvestmentFlowProposalsTest {
         assertThat(open()).singleElement().satisfies(p -> assertThat(p.transactionId()).isEqualTo(second));
     }
 
+    /**
+     * A flow confirmed from the other account's row while that row is still unpaired (its own row had not arrived yet): the owner's earlier
+     * answer. Own rows in these tests carry the other account's IBAN, so they are transfers; the ones meant to stay unpaired are booked
+     * more than {@link TransferService#PAIR_DAYS} days from the source row.
+     */
+    private int confirmedFlowFromOtherAccount(String day, long cents) {
+        int source = tx(current, day, -cents, FUND);
+        transfers.recognise();
+        proposals.confirm(fund, source, false);
+        return source;
+    }
+
+    private List<Long> openIds() {
+        return open().stream().map(InvestmentFlowProposal::transactionId).toList();
+    }
+
+    private long pairedWith(int transaction) {
+        return jdbc.sql("select transfer_with from transactions where id = ?").param(transaction).query(Long.class).single();
+    }
+
+    @Test
+    void aFlowFromAnUnpairedRowHidesOneUnpairedOwnRowOfTheSameAmountWithinTheWindow() {
+        confirmedFlowFromOtherAccount("2026-06-03", 10_000);
+        tx(fund, "2026-06-09", 10_000, CURRENT);
+
+        assertThat(open()).isEmpty();
+    }
+
+    @Test
+    void aSeparateDepositIsProposedWhenTheFlowsSourceRowIsPairedWithAnotherOwnRow() {
+        int source = confirmedFlowFromOtherAccount("2026-06-03", 10_000);
+        int paired = tx(fund, "2026-06-05", 10_000, CURRENT);
+        int separate = tx(fund, "2026-06-09", 10_000, CURRENT);
+
+        assertThat(openIds()).containsExactly((long) separate);
+        assertThat(pairedWith(source)).isEqualTo(paired);
+    }
+
+    @Test
+    void aSeparateWithdrawalIsProposedWhenTheFlowsSourceRowIsPairedWithAnotherOwnRow() {
+        int source = tx(current, "2026-06-03", 10_000, FUND);
+        transfers.recognise();
+        proposals.confirm(fund, source, false);
+        int paired = tx(fund, "2026-06-05", -10_000, CURRENT);
+        int separate = tx(fund, "2026-06-09", -10_000, CURRENT);
+
+        assertThat(openIds()).containsExactly((long) separate);
+        assertThat(pairedWith(source)).isEqualTo(paired);
+    }
+
+    @Test
+    void anOwnRowThatPairsWithTheFlowsSourceIsNotProposedAndHidesNoSeparateRow() {
+        int source = confirmedFlowFromOtherAccount("2026-06-03", 10_000);
+        // Exactly PAIR_DAYS after the source row: the farthest day that still pairs.
+        int paired = tx(fund, "2026-06-07", 10_000, CURRENT);
+        int separate = tx(fund, "2026-06-09", 10_000, CURRENT);
+
+        assertThat(openIds()).containsExactly((long) separate);
+        assertThat(pairedWith(source)).isEqualTo(paired);
+    }
+
+    @Test
+    void ofTwoOwnRowsWithinTheWindowTheCloserOneIsHiddenAndTheOtherProposed() {
+        confirmedFlowFromOtherAccount("2026-06-10", 10_000);
+        int farther = tx(fund, "2026-06-03", 10_000, CURRENT);
+        tx(fund, "2026-06-05", 10_000, CURRENT);
+
+        assertThat(openIds()).containsExactly((long) farther);
+    }
+
+    @Test
+    void ofTwoOwnRowsEquallyCloseTheEarlierBookingIsHidden() {
+        confirmedFlowFromOtherAccount("2026-06-10", 10_000);
+        tx(fund, "2026-06-05", 10_000, CURRENT);
+        int later = tx(fund, "2026-06-15", 10_000, CURRENT);
+
+        assertThat(openIds()).containsExactly((long) later);
+    }
+
+    @Test
+    void theWindowIncludesSevenDaysAndNotEight() {
+        confirmedFlowFromOtherAccount("2026-06-01", 10_000);
+        tx(fund, "2026-06-08", 10_000, CURRENT);
+        assertThat(open()).isEmpty();
+
+        int eight = tx(fund, "2026-06-09", 10_000, CURRENT);
+        assertThat(openIds()).containsExactly((long) eight);
+    }
+
+    @Test
+    void anOppositeSignOrAnotherAmountIsNeverHidden() {
+        confirmedFlowFromOtherAccount("2026-06-03", 10_000);
+        int opposite = tx(fund, "2026-06-09", -10_000, CURRENT);
+        int other = tx(fund, "2026-06-09", 10_001, CURRENT);
+
+        assertThat(openIds()).containsExactlyInAnyOrder((long) opposite, (long) other);
+    }
+
+    @Test
+    void twoFlowsHideTwoOwnRowsAndNoRowTwice() {
+        confirmedFlowFromOtherAccount("2026-06-03", 10_000);
+        confirmedFlowFromOtherAccount("2026-06-04", 10_000);
+        tx(fund, "2026-06-09", 10_000, CURRENT);
+        tx(fund, "2026-06-10", 10_000, CURRENT);
+        assertThat(open()).isEmpty();
+
+        int third = tx(fund, "2026-06-11", 10_000, CURRENT);
+        assertThat(openIds()).containsExactly((long) third);
+    }
+
     @Test
     void aRejectedOwnRowAlsoHidesTheOtherAccountsRowOfTheSameMoney() {
         tx(current, "2026-06-03", -10_000, FUND);

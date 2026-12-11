@@ -165,6 +165,30 @@ class InvestmentFlowProposalsTest {
     }
 
     @Test
+    void anOwnRowArrivingMoreThanAPairingLaterIsNotProposedWhenTheOtherSideWasConfirmedAlready() {
+        // The other account's row is confirmed first; the account's own row comes six days later (more than PAIR_DAYS), so it stays unpaired.
+        int out = tx(current, "2026-06-03", -10_000, FUND);
+        transfers.recognise();
+        proposals.confirm(fund, out, false);
+
+        tx(fund, "2026-06-09", 10_000, CURRENT);
+
+        assertThat(open()).isEmpty();
+        assertThat(investments.flows(fund)).hasSize(1);
+    }
+
+    @Test
+    void anOwnRowIsStillProposedBesideAFlowConfirmedFromAnotherOwnRowOfTheSameAmount() {
+        int first = tx(fund, "2026-06-03", 10_000, CURRENT);
+        transfers.recognise();
+        proposals.confirm(fund, first, false);
+
+        int second = tx(fund, "2026-06-05", 10_000, CURRENT);
+
+        assertThat(open()).singleElement().satisfies(p -> assertThat(p.transactionId()).isEqualTo(second));
+    }
+
+    @Test
     void aRejectedOwnRowAlsoHidesTheOtherAccountsRowOfTheSameMoney() {
         tx(current, "2026-06-03", -10_000, FUND);
         int in = tx(fund, "2026-06-09", 10_000, CURRENT);

@@ -31,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * its amount as it is; or an unpaired row of another account whose counterparty IBAN is the investment account's, its amount turned
  * round (the case of an investment account with no transactions of its own, or whose own row for the same money, within {@link #MATCH_DAYS}
  * days, is not paired with it: then the own row is the proposal and this one is not). When a transfer is paired, only the investment account's side
- * is proposed, and not at all when the other side already backs a flow. A transfer between two investment accounts is proposed on each
+ * is proposed, and not at all when the other side already backs a flow. An unpaired own row is not proposed either when a flow made from
+ * another account's row has the same amount within {@link #MATCH_DAYS} days (the other side was confirmed before this row arrived). A transfer between two investment accounts is proposed on each
  * account by that account's own row only.
  */
 @Service
@@ -79,6 +80,12 @@ public class InvestmentFlowProposals {
             where t.status = 'booked' and t.is_transfer = 1 and t.transfer_with is null
               and a.kind = 'investment' and a.source <> 'bookkeeping' and a.archived = 0""";
 
+    /** The flows already made from a row of another account (not from a row of the investment account itself): the money an own row may be too. */
+    private static final String FLOWS_FROM_OTHER_ACCOUNTS = """
+            select f.account_id, f.flow_date, f.amount_cents
+            from investment_flow f join transactions t on t.id = f.transaction_id
+            where t.account_id <> f.account_id""";
+
     /** The open proposals of one investment account, newest first. Empty for an account that is not an open investment account. */
     public List<InvestmentFlowProposal> proposals(long accountId) {
         return all().stream().filter(p -> p.accountId() == accountId).toList();
@@ -109,6 +116,9 @@ public class InvestmentFlowProposals {
         Map<Long, List<OwnRow>> ownRows = new HashMap<>();
         jdbc.sql(OWN_UNPAIRED).query((RowCallbackHandler) rs -> ownRows.computeIfAbsent(rs.getLong("account_id"), id -> new ArrayList<>())
                 .add(new OwnRow(rs.getLong("amount_cents"), LocalDate.parse(rs.getString("booking_date")))));
+        Map<Long, List<OwnRow>> fromOthers = new HashMap<>();
+        jdbc.sql(FLOWS_FROM_OTHER_ACCOUNTS).query((RowCallbackHandler) rs -> fromOthers.computeIfAbsent(rs.getLong("account_id"), id -> new ArrayList<>())
+                .add(new OwnRow(rs.getLong("amount_cents"), LocalDate.parse(rs.getString("flow_date")))));
         Map<Long, List<InvestmentFlow>> unlinked = new HashMap<>();
         List<InvestmentFlowProposal> found = new ArrayList<>();
         jdbc.sql(CANDIDATES).query((RowCallbackHandler) rs -> {
@@ -130,6 +140,13 @@ public class InvestmentFlowProposals {
                 target = mine;
                 signed = cents;
                 other = rs.getString("partner_name");
+                // An unpaired own row whose money the owner already confirmed from the other account's row (it arrived later than a pairing
+                // allows) is that same money: not proposed, so it cannot be counted a second time.
+                LocalDate ownDate = LocalDate.parse(rs.getString("booking_date"));
+                if (!paired && fromOthers.getOrDefault(account, List.of()).stream()
+                        .anyMatch(r -> r.cents() == cents && Math.abs(ChronoUnit.DAYS.between(r.date(), ownDate)) <= MATCH_DAYS)) {
+                    return;
+                }
             } else {
                 String iban = FixedCostService.compactIban(rs.getString("iban"));
                 target = paired || iban == null ? null : byIban.get(iban);

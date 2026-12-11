@@ -57,6 +57,13 @@ spec changes that behaviour (rule 3).
   other account that names the investment IBAN is then not proposed if the investment account has its own unpaired transfer row of the same
   signed amount within `MATCH_DAYS` (whatever the owner answered to it, rejection included); the own row is the proposal. So confirming
   one can never leave the other to be counted a second time. Chosen over matching linked flows because it needs no new warning state.
+- **The other order (second round).** The other account's row is confirmed first, and the investment account's own row arrives more than
+  `PAIR_DAYS` later, so it stays unpaired. An unpaired own row is not proposed when a flow made from a row of another account (the flow's
+  transaction belongs to a different account than the flow) has the same signed amount within `MATCH_DAYS`. A flow made from an own row
+  does not hide the next own row, so two real deposits of the same amount stay two proposals.
+- **Side effect, accepted:** one own row hides every other-account row of the same amount within 7 days, and a confirmed flow from another
+  account's row hides a later own row of that amount within 7 days, so a second real deposit of the same amount inside a week is not
+  proposed; the owner types it by hand.
 - **Two confirms at once** answer `PROPOSAL_NOT_OPEN`: `InvestmentService.addLinkedFlow` tells the unique-index violation by the SQLite
   error code 19 (Spring does not translate it for this driver: SQL state null), not by exception class.
 - **`undoRejection`** checks the account with `requireEditable` first, so an archived account refuses a direct POST.

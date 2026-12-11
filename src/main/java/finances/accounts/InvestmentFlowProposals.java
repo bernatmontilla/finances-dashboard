@@ -11,9 +11,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -32,7 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
  * round (the case of an investment account with no transactions of its own, or whose own row for the same money, within {@link #MATCH_DAYS}
  * days, is not paired with it: then the own row is the proposal and this one is not). When a transfer is paired, only the investment account's side
  * is proposed, and not at all when the other side already backs a flow. An unpaired own row is not proposed either when a flow made from
- * another account's row has the same amount within {@link #MATCH_DAYS} days (the other side was confirmed before this row arrived). A transfer between two investment accounts is proposed on each
+ * another account's unpaired row stands for it (the same amount within {@link #MATCH_DAYS} days, the other side confirmed before this row arrived;
+ * one flow stands for one row at most, issue #688). A transfer between two investment accounts is proposed on each
  * account by that account's own row only.
  */
 @Service
@@ -69,22 +72,35 @@ public class InvestmentFlowProposals {
     private record OwnRow(long cents, LocalDate date) {
     }
 
+    /** An unpaired own row of an investment account, which a flow made from another account's row may stand for. */
+    private record UnpairedRow(long id, long cents, LocalDate date) {
+    }
+
+    /** A flow made from a row of another account, which may stand for one unpaired own row. */
+    private record OtherAccountFlow(long id, long cents, LocalDate date) {
+    }
+
     /**
      * The booked transfers of the open investment accounts that no pairing explains (the account's own side of a transfer whose other side
      * is not paired with it), whatever the owner answered to them: the money a row of the other account that names this account's IBAN
-     * may also be (see the comment in {@link #all()}).
+     * may also be (see the comment in {@link #all()}). {@code has_flow} marks a row that already backs a flow of its own: it stays a
+     * candidate for the hiding of the other account's row, but no flow made from another row may use it up (review of #688).
      */
     private static final String OWN_UNPAIRED = """
-            select t.account_id, t.booking_date, t.amount_cents
+            select t.id, t.account_id, t.booking_date, t.amount_cents,
+                   exists (select 1 from investment_flow f where f.transaction_id = t.id) as has_flow
             from transactions t join account a on a.id = t.account_id
             where t.status = 'booked' and t.is_transfer = 1 and t.transfer_with is null
               and a.kind = 'investment' and a.source <> 'bookkeeping' and a.archived = 0""";
 
-    /** The flows already made from a row of another account (not from a row of the investment account itself): the money an own row may be too. */
+    /**
+     * The flows already made from a row of another account (not from a row of the investment account itself) that is not paired: the money an
+     * own row may be too. A paired source row stands for nothing else: its pair is the own row that already covers the money (issue #688).
+     */
     private static final String FLOWS_FROM_OTHER_ACCOUNTS = """
-            select f.account_id, f.flow_date, f.amount_cents
+            select f.id, f.account_id, f.flow_date, f.amount_cents
             from investment_flow f join transactions t on t.id = f.transaction_id
-            where t.account_id <> f.account_id""";
+            where t.account_id <> f.account_id and t.transfer_with is null""";
 
     /** The open proposals of one investment account, newest first. Empty for an account that is not an open investment account. */
     public List<InvestmentFlowProposal> proposals(long accountId) {
@@ -114,11 +130,20 @@ public class InvestmentFlowProposals {
             return List.of();
         }
         Map<Long, List<OwnRow>> ownRows = new HashMap<>();
-        jdbc.sql(OWN_UNPAIRED).query((RowCallbackHandler) rs -> ownRows.computeIfAbsent(rs.getLong("account_id"), id -> new ArrayList<>())
-                .add(new OwnRow(rs.getLong("amount_cents"), LocalDate.parse(rs.getString("booking_date")))));
-        Map<Long, List<OwnRow>> fromOthers = new HashMap<>();
+        Map<Long, List<UnpairedRow>> unpairedOwn = new HashMap<>();
+        jdbc.sql(OWN_UNPAIRED).query((RowCallbackHandler) rs -> {
+            long account = rs.getLong("account_id");
+            long cents = rs.getLong("amount_cents");
+            LocalDate date = LocalDate.parse(rs.getString("booking_date"));
+            ownRows.computeIfAbsent(account, id -> new ArrayList<>()).add(new OwnRow(cents, date));
+            if (!rs.getBoolean("has_flow")) {
+                unpairedOwn.computeIfAbsent(account, id -> new ArrayList<>()).add(new UnpairedRow(rs.getLong("id"), cents, date));
+            }
+        });
+        Map<Long, List<OtherAccountFlow>> fromOthers = new HashMap<>();
         jdbc.sql(FLOWS_FROM_OTHER_ACCOUNTS).query((RowCallbackHandler) rs -> fromOthers.computeIfAbsent(rs.getLong("account_id"), id -> new ArrayList<>())
-                .add(new OwnRow(rs.getLong("amount_cents"), LocalDate.parse(rs.getString("flow_date")))));
+                .add(new OtherAccountFlow(rs.getLong("id"), rs.getLong("amount_cents"), LocalDate.parse(rs.getString("flow_date")))));
+        Set<Long> coveredByFlow = rowsCoveredByFlows(fromOthers, unpairedOwn);
         Map<Long, List<InvestmentFlow>> unlinked = new HashMap<>();
         List<InvestmentFlowProposal> found = new ArrayList<>();
         jdbc.sql(CANDIDATES).query((RowCallbackHandler) rs -> {
@@ -141,10 +166,8 @@ public class InvestmentFlowProposals {
                 signed = cents;
                 other = rs.getString("partner_name");
                 // An unpaired own row whose money the owner already confirmed from the other account's row (it arrived later than a pairing
-                // allows) is that same money: not proposed, so it cannot be counted a second time.
-                LocalDate ownDate = LocalDate.parse(rs.getString("booking_date"));
-                if (!paired && fromOthers.getOrDefault(account, List.of()).stream()
-                        .anyMatch(r -> r.cents() == cents && Math.abs(ChronoUnit.DAYS.between(r.date(), ownDate)) <= MATCH_DAYS)) {
+                // allows) is that same money: not proposed, so it cannot be counted a second time. Each flow stands for one row only.
+                if (!paired && coveredByFlow.contains(rs.getLong("id"))) {
                     return;
                 }
             } else {
@@ -171,6 +194,28 @@ public class InvestmentFlowProposals {
             found.add(new InvestmentFlowProposal(rs.getLong("id"), target.id(), Money.eur(signed), date, other, matches));
         });
         return found;
+    }
+
+    /**
+     * The unpaired own rows that a flow made from another account's unpaired row stands for (issue #688): each flow covers at most one row and
+     * each row is covered by at most one flow. Flows are taken in order of date, then id; a flow takes the row of the same signed amount within
+     * {@link #MATCH_DAYS} days (both ends included) that is closest in days, then booked earlier, then has the lower id.
+     */
+    private static Set<Long> rowsCoveredByFlows(Map<Long, List<OtherAccountFlow>> flowsByAccount, Map<Long, List<UnpairedRow>> rowsByAccount) {
+        Set<Long> covered = new HashSet<>();
+        Comparator<OtherAccountFlow> flowOrder = Comparator.comparing(OtherAccountFlow::date).thenComparingLong(OtherAccountFlow::id);
+        flowsByAccount.forEach((account, flows) -> {
+            List<UnpairedRow> rows = rowsByAccount.getOrDefault(account, List.of());
+            for (OtherAccountFlow flow : flows.stream().sorted(flowOrder).toList()) {
+                rows.stream()
+                        .filter(r -> !covered.contains(r.id()) && r.cents() == flow.cents()
+                                && Math.abs(ChronoUnit.DAYS.between(flow.date(), r.date())) <= MATCH_DAYS)
+                        .min(Comparator.comparingLong((UnpairedRow r) -> Math.abs(ChronoUnit.DAYS.between(flow.date(), r.date())))
+                                .thenComparing(UnpairedRow::date).thenComparingLong(UnpairedRow::id))
+                        .ifPresent(r -> covered.add(r.id()));
+            }
+        });
+        return covered;
     }
 
     // ----- the owner's answers

@@ -687,7 +687,7 @@ class HeadlinePagesTest {
         String section = grossSection(get("/build-up/business"));
 
         assertThat(section).contains("Gross balance and reserved over time").contains("class=\"line-chart\"").contains("class=\"put-in\"")
-                .contains("lowest €5,000.00, highest €17,000.00").contains("Solid line: gross balance. Dashed line: reserved.")
+                .contains("lowest €15,000.00, highest €17,000.00").contains("Solid line: gross balance. Dashed line: reserved.")
                 .contains("<th scope=\"col\">Reserved</th>").contains("€6,000.00").contains("reserved €5,000.00")
                 .doesNotContain("put in").doesNotContain("style=");
     }

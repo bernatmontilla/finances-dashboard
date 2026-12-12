@@ -124,9 +124,9 @@ class LineChartTest {
         assertThat(chart.putInPaths()).hasSize(1);
         assertThat(chart.first()).isEqualTo("2025-01-01"); // the put-in line starts before the first value
         assertThat(chart.width()).isEqualTo(30);
-        assertThat(chart.highest()).isEqualTo("€400.00");
+        assertThat(chart.highest()).as("the caption describes the solid line only (issue #707)").isEqualTo("€200.00");
         assertThat(chart.lowest()).isEqualTo("€100.00");
-        assertThat(chart.putInPaths().get(0)).isEqualTo("M0 0H30"); // the highest figure is at the top
+        assertThat(chart.putInPaths().get(0)).as("the scale still covers both lines").isEqualTo("M0 0H30"); // the highest figure is at the top
         assertThat(chart.paths().get(0)).startsWith("M10 100");
     }
 
@@ -396,8 +396,23 @@ class LineChartTest {
     }
 
     @Test
-    void theGrossAndReservedAndPutInCaptionsKeepTheExtremesOfEveryLine() {
-        assertThat(LineChart.ofGrossAndReserved(series(1_000_000, 900_000), series(20_000, 120_000)).orElseThrow().lowest()).isEqualTo("€200.00");
-        assertThat(LineChart.of(series(1_000_000, 900_000), series(20_000, 120_000), false).orElseThrow().lowest()).isEqualTo("€200.00");
+    void theGrossAndReservedAndPutInCaptionsTakeTheirExtremesFromTheSolidLineToo() {
+        // issue #707: one rule for every history chart, a dashed line is context; the scale and the dashed line itself do not change
+        LineChart gross = LineChart.ofGrossAndReserved(series(1_000_000, 900_000), series(20_000, 120_000)).orElseThrow();
+        LineChart putIn = LineChart.of(series(1_000_000, 900_000), series(20_000, 120_000), false).orElseThrow();
+
+        for (LineChart chart : List.of(gross, putIn)) {
+            assertThat(chart.lowest()).isEqualTo("€9,000.00");
+            assertThat(chart.highest()).isEqualTo("€10,000.00");
+        }
+        assertThat(gross.putInPaths()).isEqualTo(putIn.putInPaths());
+    }
+
+    @Test
+    void aSecondLineThatIsNotThereLeavesTheCaptionAsItWas() {
+        LineChart chart = LineChart.ofGrossAndReserved(series(1_000_000, 900_000), List.of()).orElseThrow();
+
+        assertThat(chart.lowest()).isEqualTo("€9,000.00");
+        assertThat(chart.highest()).isEqualTo("€10,000.00");
     }
 }

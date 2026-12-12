@@ -223,11 +223,42 @@ Acceptance:
       or *Remove the old history*, and keeps everything I entered.
 - [ ] `scripts/dev/demo.sh --keep` keeps its folder; the demo walks the bank link flow to the callback.
 
-Plan issue: #647.
+Plan issue: #647 (built; waits for the acceptance check).
+
+## M9: honest and finished
+**Delivers**: the follow-ups M8 left behind, wrong or missing facts first: an expired bank consent in
+*Needs you* with *Renew*, the right *latest delivery* line on the overview, no empty forecast section,
+the reserved amount on the *Private free to spend* history; field errors next to the field on every
+form and Settings fetch lists that fit a phone; income proposals that leave refunds out and *Other
+income* as a filter on the transactions page; a *Transfer* mark on the fixed costs list; and a fetch
+that starts as soon as I answer a source address change.
+
+After this I can trust every age line on the overview, see at once why a figure is stale, and fix a
+refused form without hunting for the field.
+
+Planned in round 7; the choices are in `docs/decisions/plan-round-7.md`.
+
+Acceptance:
+- [ ] With an expired bank consent, *Needs you* says so and *Renew* starts the bank link.
+- [ ] On the demo overview, *the latest delivery* shows the real age of the transactions.
+- [ ] A fresh installation's forecast shows no empty *What this estimate assumed*.
+- [ ] The private build-up draws the reserved amount, like the business one.
+- [ ] A refused form names the field and puts the error next to it; the top box links to it.
+- [ ] At 360 px a failed fetch in Settings does not overlap its neighbours.
+- [ ] A categorised or split incoming row is never proposed as income; confirmed income sources are
+      unchanged.
+- [ ] The transactions page filters by *Other income*, and the reviews link to it.
+- [ ] The fixed costs list marks a fixed cost I marked as a transfer.
+- [ ] Answering *Same source* or *Another source* starts a fetch at once.
+
+Plan issue: #697.
 
 ## Later
-- What the acceptance checks of M3 to M8 turn up.
-- Left open in round 6: the calculated debt balance in net worth and the payoff (#558, #559),
+- What the acceptance checks of M3 to M9 turn up.
+- Left open in rounds 6 and 7: the calculated debt balance in net worth and the payoff (#558, #559),
   debt payments linked without a confirm (#562), a fixed cost's schedule history (#483), an index
   for the sorts (#490), notes on the tool's business fixed costs (#495), a rule on the hint alone
-  (#588), extra names per account (#610).
+  (#588), extra names per account (#610), matching the tool's business fixed costs with my own
+  (#493), one payer's repeating and irregular income (#678), expected amounts for later months
+  (#676), the receiving own account of a transfer fixed cost (#663), the window for investment
+  flows (#690).

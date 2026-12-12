@@ -92,7 +92,7 @@
       </section>
     </th:block>
 
-    <section id="forecast-assumed">
+    <section id="forecast-assumed" th:if="${page.shown()}">
       <h2 th:text="#{forecast.assumed}"></h2>
       <details class="details">
         <summary th:text="#{details.label}"></summary>

@@ -137,7 +137,8 @@ class ForecastPagesTest {
 
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.body()).contains("Not shown: there is no private current account yet.").contains("href=\"/forecast\"")
-                .contains("aria-current=\"page\"").contains("What this estimate assumed").doesNotContain("Lowest expected balance");
+                .contains("aria-current=\"page\"").doesNotContain("What this estimate assumed").doesNotContain("id=\"forecast-assumed\"")
+                .doesNotContain("Lowest expected balance");
         assertThat(get("/").body()).doesNotContain("id=\"forecast-warning\"");
     }
 
@@ -227,7 +228,8 @@ class ForecastPagesTest {
         HttpResponse<String> page = get("/forecast");
 
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("Not shown: an amount is too large to add up exactly.").doesNotContain("Lowest expected balance");
+        assertThat(page.body()).contains("Not shown: an amount is too large to add up exactly.").doesNotContain("Lowest expected balance")
+                .doesNotContain("What this estimate assumed");
         assertThat(get("/").statusCode()).isEqualTo(200);
     }
 

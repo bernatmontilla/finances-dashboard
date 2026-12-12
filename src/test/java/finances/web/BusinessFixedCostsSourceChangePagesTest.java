@@ -107,6 +107,19 @@ class BusinessFixedCostsSourceChangePagesTest {
                 + "('2026-11-26T12:00:00Z', '2026-11-26T12:00:01Z', 'scheduled', 'ok', '2026-11-26T12:00:00Z', 2, ?)").param(EARLIER).update();
     }
 
+    /** Waits until the fetch the owner's answer started has written its record (a fetch records itself when it ends). */
+    private void awaitFetchRecords(long expected) throws InterruptedException {
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (fetchRecords() < expected && System.nanoTime() < end) {
+            Thread.sleep(50);
+        }
+        assertThat(fetchRecords()).isEqualTo(expected);
+    }
+
+    private long fetchRecords() {
+        return jdbc.sql("select count(*) from business_fixed_costs_fetch").query(Long.class).single();
+    }
+
     private static void assertNothingSecretIn(String page) {
         assertThat(page).doesNotContain("127.0.0.1").doesNotContain(FakeBusinessFixedCostsSource.PATH).doesNotContain(SOURCE.url()).doesNotContain(EARLIER);
     }
@@ -182,6 +195,9 @@ class BusinessFixedCostsSourceChangePagesTest {
     @Test
     void sameSourceBringsTheListBackAndASecondPostChangesNothing() throws Exception {
         earlierList();
+        SOURCE.answerCosts(java.time.Instant.parse("2026-11-27T12:00:00Z"), FakeBusinessFixedCostsSource.cost("fc-1", "Office rent", 100_000, "monthly", THIS_MONTH),
+                FakeBusinessFixedCostsSource.cost("fc-2", "Liability insurance", 123_456, "yearly", THIS_MONTH));
+        int requests = SOURCE.requests().size();
 
         HttpResponse<String> kept = post("/settings/business-fixed-costs/old-list/keep");
 
@@ -195,6 +211,23 @@ class BusinessFixedCostsSourceChangePagesTest {
         assertThat(post("/settings/business-fixed-costs/old-list/keep").statusCode()).isEqualTo(302);
         assertThat(jdbc.sql("select count(*) from business_fixed_cost").query(Long.class).single()).isEqualTo(2L);
         assertThat(jdbc.sql("select count(*) from business_fixed_costs_state where source_fingerprint = ?").param(EARLIER).query(Long.class).single()).isZero();
+        awaitFetchRecords(2); // the first answer started one fetch (issue #685), the second, with nothing set apart, none
+        assertThat(SOURCE.requests()).hasSize(requests + 1);
+        assertThat(jdbc.sql("select count(*) from business_fixed_costs_fetch where trigger = 'user'").query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("select count(*) from business_fixed_cost").query(Long.class).single()).isEqualTo(2L);
+    }
+
+    @Test
+    void sameSourceStartsOneFetchWhoseFailureIsRecordedLikeAnyOther() throws Exception {
+        earlierList();
+        SOURCE.answer(500, "");
+
+        post("/settings/business-fixed-costs/old-list/keep");
+
+        awaitFetchRecords(2);
+        assertThat(jdbc.sql("select outcome from business_fixed_costs_fetch where trigger = 'user'").query(String.class).single())
+                .isNotEqualTo("ok");
+        assertThat(jdbc.sql("select count(*) from business_fixed_cost").query(Long.class).single()).as("a failed fetch leaves the list").isEqualTo(2L);
     }
 
     @Test

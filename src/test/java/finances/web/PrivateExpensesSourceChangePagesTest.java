@@ -111,6 +111,19 @@ class PrivateExpensesSourceChangePagesTest {
         jdbc.sql("update private_expenses_fetch set source_fingerprint = ?").param(EARLIER).update();
     }
 
+    /** Waits until the fetch the owner's answer started has written its record (a fetch records itself when it ends). */
+    private void awaitFetchRecords(long expected) throws InterruptedException {
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (fetchRecords() < expected && System.nanoTime() < end) {
+            Thread.sleep(50);
+        }
+        assertThat(fetchRecords()).isEqualTo(expected);
+    }
+
+    private long fetchRecords() {
+        return jdbc.sql("select count(*) from private_expenses_fetch").query(Long.class).single();
+    }
+
     private long counted() {
         return jdbc.sql("select count(*) from transactions where reference like 'exp-%' and no_longer_reported_at is null").query(Long.class).single();
     }
@@ -177,6 +190,7 @@ class PrivateExpensesSourceChangePagesTest {
     @Test
     void sameSourceLetsFetchingGoOnAndASecondPostChangesNothing() throws Exception {
         earlierSource();
+        int requests = SOURCE.requests().size();
 
         HttpResponse<String> kept = post("/settings/private-expenses/old-source/same");
 
@@ -185,11 +199,29 @@ class PrivateExpensesSourceChangePagesTest {
         String settings = get("/settings?privateExpenses=kept").body();
         assertThat(settings).contains("Fetching goes on with this source.").doesNotContain("are still counted").doesNotContain("from the previous source");
         assertThat(get("/").body()).doesNotContain("fetching waits for your answer");
+        awaitFetchRecords(2); // the answer started one fetch (issue #685)
+        assertThat(SOURCE.requests()).hasSize(requests + 1);
+        assertThat(jdbc.sql("select count(*) from private_expenses_fetch where trigger = 'user'").query(Long.class).single()).isEqualTo(1L);
 
         HttpResponse<String> again = post("/settings/private-expenses/old-source/same");
         assertThat(location(again)).isEqualTo("/settings?privateExpenses=none#private-expenses");
         assertThat(get(location(again)).body()).contains("Nothing was waiting for an answer");
         assertThat(counted()).isEqualTo(2L);
+        assertThat(SOURCE.requests()).as("an answer with nothing held starts no fetch").hasSize(requests + 1);
+        assertThat(fetchRecords()).isEqualTo(2);
+    }
+
+    @Test
+    void sameSourceStartsOneFetchWhoseFailureIsRecordedLikeAnyOther() throws Exception {
+        earlierSource();
+        SOURCE.answer(500, "");
+
+        post("/settings/private-expenses/old-source/same");
+
+        awaitFetchRecords(2);
+        assertThat(jdbc.sql("select outcome from private_expenses_fetch where trigger = 'user'").query(String.class).single())
+                .isNotEqualTo("ok");
+        assertThat(counted()).as("a failed fetch leaves what is stored").isEqualTo(2L);
     }
 
     // ----- another source
@@ -197,6 +229,7 @@ class PrivateExpensesSourceChangePagesTest {
     @Test
     void theConfirmPageChangesNothingAndThePostMarksTheExpensesNoLongerReportedAndDeletesNothing() throws Exception {
         earlierSource();
+        SOURCE.answerExpenses(AS_OF.plusSeconds(60)); // the new source lists nothing yet
 
         String confirm = get("/settings/private-expenses/old-source/another").body();
 
@@ -210,8 +243,21 @@ class PrivateExpensesSourceChangePagesTest {
         assertThat(get(location(answered)).body()).contains("The stored expenses are no longer counted.").doesNotContain("are still counted");
         assertThat(counted()).isZero();
         assertThat(jdbc.sql("select count(*) from transactions where reference like 'exp-%'").query(Long.class).single()).isEqualTo(2L);
-        assertThat(jdbc.sql("select count(*) from private_expenses_state").query(Long.class).single()).isZero();
         assertThat(get("/").body()).doesNotContain("fetching waits for your answer");
+        awaitFetchRecords(2); // the answer started one fetch, from the start of last year (issue #685)
+        assertThat(jdbc.sql("select requested_from from private_expenses_fetch where trigger = 'user'").query(String.class).single())
+                .isEqualTo(LocalDate.of(LocalDate.now().getYear() - 1, 1, 1).toString());
+        assertThat(counted()).as("the new source listed nothing").isZero();
+    }
+
+    @Test
+    void anotherSourceStartsAFetchThatBringsBackWhatTheNewSourceListsAgain() throws Exception {
+        earlierSource();
+
+        post("/settings/private-expenses/old-source/another");
+
+        awaitFetchRecords(2);
+        assertThat(counted()).isEqualTo(2L);
     }
 
     @Test

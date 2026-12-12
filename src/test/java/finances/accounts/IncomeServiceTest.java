@@ -1138,6 +1138,49 @@ class IncomeServiceTest {
         assertThat(transactions.totals(none).count()).isZero();
     }
 
+    // ----- other income on the transactions page (issue #671)
+
+    @Test
+    void theRowsOfOtherIncomeAreTheOnesTheIncomePageListsAsOtherIncomeAndNoOtherRow() {
+        IncomeSource subsidy = subsidy();
+        long other = pay(everyday, "2026-06-11", "9.00", "Corner Grocery", null);
+        long otherLater = pay(everyday, "2026-07-11", "20.00", "Corner Grocery", null);
+        pay(everyday, "2026-06-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long refund = pay(everyday, "2026-06-12", "12.34", "Corner Grocery", null);
+        categorise(refund, "Groceries");
+        long split = pay(everyday, "2026-06-13", "100.00", "Corner Grocery", null);
+        split(split, 10000, "Groceries", "Shopping");
+        long unlinked = pay(everyday, "2026-06-14", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        income.unlink(unlinked);
+        long byHand = pay(everyday, "2026-06-15", "55.00", "Robin Example", null);
+        income.link(byHand, subsidy.id(), month("2026-06"));
+        pay(everyday, "2026-06-17", -500, TransactionStatus.BOOKED, "Example Energy", null);
+        pay(everyday, "2026-06-18", eur("7.00").cents(), TransactionStatus.PENDING, "Corner Grocery", null);
+
+        assertThat(income.otherIncomeRows(null, null)).containsExactlyInAnyOrder(other, otherLater, unlinked);
+        assertThat(income.otherIncomeRows(date("2026-06-01"), date("2026-06-30"))).containsExactlyInAnyOrder(other, unlinked);
+        assertThat(income.otherIncomeRows(date("2026-07-01"), date("2026-07-31"))).containsExactly(otherLater);
+        assertThat(income.month(month("2026-06")).other()).extracting(IncomeMonth.Received::transactionId)
+                .containsExactlyInAnyOrder(other, unlinked);
+        assertThat(income.otherIncomeRows(null, null)).as("no source's row is also other income")
+                .doesNotContainAnyElementsOf(income.rowsOfSource(subsidy.id(), null, null));
+    }
+
+    @Test
+    void aFilterWithTheRowsOfOtherIncomeListsOnlyThemAndAnEmptyOneListsNothing() {
+        subsidy();
+        pay(everyday, "2026-07-28", "1000.00", "Example Client BV", SUBSIDY_IBAN);
+        long other = pay(everyday, "2026-07-29", "5.00", "Corner Grocery", null);
+        TransactionFilter filter = TransactionFilter.none()
+                .withIncomeRows(TransactionFilter.IncomeRows.other(income.otherIncomeRows(null, null).stream().toList()));
+
+        assertThat(transactions.search(filter, 0).items()).extracting(Transaction::id).containsExactly(other);
+        assertThat(transactions.totals(filter).incoming()).isEqualTo(eur("5.00"));
+        assertThat(filter.incomeRows().isOther()).isTrue();
+        TransactionFilter none = TransactionFilter.none().withIncomeRows(TransactionFilter.IncomeRows.other(List.of()));
+        assertThat(transactions.search(none, 0).items()).as("never \"no filter\"").isEmpty();
+    }
+
     // ----- adding an irregular source with this month's expected amount (issue #530)
 
     @Test

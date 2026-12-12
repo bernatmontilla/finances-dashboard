@@ -311,7 +311,7 @@ public class IncomeService {
      * (issue #120): such a row is income, so category spending leaves it out whatever its category or split.
      */
     public Set<Long> countedForASource(LocalDate from, LocalDate to) {
-        return incomeRows(from, to, false);
+        return incomeRows(from, to, Counts.SOURCES);
     }
 
     /**
@@ -320,7 +320,17 @@ public class IncomeService {
      * once, so category spending leaves out all of these; the rest of the incoming rows are refunds that lower a category.
      */
     public Set<Long> countedAsIncome(LocalDate from, LocalDate to) {
-        return incomeRows(from, to, true);
+        return incomeRows(from, to, Counts.SOURCES_AND_OTHER);
+    }
+
+    /**
+     * The ids of the incoming rows booked from {@code from} to {@code to} (a null end is open) that the income page lists as <em>other
+     * income</em>: counted for no source, with no split and no category (issue #671). The same {@code where}, the same attribution call and
+     * the same categorised test as {@link #month}, so the transactions page lists exactly what the reviews call other income; a categorised
+     * row that counts for no source is a refund (rule 1 of issue #120) and is not in it.
+     */
+    public Set<Long> otherIncomeRows(LocalDate from, LocalDate to) {
+        return incomeRows(from, to, Counts.OTHER);
     }
 
     /**
@@ -344,16 +354,25 @@ public class IncomeService {
         return ids;
     }
 
-    private Set<Long> incomeRows(LocalDate from, LocalDate to, boolean withOther) {
+    /** Which of the income rows {@link #incomeRows} keeps: those counted for a source, those that are other income, or both. */
+    private enum Counts {
+        SOURCES,
+        OTHER,
+        SOURCES_AND_OTHER
+    }
+
+    private Set<Long> incomeRows(LocalDate from, LocalDate to, Counts counts) {
         List<IncomeAttribution.Payer> payers = payers(sources());
         Set<Long> ids = new HashSet<>();
         jdbc.sql("select t.id, t.booking_date, t.counterparty_name, t.counterparty_iban, c.transaction_id as chosen, c.source_id, c.month,"
                         + " " + CATEGORISED + " as categorised " + INCOMING_ROWS + " and t.booking_date >= ? and t.booking_date <= ?")
-                .params(from.toString(), to.toString())
+                .params(from == null ? "0000-01-01" : from.toString(), to == null ? "9999-12-31" : to.toString())
                 .query(rs -> {
                     IncomeAttribution.Result result = IncomeAttribution.attribute(attributionRow(rs, LocalDate.parse(rs.getString("booking_date"))),
                             choice(rs), payers);
-                    if (!result.isOther() || (withOther && rs.getInt("categorised") == 0)) {
+                    boolean other = result.isOther() && rs.getInt("categorised") == 0;
+                    boolean source = !result.isOther();
+                    if (counts == Counts.SOURCES ? source : counts == Counts.OTHER ? other : source || other) {
                         ids.add(rs.getLong("id"));
                     }
                 });

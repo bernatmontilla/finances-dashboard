@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
  *     for the ones that have none, or {@link #TRANSFERS} for the transfers between own accounts (issue #96), which have no category
  * @param accountIds several accounts (issue #136), archived ones included; a row of any of them matches. Together with {@code accountId}
  *     a row of any of the accounts of both matches. The page sets {@code accountId} for one account and this for two or more.
- * @param incomeRows the rows of one income source (issue #248), already worked out by {@link IncomeService#rowsOfSource}: only those rows match
+ * @param incomeRows the rows of one income source (issue #248), already worked out by {@link IncomeService#rowsOfSource}, or the rows of other
+ *     income (issue #671, {@link IncomeService#otherIncomeRows}): only those rows match
  * @param hint the {@code category_hint} of a private expense from the bookkeeping tool (issue #590), compared whole and without the case of
  *     an ASCII letter, like the hint of a rule; only a row that has this hint matches, so every other row is left out
  */
@@ -34,8 +35,20 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
      */
     public record IncomeRows(long sourceId, List<Long> rowIds) {
 
+        /** What {@code sourceId} is for other income (issue #671): the rows counted for no source; a real source id is always above zero. */
+        public static final long OTHER = 0L;
+
         public IncomeRows {
             rowIds = List.copyOf(rowIds);
+        }
+
+        /** The rows of other income, as {@link IncomeService#otherIncomeRows} gives them. */
+        public static IncomeRows other(List<Long> rowIds) {
+            return new IncomeRows(OTHER, rowIds);
+        }
+
+        public boolean isOther() {
+            return sourceId == OTHER;
         }
     }
 

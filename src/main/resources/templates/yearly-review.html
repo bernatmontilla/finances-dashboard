@@ -218,10 +218,11 @@
             </span>
           </li>
         </ul>
-        <p class="muted" th:if="${view.hasSources()}" th:text="#{yearlyReview.income.paymentsNote}"></p>
+        <p class="muted" th:if="${view.hasSources() or view.hasOtherHref()}" th:text="#{yearlyReview.income.paymentsNote}"></p>
         <dl class="fields">
           <dt th:text="#{monthlyReview.income.other}"></dt>
-          <dd class="amount" th:text="${view.other}"></dd>
+          <dd><span class="amount" th:text="${view.other}"></span>
+            <a th:if="${view.hasOtherHref()}" th:href="${view.otherHref}" th:text="#{yearlyReview.income.payments}"></a></dd>
           <dt th:text="#{yearlyReview.income.total}"></dt>
           <dd class="amount"><strong th:text="${view.sourcesIncome}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></dd>
         </dl>

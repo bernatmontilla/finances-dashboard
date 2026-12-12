@@ -400,6 +400,22 @@ class YearlyReviewPagesTest {
     }
 
     @Test
+    void otherIncomeOfTheYearLinksToItsPaymentsLikeASourceDoesAndOnlyWhenThereIsSome() throws Exception {
+        notInJanuary();
+        yearSoFar();
+        assertThat(get("/yearly-review").body()).doesNotContain("income=other");
+        book(LocalDate.of(thisYear(), 1, 5), 2500, "Example Landlord", "NL80SHOP0000000102", null);
+
+        String page = get("/yearly-review").body();
+        String income = page.substring(page.indexOf("<section id=\"income\""));
+
+        assertThat(income).containsPattern("href=\"/transactions\\?from=" + thisYear() + "-\\d\\d-01&amp;to=" + thisYear() + "-\\d\\d-\\d\\d&amp;income=other\"")
+                .contains("Show the payments").contains("A payment booked in another year may be missing from the list");
+        String list = get("/transactions?from=" + thisYear() + "-01-01&to=" + thisYear() + "-12-31&income=other").body();
+        assertThat(list).contains("Example Landlord").contains("other income");
+    }
+
+    @Test
     void readingThePageWritesNothingAndLogsNoNameIbanOrAmount() throws Exception {
         notInJanuary();
         yearSoFar();

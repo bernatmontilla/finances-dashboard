@@ -221,6 +221,14 @@ class IncomeServiceTest {
     }
 
     @Test
+    void theBookkeepingAccountCountsWithoutATransactionWhenTheBuiltInSourceExists() {
+        Account bookkeeping = accounts.ensureBookkeepingAccount();
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.month(month("2026-06")).basis()).hasValueSatisfying(b -> assertThat(b.accountIds()).containsExactly(bookkeeping.id()));
+    }
+
+    @Test
     void aManualAccountWithoutTransactionsDoesNotCountNextToADeliveredOne() {
         Account debt = accounts.addManual("Loan", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
         pay(everyday, "2026-06-15", "10.00", "Corner Grocery", null);

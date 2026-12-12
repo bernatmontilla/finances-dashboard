@@ -790,6 +790,16 @@ class BudgetServiceTest {
     }
 
     @Test
+    void aBankLinkedAccountCountsEvenWithoutATransactionSoARealGapShows() {
+        accounts.attachToBank(savings.id());
+
+        FixedCostBasis basis = budgets.basis().orElseThrow();
+
+        assertThat(basis.accountIds()).containsExactly(savings.id());
+        assertThat(basis.oldestDelivery()).as("No transactions delivered yet").isEmpty();
+    }
+
+    @Test
     void aManualAccountWithOnlyTypedBalancesDoesNotCountNextToADeliveredOne() {
         clock.set("2026-11-01");
         deliver(everyday, "2026-11-01", -100, TransactionStatus.BOOKED, "Corner Grocery", "NL10SHOP0000000101");

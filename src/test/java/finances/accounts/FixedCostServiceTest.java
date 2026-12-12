@@ -846,6 +846,19 @@ class FixedCostServiceTest {
     }
 
     @Test
+    void aFixedCostTiedToAManualAccountCountsOnlyOnceTheAccountHoldsATransaction() {
+        Account tied = accounts.addManual("Tied", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        fixedCosts.create("Tied", Scope.PRIVATE, eur("5.00"), Rhythm.MONTHLY, date("2026-01-20"), null, "NL53SHOP0000000103", tied.id());
+
+        assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().accountIds()).isEmpty();
+
+        clock.set(date("2026-06-10"));
+        pay(tied, "2026-06-01", -500, TransactionStatus.BOOKED, "Corner Grocery", "NL80SHOP0000000102", "REF-T");
+
+        assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().accountIds()).containsExactly(tied.id());
+    }
+
+    @Test
     void aScopeWhereNothingCanBeMatchedHasNoBasis() {
         clock.set(date("2026-06-12"));
         everyday();

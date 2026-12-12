@@ -31,8 +31,15 @@ old typed balance no longer marks *Budgets* or the other two lines stale. This i
 
 ## Changed assertions (hard rule 3, the spec changes the behaviour)
 
+The three the spec named:
 `FixedCostServiceTest.theAgeOfStillToComeIsTheOldestLatestDeliveryOfTheAccountsInvolved`,
-`BudgetServiceTest.theAgeCoversThePrivateAccountsInUseAndTheBookkeepingAccountWhenThereIsOne`,
-`IncomeServiceTest.aMonthWithNoSourcesAndNoIncomeShowsZeroTotals` and
-`BudgetPagesTest.theAgeShowsAndTheFiguresAreMarkedStaleWhenAPrivateAccountIsStale` (the last was
-not named in the spec: it asserted a stale mark from a manual account without a transaction).
+`BudgetServiceTest.theAgeCoversThePrivateAccountsInUseAndTheBookkeepingAccountWhenThereIsOne` and
+`IncomeServiceTest.aMonthWithNoSourcesAndNoIncomeShowsZeroTotals`.
+
+Found by the build, same cause (a manual account with no transaction used to count, and to be
+marked stale): in `BudgetPagesTest`, `IncomePagesTest` and `FixedCostsPagesTest` the first half of
+the stale-age test now says that such an account does not mark the line stale (the second half, with
+a transaction, is unchanged); in `OverviewPagesTest` (two), `FixedCostsPagesTest` (the archived
+account), `ForecastPagesTest`, `BudgetServiceTest` (the archived account of a fixed cost) and
+`IncomeServiceTest` (the archived account) the account gets a transaction first, so each still tests
+what it was written for. No assertion was loosened: each follows the rule of this issue.

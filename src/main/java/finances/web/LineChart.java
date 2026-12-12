@@ -136,7 +136,8 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
 
     /**
      * Draws Business available as the line and the reserved amount it used on the same scale (issue #598); the second line alone is never
-     * drawn. The caption says "Business available" and "reserved", not "gross balance".
+     * drawn. The caption says "Business available" and "reserved", not "gross balance". Both lines share one scale, but the caption's lowest and
+     * highest are those of the solid line only (issue #705).
      */
     public static Optional<LineChart> ofAvailableAndReserved(List<Segment> available, List<Segment> reserved) {
         return of(available, reserved, false, null, 0L, cents -> Money.eur(cents).format(), AVAILABLE_RESERVED);
@@ -144,7 +145,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
 
     /**
      * Draws Private free to spend as the line and the reserved amount it used on the same scale (issue #666), as {@link #ofAvailableAndReserved}
-     * does for Business available; the caption names Private free to spend.
+     * does for Business available; the caption names Private free to spend, and its lowest and highest are those of the solid line only (issue #705).
      */
     public static Optional<LineChart> ofPrivateFreeAndReserved(List<Segment> free, List<Segment> reserved) {
         return of(free, reserved, false, null, 0L, cents -> Money.eur(cents).format(), PRIVATE_FREE_RESERVED);
@@ -179,6 +180,23 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
                 highest = Math.max(highest, step.cents());
             }
         }
+        long captionLowest = lowest;
+        long captionHighest = highest;
+        if (AVAILABLE_RESERVED.equals(second) || PRIVATE_FREE_RESERVED.equals(second)) {
+            // Issue #705: the caption names the figure the chart is about, the solid line; the scale still covers both lines.
+            long solidLowest = Long.MAX_VALUE;
+            long solidHighest = Long.MIN_VALUE;
+            for (Segment segment : segments) {
+                for (Step step : segment.steps()) {
+                    solidLowest = Math.min(solidLowest, step.cents());
+                    solidHighest = Math.max(solidHighest, step.cents());
+                }
+            }
+            if (solidLowest <= solidHighest) {
+                captionLowest = solidLowest;
+                captionHighest = solidHighest;
+            }
+        }
         long range;
         try {
             range = Math.subtractExact(highest, lowest);
@@ -191,7 +209,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         Mark mark = markDay == null ? null : new Mark((int) ChronoUnit.DAYS.between(first, markDay), y(markCents, highest, range),
                 markDay.toString(), format.apply(markCents), markCents < 0);
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
-                first.toString(), last.toString(), format.apply(lowest), format.apply(highest), owed,
+                first.toString(), last.toString(), format.apply(captionLowest), format.apply(captionHighest), owed,
                 rows.points(), mark, rows.thinnedBefore(), second));
     }
 

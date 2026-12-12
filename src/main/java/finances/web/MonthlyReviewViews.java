@@ -62,7 +62,12 @@ final class MonthlyReviewViews {
     }
 
     record IncomeView(List<SourceView> sources, String expected, String received, String other, List<RowView> otherRows, String all,
-            String href, List<RowView> bookedElsewhere, List<RowView> countsElsewhere) {
+            String href, List<RowView> bookedElsewhere, List<RowView> countsElsewhere, String otherHref) {
+
+        /** The link to the payments of other income (issue #671); null when the month has none. */
+        public boolean hasOtherHref() {
+            return otherHref != null;
+        }
 
         public boolean hasOther() {
             return !otherRows.isEmpty();
@@ -202,7 +207,9 @@ final class MonthlyReviewViews {
                 TransactionViews.href("/transactions", new TransactionViews.FilterForm("", "", "private", income.month().atDay(1).toString(),
                         income.month().atEndOfMonth().toString(), "in", "", "", ""), 0),
                 review.bookedInOtherMonth().stream().map(row -> row(row, true)).toList(),
-                review.countsForOtherMonth().stream().map(row -> row(row, true)).toList());
+                review.countsForOtherMonth().stream().map(row -> row(row, true)).toList(),
+                income.otherTotal().cents() == 0 ? null : TransactionViews.href("/transactions", new TransactionViews.FilterForm("", "", "", income.month().atDay(1).toString(),
+                        income.month().atEndOfMonth().toString(), "", "", "", "", TransactionViews.OTHER_INCOME), 0));
     }
 
     private static RowView row(IncomeMonth.Received received, boolean withCounted) {

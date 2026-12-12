@@ -380,7 +380,13 @@ final class TransactionViews {
         }
     }
 
-    /** The filter read from the form, or the message keys of what could not be read: then no list and no totals are shown. */
+    /** The value of {@code ?income=} for other income (issue #671): the incoming rows counted for no source, with no category and no split. */
+    static final String OTHER_INCOME = "other";
+
+    /**
+     * The filter read from the form, or the message keys of what could not be read: then no list and no totals are shown.
+     * {@code incomeSourceId} is the source chosen, {@link TransactionFilter.IncomeRows#OTHER} for other income, null for neither.
+     */
     record Parsed(TransactionFilter filter, List<String> errors, Long incomeSourceId) {
 
         Parsed(TransactionFilter filter, List<String> errors) {
@@ -440,9 +446,12 @@ final class TransactionViews {
         // One account is the single account of the filter, two or more are the several accounts (issue #136).
         Long accountId = accountIds.size() == 1 ? accountIds.get(0) : null;
         List<Long> moreAccountIds = accountIds.size() > 1 ? accountIds : List.of();
-        // The income source is only the choice here: the rows it counts are worked out by the caller (issue #248).
+        // The income source is only the choice here: the rows it counts are worked out by the caller (issue #248). "other" is other income
+        // (issue #671): a word, so it cannot be a source id, and it reads as IncomeRows.OTHER, which no source has.
         Long incomeSourceId = null;
-        if (!form.income().isEmpty()) {
+        if (OTHER_INCOME.equals(form.income())) {
+            incomeSourceId = TransactionFilter.IncomeRows.OTHER;
+        } else if (!form.income().isEmpty()) {
             try {
                 incomeSourceId = Long.parseLong(form.income());
                 if (incomeSourceId <= 0) {
@@ -622,7 +631,8 @@ final class TransactionViews {
                     : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
         }
         if (filter.incomeRows() != null) {
-            chips.add(new Chip("transactions.filter.summary.income", incomeName == null ? "#" + filter.incomeRows().sourceId() : incomeName));
+            chips.add(filter.incomeRows().isOther() ? new Chip("transactions.filter.summary.incomeOther", "")
+                    : new Chip("transactions.filter.summary.income", incomeName == null ? "#" + filter.incomeRows().sourceId() : incomeName));
         }
         if (filter.hint() != null) {
             chips.add(new Chip("transactions.filter.summary.hint", filter.hint()));

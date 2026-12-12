@@ -149,7 +149,7 @@ mention the test here.
 - Income proposals (#167): the same rule as fixed cost proposals (`RepeatingCharges`, positive cents; no second threshold). Only `IncomeProposalService` writes
   `income_proposal`, `income_proposal_charge` and `income_rejection`; proposals are derived data, a rejection is the owner's and only its undo deletes it. The payer
   is grouped on the delivered IBAN, else the delivered name (as `IncomeAttribution` matches it), never the `clean_*` columns, and rows with an `income_choice` are left out
-  (`docs/decisions/167-income-proposals.md`).
+  (`docs/decisions/167-income-proposals.md`), and so are rows with a split or a category (`IncomeService.CATEGORISED`: rule 1 of #120, a refund; #677, `docs/decisions/677-income-proposals-skip-categorised.md`).
   Detection runs after a sync, an import and `FixedCostCatchUp.afterChange()` (restore, undo, start-up, daily run), last of its steps (#527); the open ones are a line of the overview's Needs you card (#529).
   A payer with no rhythm is an irregular proposal (#530, `IrregularIncome`: 3 of the last 12 months, still paying, median monthly total); `rhythm` and `first_due` are null for it, so a reader of `IncomeProposal` checks `kind` first (`docs/decisions/530-irregular-income-proposals.md`).
 
@@ -166,7 +166,8 @@ mention the test here.
   A link that keeps the filters is `TransactionViews.href`, never hand-built in a template. `LIKE` folds ASCII only, so the search compares the folded phrase with `transactions.search_text` (#135, `SearchText`): a text column that is written anywhere sets it back to null by a trigger and `TransactionService.deriveSearchText` fills it before a search; add a new searched text to the trigger and to `forRow`.
   The phrase also reaches the counterparty IBAN, but only when it reads as the start of one (`TransactionFilter.ibanPhrase`, #136). Several accounts are
   `account=1,2` in one parameter (`accountIds`); the rows of an income source (#248) are worked out by `IncomeService.rowsOfSource` (the attribution is Java,
-  not SQL) and held in the filter as ids, bound as one JSON list. A row link on `/transactions` carries `?back=<the query of the list>` (#137): read it
+  not SQL) and held in the filter as ids, bound as one JSON list; *Other income* (#671, `?income=other`) is `IncomeService.otherIncomeRows` in the same way
+  (`IncomeRows.OTHER`, source id 0, which no source has), so its rows are exactly the income page's *Other income* and a new place that lists them goes through it. A row link on `/transactions` carries `?back=<the query of the list>` (#137): read it
   only through `TransactionViews.listContext`, which rebuilds the address from known parts. Choosing several rows (#262) is a mode of the page
   (`select=1`), not a filter, and writes only through `CategoryService.setHandForRows`. A counterparty name completed by the repair or the fill (#201) has no
   stored mark: `Transaction.nameCompleted()` compares the clean name with the pure derivation (#202).

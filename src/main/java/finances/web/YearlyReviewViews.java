@@ -90,7 +90,12 @@ final class YearlyReviewViews {
             String firstCounted, String lastCounted, boolean yearOver, String startsIn, List<MonthView> months, String income, String spent,
             MonthlyReviewViews.SavingsView savings, String average, FurthestView above, FurthestView below, String beforeKey,
             String beforeFrom, boolean compared, List<MonthlyReviewViews.GapView> beforeGaps, List<LineView> lines, LineView noCategory, List<SourceView> sources, String sourcesIncome,
-            String other, IncomeViews.Basis basis) {
+            String other, String otherHref, IncomeViews.Basis basis) {
+
+        /** The link to the payments of other income (issue #671); null when the year has none. */
+        public boolean hasOtherHref() {
+            return otherHref != null;
+        }
 
         public boolean hasBasis() {
             return basis != null;
@@ -159,8 +164,9 @@ final class YearlyReviewViews {
                         gap.firstBooked().orElseThrow().toString(), null)).toList(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
                 result.sources().stream().map(source -> new SourceView(source.name(),
                         source.expectedCents().isPresent() ? Money.eur(source.expectedCents().getAsLong()).format() : null,
-                        Money.eur(source.receivedCents()).format(), source.id() == 0 ? null : sourceHref(source.id(), result))).toList(),
+                        Money.eur(source.receivedCents()).format(), source.id() == 0 ? null : paymentsHref(String.valueOf(source.id()), result))).toList(),
                 Money.eur(result.incomeCents()).format(), Money.eur(result.otherIncomeCents()).format(),
+                result.otherIncomeCents() == 0 ? null : paymentsHref(TransactionViews.OTHER_INCOME, result),
                 IncomeViews.basis(review.basis(), zone, today, stale));
     }
 
@@ -222,15 +228,16 @@ final class YearlyReviewViews {
     }
 
     /**
-     * The payments of an income source over the months the review counts (issue #576): the income filter of the transactions page and the booking
+     * The payments of an income source, or of other income ({@code income} is then {@link TransactionViews#OTHER_INCOME}, issue #671), over the
+     * months the review counts (issue #576): the income filter of the transactions page and the booking
      * dates from the first day of the first counted month to the last day of the last. The year figure counts a payment for the month it is *meant
      * for*, the page lists by booking date, so a payment booked in another year may be missing from the list; the page says so.
      */
-    private static String sourceHref(long sourceId, YearlyReview.Result result) {
+    private static String paymentsHref(String income, YearlyReview.Result result) {
         YearMonth from = result.firstCounted().orElse(YearMonth.of(result.year(), Month.JANUARY));
         YearMonth to = result.lastCounted().orElse(from);
         return TransactionViews.href("/transactions", new TransactionViews.FilterForm("", "", "", from.atDay(1).toString(), to.atEndOfMonth().toString(),
-                "", "", "", "", String.valueOf(sourceId)), 0);
+                "", "", "", "", income), 0);
     }
 
     /** The transactions page with the review's filters: the private scope, the first day of {@code from} to the last day of {@code to}, one category. */

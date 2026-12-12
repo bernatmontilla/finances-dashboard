@@ -449,6 +449,33 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void otherIncomeIsAChoiceOfTheIncomeFilterListingTheRowsOfNoSourceWithoutACategoryAndKeepsItInTheLinksAndTheExport() throws Exception {
+        long id = accounts.addManual("Other Income Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        income.create("Quokka Grant", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, "Quokka Foundation", "NL90XMPL0000000778");
+        long groceries = categories.categories().stream().filter(c -> c.name().equals("Groceries")).findFirst().orElseThrow().id();
+        transactions.deliver(id, Source.CSV, List.of(
+                bookedWithout("NL90XMPL0000000778", 12500, "Quokka Foundation", "Quokka grant October", "OI1"),
+                bookedWithout("NL10SHOP0000000101", 700, "Corner Quokka Shop", "Quokka gift", "OI2"),
+                bookedWithout("NL80SHOP0000000102", 900, "Quokka Landlord", "Quokka refund", "OI3")));
+        categories.setHand(idOf(id, "OI3"), groceries);
+
+        String page = get("/transactions?income=other&q=quokka").body();
+
+        assertThat(page).contains("Quokka gift").doesNotContain("Quokka grant October").doesNotContain("Quokka refund");
+        assertThat(page).contains("1 transaction").contains("In: €7.00").contains("other income");
+        assertThat(get("/transactions?income=other").body()).as("without the search the rows of other tests may be in it").contains("Quokka gift");
+        assertThat(page).contains("<option value=\"other\" selected=\"selected\">Other income</option>")
+                .contains("<details class=\"filters\" open=\"open\"").contains("name=\"income\" value=\"other\"");
+        assertThat(get("/transactions?income=other&q=gift").body()).contains("1 transaction").contains("Quokka gift");
+        assertThat(get("/transactions?income=other&q=october").body()).doesNotContain("Quokka grant October").contains("0 transactions");
+        assertThat(get("/transactions?income=0").body()).contains("Income source: this is not an income source.");
+        assertThat(get("/transactions?income=others").body()).contains("Income source: this is not an income source.");
+        assertThat(get("/transactions").body()).contains("<option value=\"other\">Other income</option>");
+        HttpResponse<String> csv = post("/transactions/export", Map.of("income", "other", "q", "quokka"));
+        assertThat(csv.body()).contains("Quokka gift").doesNotContain("Quokka grant October").doesNotContain("Quokka refund");
+    }
+
+    @Test
     void chosenRowsGetOneCategoryFromThePageAndARefusalStoresNothingAndKeepsTheTicks() throws Exception {
         long id = accounts.addManual("Choose Rows Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         transactions.deliver(id, Source.CSV, List.of(

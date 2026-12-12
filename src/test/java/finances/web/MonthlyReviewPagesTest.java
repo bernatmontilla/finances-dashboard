@@ -428,6 +428,21 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
+    void otherIncomeOfTheMonthLinksToItsPaymentsOnTheTransactionsPageAndOnlyWhenThereIsSome() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        assertThat(get("/monthly-review").body()).doesNotContain("income=other");
+        book(last.atDay(12), 2500, "Example Landlord", "NL80SHOP0000000102", null);
+
+        String page = get("/monthly-review").body();
+        String income = page.substring(page.indexOf("<section id=\"income\""), page.indexOf("<section id=\"budgets\""));
+
+        assertThat(income).contains("from=" + last.atDay(1) + "&amp;to=" + last.atEndOfMonth() + "&amp;income=other").contains("Show the payments");
+        String list = get("/transactions?from=" + last.atDay(1) + "&to=" + last.atEndOfMonth() + "&income=other").body();
+        assertThat(list).contains("Example Landlord").contains("1 transaction");
+    }
+
+    @Test
     void theFixedCostsOfTheMonthAreSummedUpWithWhatWasPaidMissingAndPaidAtAnotherPriceAndTheMissingOnesAreStillToDo() throws Exception {
         history();
         YearMonth last = lastFullMonth();

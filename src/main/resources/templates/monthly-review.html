@@ -184,7 +184,8 @@
           <dt th:text="#{monthlyReview.income.totalReceived}"></dt>
           <dd class="amount" th:text="${view.income.received}"></dd>
           <dt th:text="#{monthlyReview.income.other}"></dt>
-          <dd class="amount" th:text="${view.income.other}"></dd>
+          <dd><span class="amount" th:text="${view.income.other}"></span>
+            <a th:if="${view.income.hasOtherHref()}" th:href="${view.income.otherHref}" th:text="#{yearlyReview.income.payments}"></a></dd>
           <dt th:text="#{monthlyReview.income.total}"></dt>
           <dd class="amount"><strong th:text="${view.income.all}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span></dd>
         </dl>

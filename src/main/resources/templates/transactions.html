@@ -83,13 +83,14 @@
                       th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
             </select>
           </div>
-          <div class="field" th:unless="${incomeOptions.empty}">
+          <div class="field">
             <div class="field-head">
               <label for="income" th:text="#{transactions.filter.income}"></label>
             </div>
             <select id="income" name="income">
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:each="o : ${incomeOptions}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
+              <option th:value="${otherIncomeValue}" th:selected="${otherIncomeSelected}" th:text="#{transactions.filter.incomeOther}"></option>
             </select>
           </div>
           <div class="field" th:if="${privateExpenses != null or !form.hint.isEmpty()}">

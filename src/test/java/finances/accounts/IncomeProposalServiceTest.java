@@ -452,6 +452,98 @@ class IncomeProposalServiceTest {
         assertThat(ownerTables()).isEqualTo(before);
     }
 
+    // ----- categorised or split rows are refunds, not income (issue #677, rule 1 of #120)
+
+    private void categorise(long transactionId, String category) {
+        long categoryId = jdbc.sql("select id from category where name = ?").param(category).query(Long.class).single();
+        jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, '2026-12-01T00:00:00Z')")
+                .params(transactionId, categoryId).update();
+    }
+
+    private void split(long transactionId, long cents, String first, String second) {
+        jdbc.sql("insert into transaction_split (transaction_id, amount_cents, set_at) values (?, ?, '2026-12-01T00:00:00Z')")
+                .params(transactionId, cents).update();
+        int position = 0;
+        for (String name : new String[] {first, second}) {
+            long categoryId = jdbc.sql("select id from category where name = ?").param(name).query(Long.class).single();
+            jdbc.sql("insert into transaction_split_part (transaction_id, position, amount_cents, category_id) values (?, ?, ?, ?)")
+                    .params(transactionId, ++position, cents / 2, categoryId).update();
+        }
+    }
+
+    @Test
+    void monthlyRowsWithACategoryAreARefundAndGiveNoProposal() {
+        for (String day : List.of("2026-10-02", "2026-11-02", "2026-12-02")) {
+            categorise(receive(day, 10000, "Corner Grocery", SAVINGS_IBAN), "Groceries");
+        }
+
+        assertThat(proposals.detect()).isZero();
+        assertThat(proposals.proposals()).isEmpty();
+    }
+
+    @Test
+    void monthlyRowsWithASplitAreARefundAndGiveNoProposal() {
+        for (String day : List.of("2026-10-02", "2026-11-02", "2026-12-02")) {
+            split(receive(day, 10000, "Corner Grocery", SAVINGS_IBAN), 10000, "Groceries", "Shopping");
+        }
+
+        assertThat(proposals.detect()).isZero();
+    }
+
+    @Test
+    void monthlyRowsWithACategoryFromARuleAreARefundToo() {
+        for (String day : List.of("2026-10-02", "2026-11-02", "2026-12-02")) {
+            long id = receive(day, 10000, "Corner Grocery", SAVINGS_IBAN);
+            jdbc.sql("update transactions set rule_category_id = (select id from category where name = 'Groceries') where id = ?").param(id)
+                    .update();
+        }
+
+        assertThat(proposals.detect()).isZero();
+    }
+
+    @Test
+    void aCategorisedRowLeavesTheRunSoTheOthersAloneAreTooFewButAnUncategorisedPayerIsStillProposed() {
+        long middle = receive("2026-11-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-10-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-12-02", 10000, "Example Client BV", CLIENT_IBAN);
+        monthly(10, 12, 5, 20000, "Example Landlord", LANDLORD_IBAN);
+        categorise(middle, "Groceries");
+
+        proposals.detect();
+
+        assertThat(summary()).containsExactly("Example Landlord:monthly:€200.00");
+    }
+
+    @Test
+    void aProposalAlreadyShownDisappearsAtTheNextDetectionWithoutBeingRejected() {
+        long newest = receive("2026-12-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-11-02", 10000, "Example Client BV", CLIENT_IBAN);
+        receive("2026-10-02", 10000, "Example Client BV", CLIENT_IBAN);
+        proposals.detect();
+        assertThat(summary()).containsExactly("Example Client BV:monthly:€100.00");
+
+        categorise(newest, "Groceries");
+        proposals.detect();
+
+        assertThat(proposals.proposals()).isEmpty();
+        assertThat(proposals.rejections()).as("it was not rejected: the owner's list is untouched").isEmpty();
+        assertThat(jdbc.sql("select count(*) from income_proposal_charge").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void aConfirmedSourceKeepsCountingItsCategorisedRowsAsIncome() {
+        IncomeSource source = income.create("Client", IncomeKind.REPEATING, Money.eur(10000), Rhythm.MONTHLY, LocalDate.of(2026, 12, 2), null,
+                "Example Client BV", CLIENT_IBAN);
+        long row = receive("2026-12-02", 10000, "Example Client BV", CLIENT_IBAN);
+        categorise(row, "Groceries");
+
+        proposals.detect();
+
+        assertThat(proposals.proposals()).isEmpty();
+        assertThat(income.month(YearMonth.of(2026, 12)).sources()).filteredOn(m -> m.source().id() == source.id())
+                .singleElement().satisfies(m -> assertThat(m.received()).isEqualTo(Money.eur(10000)));
+    }
+
     private static final class FixedDay extends Clock {
         private volatile Instant now;
 

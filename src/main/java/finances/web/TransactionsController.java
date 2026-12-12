@@ -108,6 +108,8 @@ class TransactionsController {
         List<Category> everyCategory = categories.categories();
         model.addAttribute("categoryOptions", CategoryViews.filterOptions(everyCategory, form.category()));
         model.addAttribute("incomeOptions", TransactionViews.incomeOptions(incomeSources, form.income()));
+        model.addAttribute("otherIncomeValue", TransactionViews.OTHER_INCOME);
+        model.addAttribute("otherIncomeSelected", TransactionViews.OTHER_INCOME.equals(form.income()));
         model.addAttribute("clearPath", selecting ? PATH + "?select=1" : PATH);
         model.addAttribute("filtersOpen", form.hasMore());
         model.addAttribute("sortInForm", !sorted.isDefault());
@@ -224,14 +226,19 @@ class TransactionsController {
     }
 
     /**
-     * Adds the rows of the income source of the filter (issue #248): they come from the income attribution, so the page, its totals and the
-     * export all list what the income page counts. A source that does not exist is an error, never "no filter".
+     * Adds the rows of the income source of the filter (issue #248), or of other income (issue #671): they come from the income attribution, so
+     * the page, its totals and the export all list what the income page counts. A source that does not exist is an error, never "no filter".
      */
     private TransactionViews.Parsed withIncomeRows(TransactionViews.Parsed parsed) {
         if (!parsed.valid() || parsed.incomeSourceId() == null) {
             return parsed;
         }
         TransactionFilter filter = parsed.filter();
+        if (parsed.incomeSourceId() == TransactionFilter.IncomeRows.OTHER) {
+            // Other income (issue #671): the rows the income page lists as other income, from the same code, never a rule of its own here.
+            List<Long> rows = List.copyOf(income.otherIncomeRows(filter.from(), filter.to()));
+            return new TransactionViews.Parsed(filter.withIncomeRows(TransactionFilter.IncomeRows.other(rows)), List.of(), parsed.incomeSourceId());
+        }
         if (income.find(parsed.incomeSourceId()).filter(source -> !source.builtIn()).isEmpty()) {
             return new TransactionViews.Parsed(filter, List.of("transactions.filter.error.income"), null);
         }

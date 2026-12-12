@@ -56,6 +56,10 @@ public class FreshnessService {
     public record ExpiringConsent(Consent consent, LocalDate endsOn, long daysLeft) {
     }
 
+    /** A consent that has ended (issue #657) and still feeds an account that is in use: its accounts are stale until it is renewed. */
+    public record ExpiredConsent(Consent consent) {
+    }
+
     /** The stale reason of every account given that is stale, by account id; a fresh account is not in the map. */
     public Map<Long, Freshness.Stale> stale(List<AccountSummary> summaries) {
         Map<Long, Freshness.Stale> stale = new HashMap<>();
@@ -158,14 +162,32 @@ public class FreshnessService {
             if (ended(consent, now) || consent.validUntil().isAfter(now.plus(Duration.ofDays(days)))) {
                 continue;
             }
-            boolean inUse = bank.links(consent.id()).stream()
-                    .filter(BankAccountLink::linked)
-                    .anyMatch(link -> accounts.find(link.accountId()).map(a -> !a.archived()).orElse(false));
-            if (inUse) {
+            if (feedsAccountInUse(consent)) {
                 LocalDate endsOn = consent.validUntil().atZone(clock.getZone()).toLocalDate();
                 expiring.add(new ExpiringConsent(consent, endsOn, Math.max(0, ChronoUnit.DAYS.between(today, endsOn))));
             }
         }
         return expiring;
+    }
+
+    /**
+     * Consents that have ended (expired, revoked, past their date, or without their session file) and still feed an account that is not
+     * archived (issue #657). A renewal moves the accounts to the new consent, so a renewed consent is not listed.
+     */
+    public List<ExpiredConsent> expiredConsents() {
+        Instant now = Instant.now(clock);
+        List<ExpiredConsent> expired = new ArrayList<>();
+        for (Consent consent : bank.consents()) {
+            if (ended(consent, now) && feedsAccountInUse(consent)) {
+                expired.add(new ExpiredConsent(consent));
+            }
+        }
+        return expired;
+    }
+
+    private boolean feedsAccountInUse(Consent consent) {
+        return bank.links(consent.id()).stream()
+                .filter(BankAccountLink::linked)
+                .anyMatch(link -> accounts.find(link.accountId()).map(a -> !a.archived()).orElse(false));
     }
 }

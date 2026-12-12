@@ -157,6 +157,8 @@ class DemoDataTest {
         String overview = page("/");
         assertThat(overview).contains("Business available").contains("€12,195.00").contains("may be out of date").contains("Stale")
                 .containsPattern("\\d+ transactions to categorise");
+        // Issue #657: the ended consent of the business account (#617) is a Needs you item with Renew, next to the one that ends soon.
+        assertThat(overview).contains("The consent for Example Bank has expired").containsPattern("/settings/bank/consents/\\d+/renew");
         assertThat(page("/build-up/private")).contains("Everyday (Example Bank)");
         assertThat(page("/build-up/business")).contains("as of");
         assertThat(page("/accounts")).contains("Everyday (Example Bank)");
@@ -193,6 +195,19 @@ class DemoDataTest {
         assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"").contains("id=\"wealth-investments\"").contains("id=\"wealth-debts\"")
                 .contains("id=\"wealth-runway\"").contains("New bike").contains("Holiday fund").contains("Pension top-up").doesNotContain("Winter tyres");
         page("/settings");
+    }
+
+    /**
+     * Issue #656: every account in use of the full demo has had a delivery, so the blocks that rest on transactions (fixed costs still to
+     * come, budgets, income) date themselves by the oldest delivery instead of saying that none arrived. The two debt accounts of the demo
+     * hold no transactions of their own, but the overview reads one delivery date per account and they must have one.
+     */
+    @Test
+    void everyAccountOfTheDemoHasHadADeliveryAndTheOverviewSaysSo() throws Exception {
+        fillOnce();
+        assertThat(jdbc.sql("select name from account where archived = 0 and transactions_delivered_at is null").query(String.class).list())
+                .isEmpty();
+        assertThat(page("/")).doesNotContain("No transactions delivered yet");
     }
 
     /** Issue #317: what a rendered page must have for a screen reader and a keyboard; the rules are in {@code docs/decisions/317-accessibility-pass.md}. */

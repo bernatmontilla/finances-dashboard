@@ -30,6 +30,8 @@ import finances.sync.RunwayService;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.BiFunction;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -103,6 +105,10 @@ class OverviewController {
 
     /** An account whose figure may be out of date, as the line at the top links to it. */
     record AttentionRow(long id, String name) {
+    }
+
+    /** A consent that has ended (issue #657), offered for renewal with the name of its bank only. */
+    record ExpiredRow(long consentId, String bankName) {
     }
 
     /** A consent that ends soon, announced with its Renew action before it makes anything stale. */
@@ -184,6 +190,9 @@ class OverviewController {
                 .map(s -> new AttentionRow(s.account().id(), s.account().name())).toList());
         model.addAttribute("expiring", freshness.expiringConsents().stream()
                 .map(e -> new ExpiringRow(e.consent().id(), e.consent().bankName(), e.endsOn().toString(), e.daysLeft())).toList());
+        // Issue #657: a consent that has ended is a Needs you item of its own, with Renew, not only a stale mark on its accounts.
+        model.addAttribute("expired", freshness.expiredConsents().stream()
+                .map(e -> new ExpiredRow(e.consent().id(), e.consent().bankName())).toList());
         return "overview";
     }
 
@@ -252,10 +261,10 @@ class OverviewController {
                         afterTax.grossSeries(accounts.zone(), afterTax.standing().isEmpty() ? accounts.today() : gross.getLast().day()), held)
                         .orElse(null));
             }
-            model.addAttribute("figureHistory", history(availableHistory, "buildup.availableHistory", true));
+            model.addAttribute("figureHistory", history(availableHistory, "buildup.availableHistory", LineChart::ofAvailableAndReserved));
         }
         if ("private".equals(page.headline().slug()) && page.headline().shown()) {
-            model.addAttribute("figureHistory", history(privateHistory, "buildup.privateHistory", false));
+            model.addAttribute("figureHistory", history(privateHistory, "buildup.privateHistory", LineChart::ofPrivateFreeAndReserved));
         }
         return "build-up";
     }
@@ -265,11 +274,12 @@ class OverviewController {
     }
 
     /**
-     * A headline number over time (issues #276, #601, #598): only what is stored, a GET records nothing. A stale day is left out of the line, so it is a break,
+     * A headline number over time (issues #276, #601, #598, #666): only what is stored, a GET records nothing. A stale day is left out of the line, so it is a break,
      * and the line ends on the newest day that was not stale; a day without a record is a break too (limit of one day). The caption names the day
      * the recording started.
      */
-    private static HistoryView history(DailyHistory recorded, String keyPrefix, boolean withReserved) {
+    private static HistoryView history(DailyHistory recorded, String keyPrefix,
+            BiFunction<List<BalanceSeries.Segment>, List<BalanceSeries.Segment>, Optional<LineChart>> chartOf) {
         var days = recorded.days();
         if (days.isEmpty()) {
             return new HistoryView(keyPrefix, true, false, null, null);
@@ -278,11 +288,8 @@ class OverviewController {
         LineChart chart = null;
         if (usable.size() >= 2) {
             var end = usable.getLast().day();
-            // The reserved amount of the same days as a second, dashed line (issue #598), for Business available; the same ends and breaks.
-            chart = (withReserved
-                    ? LineChart.ofAvailableAndReserved(BalanceSeries.of(usable, end, 1),
-                            BalanceSeries.of(DailyHistory.reservedSeries(days), end, 1))
-                    : LineChart.of(BalanceSeries.of(usable, end, 1), false)).orElse(null);
+            // The reserved amount of the same days as a second, dashed line (issues #598 and #666), in the words of the number; the same ends and breaks.
+            chart = chartOf.apply(BalanceSeries.of(usable, end, 1), BalanceSeries.of(DailyHistory.reservedSeries(days), end, 1)).orElse(null);
         }
         return new HistoryView(keyPrefix, false, usable.size() < 2, days.getFirst().day().toString(), chart);
     }

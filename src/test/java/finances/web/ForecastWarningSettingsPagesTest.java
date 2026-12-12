@@ -2,6 +2,10 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.accounts.AccountService;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
+import finances.money.Money;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -59,6 +63,9 @@ class ForecastWarningSettingsPagesTest {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    AccountService accounts;
+
     @BeforeEach
     void notSet() {
         jdbc.sql("update notification_settings set forecast_warn_below_cents = null where id = 1").update();
@@ -91,6 +98,9 @@ class ForecastWarningSettingsPagesTest {
 
     @Test
     void aSavedThresholdIsShownAppliesToTheForecastPageAndAnEmptyFieldGoesBack() throws Exception {
+        // Issue #658: the sentence about the threshold is part of what the estimate assumed, which is shown only when there is an estimate.
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
+        accounts.addBalance(everyday, Money.eur(100_000), java.time.LocalDate.now());
         HttpResponse<String> saved = post("warnBelow=250.00");
 
         assertThat(saved.statusCode()).isEqualTo(302);

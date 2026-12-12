@@ -227,6 +227,33 @@ class FreshnessServiceTest {
         assertThat(freshness.expiringConsents()).isEmpty();
     }
 
+    // ----- a consent that has ended (issue #657)
+
+    @Test
+    void aConsentThatHasEndedWhileAnAccountIsInUseIsListedForRenewal() {
+        long consent = linkBothAsNewAccounts();
+        Instant validUntil = h.status.consent(consent).orElseThrow().validUntil();
+
+        h.clock.set(validUntil.minusSeconds(1));
+        assertThat(freshness.expiredConsents()).as("still valid").isEmpty();
+
+        h.clock.set(validUntil);
+        List<FreshnessService.ExpiredConsent> expired = freshness.expiredConsents();
+        assertThat(expired).hasSize(1);
+        assertThat(expired.getFirst().consent().id()).isEqualTo(consent);
+        assertThat(freshness.expiringConsents()).as("an ended consent is expired, not expiring").isEmpty();
+    }
+
+    @Test
+    void aConsentWhoseAccountsAreAllArchivedIsNotListedAsExpired() {
+        long consent = linkBothAsNewAccounts();
+        h.accounts.archive(everyday());
+        h.accounts.archive(h.accountIdByIban("NL24XMPL0000000002"));
+        h.clock.set(h.status.consent(consent).orElseThrow().validUntil().plus(Duration.ofDays(1)));
+
+        assertThat(freshness.expiredConsents()).isEmpty();
+    }
+
     // ----- accounts updated by hand, per kind
 
     private Account manual(Kind kind) {

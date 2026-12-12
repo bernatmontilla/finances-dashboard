@@ -37,7 +37,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * add form and {@link IncomeService#create}, makes an income source.
  *
  * <p>The rows are the ones {@code IncomeService} reads as income (booked, private, not a transfer, not on a bookkeeping account), minus
- * those the owner already decided about ({@code income_choice}). The payer is identified the way {@link IncomeAttribution} identifies it,
+ * those the owner already decided about ({@code income_choice}) and those with a split or a category, which rule 1 of issue #120 makes a
+ * refund of that category and not income (issue #677; {@link IncomeService#CATEGORISED} is the one question). The payer is identified the way {@link IncomeAttribution} identifies it,
  * on the delivered fields: the IBAN when the row has one, else the normalised name. A payer that an income source already has is never
  * proposed, and neither is one the owner rejected at about the same amount; both are checked again when the proposals are read, so a source
  * created a moment ago hides its proposal at once.
@@ -217,7 +218,8 @@ public class IncomeProposalService {
                 left join income_choice c on c.transaction_id = t.id
                 where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents > 0
                   and t.is_transfer = 0 and c.transaction_id is null and t.booking_date >= ?
-                order by t.booking_date, t.id""").param(today.minusMonths(FixedCostProposalService.LOOK_BACK_MONTHS).toString())
+                  and %s = 0
+                order by t.booking_date, t.id""".formatted(IncomeService.CATEGORISED)).param(today.minusMonths(FixedCostProposalService.LOOK_BACK_MONTHS).toString())
                 .query((RowCallbackHandler) rs -> add(groups, rs));
         return groups;
     }

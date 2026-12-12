@@ -149,7 +149,7 @@ mention the test here.
 - Income proposals (#167): the same rule as fixed cost proposals (`RepeatingCharges`, positive cents; no second threshold). Only `IncomeProposalService` writes
   `income_proposal`, `income_proposal_charge` and `income_rejection`; proposals are derived data, a rejection is the owner's and only its undo deletes it. The payer
   is grouped on the delivered IBAN, else the delivered name (as `IncomeAttribution` matches it), never the `clean_*` columns, and rows with an `income_choice` are left out
-  (`docs/decisions/167-income-proposals.md`).
+  (`docs/decisions/167-income-proposals.md`), and so are rows with a split or a category (`IncomeService.CATEGORISED`: rule 1 of #120, a refund; #677, `docs/decisions/677-income-proposals-skip-categorised.md`).
   Detection runs after a sync, an import and `FixedCostCatchUp.afterChange()` (restore, undo, start-up, daily run), last of its steps (#527); the open ones are a line of the overview's Needs you card (#529).
   A payer with no rhythm is an irregular proposal (#530, `IrregularIncome`: 3 of the last 12 months, still paying, median monthly total); `rhythm` and `first_due` are null for it, so a reader of `IncomeProposal` checks `kind` first (`docs/decisions/530-irregular-income-proposals.md`).
 

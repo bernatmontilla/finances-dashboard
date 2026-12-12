@@ -274,8 +274,11 @@ public class IncomeService {
     /** What counts of an incoming row (alias {@code t}): its amount without what advance repayments took of it (issue #518). */
     private static final String RECEIVED_CENTS = "(t.amount_cents - " + TransactionService.PAID_BACK_CENTS + ")";
 
-    /** 1 when the row has a split or a category (the owner's choice, else a rule's), else 0. */
-    private static final String CATEGORISED = """
+    /**
+     * 1 when the row has a split or a category (the owner's choice, else a rule's), else 0. Package-private so that
+     * {@link IncomeProposalService} asks the same question (issue #677): one rule 1, no copy.
+     */
+    static final String CATEGORISED = """
             case when exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                       or coalesce((select h.category_id from transaction_category h where h.transaction_id = t.id), t.rule_category_id) is not null
                  then 1 else 0 end""";

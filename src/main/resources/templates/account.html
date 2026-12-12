@@ -16,6 +16,11 @@
     <p th:if="${account.archived}" class="notice" th:text="#{account.archivedNotice}"></p>
     <p th:if="${bookkeeping}" class="notice" th:text="#{account.bookkeepingNotice}"></p>
     <th:block th:unless="${manual and !account.archived}"><p th:replace="~{fragments :: error}"></p></th:block>
+    <!-- A refusal of a form inside a folded section is also shown here (#710); only one form is posted at a time, so only one box. -->
+    <th:block th:if="${manual and !account.archived}"><p th:replace="~{fragments :: refusalTop(${error}, ${errorField})}"></p></th:block>
+    <p th:replace="~{fragments :: refusalTop(${flowError}, ${flowErrorField})}"></p>
+    <p th:replace="~{fragments :: refusalTop(${lenderError}, ${lenderErrorField})}"></p>
+    <p th:replace="~{fragments :: refusalTop(${termsError}, ${termsErrorField})}"></p>
 
     <div id="account-balance" class="scope-total" th:unless="${bookkeeping}">
       <span th:replace="~{fragments :: balance(${latest}, ${debt})}"></span>

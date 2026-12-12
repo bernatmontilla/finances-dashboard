@@ -178,6 +178,10 @@ public final class DemoData {
         transactions.deliver(saving.id(), Source.CSV, savings);
         transactions.deliver(company.id(), Source.CSV, business);
         transactions.deliver(investments.id(), Source.CSV, investmentRows);
+        // Issue #656: the debt accounts hold no transactions of their own, but the overview dates what rests on transactions by the oldest
+        // delivery of every private account in use. Without a delivery of their own it said that none had arrived, next to 19+ transactions.
+        transactions.deliver(loan.id(), Source.CSV, List.of());
+        transactions.deliver(student.id(), Source.CSV, List.of());
         // Issue #299: what the bookkeeping tool booked as private expenses of the business account, on the read-only account of that source.
         transactions.deliverFromBookkeeping(accounts.ensureBookkeepingAccount().id(), bookkeeping, today.minusDays(90), Removal.GUARDED);
         income.ensureBusinessPaidSource();

@@ -632,6 +632,22 @@ class ReviewPagesTest {
     }
 
     @Test
+    void aRefusedRuleOfferNamesTheFieldItBelongsToAndAWholeFormRefusalNamesNone() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Field Shop", "source", "RF0", DAY));
+        long source = idOf("RF0");
+        categories.setHand(source, categoryByName("Groceries"));
+        String category = String.valueOf(categoryByName("Groceries"));
+
+        HttpResponse<String> badIban = post("/review/rule", Map.of("source", String.valueOf(source), "counterparty", "", "iban", "NOT AN IBAN",
+                "direction", "", "category", category));
+        HttpResponse<String> blank = post("/review/rule", Map.of("source", String.valueOf(source), "counterparty", "", "iban", "", "direction", "",
+                "category", category));
+
+        FieldErrorsPagesTest.assertNamesField(badIban, "offer-iban");
+        assertThat(blank.body()).contains("Fill in at least one").doesNotContain("class=\"error-link\"").doesNotContain("aria-invalid=\"true\"");
+    }
+
+    @Test
     void everyInboxRowOffersNoCategoryAndChoosingItMarksTheRowTakesItOutAndOffersNoRule() throws Exception {
         deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Nothing Shop", "one", "NC1", DAY),
                 row(TransactionStatus.BOOKED, null, -500, "Nothing Shop", "two", "NC2", DAY.minusDays(1)));

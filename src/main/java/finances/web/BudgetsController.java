@@ -51,14 +51,14 @@ class BudgetsController {
     @PostMapping("/budgets")
     String add(@RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String amount,
             @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
-        return save(category, amount, from, model, response);
+        return save(category, amount, from, model, response, null);
     }
 
     /** Changes a limit from the month the form names (issue #199): empty or this month is the ordinary change, a later month is planned. */
     @PostMapping("/budgets/{category}/limit")
     String change(@PathVariable long category, @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String from,
             Model model, HttpServletResponse response) {
-        return save(String.valueOf(category), amount, from, model, response);
+        return save(String.valueOf(category), amount, from, model, response, category);
     }
 
     /** Takes back a limit planned for a month that has not begun (issue #199). */
@@ -84,7 +84,8 @@ class BudgetsController {
         }
     }
 
-    private String save(String category, String amount, String from, Model model, HttpServletResponse response) {
+    /** {@code rowId} is the category of the row form that was posted, or null for the add form: the field ids differ (issue #651). */
+    private String save(String category, String amount, String from, Model model, HttpServletResponse response, Long rowId) {
         try {
             long id = parseId(category);
             long cents = Money.parse(amount).cents();
@@ -95,10 +96,25 @@ class BudgetsController {
             budgets.set(id, cents, Money.EUR, readMonth(from));
             return "redirect:/budgets#planned";
         } catch (DateTimeException e) {
-            return refusedPage(response, model, "error.budget.month_invalid", category, amount);
+            model.addAttribute("errorField", fieldOf("error.budget.month_invalid", rowId));
+            return refusedPage(response, model, "error.budget.month_invalid", rowId == null ? category : "", amount);
         } catch (BudgetException | AmountFormatException e) {
-            return refusedPage(response, model, errorKey(e), category, amount);
+            model.addAttribute("errorField", fieldOf(errorKey(e), rowId));
+            return refusedPage(response, model, errorKey(e), rowId == null ? category : "", amount);
         }
+    }
+
+    /** The field of the budget form that was posted: the add form's ids, or those of the row (`limit-N`, `from-N`); the category select exists only on the add form. */
+    private static String fieldOf(String errorKey, Long rowId) {
+        String field = FieldErrors.field("budget", errorKey);
+        if (rowId == null || field == null) {
+            return field;
+        }
+        return switch (field) {
+            case "budget-amount" -> "limit-" + rowId;
+            case "budget-from" -> "from-" + rowId;
+            default -> null;
+        };
     }
 
     private String page(YearMonth month, Model model, String error, String typedCategory, String typedAmount) {

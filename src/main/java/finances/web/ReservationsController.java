@@ -115,7 +115,12 @@ class ReservationsController {
             record();
             return "redirect:/reservations";
         } catch (ReservationException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, null, name, scope, amount, due, !yearly.isBlank(), reserved));
+            String view = refused(response, model, e, form(model, null, name, scope, amount, due, !yearly.isBlank(), reserved), "reservation");
+            if (e instanceof AmountFormatException) {
+                model.addAttribute("errorField",
+                        FieldErrors.firstBadAmount(new FieldErrors.Amount("amount", amount, false), new FieldErrors.Amount("reserved", reserved, true)));
+            }
+            return view;
         }
     }
 
@@ -136,7 +141,11 @@ class ReservationsController {
             record();
             return "redirect:/reservations";
         } catch (ReservationException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, reservation, name, scope, amount, due, !yearly.isBlank(), ""));
+            String view = refused(response, model, e, form(model, reservation, name, scope, amount, due, !yearly.isBlank(), ""), "reservation");
+            if (e instanceof AmountFormatException) {
+                model.addAttribute("errorField", FieldErrors.firstBadAmount(new FieldErrors.Amount("amount", amount, false)));
+            }
+            return view;
         }
     }
 
@@ -149,7 +158,8 @@ class ReservationsController {
             return "redirect:/reservations";
         } catch (ReservationException | AmountFormatException e) {
             return refused(response, model, e, form(model, reservation, reservation.name(), reservation.scope().code(),
-                    AccountsController.plainAmount(reservation.amount()), reservation.dueDate().toString(), reservation.yearly(), reserved));
+                    AccountsController.plainAmount(reservation.amount()), reservation.dueDate().toString(), reservation.yearly(), reserved),
+                    "reservation-reserved");
         }
     }
 
@@ -348,6 +358,12 @@ class ReservationsController {
 
     private String refused(HttpServletResponse response, Model model, RuntimeException e, String view) {
         return refused(response, model, errorKey(e), view);
+    }
+
+    /** The same, and the field of {@code form} the reason belongs to (issue #651), so the page marks it and the box on top links to it. */
+    private String refused(HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
+        model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
+        return refused(response, model, e, view);
     }
 
     private String refused(HttpServletResponse response, Model model, String errorKey, String view) {

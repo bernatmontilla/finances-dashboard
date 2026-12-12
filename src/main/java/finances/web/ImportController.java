@@ -63,7 +63,7 @@ class ImportController {
             throws IOException {
         Account account = importable(id);
         if (file.isEmpty()) {
-            return refused(response, model, new CsvImportException(CsvImportException.Reason.NO_FILE), uploadPage(model, account));
+            return refused(response, model, new CsvImportException(CsvImportException.Reason.NO_FILE), uploadPage(model, account), "import-upload");
         }
         if (file.getSize() > maxFileBytes) {
             // The multipart limit is off globally (a backup file grows with the data), so the CSV limit is checked here.
@@ -118,7 +118,7 @@ class ImportController {
                     throw e;
                 }
                 // Nothing was imported: the preview shows the warning again, next to the box to tick.
-                return refused(response, model, e, previewPage(model, account, token, bytes, mapping, parsed));
+                return refused(response, model, e, previewPage(model, account, token, bytes, mapping, parsed), "import");
             }
         } catch (CsvImportException e) {
             return refused(response, model, e, previewPage(model, account, token, bytes, previewMapping(form, id, bytes)));
@@ -131,7 +131,7 @@ class ImportController {
         @SuppressWarnings("unchecked")
         Map<String, String> variables = (Map<String, String>) request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         long id = Long.parseLong(variables.get("id"));
-        return refused(response, model, new CsvImportException(CsvImportException.Reason.TOO_LARGE), uploadPage(model, importable(id)));
+        return refused(response, model, new CsvImportException(CsvImportException.Reason.TOO_LARGE), uploadPage(model, importable(id)), "import-upload");
     }
 
     // ----- pages
@@ -176,6 +176,12 @@ class ImportController {
             // A manual or bank account has no CSV import, an archived one must be restored first.
             throw new ResponseStatusException(account.archived() ? HttpStatus.CONFLICT : HttpStatus.NOT_FOUND);
         }
+    }
+
+    /** The same, and the field of {@code form} the reason belongs to (issue #651), so the page marks it and the box on top links to it. */
+    private String refused(HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
+        model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
+        return refused(response, model, e, view);
     }
 
     private String refused(HttpServletResponse response, Model model, RuntimeException e, String view) {

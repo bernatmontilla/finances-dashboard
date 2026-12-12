@@ -57,7 +57,12 @@ class GoalsController {
                     SavingsGoalService.parseShare(share));
             return "redirect:/goals";
         } catch (SavingsGoalException | AmountFormatException e) {
-            return refused(response, model, e, listPage(model, account, name, target, date, share));
+            String view = refused(response, model, e, listPage(model, account, name, target, date, share), "goal");
+            if (e instanceof AmountFormatException) {
+                model.addAttribute("errorField",
+                        FieldErrors.firstBadAmount(new FieldErrors.Amount("target", target, false), new FieldErrors.Amount("share", share, true)));
+            }
+            return view;
         }
     }
 
@@ -80,7 +85,12 @@ class GoalsController {
                     SavingsGoalService.parseShare(share));
             return "redirect:/goals";
         } catch (SavingsGoalException | AmountFormatException e) {
-            return refused(response, model, e, form(model, goal, name, target, date, share));
+            String view = refused(response, model, e, form(model, goal, name, target, date, share), "goal");
+            if (e instanceof AmountFormatException) {
+                model.addAttribute("errorField",
+                        FieldErrors.firstBadAmount(new FieldErrors.Amount("target", target, false), new FieldErrors.Amount("share", share, true)));
+            }
+            return view;
         }
     }
 
@@ -167,6 +177,12 @@ class GoalsController {
 
     private SavingsGoal found(long id) {
         return goals.find(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /** The same, and the field of {@code form} the reason belongs to (issue #651), so the page marks it and the box on top links to it. */
+    private static String refused(HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
+        model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
+        return refused(response, model, e, view);
     }
 
     private static String refused(HttpServletResponse response, Model model, RuntimeException e, String view) {

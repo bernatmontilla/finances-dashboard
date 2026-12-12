@@ -84,7 +84,7 @@
           <a th:href="@{/accounts/{id}(id=${run.accountId})}" th:text="${run.accountName}"></a>
           <span class="muted" th:text="#{${run.triggerKey}}"></span>
           <strong th:if="${run.ok}" th:text="#{bank.run.ok}"></strong>
-          <strong th:unless="${run.ok}" class="error" th:text="#{bank.run.failed(#{${run.reasonKey}})}"></strong>
+          <strong th:unless="${run.ok}" class="error source-status" th:text="#{bank.run.failed(#{${run.reasonKey}})}"></strong>
           <span th:if="${run.ok}" class="muted" th:text="#{bank.run.counts(${run.added}, ${run.updated}, ${run.known}, ${run.refused})}"></span>
           <span th:if="${run.ok and (run.pendingRemoved gt 0 or run.pendingKept gt 0)}" class="muted"
                 th:text="#{bank.run.pending(${run.pendingRemoved}, ${run.pendingKept})}"></span>
@@ -133,7 +133,7 @@
             <span class="muted" th:text="#{${fetch.triggerKey}}"></span>
             <strong th:if="${fetch.ok}" th:text="#{aftertax.fetch.ok}"></strong>
             <span th:if="${fetch.hasNote()}" class="muted" th:text="#{${fetch.reasonKey}}"></span>
-            <strong th:unless="${fetch.ok}" class="error" th:text="#{aftertax.fetch.failed(#{${fetch.reasonKey}})}"></strong>
+            <strong th:unless="${fetch.ok}" class="error source-status" th:text="#{aftertax.fetch.failed(#{${fetch.reasonKey}})}"></strong>
             <span th:if="${fetch.hasStatus()}" class="muted" th:text="#{aftertax.fetch.status(${fetch.status})}"></span>
             <span th:if="${fetch.earlierSource}" class="muted" th:text="#{aftertax.fetch.earlierSource}"></span>
           </li>

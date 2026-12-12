@@ -547,7 +547,7 @@ h2.counterparty { overflow-wrap: anywhere; }
   .split li select, .split li input { grid-row: 2; }
 }
 
-/* A status of the private-expenses source that wraps over several lines: its own box, so wrapped lines never overlap (issue #117). */
+/* A status of a source or of the bank runs that wraps over several lines: its own box, so wrapped lines never overlap (issues #117, #673). */
 .source-status { display: inline-block; max-width: 100%; margin: var(--space-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
 /* An expense the bookkeeping tool removed is kept but not counted: dimmed, its amount struck through. */
 .transactions li.removed { opacity: 0.7; }

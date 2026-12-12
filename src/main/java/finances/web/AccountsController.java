@@ -115,7 +115,7 @@ class AccountsController {
             transfers.recogniseAfterChange();
             return "redirect:/accounts/" + account.id();
         } catch (AccountException e) {
-            return refused(response, model, e, accountForm(model, null, name, scope, kind, iban, source));
+            return refused(response, model, e, accountForm(model, null, name, scope, kind, iban, source), "account");
         }
     }
 
@@ -266,7 +266,7 @@ class AccountsController {
         } catch (CategoryService.ScopeChangeRefused e) {
             return scopeRefused(model, response, e.choices(), account, name, scope, kind, iban);
         } catch (AccountException e) {
-            return refused(response, model, e, accountForm(model, account, name, scope, kind, iban, account.source().code()));
+            return refused(response, model, e, accountForm(model, account, name, scope, kind, iban, account.source().code()), "account");
         }
     }
 
@@ -320,7 +320,7 @@ class AccountsController {
             accounts.addBalance(id, Money.parse(amount), parseDate(date));
             return "redirect:/accounts/" + id;
         } catch (AccountException | AmountFormatException e) {
-            return refused(response, model, e, detailPage(model, account, amount, date));
+            return refused(response, model, e, detailPage(model, account, amount, date), "balance");
         }
     }
 
@@ -339,7 +339,7 @@ class AccountsController {
             accounts.correctBalance(id, entryId, Money.parse(amount), parseDate(date));
             return "redirect:/accounts/" + id;
         } catch (AccountException | AmountFormatException e) {
-            return refused(response, model, e, balanceForm(model, account, entry, amount, date));
+            return refused(response, model, e, balanceForm(model, account, entry, amount, date), "balance");
         }
     }
 
@@ -373,6 +373,7 @@ class AccountsController {
             model.addAttribute("flowDate", date.isEmpty() ? accounts.today().toString() : date);
             // The reason is shown by the deposit form it belongs to, not above the balance form further up the page.
             model.addAttribute("flowError", errorKey(e));
+            model.addAttribute("flowErrorField", FieldErrors.field("flow", errorKey(e)));
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return view;
         }
@@ -432,7 +433,7 @@ class AccountsController {
                     InvestmentService.parseDate(date));
             return "redirect:/accounts/" + id;
         } catch (InvestmentException | AmountFormatException e) {
-            return refused(response, model, e, flowForm(model, account, flow, amount, direction, date));
+            return refused(response, model, e, flowForm(model, account, flow, amount, direction, date), "flow-edit");
         }
     }
 
@@ -468,6 +469,7 @@ class AccountsController {
             model.addAttribute("termsMonthly", payment);
             // The reason is shown by the terms form it belongs to, not above the balance form further up the page.
             model.addAttribute("termsError", errorKey(e));
+            model.addAttribute("termsErrorField", FieldErrors.field("terms", errorKey(e)));
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return view;
         }
@@ -503,7 +505,7 @@ class AccountsController {
             debts.correctTerms(id, termsId, DebtService.parseDate(from), DebtService.parseRate(rate), Money.parse(payment));
             return "redirect:/accounts/" + id;
         } catch (DebtException | AmountFormatException e) {
-            return refused(response, model, e, termsForm(model, account, terms, from, rate, payment));
+            return refused(response, model, e, termsForm(model, account, terms, from, rate, payment), "terms-edit");
         }
     }
 
@@ -534,6 +536,7 @@ class AccountsController {
             model.addAttribute("lenderName", name);
             model.addAttribute("lenderIban", iban);
             model.addAttribute("lenderError", errorKey(e));
+            model.addAttribute("lenderErrorField", FieldErrors.field("lender", errorKey(e)));
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return view;
         }
@@ -726,6 +729,12 @@ class AccountsController {
         model.addAttribute("error", errorKey(e));
         response.setStatus(HttpStatus.BAD_REQUEST.value());
         return view;
+    }
+
+    /** The same, and the field of {@code form} the reason belongs to (issue #651), so the page marks it and the box on top links to it. */
+    private String refused(HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
+        model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
+        return refused(response, model, e, view);
     }
 
     static String errorKey(RuntimeException e) {

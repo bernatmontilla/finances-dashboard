@@ -128,8 +128,13 @@ class IncomeController {
                     expectedAmount);
             return "redirect:/income";
         } catch (IncomeException | AccountException | AmountFormatException e) {
-            return refused(response, model, e,
-                    form(model, null, name, kind, amount, rhythm, firstDue, endedOn, payer, iban, expected, expectedMonth));
+            String view = refused(response, model, e,
+                    form(model, null, name, kind, amount, rhythm, firstDue, endedOn, payer, iban, expected, expectedMonth), "income");
+            if (e instanceof AmountFormatException) {
+                model.addAttribute("errorField",
+                        FieldErrors.firstBadAmount(new FieldErrors.Amount("amount", amount, true), new FieldErrors.Amount("expected", expected, true)));
+            }
+            return view;
         }
     }
 
@@ -187,7 +192,11 @@ class IncomeController {
                     parseDate(endedOn, Reason.END_DATE_INVALID), payer, iban);
             return "redirect:/income";
         } catch (IncomeException | AccountException | AmountFormatException e) {
-            return refused(response, model, e, form(model, source, name, kind, amount, rhythm, firstDue, endedOn, payer, iban));
+            String view = refused(response, model, e, form(model, source, name, kind, amount, rhythm, firstDue, endedOn, payer, iban), "income");
+            if (e instanceof AmountFormatException) {
+                model.addAttribute("errorField", FieldErrors.firstBadAmount(new FieldErrors.Amount("amount", amount, true)));
+            }
+            return view;
         }
     }
 
@@ -305,6 +314,12 @@ class IncomeController {
         model.addAttribute("kinds", KIND_CODES);
         model.addAttribute("rhythms", Arrays.stream(Rhythm.values()).map(Rhythm::code).toList());
         return "income-source-form";
+    }
+
+    /** The same, and the field of {@code form} the reason belongs to (issue #651), so the page marks it and the box on top links to it. */
+    private String refused(HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
+        model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
+        return refused(response, model, e, view);
     }
 
     private String refused(HttpServletResponse response, Model model, RuntimeException e, String view) {

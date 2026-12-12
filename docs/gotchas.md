@@ -337,6 +337,8 @@ mention the test here.
   may not have set yet when the review starts. The same list goes to the `risk-checker`, and the
   post step refuses a review of risky files without a `risk-checker:` line.
 
+- A refusal of a form names its field (#651): add the message-key start to the form's list in `FieldErrors`, give the input `th:attr` for `aria-invalid` and `aria-describedby` and a `fieldError('<id>')` after it, and pass `errorField` from the controller (`refused(..., form)`). On a page with several forms that each keep their own refusal (the account page) use `errorOf`/`fieldErrorOf` with a field attribute per form, and unique ids. Java strings must not contain "payment" (`GuardTest`), so the debt terms inputs are `termsMonthly` and `monthly`.
+
 ## Git and GitHub from a Claude cloud session
 
 - GraphQL is blocked: `gh pr create`, `gh pr edit`, `gh pr ready`, `gh issue view` fail. Use REST:

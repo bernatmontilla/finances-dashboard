@@ -199,7 +199,7 @@ class FixedCostsController {
             String view = form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
             model.addAttribute("transfer", byHand);
             model.addAttribute("debt", debt.isBlank() ? null : debt);
-            return refused(response, model, e, view);
+            return refused(response, model, e, view, "fixed-cost");
         }
     }
 
@@ -234,7 +234,7 @@ class FixedCostsController {
         } catch (FixedCostException | AccountException | AmountFormatException e) {
             String view = form(model, cost, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
             model.addAttribute("transfer", byHand);
-            return refused(response, model, e, view);
+            return refused(response, model, e, view, "fixed-cost");
         }
     }
 
@@ -538,6 +538,12 @@ class FixedCostsController {
 
     private String accountName(long id) {
         return accounts.find(id).map(Account::name).orElse(null);
+    }
+
+    /** The same, and the field of {@code form} the reason belongs to (issue #651), so the page marks it and the box on top links to it. */
+    private String refused(jakarta.servlet.http.HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
+        model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
+        return refused(response, model, e, view);
     }
 
     private String refused(jakarta.servlet.http.HttpServletResponse response, Model model, RuntimeException e, String view) {

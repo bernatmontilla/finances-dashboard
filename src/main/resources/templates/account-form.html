@@ -41,39 +41,44 @@
         <div class="field-head">
           <label for="name" th:text="#{account.field.name}"></label>
         </div>
-        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
+        <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="scope" th:text="#{account.field.scope}"></label>
         </div>
-        <select id="scope" name="scope">
+        <select id="scope" name="scope" th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
           <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldError('scope')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="kind" th:text="#{account.field.kind}"></label>
           <details th:replace="~{fragments :: help('account.field.kind', 'account.debtHint')}"></details>
         </div>
-        <select id="kind" name="kind">
+        <select id="kind" name="kind" th:attr="aria-invalid=${errorField == 'kind'} ? 'true', aria-describedby=${errorField == 'kind'} ? 'kind-error'">
           <option th:each="code : ${kinds}" th:value="${code}" th:selected="${code == kind}" th:text="#{'kind.' + ${code}}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldError('kind')}"></p>
       </div>
       <div class="field" th:if="${account == null}">
         <div class="field-head">
           <label for="source" th:text="#{account.field.source}"></label>
           <details th:replace="~{fragments :: help('account.field.source', 'account.sourceHint')}"></details>
         </div>
-        <select id="source" name="source">
+        <select id="source" name="source" th:attr="aria-invalid=${errorField == 'source'} ? 'true', aria-describedby=${errorField == 'source'} ? 'source-error'">
           <option th:each="code : ${sources}" th:value="${code}" th:selected="${code == source}" th:text="#{'source.' + ${code}}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldError('source')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="iban" th:text="#{account.field.iban}"></label>
         </div>
-        <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" th:value="${iban}">
+        <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" th:value="${iban}" th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
+        <p th:replace="~{fragments :: fieldError('iban')}"></p>
       </div>
       <p class="actions">
         <button type="submit" th:text="#{account.save}"></button>

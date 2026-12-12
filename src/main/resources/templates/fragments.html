@@ -143,6 +143,13 @@
   <p th:fragment="error" th:if="${error != null}" class="error" role="alert"><span th:text="#{${error}}"></span>
     <a th:if="${errorField != null}" class="error-link" th:href="${'#' + errorField}" th:text="#{form.summary.goTo}"></a></p>
 
+  <!-- The same two for a page with several forms that each keep their own refusal (the account page, issue #651): the message and the field it names are passed in. -->
+  <p th:fragment="errorOf(message, field)" th:if="${message != null}" class="error" role="alert"><span th:text="#{${message}}"></span>
+    <a th:if="${field != null}" class="error-link" th:href="${'#' + field}" th:text="#{form.summary.goTo}"></a></p>
+
+  <p th:fragment="fieldErrorOf(fieldId, message, field)" th:if="${message != null and field == fieldId}" th:id="${fieldId + '-error'}" class="field-error"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+    <span th:text="#{${message}}"></span></p>
+
   <p th:fragment="fieldError(fieldId)" th:if="${error != null and errorField == fieldId}" th:id="${fieldId + '-error'}" class="field-error"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
     <span th:text="#{${error}}"></span></p>
 
@@ -830,7 +837,7 @@
       <strong th:unless="${offer.hasSourceCounterparty()}" th:text="#{transactions.noCounterparty}"></strong>
       <span class="amount" th:text="${offer.sourceAmount}"></span>
     </p>
-    <p th:if="${offer.hasError()}" class="error" role="alert" th:text="#{${offer.error}}"></p>
+    <p th:replace="~{fragments :: errorOf(${offer.error}, ${offer.errorField})}"></p>
     <form method="post" th:action="@{${action}}">
       <input type="hidden" name="source" th:value="${offer.sourceId}">
       <input type="hidden" name="category" th:value="${offer.category}">
@@ -839,31 +846,35 @@
         <div class="field-head">
           <label for="offer-iban" th:text="#{rule.field.iban}"></label>
         </div>
-        <input id="offer-iban" name="iban" type="text" autocomplete="off" th:value="${offer.iban}">
+        <input id="offer-iban" name="iban" type="text" autocomplete="off" th:value="${offer.iban}" th:attr="aria-invalid=${offer.errorField == 'offer-iban'} ? 'true', aria-describedby=${offer.errorField == 'offer-iban'} ? 'offer-iban-error'">
+        <p th:replace="~{fragments :: fieldErrorOf('offer-iban', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
           <details th:replace="~{fragments :: help('rule.field.counterparty', 'offer.hint')}"></details>
         </div>
-        <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}">
+        <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}" th:attr="aria-invalid=${offer.errorField == 'offer-counterparty'} ? 'true', aria-describedby=${offer.errorField == 'offer-counterparty'} ? 'offer-counterparty-error'">
+        <p th:replace="~{fragments :: fieldErrorOf('offer-counterparty', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="offer-direction" th:text="#{rule.field.direction}"></label>
         </div>
-        <select id="offer-direction" name="direction">
+        <select id="offer-direction" name="direction" th:attr="aria-invalid=${offer.errorField == 'offer-direction'} ? 'true', aria-describedby=${offer.errorField == 'offer-direction'} ? 'offer-direction-error'">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:value="'in'" th:selected="${offer.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
           <option th:value="'out'" th:selected="${offer.direction == 'out'}" th:text="#{transactions.filter.out}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldErrorOf('offer-direction', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <div class="field" th:if="${offer.hasHint()}">
         <div class="field-head">
           <label for="offer-hint" th:text="#{rule.field.hint}"></label>
           <details th:replace="~{fragments :: help('rule.field.hint', 'offer.hint.hint')}"></details>
         </div>
-        <input id="offer-hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${offer.hint}">
+        <input id="offer-hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${offer.hint}" th:attr="aria-invalid=${offer.errorField == 'offer-hint'} ? 'true', aria-describedby=${offer.errorField == 'offer-hint'} ? 'offer-hint-error'">
+        <p th:replace="~{fragments :: fieldErrorOf('offer-hint', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <p class="offer-count" th:if="${offer.hasCaught()}" th:text="#{offer.caught(${offer.caught})}"></p>
       <p class="muted" th:if="${offer.hasOthers()}">

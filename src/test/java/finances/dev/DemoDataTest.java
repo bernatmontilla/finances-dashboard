@@ -157,6 +157,8 @@ class DemoDataTest {
         String overview = page("/");
         assertThat(overview).contains("Business available").contains("€12,195.00").contains("may be out of date").contains("Stale")
                 .containsPattern("\\d+ transactions to categorise");
+        // Issue #657: the ended consent of the business account (#617) is a Needs you item with Renew, next to the one that ends soon.
+        assertThat(overview).contains("The consent for Example Bank has expired").containsPattern("/settings/bank/consents/\\d+/renew");
         assertThat(page("/build-up/private")).contains("Everyday (Example Bank)");
         assertThat(page("/build-up/business")).contains("as of");
         assertThat(page("/accounts")).contains("Everyday (Example Bank)");

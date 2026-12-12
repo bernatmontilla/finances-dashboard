@@ -106,6 +106,9 @@ class OverviewController {
     }
 
     /** A consent that ends soon, announced with its Renew action before it makes anything stale. */
+    record ExpiredRow(long consentId, String bankName) {
+    }
+
     record ExpiringRow(long consentId, String bankName, String endsOn, long daysLeft) {
     }
 
@@ -184,6 +187,9 @@ class OverviewController {
                 .map(s -> new AttentionRow(s.account().id(), s.account().name())).toList());
         model.addAttribute("expiring", freshness.expiringConsents().stream()
                 .map(e -> new ExpiringRow(e.consent().id(), e.consent().bankName(), e.endsOn().toString(), e.daysLeft())).toList());
+        // Issue #657: a consent that has ended is a Needs you item of its own, with Renew, not only a stale mark on its accounts.
+        model.addAttribute("expired", freshness.expiredConsents().stream()
+                .map(e -> new ExpiredRow(e.consent().id(), e.consent().bankName())).toList());
         return "overview";
     }
 

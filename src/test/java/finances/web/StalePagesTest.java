@@ -270,6 +270,28 @@ class StalePagesTest {
         assertThat(get("/")).doesNotContain("ends on");
     }
 
+    /** Issue #657: an ended consent is a Needs you item with Renew, next to the one for a consent that ends soon, and names no account. */
+    @Test
+    void aConsentThatHasEndedIsInNeedsYouWithRenewAndNamesNoAccount() throws Exception {
+        aFreshAFailedAnExpiredAndAnOldAccount();
+        long ended = jdbc.sql("select id from bank_consent where bank_name = 'Sample Savings Bank'").query(Long.class).single();
+        long live = jdbc.sql("select id from bank_consent where bank_name = 'Example Bank'").query(Long.class).single();
+
+        String page = get("/");
+
+        String needsYou = page.substring(page.indexOf("id=\"needs-you\""), page.indexOf("</section>", page.indexOf("id=\"needs-you\"")));
+        assertThat(needsYou).contains("The consent for Sample Savings Bank has expired").contains("/settings/bank/consents/" + ended + "/renew")
+                .doesNotContain("/settings/bank/consents/" + live + "/renew").doesNotContain("Nothing needs you");
+    }
+
+    @Test
+    void aConsentThatHasEndedButHasOnlyArchivedAccountsIsNotInNeedsYou() throws Exception {
+        long ended = consent("Sample Savings Bank", "expired", 90);
+        accounts.archive(bankAccount("Expired Bank Account", ended, 3));
+
+        assertThat(get("/")).doesNotContain("has expired");
+    }
+
     // ----- the accounts page and the account page
 
     @Test

@@ -269,7 +269,7 @@ class AfterTaxSourceChangePagesTest {
     }
 
     @Test
-    void theRemovePostDeletesOnlyTheSetApartValuesAndTheirLinesAndLeavesTheCurrentSourceAndTheFetches() throws Exception {
+    void theRemovePostDeletesOnlyTheSetApartValuesAndTheirLinesAndLeavesTheCurrentSourceButStartsOneFetch() throws Exception {
         threeEarlier();
         SOURCE.answer(FakeAfterTaxSource.available(java.time.Instant.parse("2026-01-05T12:00:00Z"), 99_000));
         assertThat(post("/settings/after-tax/test", "").statusCode()).isEqualTo(302);

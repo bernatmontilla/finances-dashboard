@@ -33,6 +33,8 @@ the next daily run or *Sync now*:
 - **A second answer while the fetch writes.** The after-tax answer is a plain transaction, so a second click while the first fetch is writing can meet
   SQLite's write lock. Idempotent repeats were already possible against the scheduled fetch; not changed here.
 
+- **Label.** The fetch list shows these fetches as *Sync now* (the `user` trigger's text), though the owner pressed an answer button, not Sync now. A text of its own would need a new trigger value and a table rebuild (check constraints), so it is left as it is.
+
 ## Left out
 
 Nothing.

@@ -147,6 +147,13 @@
   <p th:fragment="errorOf(message, field)" th:if="${message != null}" class="error" role="alert"><span th:text="#{${message}}"></span>
     <a th:if="${field != null}" class="error-link" th:href="${'#' + field}" th:text="#{form.summary.goTo}"></a></p>
 
+  <!--
+    The same refusal at the top of a page whose form sits in a folded section (the account page, issue #710): the owner sees it on the first screen and
+    the link goes to the field inside the section, which the page renders open. No role: the box inside the section is the one announced.
+  -->
+  <p th:fragment="refusalTop(message, field)" th:if="${message != null}" id="account-refusal" class="error"><span th:text="#{${message}}"></span>
+    <a th:if="${field != null}" class="error-link" th:href="${'#' + field}" th:text="#{form.summary.goTo}"></a></p>
+
   <p th:fragment="fieldErrorOf(fieldId, message, field)" th:if="${message != null and field == fieldId}" th:id="${fieldId + '-error'}" class="field-error"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
     <span th:text="#{${message}}"></span></p>
 

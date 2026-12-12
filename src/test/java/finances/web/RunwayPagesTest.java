@@ -150,7 +150,8 @@ class RunwayPagesTest {
         HttpResponse<String> page = get("/runway");
 
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("you have no private savings account in use").contains("What this estimate assumed");
+        assertThat(page.body()).contains("you have no private savings account in use")
+                .doesNotContain("What this estimate assumed").doesNotContain("id=\"runway-assumed\"");
         assertThat(get("/").body()).doesNotContain("id=\"runway-line\"");
     }
 
@@ -226,7 +227,8 @@ class RunwayPagesTest {
 
         String page = get("/runway").body();
 
-        assertThat(page).contains("Not shown: no balance is known for").contains("Rainy day").doesNotContain("0.0 months");
+        assertThat(page).contains("Not shown: no balance is known for").contains("Rainy day").doesNotContain("0.0 months")
+                .doesNotContain("What this estimate assumed");
         assertThat(get("/").body()).contains("Runway: not known");
     }
 
@@ -251,7 +253,8 @@ class RunwayPagesTest {
         HttpResponse<String> page = get("/runway");
 
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("Not shown: an amount is too large to work out exactly.");
+        assertThat(page.body()).contains("Not shown: an amount is too large to work out exactly.")
+                .doesNotContain("What this estimate assumed");
         assertThat(get("/").statusCode()).isEqualTo(200);
     }
 

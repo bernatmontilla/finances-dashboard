@@ -115,7 +115,8 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
 
     /**
      * Draws the segments and, on the same scale, a second line (the amount put in, issue #124): the days run from the earliest start to
-     * the latest end of both, and the highest and lowest figure are the extremes of both lines. The second line alone is never drawn.
+     * the latest end of both and the scale covers both, but the caption's highest and lowest figure are those of the solid line only (issue #707).
+     * The second line alone is never drawn.
      */
     public static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed) {
         return of(segments, putIn, owed, null, 0L);
@@ -128,7 +129,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
 
     /**
      * Draws the gross balance as the line and what was held back on the same scale (issue #277); the second line alone is never drawn. The
-     * words of the caption and the table say "reserved", not "put in".
+     * words of the caption and the table say "reserved", not "put in". The caption's lowest and highest are those of the gross line (issue #707).
      */
     public static Optional<LineChart> ofGrossAndReserved(List<Segment> gross, List<Segment> reserved) {
         return of(gross, reserved, false, null, 0L, cents -> Money.eur(cents).format(), RESERVED);
@@ -137,7 +138,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
     /**
      * Draws Business available as the line and the reserved amount it used on the same scale (issue #598); the second line alone is never
      * drawn. The caption says "Business available" and "reserved", not "gross balance". Both lines share one scale, but the caption's lowest and
-     * highest are those of the solid line only (issue #705).
+     * highest are those of the solid line only (issue #705, the rule of every history chart since #707).
      */
     public static Optional<LineChart> ofAvailableAndReserved(List<Segment> available, List<Segment> reserved) {
         return of(available, reserved, false, null, 0L, cents -> Money.eur(cents).format(), AVAILABLE_RESERVED);
@@ -182,8 +183,9 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         }
         long captionLowest = lowest;
         long captionHighest = highest;
-        if (AVAILABLE_RESERVED.equals(second) || PRIVATE_FREE_RESERVED.equals(second)) {
-            // Issue #705: the caption names the figure the chart is about, the solid line; the scale still covers both lines.
+        if (!putIn.isEmpty()) {
+            // Issues #705 and #707, one rule for every history chart: the caption names the figure the chart is about, the solid line; a dashed
+            // line (reserved, put in) is context. The scale still covers both lines. Without a second line there is nothing to tell apart.
             long solidLowest = Long.MAX_VALUE;
             long solidHighest = Long.MIN_VALUE;
             for (Segment segment : segments) {

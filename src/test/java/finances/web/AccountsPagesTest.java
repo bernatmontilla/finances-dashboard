@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Matcher;
@@ -391,7 +392,7 @@ class AccountsPagesTest {
         HttpResponse<String> zero = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1)));
         assertThat(zero.statusCode()).isEqualTo(400);
         assertThat(zero.body()).contains("The amount cannot be zero.").doesNotContain("??");
-        assertThat(zero.body().indexOf("The amount cannot be zero.")).as("the reason sits in the deposit form").isGreaterThan(zero.body().indexOf("Deposits and withdrawals"));
+        assertThat(zero.body().indexOf("The amount cannot be zero.", zero.body().indexOf("Deposits and withdrawals"))).as("the reason sits in the deposit form").isPositive();
         HttpResponse<String> signed = post("/accounts/" + fund + "/flows", Map.of("amount", "-5", "direction", "deposit", "date", days(1)));
         assertThat(signed.statusCode()).isEqualTo(400);
         assertThat(signed.body()).contains("without a sign");
@@ -623,8 +624,8 @@ class AccountsPagesTest {
         assertThat(badRate.body()).contains("The rate is not a number").doesNotContain("??");
         assertThat(badRate.body()).as("the browser scrolls to the form that was refused").contains("autofocus");
         assertThat(get("/accounts/" + loan).body()).as("no autofocus on a plain page").doesNotContain("autofocus");
-        assertThat(badRate.body().indexOf("The rate is not a number")).as("the reason sits in the terms form")
-                .isGreaterThan(badRate.body().indexOf("Debt terms and payoff"));
+        assertThat(badRate.body().indexOf("The rate is not a number", badRate.body().indexOf("Debt terms and payoff"))).as("the reason sits in the terms form")
+                .isPositive();
         assertThat(terms(loan, "general", days(5), "2.5655", "100,00").body()).contains("at most three decimals");
         assertThat(terms(loan, "general", days(5), "-2", "100,00").body()).contains("without a sign");
         assertThat(terms(loan, "general", days(5), "101", "100,00").body()).contains("cannot be above 100");
@@ -874,6 +875,33 @@ class AccountsPagesTest {
         assertThat(terms.substring(terms.lastIndexOf("<details", terms.indexOf("id=\"terms\"")), terms.indexOf("id=\"terms\""))).contains("open");
         String plain = get("/accounts/" + loan).body();
         assertThat(plain.substring(plain.lastIndexOf("<details", plain.indexOf("id=\"terms\"")), plain.indexOf("id=\"terms\""))).doesNotContain("open");
+    }
+
+    @Test
+    void aRefusalOfAFoldedFormIsAlsoShownAtTheTopOfThePageWithItsLinkToTheField() throws Exception {
+        long saving = createAccount("Top Savings", "private", "savings", "");
+        long fund = investmentWithValues();
+        long loan = debtWithBalance("1.000,00", 10);
+
+        assertThat(get("/accounts/" + saving).body()).doesNotContain("id=\"account-refusal\"");
+
+        String balance = post("/accounts/" + saving + "/balances", Map.of("amount", "abc", "date", days(0))).body();
+        String flow = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1))).body();
+        String terms = terms(loan, "general", days(5), "6%", "100,00").body();
+        String lender = post("/accounts/" + loan + "/lender", Map.of("name", "Example Landlord", "iban", "not an iban")).body();
+
+        for (String body : List.of(balance, flow, terms, lender)) {
+            int box = body.indexOf("id=\"account-refusal\"");
+            assertThat(box).as("the box is on the page").isPositive();
+            assertThat(box).as("above the balance and the first card").isLessThan(body.indexOf("id=\"account-balance\""));
+            String text = body.substring(box, body.indexOf("</p>", box));
+            assertThat(text).contains("class=\"error-link\"").contains("Go to the field");
+        }
+        assertThat(balance.substring(balance.indexOf("id=\"account-refusal\""))).contains("href=\"#amount\"");
+        // the box inside the fold stays, and the fold stays open
+        assertThat(tagOf(balance, "balance-new")).contains("open");
+        assertThat(balance.indexOf("role=\"alert\"", balance.indexOf("id=\"balance-new\""))).isNotNegative();
+        assertThat(get("/accounts/" + loan).body()).doesNotContain("id=\"account-refusal\"");
     }
 
     @Test

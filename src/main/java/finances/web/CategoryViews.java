@@ -733,10 +733,6 @@ final class CategoryViews {
     }
 
     /**
-     * The form for a transaction. What was typed is shown when there is any; else the parts of its split; else empty rows. The rows shown are
-     * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
-     */
-    /**
      * The id of the input a refusal of the split form is about (issue #708): the kind of field and the row as numbered on the page, e.g.
      * {@code amount-3}. Null for a refusal of the whole form (the sum, the number of rows, the transaction) and for a kind of field the form has no
      * input for.
@@ -751,6 +747,10 @@ final class CategoryViews {
         };
     }
 
+    /**
+     * The form for a transaction. What was typed is shown when there is any; else the parts of its split; else empty rows. The rows shown are
+     * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
+     */
     static SplitForm splitForm(Transaction t, Scope accountScope, List<Category> categories, Split split, Typed typed, int wanted, String error,
             String errorValue, String errorField) {
         List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : stored(split);

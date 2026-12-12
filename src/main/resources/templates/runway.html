@@ -136,7 +136,8 @@
       </section>
     </th:block>
 
-    <details id="runway-assumed" class="details">
+    <details id="runway-assumed" class="details"
+            th:if="${(page.hasSavings and page.savings.shown()) or (page.hasSavings and page.hasInvestments and page.withInvestments.shown()) or (business != null and business.figure.shown())}">
       <summary th:text="#{runway.assumed}"></summary>
       <ul>
         <li th:text="#{runway.assumed.spending}"></li>

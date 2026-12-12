@@ -212,6 +212,7 @@ public final class DemoData {
                 categoryId("Subscriptions"));
         missingCharge(current);
         overdueCommittedCost();
+        transferByHand();
         fixedCosts.matchPayments();
         proposals.detect();
 
@@ -246,6 +247,15 @@ public final class DemoData {
      */
     private void overdueCommittedCost() {
         fixedCosts.create("Meal box", Scope.PRIVATE, Money.eur(2_400), Rhythm.MONTHLY, today.withDayOfMonth(1), null, null, null, categoryId("Eating out"));
+    }
+
+    /**
+     * A fixed cost the owner marked by hand as a transfer to their own account (issue #664, #482): 50.00 a month to a savings jar at another place, so no
+     * IBAN of this demo is its counterparty and only the mark makes it a transfer. Its row on the fixed costs page says so (issue #662) and the budgets do not
+     * count it. First due in a few days, so it is still to come and not overdue on any day of the month.
+     */
+    private void transferByHand() {
+        fixedCosts.create("Savings jar", Scope.PRIVATE, Money.eur(5_000), Rhythm.MONTHLY, today.plusDays(3), null, null, null, null, true);
     }
 
     /**

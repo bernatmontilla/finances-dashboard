@@ -171,6 +171,8 @@ class DemoDataTest {
                 .contains("Past its target date").contains("Reached goals");
         assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym").contains("From the bookkeeping tool").contains("Office rent")
                 .contains("Example Telecom").contains("Liability insurance");
+        assertThat(page("/fixed-costs")).as("the cost marked by hand as a transfer (issue #664) shows the word").contains("Savings jar")
+                .contains("Transfer to your own account");
         assertThat(overview).contains("id=\"business-fixed-costs-coming\"").contains("(bookkeeping tool)").contains("Office rent");
         assertThat(page("/income")).contains("Salary");
         assertThat(page("/advances")).contains("Owed to you").contains("€40.00").contains("Robin Example").contains("Alex Sample").contains("of €30.00");

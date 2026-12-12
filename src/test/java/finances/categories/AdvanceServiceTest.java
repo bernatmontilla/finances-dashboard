@@ -532,4 +532,39 @@ class AdvanceServiceTest {
         refused(Reason.SUM_OVER, () -> advances.link(back, entries(alex, "26.00")));
         assertThat(settlements()).isEqualTo(2);
     }
+
+    // ----- the advance of a refused amount (issue #708)
+
+    private void refusedForAdvance(Reason reason, Long advance, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(AdvanceException.class, e -> {
+            assertThat(e.reason()).isEqualTo(reason);
+            assertThat(e.advanceId()).isEqualTo(advance);
+            assertThat(e.getMessage()).isEqualTo("refused: " + reason);
+        });
+    }
+
+    @Test
+    void aRefusedAmountNamesTheAdvanceItWasTypedFor() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long alex = advanceOf(dinner, 2);
+        long back = payback("2026-11-15", 6000);
+
+        refusedForAdvance(Reason.AMOUNT_INVALID, alex, () -> advances.link(back, entries(robin, "10.00", alex, "-1.00")));
+        refusedForAdvance(Reason.AMOUNT_INVALID, alex, () -> advances.link(back, entries(robin, "10.00", alex, "abc")));
+        refusedForAdvance(Reason.MORE_THAN_OPEN, alex, () -> advances.link(back, entries(robin, "10.00", alex, "99.00")));
+    }
+
+    @Test
+    void aRefusalAboutNoSingleAmountNamesNoAdvance() {
+        long dinner = dinner("2026-11-10");
+        long robin = advanceOf(dinner, 1);
+        long alex = advanceOf(dinner, 2);
+        long back = payback("2026-11-15", 3000);
+
+        refusedForAdvance(Reason.NOTHING_FILLED, null, () -> advances.link(back, entries(robin, "", alex, " ")));
+        refusedForAdvance(Reason.SUM_OVER, null, () -> advances.link(back, entries(robin, "30.00", alex, "30.00")));
+        refusedForAdvance(Reason.DUPLICATE_ADVANCE, null, () -> advances.link(back, entries(robin, "10.00", robin, "20.00")));
+        refusedForAdvance(Reason.UNKNOWN_ADVANCE, null, () -> advances.link(back, entries(987654, "30.00")));
+    }
 }

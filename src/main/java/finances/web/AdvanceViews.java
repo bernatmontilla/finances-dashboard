@@ -212,7 +212,7 @@ final class AdvanceViews {
      * formatted difference it names; with a refusal of the row there are no rows to fill in.
      */
     record PaybackForm(long id, String date, String counterparty, String description, String amount, List<PaybackRow> rows, String error,
-            String errorValue) {
+            String errorValue, String errorField) {
 
         public boolean hasError() {
             return error != null;
@@ -233,9 +233,11 @@ final class AdvanceViews {
 
     /**
      * The form: every open advance of {@code open} with what was typed ({@code typed}), else the amount this row already pays back, else empty.
+     * {@code errorAdvance} is the advance whose amount was refused (issue #708): its amount field is marked, by the row it has on this page; null,
+     * or an advance that has no row here, marks nothing.
      */
     static PaybackForm payback(Transaction t, List<Advance> open, List<AdvanceService.Link> links, List<AdvanceService.Entry> typed, String error,
-            String errorValue, Long preferred) {
+            String errorValue, Long preferred, Long errorAdvance) {
         Map<Long, String> filled = new HashMap<>();
         if (typed != null) {
             typed.forEach(entry -> {
@@ -257,6 +259,13 @@ final class AdvanceViews {
                 .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), a.booked().toString(),
                         Money.eur(a.openCents()).format(), filled.getOrDefault(a.id(), "")))
                 .toList();
-        return new PaybackForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(), rows, error, errorValue);
+        String errorField = null;
+        for (int i = 0; i < rows.size() && errorAdvance != null; i++) {
+            if (rows.get(i).advanceId() == errorAdvance) {
+                errorField = "amount-" + (i + 1);
+            }
+        }
+        return new PaybackForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(), rows, error,
+                errorValue, errorField);
     }
 }

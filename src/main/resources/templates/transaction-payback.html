@@ -16,7 +16,8 @@
       <span th:text="${form.date}"></span>
       <span class="amount incoming" th:text="${form.amount}"></span>
     </p>
-    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}(${form.errorValue})}"></p>
+    <p th:if="${form.hasError()}" class="error" role="alert"><span th:text="#{${form.error}(${form.errorValue})}"></span>
+      <a th:if="${form.errorField != null}" class="error-link" th:href="${'#' + form.errorField}" th:text="#{form.summary.goTo}"></a></p>
 
     <th:block th:if="${form.hasRows()}">
       <p class="muted" th:text="#{payback.intro(${form.amount})}"></p>
@@ -29,7 +30,9 @@
                 <label th:for="${'amount-' + n.count}"
                        th:text="#{payback.field.amount(${row.person}, ${row.since}, ${row.open})}"></label>
               </div>
-              <input th:id="${'amount-' + n.count}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.typed}">
+              <input th:id="${'amount-' + n.count}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.typed}"
+                     th:attr="aria-invalid=${form.errorField == ('amount-' + n.count)} ? 'true', aria-describedby=${form.errorField == ('amount-' + n.count)} ? ${'amount-' + n.count + '-error'}">
+              <p th:replace="~{fragments :: fieldErrorOf(${'amount-' + n.count}, ${form.error}, ${form.errorField})}"></p>
             </div>
             <p class="muted" th:if="${row.hasWhatFor()}" th:text="#{payback.what(${row.whatFor})}"></p>
           </li>

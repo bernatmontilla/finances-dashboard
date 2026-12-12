@@ -441,6 +441,59 @@ class AdvancesPagesTest {
         assertThat(link(back, 987654, "50.00").body()).contains("not open any more");
     }
 
+    // ----- field errors next to the field of the split and payback forms (issue #708)
+
+    @Test
+    void aSplitRefusalThatIsAboutOneRowMarksThatRowAsNumberedOnThePageNotAmongTheUsedOnes() throws Exception {
+        long id = book(account, today().minusDays(1), -123456, "Corner Grocery", "NL10SHOP0000000101");
+        String eating = String.valueOf(category("Eating out"));
+
+        HttpResponse<String> refused = post("/transactions/" + id + "/split", "category", eating, "person", "", "amount", "10.00", "note", "",
+                "category", "", "person", "", "amount", "", "note", "", "category", eating, "person", "", "amount", "abc", "note", "");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        String body = refused.body();
+        assertThat(body).contains("<a class=\"error-link\" href=\"#amount-3\">Go to the field</a>").contains("<p id=\"amount-3-error\" class=\"field-error\">");
+        assertThat(body).containsPattern("<input\\b[^>]*\\bid=\"amount-3\"[^>]*aria-invalid=\"true\"[^>]*aria-describedby=\"amount-3-error\"");
+        assertThat(body).as("only the row with the mistake is marked").containsOnlyOnce("aria-invalid=\"true\"").doesNotContain("amount-2-error");
+        assertThat(jdbc.sql("select count(*) from transaction_split").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aSplitThatDoesNotAddUpIsARefusalOfTheWholeFormWithNoFieldMarked() throws Exception {
+        long id = book(account, today().minusDays(1), -123456, "Corner Grocery", "NL10SHOP0000000101");
+        String eating = String.valueOf(category("Eating out"));
+
+        HttpResponse<String> refused = post("/transactions/" + id + "/split", "category", eating, "person", "", "amount", "100.00", "note", "",
+                "category", eating, "person", "", "amount", "12.34", "note", "");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("class=\"error\" role=\"alert\"").contains("€1,122.22").doesNotContain("class=\"error-link\"")
+                .doesNotContain("aria-invalid=\"true\"").doesNotContain("class=\"field-error\"");
+    }
+
+    @Test
+    void aPaybackAmountThatIsRefusedMarksTheRowOfThatAdvanceAndASumOfAllMarksNothing() throws Exception {
+        long dinner = dinner();
+        long back = paidBack(5000);
+
+        HttpResponse<String> refused = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "10.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "99.00");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        String body = refused.body();
+        assertThat(body).contains("<a class=\"error-link\" href=\"#amount-2\">Go to the field</a>").contains("<p id=\"amount-2-error\" class=\"field-error\">");
+        assertThat(body).containsPattern("<input\\b[^>]*\\bid=\"amount-2\"[^>]*aria-invalid=\"true\"[^>]*aria-describedby=\"amount-2-error\"");
+        assertThat(body).containsOnlyOnce("aria-invalid=\"true\"");
+
+        HttpResponse<String> over = post("/transactions/" + back + "/payback", "advance", String.valueOf(advanceOf(dinner, 1)), "amount", "30.00",
+                "advance", String.valueOf(advanceOf(dinner, 2)), "amount", "30.00");
+
+        assertThat(over.statusCode()).isEqualTo(200);
+        assertThat(over.body()).contains("class=\"error\" role=\"alert\"").doesNotContain("class=\"error-link\"").doesNotContain("aria-invalid=\"true\"")
+                .doesNotContain("class=\"field-error\"");
+    }
+
     @Test
     void aRowThatCannotBeARepaymentShowsWhyAndNoFormAndSavingIsRefused() throws Exception {
         long dinner = dinner();

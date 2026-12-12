@@ -1,6 +1,6 @@
 # 651: field errors next to the field on the other forms
 
-**Status:** done for all forms except the transaction split and payback (see below). **Issue:** #651, part of bundle #693.
+**Status:** done for all forms except the transaction split and payback (see below; done in #708, `708-field-errors-split-payback.md`). **Issue:** #651, part of bundle #693.
 The pattern is the one of #316 (Settings group) and the reservation close form.
 
 ## What it does
@@ -39,7 +39,7 @@ the rule offer of the review inbox, import preview (the box to tick) and import 
 - **Left out: the transaction split and payback forms.** Their rows are repeated fields (`category-1`, `amount-2`...) and the
   services raise an error that says which kind of field (`amount`, `note`) but not which row, and `SplitParts` counts rows after
   it has dropped the empty ones. Marking "the first amount" would point at a field that may be fine. Both keep their box on top as
-  before. Giving the exception the row is a change to the domain classes; filed as a new issue.
+  before. Giving the exception the row is a change to the domain classes; done in #708 (`708-field-errors-split-payback.md`).
 
 ## Assertions
 

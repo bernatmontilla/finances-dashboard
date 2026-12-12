@@ -855,8 +855,8 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
   .fixed-costs-table th.col-name { width: 26%; }
   .fixed-costs-table th.col-amount { width: 12%; }
   .fixed-costs-table th.col-state { width: 18%; }
-  .fixed-costs-table th.col-date { width: 16%; }
-  .fixed-costs-table th.col-actions { width: 28%; }
+  .fixed-costs-table th.col-date { width: 18%; }
+  .fixed-costs-table th.col-actions { width: 26%; }
   .fixed-costs-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
   .fixed-costs-table tbody { display: table-row-group; }
   .fixed-costs-table tr { display: table-row; padding: 0; border: 0; }

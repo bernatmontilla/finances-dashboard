@@ -6,7 +6,7 @@
 
 - **Actions column.** The table of `/fixed-costs` from 64rem has fixed column widths. Actions was 16% (about 110 px at 1280 px),
   so an open *Missing* or *Price changed* panel stacked its buttons in it and the row grew to 460 to 500 px. The widths are now
-  name 26%, amount 12%, state 18%, date 16%, actions 28% (sum 100%). Name, amount and date keep room for their usual content
+  name 26%, amount 12%, state 18%, date 18%, actions 26% (sum 100%). Name, amount and date keep room for their usual content
   (`overflow-wrap: anywhere` is already set on the cells); the state column is the one that gave most.
   A pixel minimum is not used: with `table-layout: fixed` a `min-width` on a cell is ignored, the percentage is what counts.
 - **Go to the field (#651).** The link points to the id of the input, so the browser scrolled the input flush to the top and its label

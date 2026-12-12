@@ -29,8 +29,9 @@ import java.util.function.LongFunction;
  * @param mark one marked day (issue #312: the lowest day of the forecast), or null
  * @param thinnedBefore the day before which the table has one row per month instead of one per change (issue #374), or null when every row is there
  * @param second what the second line is, for the words of the caption and the table: {@value #PUT_IN} (the default), {@value #RESERVED}
- *        (issue #277: the gross balance as the line and what was held back as the second one) or {@value #AVAILABLE_RESERVED} (issue #598:
- *        Business available as the line and the reserved amount it used as the second one)
+ *        (issue #277: the gross balance as the line and what was held back as the second one) {@value #AVAILABLE_RESERVED} (issue #598:
+ *        Business available as the line and the reserved amount it used as the second one) or {@value #PRIVATE_FREE_RESERVED} (issue #666: the
+ *        same for Private free to spend)
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
         String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore, String second) {
@@ -38,6 +39,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
     public static final String PUT_IN = "putIn";
     public static final String RESERVED = "reserved";
     public static final String AVAILABLE_RESERVED = "availableReserved";
+    public static final String PRIVATE_FREE_RESERVED = "privateFreeReserved";
 
     /**
      * A marked day on the same scale as the line: {@code x} is the day counted from the first day and {@code y} the height of its value
@@ -68,14 +70,19 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         points = List.copyOf(points);
     }
 
-    /** Whether the second line is what was held back (issues #277 and #598) and not the amount put in. */
+    /** Whether the second line is what was held back (issues #277, #598 and #666) and not the amount put in. */
     public boolean secondIsReserved() {
-        return RESERVED.equals(second) || AVAILABLE_RESERVED.equals(second);
+        return RESERVED.equals(second) || AVAILABLE_RESERVED.equals(second) || PRIVATE_FREE_RESERVED.equals(second);
     }
 
     /** Whether the line is Business available and the second line the reserved amount it used (issue #598): the caption says so in its own words. */
     public boolean secondIsReservedOfAvailable() {
         return AVAILABLE_RESERVED.equals(second);
+    }
+
+    /** Whether the line is Private free to spend and the second line the reserved amount it used (issue #666): the caption says so in its own words. */
+    public boolean secondIsReservedOfPrivateFree() {
+        return PRIVATE_FREE_RESERVED.equals(second);
     }
 
     public boolean hasPutIn() {
@@ -133,6 +140,14 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      */
     public static Optional<LineChart> ofAvailableAndReserved(List<Segment> available, List<Segment> reserved) {
         return of(available, reserved, false, null, 0L, cents -> Money.eur(cents).format(), AVAILABLE_RESERVED);
+    }
+
+    /**
+     * Draws Private free to spend as the line and the reserved amount it used on the same scale (issue #666), as {@link #ofAvailableAndReserved}
+     * does for Business available; the caption names Private free to spend.
+     */
+    public static Optional<LineChart> ofPrivateFreeAndReserved(List<Segment> free, List<Segment> reserved) {
+        return of(free, reserved, false, null, 0L, cents -> Money.eur(cents).format(), PRIVATE_FREE_RESERVED);
     }
 
     /**

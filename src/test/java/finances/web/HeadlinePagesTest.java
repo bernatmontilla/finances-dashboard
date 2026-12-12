@@ -932,8 +932,8 @@ class HeadlinePagesTest {
         String chart = several.substring(several.indexOf("id=\"buildup-available-history\""));
         chart = chart.substring(chart.indexOf("<figure"), chart.indexOf("</figure>"));
 
-        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €1,200.00, highest €1,300.00").doesNotContain("style=");
-        assertThat(chart.split("<path ", -1).length - 1).as("the stale day is a break: two lines").isEqualTo(2);
+        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €0.00, highest €1,300.00").doesNotContain("style=");
+        assertThat(solidPaths(chart)).as("the stale day is a break: two lines").isEqualTo(2);
         assertThat(several).contains("Private free to spend over time").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(several.indexOf("<svg")).isGreaterThan(several.indexOf("Private free to spend over time"));
     }
@@ -1028,15 +1028,52 @@ class HeadlinePagesTest {
         assertThat(section).doesNotContain("900.00").doesNotContain("9,000.00");
     }
 
+    /** Issue #666: the same as #598 for Private free to spend, with the private words. */
+    private void privateDayReserved(int daysAgo, long cents, long reserved, boolean stale) {
+        jdbc.sql("insert into private_free_day values (?, ?, ?, ?, ?)")
+                .params(LocalDate.now(clock).minusDays(daysAgo).toString(), cents, reserved, stale ? 1 : 0, now.toString()).update();
+    }
+
     @Test
-    void thePrivateHistoryChartStaysASingleLine() throws Exception {
+    void thePrivateHistoryChartDrawsTheReservedAmountAsADashedLineWithItsOwnWordsAndAColumn() throws Exception {
         theUsualAccounts();
-        privateDay(3, 120_000, false);
-        privateDay(2, 125_000, false);
+        privateDayReserved(3, 120_000, 20_000, false);
+        privateDayReserved(2, 125_000, 20_000, false);
+        privateDayReserved(1, 110_000, 30_000, false);
 
         String section = availableHistory(get("/build-up/private"));
 
-        assertThat(section).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("Dashed line").doesNotContain("<th scope=\"col\">Reserved</th>");
+        assertThat(section).contains("class=\"put-in\"").contains("Solid line: Private free to spend. Dashed line: the amount reserved that day")
+                .doesNotContain("Business available").doesNotContain("gross balance").doesNotContain("amount put in");
+        assertThat(section).contains("<th scope=\"col\">Reserved</th>").contains("reserved €200.00").contains("reserved €300.00")
+                .contains("lowest €200.00, highest €1,250.00");
+        assertThat(solidPaths(section)).isEqualTo(1);
+    }
+
+    @Test
+    void aStaleDayBreaksThePrivateReservedLineWhereItBreaksTheFreeToSpendLine() throws Exception {
+        theUsualAccounts();
+        privateDayReserved(6, 120_000, 20_000, false);
+        privateDayReserved(5, 125_000, 20_000, false);
+        privateDayReserved(4, 90_000, 90_000, true);
+        privateDayReserved(3, 130_000, 25_000, false);
+        privateDayReserved(2, 135_000, 25_000, false);
+
+        String section = availableHistory(get("/build-up/private"));
+
+        assertThat(solidPaths(section)).as("two solid lines").isEqualTo(2);
+        assertThat(java.util.regex.Pattern.compile("<path class=\"put-in\"").matcher(section).results().count()).as("two dashed lines").isEqualTo(2);
+        assertThat(section).doesNotContain("900.00");
+    }
+
+    @Test
+    void theBusinessChartKeepsItsOwnWordsNextToThePrivateOne() throws Exception {
+        theUsualAccounts();
+        fetchAfterTax();
+        dayReserved(3, 1_000_000, 20_000, false);
+        dayReserved(2, 1_010_000, 20_000, false);
+
+        assertThat(availableHistory(get("/build-up/business"))).contains("Solid line: Business available.").doesNotContain("Private free to spend");
     }
 
     // ----- every way a reservation is closed records the day (issue #600)

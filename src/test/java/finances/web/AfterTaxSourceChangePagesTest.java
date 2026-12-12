@@ -118,6 +118,20 @@ class AfterTaxSourceChangePagesTest {
         earlier("2026-01-04T12:00:00Z", 123_456);
     }
 
+    /** The source answers with the newest of the earlier values, so the fetch an answer starts adds no second copy of it (hard rule 10). */
+    private static void sourceAnswersWithTheNewestEarlierValue() {
+        SOURCE.answer(FakeAfterTaxSource.available(java.time.Instant.parse("2026-01-04T12:00:00Z"), 123_456));
+    }
+
+    /** Waits until the fetch the owner's answer started has written its record (a fetch records itself when it ends). */
+    private void awaitFetchRecords(long expected) throws InterruptedException {
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (count("after_tax_fetch") < expected && System.nanoTime() < end) {
+            Thread.sleep(50);
+        }
+        assertThat(count("after_tax_fetch")).isEqualTo(expected);
+    }
+
     private long count(String table) {
         return jdbc.sql("select count(*) from " + table).query(Long.class).single();
     }
@@ -188,6 +202,8 @@ class AfterTaxSourceChangePagesTest {
     @Test
     void sameSourceBringsTheOldValuesBackAndASecondPostChangesNothing() throws Exception {
         threeEarlier();
+        sourceAnswersWithTheNewestEarlierValue();
+        int requests = SOURCE.requests().size();
 
         HttpResponse<String> kept = post("/settings/after-tax/old-history/keep", "");
 
@@ -197,19 +213,37 @@ class AfterTaxSourceChangePagesTest {
         assertThat(settings).contains("The older values are part of this source again.").doesNotContain("are set apart");
         String buildUp = get("/build-up/business").body();
         assertThat(buildUp).doesNotContain("are set apart").contains("€1,234.56");
+        awaitFetchRecords(1); // the first answer started one fetch (issue #685); a second answer meanwhile could meet its write lock
         long values = count("after_tax_value");
 
         assertThat(post("/settings/after-tax/old-history/keep", "").statusCode()).isEqualTo(302);
 
         assertThat(count("after_tax_value")).isEqualTo(values);
         assertThat(get("/settings").body()).doesNotContain("are set apart");
+        awaitFetchRecords(1); // the second, with nothing set apart, started none
+        assertThat(SOURCE.requests()).hasSize(requests + 1);
+        assertThat(jdbc.sql("select trigger from after_tax_fetch").query(String.class).single()).isEqualTo("user");
+    }
+
+    @Test
+    void sameSourceStartsOneFetchWhoseFailureIsRecordedLikeAnyOther() throws Exception {
+        threeEarlier();
+        SOURCE.answer(500, "");
+
+        post("/settings/after-tax/old-history/keep", "");
+
+        awaitFetchRecords(1);
+        assertThat(jdbc.sql("select outcome from after_tax_fetch").query(String.class).single()).isNotEqualTo("ok");
+        assertThat(count("after_tax_value")).as("a failed fetch leaves what is stored").isEqualTo(3);
     }
 
     @Test
     void fromTheBuildUpPageItGoesBackThereAndAnUnknownFromGoesToSettings() throws Exception {
         earlier("2026-01-02T12:00:00Z", 100_000);
+        SOURCE.answer(FakeAfterTaxSource.available(java.time.Instant.parse("2026-01-02T12:00:00Z"), 100_000));
 
         assertThat(location(post("/settings/after-tax/old-history/keep", "from=build-up"))).isEqualTo("/build-up/business");
+        awaitFetchRecords(1); // the first answer's fetch writes; a second answer meanwhile could meet its write lock
         assertThat(location(post("/settings/after-tax/old-history/keep", "from=https%3A%2F%2Fevil.example.com"))).isEqualTo("/settings?afterTax=kept#after-tax");
     }
 
@@ -245,9 +279,9 @@ class AfterTaxSourceChangePagesTest {
         HttpResponse<String> removed = post("/settings/after-tax/old-history/remove", "");
 
         assertThat(location(removed)).isEqualTo("/settings?afterTax=removed#after-tax");
+        awaitFetchRecords(fetches + 1); // the answer started one fetch (issue #685); it adds no second copy of the current value
         assertThat(count("after_tax_value")).isEqualTo(1);
         assertThat(count("after_tax_reserved")).isZero();
-        assertThat(count("after_tax_fetch")).isEqualTo(fetches);
         assertThat(get("/settings?afterTax=removed").body()).contains("The old history was removed.").doesNotContain("are set apart");
     }
 

@@ -493,9 +493,14 @@ class OverviewPagesTest {
 
         assertThat(needs).contains("id=\"after-tax-source-changed\"").contains("The after-tax source changed: older values are set apart.")
                 .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you");
+        long fetches = jdbc.sql("select count(*) from after_tax_fetch").query(Long.class).single();
+        SOURCE.answer(FakeAfterTaxSource.available(Instant.parse(recent), 123_456)); // the same value: the fetch the answer starts (issue #685) adds none
         HttpResponse<String> kept = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/old-history/keep"))
                 .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(kept.statusCode()).isEqualTo(302);
+        for (int i = 0; i < 200 && jdbc.sql("select count(*) from after_tax_fetch").query(Long.class).single() == fetches; i++) {
+            Thread.sleep(50); // the answer's fetch records itself when it ends; the next test must not meet it
+        }
         assertThat(card(overview(), "needs-you")).doesNotContain("after-tax-source-changed").contains("Nothing needs you");
     }
 

@@ -187,7 +187,11 @@ class SettingsController {
     /** "Same source, keep the list" (issue #626): the set-apart list counts again. Idempotent; nothing is deleted either way. */
     @PostMapping("/settings/business-fixed-costs/old-list/keep")
     String keepOldBusinessFixedCostsList() {
+        boolean wasSetApart = businessFixedCosts.sourceChange().isPresent();
         businessFixedCosts.keepOldList();
+        if (wasSetApart) {
+            businessFixedCosts.start(BusinessFixedCostsService.Trigger.USER); // the answer starts one fetch (issue #685); a failure is recorded like any
+        }
         return "redirect:/settings?businessFixedCosts=kept#business-fixed-costs";
     }
 
@@ -197,7 +201,10 @@ class SettingsController {
      */
     @PostMapping("/settings/after-tax/old-history/keep")
     String keepOldAfterTaxHistory(@RequestParam(required = false) String from) {
-        afterTax.keepOldHistory();
+        int kept = afterTax.keepOldHistory();
+        if (kept > 0) {
+            afterTax.start(AfterTaxService.Trigger.USER); // the answer starts one fetch (issue #685); a failure is recorded like any
+        }
         return "build-up".equals(from) ? "redirect:/build-up/business" : "redirect:/settings?afterTax=kept#after-tax";
     }
 
@@ -212,6 +219,9 @@ class SettingsController {
     @PostMapping("/settings/after-tax/old-history/remove")
     String removeOldAfterTaxHistory() {
         int removed = afterTax.removeOldHistory();
+        if (removed > 0) {
+            afterTax.start(AfterTaxService.Trigger.USER); // the answer starts one fetch (issue #685)
+        }
         return "redirect:/settings?afterTax=" + (removed > 0 ? "removed" : "none") + "#after-tax";
     }
 
@@ -249,6 +259,9 @@ class SettingsController {
     @PostMapping("/settings/private-expenses/old-source/same")
     String keepSamePrivateExpensesSource() {
         boolean wasHeld = privateExpenses.keepSameSource();
+        if (wasHeld) {
+            privateExpenses.start(PrivateExpensesService.Trigger.USER); // the answer starts one fetch (issue #685); a failure is recorded like any
+        }
         return "redirect:/settings?privateExpenses=" + (wasHeld ? "kept" : "none") + "#private-expenses";
     }
 
@@ -263,6 +276,9 @@ class SettingsController {
     @PostMapping("/settings/private-expenses/old-source/another")
     String anotherPrivateExpensesSource() {
         int marked = privateExpenses.anotherSource();
+        if (marked >= 0) {
+            privateExpenses.start(PrivateExpensesService.Trigger.USER); // the answer starts one fetch (issue #685), from the start of last year
+        }
         return "redirect:/settings?privateExpenses=" + (marked >= 0 ? "another" : "none") + "#private-expenses";
     }
 

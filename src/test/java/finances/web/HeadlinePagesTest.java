@@ -814,7 +814,7 @@ class HeadlinePagesTest {
         String section = availableHistory(buildUp);
 
         assertThat(section).contains("<svg").contains("Recording started on " + LocalDate.now(clock).minusDays(6))
-                .contains("not guessed from the reservations of today").contains("lowest €0.00, highest €12,000.00").doesNotContain("chart-zero");
+                .contains("not guessed from the reservations of today").contains("lowest €10,000.00, highest €12,000.00").doesNotContain("chart-zero");
         // Issue #598 adds the dashed reserved line (here 0 every day), so the scale reaches 0 and the paths are counted by kind.
         assertThat(solidPaths(section)).as("two separate lines: a break where a day has no record").isEqualTo(2);
         assertThat(storedDays()).as("a GET records nothing").isEqualTo(before);
@@ -832,7 +832,7 @@ class HeadlinePagesTest {
 
         String section = availableHistory(get("/build-up/business"));
 
-        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €0.00, highest €11,000.00");
+        assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €10,000.00, highest €11,000.00");
         assertThat(section).contains("to " + LocalDate.now(clock).minusDays(1) + ":");
         assertThat(solidPaths(section)).isEqualTo(2);
     }
@@ -932,7 +932,7 @@ class HeadlinePagesTest {
         String chart = several.substring(several.indexOf("id=\"buildup-available-history\""));
         chart = chart.substring(chart.indexOf("<figure"), chart.indexOf("</figure>"));
 
-        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €0.00, highest €1,300.00").doesNotContain("style=");
+        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €1,200.00, highest €1,300.00").doesNotContain("style=");
         assertThat(solidPaths(chart)).as("the stale day is a break: two lines").isEqualTo(2);
         assertThat(several).contains("Private free to spend over time").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(several.indexOf("<svg")).isGreaterThan(several.indexOf("Private free to spend over time"));
@@ -1007,7 +1007,7 @@ class HeadlinePagesTest {
         assertThat(section).contains("class=\"put-in\"").contains("Solid line: Business available. Dashed line: the amount reserved that day")
                 .doesNotContain("gross balance").doesNotContain("amount put in");
         assertThat(section).contains("<th scope=\"col\">Reserved</th>").contains("reserved €200.00").contains("reserved €300.00")
-                .contains("lowest €200.00, highest €10,100.00");
+                .contains("lowest €9,900.00, highest €10,100.00");
         assertThat(solidPaths(section)).isEqualTo(1);
     }
 
@@ -1046,7 +1046,7 @@ class HeadlinePagesTest {
         assertThat(section).contains("class=\"put-in\"").contains("Solid line: Private free to spend. Dashed line: the amount reserved that day")
                 .doesNotContain("Business available").doesNotContain("gross balance").doesNotContain("amount put in");
         assertThat(section).contains("<th scope=\"col\">Reserved</th>").contains("reserved €200.00").contains("reserved €300.00")
-                .contains("lowest €200.00, highest €1,250.00");
+                .contains("lowest €1,100.00, highest €1,250.00");
         assertThat(solidPaths(section)).isEqualTo(1);
     }
 

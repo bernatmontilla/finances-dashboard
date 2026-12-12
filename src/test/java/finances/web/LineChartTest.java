@@ -314,11 +314,90 @@ class LineChartTest {
         assertThat(chart.secondIsReservedOfAvailable()).isTrue();
         assertThat(chart.hasPutIn()).isTrue();
         assertThat(chart.highest()).isEqualTo("€10,000.00");
-        assertThat(chart.lowest()).isEqualTo("€200.00");
+        assertThat(chart.lowest()).as("the caption takes lowest and highest from the solid line only (issue #705)").isEqualTo("€9,000.00");
         assertThat(chart.points()).extracting(LineChart.Point::value, LineChart.Point::putIn)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("€10,000.00", "€200.00"),
                         org.assertj.core.groups.Tuple.tuple("€9,000.00", "€1,200.00"));
         assertThat(LineChart.ofGrossAndReserved(BalanceSeries.of(available, START.plusDays(2), 1), BalanceSeries.of(reserved, START.plusDays(2), 1))
                 .orElseThrow().secondIsReservedOfAvailable()).as("the gross balance chart keeps its own words").isFalse();
+    }
+
+    // ----- the caption's lowest and highest come from the solid line only (issue #705)
+
+    private static List<Segment> series(long first, long second) {
+        return BalanceSeries.of(List.of(new DayValue(START, first), new DayValue(START.plusDays(1), second)), START.plusDays(2), 1);
+    }
+
+    @Test
+    void theAvailableAndReservedCaptionTakesItsExtremesFromTheSolidLineOnTheSameScale() {
+        LineChart chart = LineChart.ofAvailableAndReserved(series(1_000_000, 900_000), series(20_000, 120_000)).orElseThrow();
+        LineChart sameScale = LineChart.of(series(1_000_000, 900_000), series(20_000, 120_000), false).orElseThrow();
+
+        assertThat(chart.lowest()).isEqualTo("€9,000.00");
+        assertThat(chart.highest()).isEqualTo("€10,000.00");
+        assertThat(chart.paths()).isEqualTo(sameScale.paths());
+        assertThat(chart.putInPaths()).isEqualTo(sameScale.putInPaths());
+        assertThat(chart.zeroY()).isEqualTo(sameScale.zeroY());
+    }
+
+    @Test
+    void thePrivateFreeAndReservedCaptionTakesItsExtremesFromTheSolidLineOnTheSameScale() {
+        LineChart chart = LineChart.ofPrivateFreeAndReserved(series(1_000_000, 900_000), series(20_000, 120_000)).orElseThrow();
+        LineChart sameScale = LineChart.of(series(1_000_000, 900_000), series(20_000, 120_000), false).orElseThrow();
+
+        assertThat(chart.lowest()).isEqualTo("€9,000.00");
+        assertThat(chart.highest()).isEqualTo("€10,000.00");
+        assertThat(chart.paths()).isEqualTo(sameScale.paths());
+        assertThat(chart.putInPaths()).isEqualTo(sameScale.putInPaths());
+        assertThat(chart.zeroY()).isEqualTo(sameScale.zeroY());
+    }
+
+    @Test
+    void aReservedLineAboveTheSolidLineIsNotTheHighestOfTheCaption() {
+        LineChart chart = LineChart.ofAvailableAndReserved(series(10_000, 5_000), series(50_000, 50_000)).orElseThrow();
+
+        assertThat(chart.highest()).isEqualTo("€100.00");
+        assertThat(chart.lowest()).isEqualTo("€50.00");
+        assertThat(ys(chart)).as("the solid line is drawn below the reserved one on the shared scale").containsExactly(88, 100);
+        assertThat(chart.putInPaths().get(0)).as("the dashed line is at the top of the shared scale").isEqualTo("M0 0H1V0H2");
+    }
+
+    @Test
+    void aNegativeSolidLineIsTheCaptionsLowestAndKeepsTheZeroLine() {
+        LineChart chart = LineChart.ofAvailableAndReserved(series(-10_000, 5_000), series(0, 0)).orElseThrow();
+
+        assertThat(chart.lowest()).isEqualTo("-€100.00");
+        assertThat(chart.highest()).isEqualTo("€50.00");
+        assertThat(chart.hasZeroLine()).isTrue();
+    }
+
+    @Test
+    void aZeroReservedLineDoesNotMakeAZeroLineOrTheLowest() {
+        LineChart chart = LineChart.ofAvailableAndReserved(series(10_000, 12_000), series(0, 0)).orElseThrow();
+
+        assertThat(chart.lowest()).isEqualTo("€100.00");
+        assertThat(chart.hasZeroLine()).isFalse();
+    }
+
+    @Test
+    void theSolidLinesLowestStepIsTheCaptionsLowestEvenWhenTheThinnedTableHasNoRowForIt() {
+        List<DayValue> values = new ArrayList<>();
+        for (int i = 0; i < 730; i++) {
+            values.add(new DayValue(START.plusDays(i), i == 10 ? 50_000 : 100_000 + i)); // the low day is not the first of a month
+        }
+        List<DayValue> reserved = List.of(new DayValue(START, 20_000));
+        LocalDate today = START.plusDays(729);
+
+        LineChart chart = LineChart.ofAvailableAndReserved(BalanceSeries.of(values, today, 14), BalanceSeries.of(reserved, today, 14)).orElseThrow();
+
+        assertThat(chart.isThinned()).isTrue();
+        assertThat(chart.points()).extracting(LineChart.Point::date).doesNotContain(START.plusDays(10).toString());
+        assertThat(chart.lowest()).isEqualTo("€500.00");
+    }
+
+    @Test
+    void theGrossAndReservedAndPutInCaptionsKeepTheExtremesOfEveryLine() {
+        assertThat(LineChart.ofGrossAndReserved(series(1_000_000, 900_000), series(20_000, 120_000)).orElseThrow().lowest()).isEqualTo("€200.00");
+        assertThat(LineChart.of(series(1_000_000, 900_000), series(20_000, 120_000), false).orElseThrow().lowest()).isEqualTo("€200.00");
     }
 }

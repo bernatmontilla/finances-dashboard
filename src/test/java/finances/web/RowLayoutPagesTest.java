@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -438,18 +439,19 @@ class RowLayoutPagesTest {
     }
 
     @Test
-    void theFixedCostsActionsColumnIsWideEnoughForAnOpenPanelAndAFieldClearsTheTopWhenJumpedTo() throws Exception {
+    void theFixedCostsColumnsGiveActionsRoomForAnOpenPanel() throws Exception {
         String css = get("/app.css").body();
 
-        Matcher actions = Pattern.compile("\\.fixed-costs-table th\\.col-actions \\{ width: (\\d+)%").matcher(css);
-        assertThat(actions.find()).isTrue();
-        assertThat(Integer.parseInt(actions.group(1))).isGreaterThanOrEqualTo(26);
-        Matcher widths = Pattern.compile("\\.fixed-costs-table th\\.col-\\w+ \\{ width: (\\d+)%").matcher(css);
-        int sum = 0;
+        Map<String, Integer> width = new HashMap<>();
+        Matcher widths = Pattern.compile("\\.fixed-costs-table th\\.col-(\\w+) \\{ width: (\\d+)%").matcher(css);
         while (widths.find()) {
-            sum += Integer.parseInt(widths.group(1));
+            width.put(widths.group(1), Integer.parseInt(widths.group(2)));
         }
-        assertThat(sum).isEqualTo(100);
-        assertThat(css).contains(".field input, .field select, .field textarea { scroll-margin-top: 4rem; }");
+        assertThat(width).containsOnlyKeys("name", "amount", "state", "date", "actions");
+        assertThat(width.get("actions")).isGreaterThanOrEqualTo(30).isGreaterThan(width.get("state"));
+        assertThat(width.get("state")).isLessThanOrEqualTo(16);
+        assertThat(width.get("amount")).isEqualTo(14);
+        assertThat(width.get("date")).isEqualTo(20);
+        assertThat(width.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(100);
     }
 }

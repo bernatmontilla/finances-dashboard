@@ -22,7 +22,7 @@ class SpacingGuardTest {
     private static final Path CSS = Path.of("src/main/resources/static/app.css");
 
     private static final Pattern DECLARATION = Pattern
-            .compile("(?<![\\w.#-])(?:margin|padding|gap|row-gap|column-gap|inset|top|right|bottom|left|scroll-padding)(?:-[a-z-]+)?\\s*:([^;}]*)");
+            .compile("(?<![\\w.#-])(?:margin|padding|gap|row-gap|column-gap|inset|top|right|bottom|left|scroll-padding|scroll-margin)(?:-[a-z-]+)?\\s*:([^;}]*)");
     private static final Pattern STEP = Pattern.compile("(?<![\\w.])-?(?:0\\.125|0\\.25|0\\.3125|0\\.375|0\\.5|0\\.625|0\\.75|1|1\\.25|1\\.5|2)rem(?![\\w.])");
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
 
@@ -66,6 +66,7 @@ class SpacingGuardTest {
         assertThat(violations("a { padding: 0.625rem 0 0.625rem 2rem; }")).hasSize(3);
         assertThat(violations("a { padding: 0 0.125rem 0 0.3125rem; margin: 0.375rem; padding-left: 1.25rem; }")).hasSize(4);
         assertThat(violations("a {\n  margin-top: 1.5rem;\n}")).singleElement().asString().contains("line 2");
+        assertThat(violations("a { scroll-margin-top: 1rem; }")).singleElement().asString().contains("scroll-margin-top").contains("1rem");
     }
 
     @Test

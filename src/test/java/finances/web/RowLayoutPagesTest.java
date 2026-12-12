@@ -436,4 +436,20 @@ class RowLayoutPagesTest {
         assertThat(row.find()).isTrue();
         assertThat(row.group(1)).contains("grid-template-columns: minmax(0, 1fr) fit-content(50%)").doesNotContain("1fr) auto");
     }
+
+    @Test
+    void theFixedCostsActionsColumnIsWideEnoughForAnOpenPanelAndAFieldClearsTheTopWhenJumpedTo() throws Exception {
+        String css = get("/app.css").body();
+
+        Matcher actions = Pattern.compile("\\.fixed-costs-table th\\.col-actions \\{ width: (\\d+)%").matcher(css);
+        assertThat(actions.find()).isTrue();
+        assertThat(Integer.parseInt(actions.group(1))).isGreaterThanOrEqualTo(26);
+        Matcher widths = Pattern.compile("\\.fixed-costs-table th\\.col-\\w+ \\{ width: (\\d+)%").matcher(css);
+        int sum = 0;
+        while (widths.find()) {
+            sum += Integer.parseInt(widths.group(1));
+        }
+        assertThat(sum).isEqualTo(100);
+        assertThat(css).contains(".field input, .field select, .field textarea { scroll-margin-top: 4rem; }");
+    }
 }

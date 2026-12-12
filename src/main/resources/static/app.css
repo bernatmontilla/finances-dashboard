@@ -852,11 +852,11 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
 .fixed-costs-table .fixed-cost-flag { margin: var(--space-2) 0; }
 @media (min-width: 64rem) {
   .fixed-costs-table { display: table; border-collapse: collapse; table-layout: fixed; }
-  .fixed-costs-table th.col-name { width: 30%; }
-  .fixed-costs-table th.col-amount { width: 14%; }
-  .fixed-costs-table th.col-state { width: 20%; }
-  .fixed-costs-table th.col-date { width: 20%; }
-  .fixed-costs-table th.col-actions { width: 16%; }
+  .fixed-costs-table th.col-name { width: 26%; }
+  .fixed-costs-table th.col-amount { width: 12%; }
+  .fixed-costs-table th.col-state { width: 18%; }
+  .fixed-costs-table th.col-date { width: 16%; }
+  .fixed-costs-table th.col-actions { width: 28%; }
   .fixed-costs-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
   .fixed-costs-table tbody { display: table-row-group; }
   .fixed-costs-table tr { display: table-row; padding: 0; border: 0; }
@@ -967,6 +967,8 @@ section > h2 + .purpose, section > h3 + .purpose { margin-top: 0; }
 .field input:not([type="checkbox"]):not([type="radio"]), .field select, .field textarea { min-height: var(--tap); box-sizing: border-box; }
 .field input[type="text"], .field input:not([type]), .field input[type="search"] { max-width: 30rem; }
 .field input[inputmode="decimal"] { max-width: 10rem; }
+/* "Go to the field" (#651) jumps to the input: keep room above it so its label is in view, not under the top edge (#719). */
+.field input, .field select, .field textarea { scroll-margin-top: 4rem; }
 .field input[type="date"], .field input[type="time"] { width: auto; max-width: 100%; }
 .field.field-iban input { max-width: 36ch; }
 .field select { width: auto; min-width: 12rem; max-width: 100%; }

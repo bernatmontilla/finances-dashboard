@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -92,11 +93,12 @@ class FixedCostsController {
         List<FixedCostViews.Group> groups = new ArrayList<>();
         Map<Long, Freshness.Stale> stale = FixedCostViews.staleOfAll(accounts, freshness);
         Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
+        Set<Long> transfers = fixedCosts.transferCosts();
         for (Scope scope : Scope.values()) {
             FixedCostSummary summary = fixedCosts.summary(scope);
             FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
                     FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope),
-                    fixedCosts.history(scope));
+                    fixedCosts.history(scope), transfers);
             if (!group.isEmpty()) {
                 groups.add(group);
             }

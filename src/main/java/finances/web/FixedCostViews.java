@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongFunction;
 
 /**
@@ -36,7 +37,15 @@ final class FixedCostViews {
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history) {
+            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history, boolean transfer) {
+
+        /** A row that is not marked as a transfer (issue #662 adds the mark). */
+        Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
+                String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
+                List<FlagRow> flags, String category, String nextState, List<HistoryRow> history) {
+            this(id, name, amount, rhythmKey, firstDue, counterparty, account, status, expected, nextDue, endedOn, overdue, paidOn,
+                    paidAmount, flags, category, nextState, history, false);
+        }
 
         /** A row without next month's state (the overview, a paused or an ended one). */
         Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account, String status,
@@ -338,6 +347,12 @@ final class FixedCostViews {
     /** {@code history} are the past charges of issue #183, newest first. */
     static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
             finances.accounts.FixedCostNext next, List<FixedCostHistoryEntry> history) {
+        return row(month, accountName, categoryName, flags, next, history, Set.of());
+    }
+
+    /** {@code transfers} are the ids of the costs that count as a transfer between own accounts: {@code FixedCostService.transferCosts()} (issue #662). */
+    static Row row(FixedCostMonth month, LongFunction<String> accountName, LongFunction<String> categoryName, List<FixedCostFlag> flags,
+            finances.accounts.FixedCostNext next, List<FixedCostHistoryEntry> history, Set<Long> transfers) {
         FixedCost cost = month.cost();
         return new Row(cost.id(), cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.firstDue().toString(),
                 cost.counterpartyName(), cost.accountId() == null ? null : accountName.apply(cost.accountId()),
@@ -347,7 +362,7 @@ final class FixedCostViews {
                 flags.stream().map(FixedCostViews::flagRow).toList(),
                 cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()),
                 next == null ? null : next.state().name().toLowerCase(Locale.ROOT),
-                history.stream().map(FixedCostViews::historyRow).toList());
+                history.stream().map(FixedCostViews::historyRow).toList(), transfers.contains(cost.id()));
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {
@@ -396,14 +411,21 @@ final class FixedCostViews {
     static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
             LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
             Map<Long, finances.accounts.FixedCostNext> next, Map<Long, List<FixedCostHistoryEntry>> history) {
+        return group(scope, summary, months, accountName, categoryName, basis, flags, sort, next, history, Set.of());
+    }
+
+    /** {@code transfers} are the costs that count as a transfer between own accounts (issue #662): their rows say so. */
+    static Group group(Scope scope, FixedCostSummary summary, List<FixedCostMonth> months, LongFunction<String> accountName,
+            LongFunction<String> categoryName, Basis basis, Map<Long, List<FixedCostFlag>> flags, FixedCostSort sort,
+            Map<Long, finances.accounts.FixedCostNext> next, Map<Long, List<FixedCostHistoryEntry>> history, Set<Long> transfers) {
         List<Row> running = sort.apply(months).stream().filter(m -> m.status() != FixedCostMonth.Status.PAUSED
                 && m.status() != FixedCostMonth.Status.ENDED)
                 .map(m -> row(m, accountName, categoryName, flags.getOrDefault(m.cost().id(), List.of()), next.get(m.cost().id()),
-                        history.getOrDefault(m.cost().id(), List.of()))).toList();
+                        history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
         List<Row> paused = months.stream().filter(m -> m.status() == FixedCostMonth.Status.PAUSED)
-                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()))).toList();
+                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
         List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)
-                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()))).toList();
+                .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(), running,
                 paused, ended, basis);
     }

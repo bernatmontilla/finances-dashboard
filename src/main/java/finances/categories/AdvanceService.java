@@ -348,7 +348,7 @@ public class AdvanceService {
             if (isWrittenOff(advance)) {
                 throw new AdvanceException(Reason.WRITTEN_OFF);
             }
-            if (wanted.putIfAbsent(advance, cents(entry.amount())) != null) {
+            if (wanted.putIfAbsent(advance, cents(entry.amount(), advance)) != null) {
                 throw new AdvanceException(Reason.DUPLICATE_ADVANCE);
             }
         }
@@ -364,7 +364,7 @@ public class AdvanceService {
                 throw new AdvanceException(Reason.UNKNOWN_ADVANCE);
             }
             if (one.getValue() > rest) {
-                throw new AdvanceException(Reason.MORE_THAN_OPEN);
+                throw new AdvanceException(Reason.MORE_THAN_OPEN, 0, one.getKey());
             }
             sum = Math.addExact(sum, one.getValue());
         }
@@ -453,18 +453,18 @@ public class AdvanceService {
     }
 
     /** The size of an amount in cents: more than zero, read by {@link Money#parse}, no sign typed. */
-    private static long cents(String text) {
+    private static long cents(String text, long advance) {
         if (text.charAt(0) == '-' || text.charAt(0) == '+') {
-            throw new AdvanceException(Reason.AMOUNT_INVALID);
+            throw new AdvanceException(Reason.AMOUNT_INVALID, 0, advance);
         }
         long cents;
         try {
             cents = Money.parse(text).cents();
         } catch (AmountFormatException e) {
-            throw new AdvanceException(Reason.AMOUNT_INVALID);
+            throw new AdvanceException(Reason.AMOUNT_INVALID, 0, advance);
         }
         if (cents <= 0) {
-            throw new AdvanceException(Reason.AMOUNT_INVALID);
+            throw new AdvanceException(Reason.AMOUNT_INVALID, 0, advance);
         }
         return cents;
     }

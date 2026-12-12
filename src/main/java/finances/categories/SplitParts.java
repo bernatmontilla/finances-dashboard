@@ -60,13 +60,19 @@ public final class SplitParts {
      * @param noCategory the owner chose "no category" for this part
      * @param amountCents signed like the transaction, never 0
      * @param note null when there is none
+     * @param row the row of the form it came from, as numbered on the page from 1 (issue #708); 0 when it did not come from a form
      */
-    public record Part(Long categoryId, String person, boolean noCategory, long amountCents, String note) {
+    public record Part(Long categoryId, String person, boolean noCategory, long amountCents, String note, int row) {
 
         public Part {
             if ((categoryId != null ? 1 : 0) + (person != null ? 1 : 0) + (noCategory ? 1 : 0) != 1) {
                 throw new IllegalArgumentException("a part has a category, a person or no category: one of them");
             }
+        }
+
+        /** A part that did not come from a form row. */
+        public Part(Long categoryId, String person, boolean noCategory, long amountCents, String note) {
+            this(categoryId, person, noCategory, amountCents, note, 0);
         }
 
         /** A part with a category or a person, as before no-category parts. */
@@ -94,7 +100,15 @@ public final class SplitParts {
         if (transactionCents == 0) {
             throw new CategoryException(Reason.SPLIT_TRANSACTION_ZERO);
         }
-        List<Row> used = rows.stream().filter(Row::used).toList();
+        // The row of a refusal is its place in the list the form posted, not among the rows that are used: that is the number on the page (issue #708).
+        List<Row> used = new ArrayList<>();
+        List<Integer> numbers = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).used()) {
+                used.add(rows.get(i));
+                numbers.add(i + 1);
+            }
+        }
         if (used.size() < MIN_PARTS) {
             throw new CategoryException(Reason.SPLIT_TOO_FEW);
         }
@@ -111,33 +125,34 @@ public final class SplitParts {
         boolean remainder = false;
         for (int i = 0; i < used.size(); i++) {
             Row row = used.get(i);
+            int number = numbers.get(i);
             if (!row.category().isEmpty() && !row.person().isEmpty()) {
-                throw new CategoryException(Reason.SPLIT_PART_BOTH, "person");
+                throw new CategoryException(Reason.SPLIT_PART_BOTH, "person", 0, number);
             }
             if (row.person().isEmpty() && row.category().equals(NO_CATEGORY)) {
                 none[i] = true;
             } else if (row.person().isEmpty()) {
-                categories[i] = category(row.category());
+                categories[i] = category(row.category(), number);
             } else if (row.person().length() > MAX_PERSON_LENGTH) {
-                throw new CategoryException(Reason.ADVANCE_PERSON_TOO_LONG, "person");
+                throw new CategoryException(Reason.ADVANCE_PERSON_TOO_LONG, "person", 0, number);
             } else {
                 people[i] = row.person();
             }
             if (row.note().length() > MAX_NOTE_LENGTH) {
-                throw new CategoryException(Reason.SPLIT_NOTE_TOO_LONG, "note");
+                throw new CategoryException(Reason.SPLIT_NOTE_TOO_LONG, "note", 0, number);
             }
             if (row.amount().isEmpty()) {
                 if (i != used.size() - 1) {
-                    throw new CategoryException(Reason.SPLIT_AMOUNT_MISSING, "amount");
+                    throw new CategoryException(Reason.SPLIT_AMOUNT_MISSING, "amount", 0, number);
                 }
                 remainder = true;
                 continue;
             }
-            sizes[i] = size(row.amount());
+            sizes[i] = size(row.amount(), number);
             try {
                 others = Math.addExact(others, sizes[i]);
             } catch (ArithmeticException e) {
-                throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount");
+                throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount", 0, number);
             }
         }
         int last = used.size() - 1;
@@ -156,12 +171,12 @@ public final class SplitParts {
         List<Part> parts = new ArrayList<>();
         for (int i = 0; i < used.size(); i++) {
             String note = used.get(i).note();
-            parts.add(new Part(categories[i], people[i], none[i], sign * sizes[i], note.isEmpty() ? null : note));
+            parts.add(new Part(categories[i], people[i], none[i], sign * sizes[i], note.isEmpty() ? null : note, numbers.get(i)));
         }
         return List.copyOf(parts);
     }
 
-    private static long category(String text) {
+    private static long category(String text, int number) {
         try {
             long id = Long.parseLong(text);
             if (id > 0) {
@@ -170,25 +185,25 @@ public final class SplitParts {
         } catch (NumberFormatException e) {
             // falls through to the refusal
         }
-        throw new CategoryException(Reason.UNKNOWN_CATEGORY, "category");
+        throw new CategoryException(Reason.UNKNOWN_CATEGORY, "category", 0, number);
     }
 
     /** The size of a part in cents: more than zero, read by {@link Money#parse}, no sign typed. */
-    private static long size(String text) {
+    private static long size(String text, int number) {
         if (text.charAt(0) == '-') {
-            throw new CategoryException(Reason.SPLIT_NEGATIVE_AMOUNT, "amount");
+            throw new CategoryException(Reason.SPLIT_NEGATIVE_AMOUNT, "amount", 0, number);
         }
         if (text.charAt(0) == '+') {
-            throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount");
+            throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount", 0, number);
         }
         long cents;
         try {
             cents = Money.parse(text).cents();
         } catch (AmountFormatException e) {
-            throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount");
+            throw new CategoryException(Reason.SPLIT_AMOUNT_INVALID, "amount", 0, number);
         }
         if (cents == 0) {
-            throw new CategoryException(Reason.SPLIT_PART_ZERO, "amount");
+            throw new CategoryException(Reason.SPLIT_PART_ZERO, "amount", 0, number);
         }
         return cents;
     }

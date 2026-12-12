@@ -36,15 +36,22 @@ public class AdvanceException extends RuntimeException {
 
     private final Reason reason;
     private final long count;
+    private final Long advanceId;
 
     public AdvanceException(Reason reason) {
         this(reason, 0);
     }
 
     public AdvanceException(Reason reason, long count) {
+        this(reason, count, null);
+    }
+
+    /** A refusal about the amount of one advance of the form (issue #708). The message does not change. */
+    public AdvanceException(Reason reason, long count, Long advanceId) {
         super("refused: " + reason);
         this.reason = reason;
         this.count = count;
+        this.advanceId = advanceId;
     }
 
     public Reason reason() {
@@ -54,5 +61,10 @@ public class AdvanceException extends RuntimeException {
     /** The difference in cents of amounts that do not add up. Never in the message. */
     public long count() {
         return count;
+    }
+
+    /** The id of the advance whose amount was refused ({@code AMOUNT_INVALID}, {@code MORE_THAN_OPEN}), or null (issue #708). Never in the message. */
+    public Long advanceId() {
+        return advanceId;
     }
 }

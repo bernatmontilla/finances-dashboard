@@ -254,4 +254,75 @@ class SplitPartsTest {
         assertThatThrownBy(() -> new SplitParts.Part(1L, null, true, -100, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new SplitParts.Part(null, "Robin Example", true, -100, null)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    // ----- the row of a refusal, as numbered on the page (issue #708)
+
+    private static CategoryException refusal(long transactionCents, Row... rows) {
+        try {
+            SplitParts.build(transactionCents, List.of(rows));
+        } catch (CategoryException e) {
+            return e;
+        }
+        throw new AssertionError("expected a refusal");
+    }
+
+    @Test
+    void aRefusalNamesTheRowAsPostedNotAmongTheUsedRows() {
+        CategoryException invalid = refusal(-10000, row("1", "10.00"), row("", ""), row("2", "abc"));
+        assertThat(invalid.reason()).isEqualTo(Reason.SPLIT_AMOUNT_INVALID);
+        assertThat(invalid.field()).isEqualTo("amount");
+        assertThat(invalid.row()).isEqualTo(3);
+
+        CategoryException note = refusal(-10000, row("1", "10.00"), row("", ""), new Row("2", "", "5.00", "x".repeat(201)));
+        assertThat(note.reason()).isEqualTo(Reason.SPLIT_NOTE_TOO_LONG);
+        assertThat(note.field()).isEqualTo("note");
+        assertThat(note.row()).isEqualTo(3);
+    }
+
+    @Test
+    void everyRefusalAboutOneFieldOfOneRowCarriesThatRow() {
+        CategoryException both = refusal(-10000, row("1", "10.00"), new Row("2", "Robin Example", "10.00", ""));
+        assertThat(both.reason()).isEqualTo(Reason.SPLIT_PART_BOTH);
+        assertThat(both.field()).isEqualTo("person");
+        assertThat(both.row()).isEqualTo(2);
+
+        CategoryException person = refusal(-10000, row("1", "10.00"), new Row("", "x".repeat(101), "10.00", ""));
+        assertThat(person.reason()).isEqualTo(Reason.ADVANCE_PERSON_TOO_LONG);
+        assertThat(person.row()).isEqualTo(2);
+
+        CategoryException missing = refusal(-10000, row("1", ""), row("2", "10.00"));
+        assertThat(missing.reason()).isEqualTo(Reason.SPLIT_AMOUNT_MISSING);
+        assertThat(missing.row()).isEqualTo(1);
+
+        CategoryException negative = refusal(-10000, row("1", "10.00"), row("2", "-5.00"));
+        assertThat(negative.reason()).isEqualTo(Reason.SPLIT_NEGATIVE_AMOUNT);
+        assertThat(negative.row()).isEqualTo(2);
+
+        CategoryException zero = refusal(-10000, row("1", "10.00"), row("2", "0.00"));
+        assertThat(zero.reason()).isEqualTo(Reason.SPLIT_PART_ZERO);
+        assertThat(zero.row()).isEqualTo(2);
+
+        CategoryException category = refusal(-10000, row("1", "10.00"), row("", ""), row("abc", "10.00"));
+        assertThat(category.reason()).isEqualTo(Reason.UNKNOWN_CATEGORY);
+        assertThat(category.field()).isEqualTo("category");
+        assertThat(category.row()).isEqualTo(3);
+    }
+
+    @Test
+    void aRefusalAboutTheAmountsTogetherOrTheWholeFormHasNoRow() {
+        assertThat(refusal(-10000, row("1", "10.00"), row("2", "20.00")).row()).as("sum short").isZero();
+        assertThat(refusal(-10000, row("1", "80.00"), row("2", "40.00")).row()).as("sum over").isZero();
+        assertThat(refusal(-10000, row("1", "100.00"), row("2", "")).row()).as("remainder zero").isZero();
+        assertThat(refusal(-10000, row("1", "120.00"), row("2", "")).row()).as("remainder negative").isZero();
+        assertThat(refusal(-10000, row("1", "100.00")).row()).as("too few").isZero();
+        assertThat(refusal(0, row("1", "10.00"), row("2", "10.00")).row()).as("transaction zero").isZero();
+    }
+
+    @Test
+    void thePartsKeepTheRowTheyCameFromAndTheMessageNeverHoldsIt() {
+        List<SplitParts.Part> parts = SplitParts.build(-10000, List.of(row("1", "60.00"), row("", ""), row("2", "")));
+
+        assertThat(parts).extracting(SplitParts.Part::row).containsExactly(1, 3);
+        assertThat(refusal(-10000, row("1", "10.00"), row("", ""), row("2", "abc")).getMessage()).isEqualTo("refused: SPLIT_AMOUNT_INVALID (amount)");
+    }
 }

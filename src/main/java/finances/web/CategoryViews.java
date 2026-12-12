@@ -663,7 +663,7 @@ final class CategoryViews {
      * when it names none). {@code nextRows} is the row count of the "More parts" link, or 0 when ten rows are shown.
      */
     record SplitForm(long id, String date, String counterparty, String description, String amount, boolean incoming, boolean canSplit,
-            boolean existing, List<SplitRow> rows, int nextRows, String error, String errorValue) {
+            boolean existing, List<SplitRow> rows, int nextRows, String error, String errorValue, String errorField) {
 
         public boolean hasError() {
             return error != null;
@@ -733,11 +733,26 @@ final class CategoryViews {
     }
 
     /**
+     * The id of the input a refusal of the split form is about (issue #708): the kind of field and the row as numbered on the page, e.g.
+     * {@code amount-3}. Null for a refusal of the whole form (the sum, the number of rows, the transaction) and for a kind of field the form has no
+     * input for.
+     */
+    static String splitErrorField(CategoryException e) {
+        if (e.row() <= 0 || e.field() == null) {
+            return null;
+        }
+        return switch (e.field()) {
+            case "category", "person", "amount", "note" -> e.field() + "-" + e.row();
+            default -> null;
+        };
+    }
+
+    /**
      * The form for a transaction. What was typed is shown when there is any; else the parts of its split; else empty rows. The rows shown are
      * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
      */
     static SplitForm splitForm(Transaction t, Scope accountScope, List<Category> categories, Split split, Typed typed, int wanted, String error,
-            String errorValue) {
+            String errorValue, String errorField) {
         List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : stored(split);
         int shown = Math.min(SplitParts.MAX_PARTS, Math.max(Math.max(MIN_ROWS, wanted), split != null && typed.size() == 0 ? rows.size() + 1 : rows.size()));
         List<SplitRow> out = new ArrayList<>();
@@ -754,7 +769,7 @@ final class CategoryViews {
         }
         return new SplitForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,
-                errorValue);
+                errorValue, errorField);
     }
 
     // ----- applying the rules

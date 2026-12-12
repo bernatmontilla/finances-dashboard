@@ -65,6 +65,7 @@ public class CategoryException extends RuntimeException {
     private final Reason reason;
     private final String field;
     private final long count;
+    private final int row;
 
     public CategoryException(Reason reason) {
         this(reason, null, 0);
@@ -75,10 +76,16 @@ public class CategoryException extends RuntimeException {
     }
 
     public CategoryException(Reason reason, String field, long count) {
+        this(reason, field, count, 0);
+    }
+
+    /** A refusal about one row of a repeated form (issue #708): {@code row} is the row as numbered on the page, from 1. The message does not change. */
+    public CategoryException(Reason reason, String field, long count, int row) {
         super("refused: " + reason + (field == null ? "" : " (" + field + ")"));
         this.reason = reason;
         this.field = field;
         this.count = count;
+        this.row = row;
     }
 
     public Reason reason() {
@@ -93,5 +100,13 @@ public class CategoryException extends RuntimeException {
     /** How many rules or transactions stand in the way, or the difference in cents of a split that does not add up. Never in the message. */
     public long count() {
         return count;
+    }
+
+    /**
+     * The row of a repeated form (the split) the refusal is about, as numbered on the page and counted from 1 (issue #708), or 0 when it is about the
+     * whole form or the form has no rows. Never in the message.
+     */
+    public int row() {
+        return row;
     }
 }

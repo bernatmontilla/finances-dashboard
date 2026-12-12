@@ -4089,4 +4089,53 @@ class CategoryServiceTest {
         assertThatThrownBy(() -> recognition.markNotTransfer(txId("Y2"))).isInstanceOfSatisfying(finances.accounts.TransferException.class,
                 e -> assertThat(e.blocking()).containsExactly(txId("Y1")));
     }
+
+    // ----- the row of a refusal of a split, as numbered on the page (issue #708)
+
+    @Test
+    void aRefusedCategoryOfASplitNamesItsRowAsPostedAfterAnEmptyRow() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S1"));
+        long id = txId("S1");
+        long archived = categories.add("Old split category", null).id();
+        categories.archive(archived);
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "60.00"), new SplitParts.Row("", "", "", ""), part(archived, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(Reason.ARCHIVED);
+                    assertThat(e.field()).isEqualTo("category");
+                    assertThat(e.row()).isEqualTo(3);
+                    assertThat(e.getMessage()).isEqualTo("refused: ARCHIVED (category)");
+                });
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "60.00"), part(99999, ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(Reason.UNKNOWN_CATEGORY);
+                    assertThat(e.row()).isEqualTo(2);
+                });
+        assertThat(categories.split(id)).isEmpty();
+    }
+
+    @Test
+    void anAdvancedPartOnIncomingMoneyIsRefusedAtTheRowOfTheFirstPerson() {
+        deliver(everyday, booked(10000, "Example Client BV", "Payment", "S2"));
+        long id = txId("S2");
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "40.00"), advanced("Robin Example", ""))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(Reason.ADVANCE_NOT_ALLOWED);
+                    assertThat(e.field()).isEqualTo("person");
+                    assertThat(e.row()).isEqualTo(2);
+                });
+    }
+
+    @Test
+    void aRefusalAboutTheWholeSplitHasNoRow() {
+        deliver(everyday, booked(-10000, "Corner Grocery", "Big shop", "S3"));
+        long id = txId("S3");
+
+        assertThatThrownBy(() -> categories.setSplit(id, List.of(part(groceries, "10.00"), part(shopping(), "10.00"))))
+                .isInstanceOfSatisfying(CategoryException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(Reason.SPLIT_SUM_SHORT);
+                    assertThat(e.row()).isZero();
+                });
+    }
 }

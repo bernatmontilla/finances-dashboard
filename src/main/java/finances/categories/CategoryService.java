@@ -1067,20 +1067,20 @@ public class CategoryService {
         for (SplitParts.Part part : parts) {
             Category category = byId.get(part.categoryId());
             if (category == null) {
-                throw new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category");
+                throw new CategoryException(CategoryException.Reason.UNKNOWN_CATEGORY, "category", 0, part.row());
             }
             if (category.archived() && !held.contains(category.id())) {
-                throw new CategoryException(CategoryException.Reason.ARCHIVED, "category");
+                throw new CategoryException(CategoryException.Reason.ARCHIVED, "category", 0, part.row());
             }
             if (!category.appliesTo(scope) && !held.contains(category.id())) {
-                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category");
+                throw new CategoryException(CategoryException.Reason.SCOPE_CONFLICT, "category", 0, part.row());
             }
         }
         // An advance only on money that went out, booked, of a private account that is not the bookkeeping one (issue #156): a pending row may be
         // replaced at booking, business spending is not the owner's own, and a bookkeeping expense is also income from the business (issue #296).
         if (!advances.isEmpty() && (target.amountCents() >= 0 || !"booked".equals(target.status()) || scope != Scope.PRIVATE
                 || "bookkeeping".equals(target.source()))) {
-            throw new CategoryException(CategoryException.Reason.ADVANCE_NOT_ALLOWED, "person");
+            throw new CategoryException(CategoryException.Reason.ADVANCE_NOT_ALLOWED, "person", 0, advances.get(0).row());
         }
         String now = Instant.now(clock).toString();
         inTransaction.executeWithoutResult(status -> {

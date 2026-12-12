@@ -17,7 +17,8 @@
       <span th:text="${form.date}"></span>
       <span class="amount" th:classappend="${form.incoming} ? 'incoming'" th:text="${form.amount}"></span>
     </p>
-    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}(${form.errorValue})}"></p>
+    <p th:if="${form.hasError()}" class="error" role="alert"><span th:text="#{${form.error}(${form.errorValue})}"></span>
+      <a th:if="${form.errorField != null}" class="error-link" th:href="${'#' + form.errorField}" th:text="#{form.summary.goTo}"></a></p>
     <p th:unless="${form.canSplit}" class="error" role="alert" th:text="#{error.split.transaction_zero}"></p>
 
     <th:block th:if="${form.canSplit}">
@@ -31,30 +32,34 @@
               <div class="field-head">
                 <label th:for="${'category-' + row.number}" th:text="#{split.field.category(${row.number})}"></label>
               </div>
-              <select th:id="${'category-' + row.number}" name="category">
+              <select th:id="${'category-' + row.number}" name="category" th:attr="aria-invalid=${form.errorField == ('category-' + row.number)} ? 'true', aria-describedby=${form.errorField == ('category-' + row.number)} ? ${'category-' + row.number + '-error'}">
                 <option value="" th:text="#{transaction.category.placeholder}"></option>
                 <option th:value="${row.noneValue}" th:selected="${row.none}" th:text="#{category.none}"></option>
                 <option th:each="o : ${row.options}" th:value="${o.id}" th:selected="${o.selected}"
                         th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
               </select>
+              <p th:replace="~{fragments :: fieldErrorOf(${'category-' + row.number}, ${form.error}, ${form.errorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label th:for="${'person-' + row.number}" th:text="#{split.field.person(${row.number})}"></label>
               </div>
-              <input th:id="${'person-' + row.number}" name="person" type="text" maxlength="100" autocomplete="off" th:value="${row.person}">
+              <input th:id="${'person-' + row.number}" name="person" th:attr="aria-invalid=${form.errorField == ('person-' + row.number)} ? 'true', aria-describedby=${form.errorField == ('person-' + row.number)} ? ${'person-' + row.number + '-error'}" type="text" maxlength="100" autocomplete="off" th:value="${row.person}">
+              <p th:replace="~{fragments :: fieldErrorOf(${'person-' + row.number}, ${form.error}, ${form.errorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label th:for="${'amount-' + row.number}" th:text="#{split.field.amount(${row.number})}"></label>
               </div>
-              <input th:id="${'amount-' + row.number}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.amount}">
+              <input th:id="${'amount-' + row.number}" name="amount" th:attr="aria-invalid=${form.errorField == ('amount-' + row.number)} ? 'true', aria-describedby=${form.errorField == ('amount-' + row.number)} ? ${'amount-' + row.number + '-error'}" type="text" inputmode="decimal" autocomplete="off" th:value="${row.amount}">
+              <p th:replace="~{fragments :: fieldErrorOf(${'amount-' + row.number}, ${form.error}, ${form.errorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label th:for="${'note-' + row.number}" th:text="#{split.field.note(${row.number})}"></label>
               </div>
-              <input th:id="${'note-' + row.number}" name="note" type="text" maxlength="200" autocomplete="off" th:value="${row.note}">
+              <input th:id="${'note-' + row.number}" name="note" th:attr="aria-invalid=${form.errorField == ('note-' + row.number)} ? 'true', aria-describedby=${form.errorField == ('note-' + row.number)} ? ${'note-' + row.number + '-error'}" type="text" maxlength="200" autocomplete="off" th:value="${row.note}">
+              <p th:replace="~{fragments :: fieldErrorOf(${'note-' + row.number}, ${form.error}, ${form.errorField})}"></p>
             </div>
           </li>
         </ul>

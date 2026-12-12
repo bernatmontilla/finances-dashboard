@@ -251,10 +251,30 @@ Acceptance:
 - [ ] The fixed costs list marks a fixed cost I marked as a transfer.
 - [ ] Answering *Same source* or *Another source* starts a fetch at once.
 
-Plan issue: #697.
+Plan issue: #697 (built; waits for the acceptance check).
+
+## M10: every page reads right
+**Delivers**: the follow-ups M9 left behind: the age line of fixed costs, budgets and income no longer
+waits for accounts that never receive transactions; no empty *What this estimate assumed* on the
+runway; a fixed costs list that reads at phone width; a refusal on the account page shown where I
+look; and every history caption describing the line the chart is about.
+
+After this no page says something is missing when it is not, or hides that it did not save.
+
+Planned in round 8; the choices are in `docs/decisions/plan-round-8.md`.
+
+Acceptance:
+- [ ] With a manual debt account that only has typed balances, *Fixed costs still to come*, *Budgets*
+      and income show the age of the real deliveries, not *No transactions delivered yet*.
+- [ ] /runway without a private savings account shows no empty *What this estimate assumed*.
+- [ ] At 360 px a fixed cost paid by a transaction reads normally on the fixed costs list.
+- [ ] A refused balance on a manual account's page is said at the top, and its form is open.
+- [ ] Every history caption's *lowest* and *highest* describe the solid line.
+
+Plan issue: #714.
 
 ## Later
-- What the acceptance checks of M3 to M9 turn up.
+- What the acceptance checks of M3 to M10 turn up.
 - Left open in rounds 6 and 7: the calculated debt balance in net worth and the payoff (#558, #559),
   debt payments linked without a confirm (#562), a fixed cost's schedule history (#483), an index
   for the sorts (#490), notes on the tool's business fixed costs (#495), a rule on the hint alone

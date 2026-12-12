@@ -11,6 +11,7 @@ import finances.accounts.BookkeepingDeliveryReport;
 import finances.accounts.CleaningService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.FixedCost;
+import finances.accounts.FixedCostBasis;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeKind;
 import finances.accounts.IncomeService;
@@ -779,12 +780,24 @@ class BudgetServiceTest {
 
     @Test
     void theAgeCoversThePrivateAccountsInUseAndTheBookkeepingAccountWhenThereIsOne() {
-        assertThat(budgets.basis().orElseThrow().accountIds()).containsExactlyInAnyOrder(everyday.id(), savings.id());
+        assertThat(budgets.basis().orElseThrow().accountIds()).as("two manual accounts without a transaction cannot deliver (issue #703)").isEmpty();
 
+        deliver(everyday, "2026-11-01", -100, TransactionStatus.BOOKED, "Corner Grocery", "NL10SHOP0000000101");
         Account bookkeeping = accounts.ensureBookkeepingAccount();
 
-        assertThat(budgets.basis().orElseThrow().accountIds()).containsExactlyInAnyOrder(everyday.id(), savings.id(), bookkeeping.id());
-        assertThat(budgets.basis().orElseThrow().oldestDelivery()).as("one of them never had a delivery").isEmpty();
+        assertThat(budgets.basis().orElseThrow().accountIds()).containsExactlyInAnyOrder(everyday.id(), bookkeeping.id());
+        assertThat(budgets.basis().orElseThrow().oldestDelivery()).as("the bookkeeping account never had a delivery").isEmpty();
+    }
+
+    @Test
+    void aManualAccountWithOnlyTypedBalancesDoesNotCountNextToADeliveredOne() {
+        clock.set("2026-11-01");
+        deliver(everyday, "2026-11-01", -100, TransactionStatus.BOOKED, "Corner Grocery", "NL10SHOP0000000101");
+
+        FixedCostBasis basis = budgets.basis().orElseThrow();
+
+        assertThat(basis.accountIds()).containsExactly(everyday.id());
+        assertThat(basis.oldestDelivery()).hasValue(Instant.parse("2026-11-01T12:00:00Z"));
     }
 
     @Test
@@ -1109,6 +1122,7 @@ class BudgetServiceTest {
         Account old = accounts.addManual("Old account", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
         fixedCosts.create("Example Telecom", Scope.PRIVATE, Money.parse("25.00"), Rhythm.MONTHLY, LocalDate.parse("2026-10-20"), null, null,
                 old.id(), groceries);
+        deliver(old, "2026-10-01", -100, TransactionStatus.BOOKED, "Example Telecom", "NL10SHOP0000000101"); // issue #703: it holds a transaction
         accounts.archive(old.id());
 
         assertThat(budgets.basis().orElseThrow().accountIds()).contains(old.id());

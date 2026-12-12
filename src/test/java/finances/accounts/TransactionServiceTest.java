@@ -82,6 +82,28 @@ class TransactionServiceTest {
         return jdbc.sql("select count(*) from transactions").query(Integer.class).single();
     }
 
+    // ----- which accounts can deliver (issue #703)
+
+    @Test
+    void anAccountCanDeliverWhenItIsLinkedToABankOrHoldsAnyTransaction() {
+        Account typedOnly = accounts.addManual("Loan", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
+        Account linked = accounts.addManual("Linked", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        accounts.attachToBank(linked.id());
+        Account unlinked = accounts.addManual("Unlinked", Scope.PRIVATE, Kind.CURRENT, "NL94XMPL0000000003");
+        accounts.attachToBank(unlinked.id());
+        accounts.detachFromBank(unlinked.id());
+        Account bookkeeping = accounts.ensureBookkeepingAccount();
+
+        assertThat(transactions.accountsThatDeliver()).containsExactlyInAnyOrder(linked.id(), bookkeeping.id());
+
+        deliver(pending(DAY, -100, "Corner Grocery", "Pending"));
+        transactions.deliver(unlinked.id(), Source.CSV, List.of(booked(DAY, -200, "Corner Grocery", "Groceries", "REF-U")));
+        jdbc.sql("update transactions set no_longer_reported_at = '2026-06-01T00:00:00Z' where account_id = ?").param(unlinked.id()).update();
+
+        assertThat(transactions.accountsThatDeliver()).as("a pending row and a removed row both count")
+                .containsExactlyInAnyOrder(everyday.id(), unlinked.id(), linked.id(), bookkeeping.id()).doesNotContain(typedOnly.id());
+    }
+
     // ----- the same data twice
 
     @Test

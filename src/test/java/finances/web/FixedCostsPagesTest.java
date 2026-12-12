@@ -356,8 +356,8 @@ class FixedCostsPagesTest {
         addEnergy();
 
         String page = get("/fixed-costs").body();
-        assertThat(page).contains("Matched against transactions").contains("Stale").contains("not updated for 90 days");
-        deliverEnergy(account, today().minusDays(30), -999, "REF-STALE");
+        assertThat(page).contains("Matched against transactions").doesNotContain("Stale").doesNotContain("not updated for 90 days");
+        deliverEnergy(account, today().minusDays(30), -999, "REF-STALE"); // issue #703: only an account that holds a transaction decides the age
         // The stale mark stays visible beside the phrase, not inside the details of the age (issue #110).
         String withDelivery = get("/fixed-costs").body();
         java.util.regex.Matcher badge = java.util.regex.Pattern.compile("Matched against transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
@@ -542,6 +542,7 @@ class FixedCostsPagesTest {
         energy.put("iban", "NL10SHOP0000000101");
         energy.put("account", Long.toString(account));
         assertThat(post("/fixed-costs", energy).statusCode()).isEqualTo(302);
+        deliverEnergy(account, today().minusDays(30), -999, "REF-ARCHIVED"); // issue #703: it holds a transaction, so it can decide the age
         accounts.archive(account);
 
         assertThat(get("/fixed-costs").body()).contains("Matched against transactions").contains("Stale").contains("not updated for 90 days");

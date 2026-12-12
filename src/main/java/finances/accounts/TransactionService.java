@@ -946,6 +946,15 @@ public class TransactionService {
                 .map(Instant::parse);
     }
 
+    /**
+     * The accounts that can deliver transactions (issue #703): linked to a bank, fed by the private-expenses source, or holding at least one
+     * transaction of any status. An account that only ever has typed balances is not one. One query.
+     */
+    public Set<Long> accountsThatDeliver() {
+        return new HashSet<>(jdbc.sql("select a.id from account a where a.source in ('bank', 'bookkeeping')"
+                + " or exists (select 1 from transactions t where t.account_id = a.id)").query(Long.class).list());
+    }
+
     /** The same for every account that has had a delivery, keyed by account id. */
     public Map<Long, Instant> lastDelivered() {
         Map<Long, Instant> delivered = new HashMap<>();

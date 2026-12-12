@@ -391,7 +391,8 @@ class OverviewPagesTest {
 
     @Test
     void budgetsOnTrackAreMarkedStaleWhenThePrivateAccountIsOldAndTheAgeIsNotBehindDetails() throws Exception {
-        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today().minusDays(90));
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today().minusDays(90));
+        deliver(current, -1_000, "B-STALE-1", today());
         budget(privateCategory());
 
         String budgets = card(overview(), "budgets-card");
@@ -403,6 +404,7 @@ class OverviewPagesTest {
     @Test
     void theStaleMarkOfStaleBudgetsSitsOnTheOnTrackSentenceItselfAndAFreshOneHasNone() throws Exception {
         long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today().minusDays(90));
+        deliver(current, -1_000, "B-STALE-2", today());
         budget(privateCategory());
 
         String stale = card(overview(), "budgets-card");

@@ -382,18 +382,7 @@ public class FixedCostService {
         if (involved.isEmpty()) {
             return Optional.empty();
         }
-        Map<Long, Instant> delivered = transactions.lastDelivered();
-        Instant oldest = null;
-        for (long accountId : involved) {
-            Instant at = delivered.get(accountId);
-            if (at == null) {
-                return Optional.of(new FixedCostBasis(involved, Optional.empty()));
-            }
-            if (oldest == null || at.isBefore(oldest)) {
-                oldest = at;
-            }
-        }
-        return Optional.of(new FixedCostBasis(involved, Optional.ofNullable(oldest)));
+        return FixedCostBasis.of(involved, transactions.accountsThatDeliver(), transactions.lastDelivered());
     }
 
     private static boolean canBeMatched(FixedCost cost) {

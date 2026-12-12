@@ -635,6 +635,7 @@
       <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
       <span th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
       <span th:if="${row.hasCategory()}" th:text="#{fixedcosts.category(${row.category})}"></span>
+      <span class="fc-transfer" th:if="${row.transfer}" th:text="#{fixedcosts.transfer}"></span>
       <span class="fc-status">
         <th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block>
         <span class="nowrap" th:if="${row.hasNextDue()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
@@ -654,6 +655,7 @@
       <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
       <span class="muted" th:if="${row.hasAccount()}" th:text="#{fixedcosts.from(${row.account})}"></span>
       <span class="muted" th:if="${row.hasCategory()}" th:text="#{fixedcosts.category(${row.category})}"></span>
+      <span class="muted fc-transfer" th:if="${row.transfer}" th:text="#{fixedcosts.transfer}"></span>
     </td>
     <td role="cell" class="col-amount">
       <span class="amount" th:text="${row.amount}"></span>

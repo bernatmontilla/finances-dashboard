@@ -599,6 +599,49 @@ class FixedCostsPagesTest {
         assertThat(edit).doesNotContainPattern("name=\"transfer\"[^>]*checked");
     }
 
+    // ----- the Transfer mark on the list rows (issue #662)
+
+    private static int count(String text, String word) {
+        return text.split(java.util.regex.Pattern.quote(word), -1).length - 1;
+    }
+
+    @Test
+    void theListMarksTheRowsThatCountAsATransferWithAWordAndOnlyThose() throws Exception {
+        accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        Map<String, String> byHand = form("Example Wallet move", "private", "10.00", "monthly", today().toString());
+        byHand.put("transfer", "yes");
+        post("/fixed-costs", byHand);
+        Map<String, String> byIban = form("Example Saving", "private", "20.00", "monthly", today().toString());
+        byIban.put("iban", "NL24XMPL0000000002");
+        post("/fixed-costs", byIban);
+        post("/fixed-costs", form("Example Plain", "private", "30.00", "monthly", today().toString()));
+
+        String page = get("/fixed-costs").body();
+
+        assertThat(count(page, "Transfer to your own account: it counts in no budget")).as("the hand mark and the own IBAN, not the plain one").isEqualTo(2);
+        assertThat(rowOf(page, "Example Wallet move")).contains("Transfer to your own account");
+        assertThat(rowOf(page, "Example Saving")).contains("Transfer to your own account");
+        assertThat(rowOf(page, "Example Plain")).doesNotContain("Transfer to your own account");
+    }
+
+    @Test
+    void aPausedMarkedCostKeepsItsTransferWordInTheFoldedList() throws Exception {
+        Map<String, String> byHand = form("Example Wallet move", "private", "10.00", "monthly", today().toString());
+        byHand.put("transfer", "yes");
+        post("/fixed-costs", byHand);
+        post("/fixed-costs/" + idOf("Example Wallet move") + "/pause", Map.of());
+
+        assertThat(rowOf(get("/fixed-costs").body(), "Example Wallet move")).contains("Transfer to your own account");
+    }
+
+    /** The markup of the row or list item that starts at the id of the named fixed cost and stops at the next one. */
+    private String rowOf(String page, String name) {
+        int at = page.indexOf("id=\"fixed-cost-" + idOf(name) + "\"");
+        assertThat(at).as("a row for " + name).isNotNegative();
+        int next = page.indexOf("id=\"fixed-cost-", at + 10);
+        return page.substring(at, next < 0 ? page.length() : next);
+    }
+
     // ----- refusals
 
     @Test

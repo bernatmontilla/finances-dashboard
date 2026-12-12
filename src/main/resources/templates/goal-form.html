@@ -22,27 +22,31 @@
         <div class="field-head">
           <label for="name" th:text="#{goals.field.name}"></label>
         </div>
-        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
+        <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="target" th:text="#{goals.field.target}"></label>
         </div>
-        <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}">
+        <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}" th:attr="aria-invalid=${errorField == 'target'} ? 'true', aria-describedby=${errorField == 'target'} ? 'target-error'">
+        <p th:replace="~{fragments :: fieldError('target')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="date" th:text="#{goals.field.date}"></label>
           <details th:replace="~{fragments :: help('goals.field.date', 'goals.field.date.hint')}"></details>
         </div>
-        <input id="date" name="date" type="date" th:value="${date}">
+        <input id="date" name="date" type="date" th:value="${date}" th:attr="aria-invalid=${errorField == 'date'} ? 'true', aria-describedby=${errorField == 'date'} ? 'date-error'">
+        <p th:replace="~{fragments :: fieldError('date')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="share" th:text="#{goals.field.share}"></label>
           <details th:replace="~{fragments :: help('goals.field.share', 'goals.field.share.hint')}"></details>
         </div>
-        <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}">
+        <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}" th:attr="aria-invalid=${errorField == 'share'} ? 'true', aria-describedby=${errorField == 'share'} ? 'share-error'">
+        <p th:replace="~{fragments :: fieldError('share')}"></p>
       </div>
       <p class="actions">
         <button type="submit" th:text="#{goals.save}"></button>

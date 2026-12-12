@@ -526,6 +526,11 @@ final class CategoryViews {
         public boolean hasError() {
             return error != null;
         }
+
+        /** The id of the field the refusal belongs to (issue #651), or null when it belongs to the form as a whole. */
+        public String errorField() {
+            return FieldErrors.field("offer", error);
+        }
     }
 
     /** The form of an offered rule: the IBAN or the counterparty, the direction, the category and a bookkeeping hint when the row has one, nothing else. */

@@ -89,7 +89,7 @@
 
       <details class="details" th:open="${flowError != null or !flowProposals.empty or !flowRejections.empty}">
         <summary th:text="#{investment.flows}"></summary>
-        <p th:if="${flowError != null}" class="error" role="alert" th:text="#{${flowError}}"></p>
+        <p th:replace="~{fragments :: errorOf(${flowError}, ${flowErrorField})}"></p>
         <div id="flow-proposals" th:if="${flowAllowed and !flowProposals.empty}">
           <h3 th:text="#{investment.proposals}"></h3>
           <p class="muted" th:text="#{investment.proposals.hint}"></p>
@@ -124,21 +124,24 @@
               <div class="field-head">
                 <label for="flowDirection" th:text="#{investment.flow.field.direction}"></label>
               </div>
-              <select id="flowDirection" name="direction">
+              <select id="flowDirection" name="direction" th:attr="aria-invalid=${flowErrorField == 'flowDirection'} ? 'true', aria-describedby=${flowErrorField == 'flowDirection'} ? 'flowDirection-error'">
                 <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == flowDirection}" th:text="#{${'investment.flow.' + code}}"></option>
               </select>
+              <p th:replace="~{fragments :: fieldErrorOf('flowDirection', ${flowError}, ${flowErrorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label for="flowAmount" th:text="#{investment.flow.field.amount}"></label>
               </div>
-              <input id="flowAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${flowAmount}">
+              <input id="flowAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${flowAmount}" th:attr="aria-invalid=${flowErrorField == 'flowAmount'} ? 'true', aria-describedby=${flowErrorField == 'flowAmount'} ? 'flowAmount-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('flowAmount', ${flowError}, ${flowErrorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label for="flowDate" th:text="#{investment.flow.field.date}"></label>
               </div>
-              <input id="flowDate" name="date" type="date" required th:value="${flowDate}" th:max="${today}">
+              <input id="flowDate" name="date" type="date" required th:value="${flowDate}" th:max="${today}" th:attr="aria-invalid=${flowErrorField == 'flowDate'} ? 'true', aria-describedby=${flowErrorField == 'flowDate'} ? 'flowDate-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('flowDate', ${flowError}, ${flowErrorField})}"></p>
             </div>
             <p><button type="submit" th:text="#{investment.flow.add}"></button></p>
           </form>
@@ -248,20 +251,22 @@
       <details class="details" th:open="${lenderError != null}">
         <summary id="lender" th:text="#{debt.lender}"></summary>
         <p class="muted" th:text="#{debt.lender.hint}"></p>
-        <p th:if="${lenderError != null}" class="error" role="alert" th:text="#{${lenderError}}"></p>
+        <p th:replace="~{fragments :: errorOf(${lenderError}, ${lenderErrorField})}"></p>
         <th:block th:if="${termsAllowed and hasDebtKind}">
           <form method="post" th:action="@{/accounts/{id}/lender(id=${account.id})}">
             <div class="field">
               <div class="field-head">
                 <label for="lenderName" th:text="#{debt.lender.field.name}"></label>
               </div>
-              <input id="lenderName" name="name" type="text" maxlength="100" autocomplete="off" th:value="${lenderName != null ? lenderName : debtTerms.lender.name}">
+              <input id="lenderName" name="name" type="text" maxlength="100" autocomplete="off" th:value="${lenderName != null ? lenderName : debtTerms.lender.name}" th:attr="aria-invalid=${lenderErrorField == 'lenderName'} ? 'true', aria-describedby=${lenderErrorField == 'lenderName'} ? 'lenderName-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('lenderName', ${lenderError}, ${lenderErrorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label for="lenderIban" th:text="#{debt.lender.field.iban}"></label>
               </div>
-              <input id="lenderIban" name="iban" type="text" autocomplete="off" th:value="${lenderIban != null ? lenderIban : debtTerms.lender.iban}">
+              <input id="lenderIban" name="iban" type="text" autocomplete="off" th:value="${lenderIban != null ? lenderIban : debtTerms.lender.iban}" th:attr="aria-invalid=${lenderErrorField == 'lenderIban'} ? 'true', aria-describedby=${lenderErrorField == 'lenderIban'} ? 'lenderIban-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('lenderIban', ${lenderError}, ${lenderErrorField})}"></p>
             </div>
             <p><button type="submit" class="secondary" th:text="#{debt.lender.save}"></button></p>
           </form>
@@ -281,34 +286,38 @@
             <a th:if="${termsAllowed}" th:href="@{/accounts/{id}/terms/{terms}/edit(id=${account.id}, terms=${row.id})}" th:text="#{debt.terms.edit}"></a>
           </li>
         </ul>
-        <p th:if="${termsError != null}" class="error" role="alert" th:text="#{${termsError}}"></p>
+        <p th:replace="~{fragments :: errorOf(${termsError}, ${termsErrorField})}"></p>
         <th:block th:if="${termsAllowed}">
           <form method="post" th:action="@{/accounts/{id}/terms(id=${account.id})}">
             <div class="field" th:unless="${hasDebtKind}">
               <div class="field-head">
                 <label for="termsKind" th:text="#{debt.kind.field}"></label>
               </div>
-              <select id="termsKind" name="kind">
+              <select id="termsKind" name="kind" th:attr="aria-invalid=${termsErrorField == 'termsKind'} ? 'true', aria-describedby=${termsErrorField == 'termsKind'} ? 'termsKind-error'">
                 <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == termsKind}" th:text="#{${'debt.kind.' + code}}"></option>
               </select>
+              <p th:replace="~{fragments :: fieldErrorOf('termsKind', ${termsError}, ${termsErrorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label for="termsFrom" th:text="#{debt.terms.field.from}"></label>
               </div>
-              <input id="termsFrom" name="from" type="date" required th:value="${termsFrom}">
+              <input id="termsFrom" name="from" type="date" required th:value="${termsFrom}" th:attr="aria-invalid=${termsErrorField == 'termsFrom'} ? 'true', aria-describedby=${termsErrorField == 'termsFrom'} ? 'termsFrom-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('termsFrom', ${termsError}, ${termsErrorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
                 <label for="termsRate" th:text="#{debt.terms.field.rate}"></label>
               </div>
-              <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}" th:attr="autofocus=${termsError != null} ? 'autofocus'">
+              <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}" th:attr="autofocus=${termsError != null} ? 'autofocus', aria-invalid=${termsErrorField == 'termsRate'} ? 'true', aria-describedby=${termsErrorField == 'termsRate'} ? 'termsRate-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('termsRate', ${termsError}, ${termsErrorField})}"></p>
             </div>
             <div class="field">
               <div class="field-head">
-                <label for="termsPayment" th:text="#{debt.terms.field.payment}"></label>
+                <label for="termsMonthly" th:text="#{debt.terms.field.payment}"></label>
               </div>
-              <input id="termsPayment" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsMonthly}">
+              <input id="termsMonthly" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsMonthly}" th:attr="aria-invalid=${termsErrorField == 'termsMonthly'} ? 'true', aria-describedby=${termsErrorField == 'termsMonthly'} ? 'termsMonthly-error'">
+              <p th:replace="~{fragments :: fieldErrorOf('termsMonthly', ${termsError}, ${termsErrorField})}"></p>
             </div>
             <p><button type="submit" th:text="#{debt.terms.add}"></button></p>
           </form>
@@ -346,13 +355,15 @@
           <div class="field-head">
             <label for="amount" th:text="#{balances.field.amount}"></label>
           </div>
-          <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}">
+          <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-error'">
+          <p th:replace="~{fragments :: fieldError('amount')}"></p>
         </div>
         <div class="field">
           <div class="field-head">
             <label for="date" th:text="#{balances.field.date}"></label>
           </div>
-          <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}">
+          <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}" th:attr="aria-invalid=${errorField == 'date'} ? 'true', aria-describedby=${errorField == 'date'} ? 'date-error'">
+          <p th:replace="~{fragments :: fieldError('date')}"></p>
         </div>
         <p><button type="submit" th:text="#{balances.add}"></button></p>
       </form>

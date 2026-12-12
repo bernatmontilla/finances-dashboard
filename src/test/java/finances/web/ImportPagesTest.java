@@ -375,6 +375,10 @@ class ImportPagesTest {
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(refused.body()).contains("Nothing was imported.").contains(TWICE).contains("id=\"confirmDuplicates\"");
 
+        assertThat(refused.body()).as("the refusal names the box to tick").contains("<a class=\"error-link\" href=\"#confirmDuplicates\">Go to the field</a>")
+                .containsPattern(Pattern.compile("<input id=\"confirmDuplicates\"[^>]*aria-invalid=\"true\"[^>]*aria-describedby=\"confirmDuplicates-error\""))
+                .contains("id=\"confirmDuplicates-error\"");
+
         // The tick stands for the mapping that was warned about: another mapping needs its own tick.
         Matcher key = Pattern.compile("id=\"confirmDuplicates\" name=\"confirmDuplicates\" type=\"checkbox\" value=\"([0-9a-f]+)\"").matcher(warned.body());
         assertThat(key.find()).isTrue();

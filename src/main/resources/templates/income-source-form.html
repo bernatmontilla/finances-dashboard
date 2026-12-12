@@ -13,16 +13,18 @@
         <div class="field-head">
           <label for="name" th:text="#{income.field.name}"></label>
         </div>
-        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}">
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
+        <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
       <div class="field" th:if="${source == null}">
         <div class="field-head">
           <label for="kind" th:text="#{income.field.kind}"></label>
           <details th:replace="~{fragments :: help('income.field.kind', 'income.kindHint')}"></details>
         </div>
-        <select id="kind" name="kind">
+        <select id="kind" name="kind" th:attr="aria-invalid=${errorField == 'kind'} ? 'true', aria-describedby=${errorField == 'kind'} ? 'kind-error'">
           <option th:each="code : ${kinds}" th:value="${code}" th:selected="${code == kind}" th:text="#{'income.kind.' + ${code}}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldError('kind')}"></p>
       </div>
       <p th:if="${source != null}">
         <input type="hidden" name="kind" th:value="${kind}">
@@ -33,50 +35,57 @@
         <div class="field-head">
           <label for="amount" th:text="#{income.field.amount}"></label>
         </div>
-        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${amount}">
+        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-error'">
+        <p th:replace="~{fragments :: fieldError('amount')}"></p>
       </div>
       <div class="field" th:if="${source == null or kind == 'repeating'}">
         <div class="field-head">
           <label for="rhythm" th:text="#{income.field.rhythm}"></label>
         </div>
-        <select id="rhythm" name="rhythm">
+        <select id="rhythm" name="rhythm" th:attr="aria-invalid=${errorField == 'rhythm'} ? 'true', aria-describedby=${errorField == 'rhythm'} ? 'rhythm-error'">
           <option value="" th:selected="${rhythm == ''}" th:text="#{income.noRhythm}"></option>
           <option th:each="code : ${rhythms}" th:value="${code}" th:selected="${code == rhythm}" th:text="#{'rhythm.' + ${code}}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldError('rhythm')}"></p>
       </div>
       <div class="field" th:if="${source == null or kind == 'repeating'}">
         <div class="field-head">
           <label for="firstDue" th:text="#{income.field.firstDue}"></label>
           <details th:replace="~{fragments :: help('income.field.firstDue', 'income.firstDueHint')}"></details>
         </div>
-        <input id="firstDue" name="firstDue" type="date" th:value="${firstDue}">
+        <input id="firstDue" name="firstDue" type="date" th:value="${firstDue}" th:attr="aria-invalid=${errorField == 'firstDue'} ? 'true', aria-describedby=${errorField == 'firstDue'} ? 'firstDue-error'">
+        <p th:replace="~{fragments :: fieldError('firstDue')}"></p>
       </div>
       <div class="field" th:if="${source == null or kind == 'repeating'}">
         <div class="field-head">
           <label for="endedOn" th:text="#{income.field.endedOn}"></label>
         </div>
-        <input id="endedOn" name="endedOn" type="date" th:value="${endedOn}">
+        <input id="endedOn" name="endedOn" type="date" th:value="${endedOn}" th:attr="aria-invalid=${errorField == 'endedOn'} ? 'true', aria-describedby=${errorField == 'endedOn'} ? 'endedOn-error'">
+        <p th:replace="~{fragments :: fieldError('endedOn')}"></p>
       </div>
       <div class="field" th:if="${source == null}">
         <div class="field-head">
           <label for="expected" th:text="#{income.field.expected(${expectedMonth})}"></label>
           <details th:replace="~{fragments :: help('income.field.expectedName', 'income.expectedHint')}"></details>
         </div>
-        <input id="expected" name="expected" type="text" inputmode="decimal" autocomplete="off" th:value="${expected}">
+        <input id="expected" name="expected" type="text" inputmode="decimal" autocomplete="off" th:value="${expected}" th:attr="aria-invalid=${errorField == 'expected'} ? 'true', aria-describedby=${errorField == 'expected'} ? 'expected-error'">
+        <p th:replace="~{fragments :: fieldError('expected')}"></p>
         <input type="hidden" name="expectedMonth" th:value="${expectedMonth}">
       </div>
       <div class="field">
         <div class="field-head">
           <label for="payer" th:text="#{income.field.payer}"></label>
         </div>
-        <input id="payer" name="payer" type="text" maxlength="100" th:value="${payer}">
+        <input id="payer" name="payer" type="text" maxlength="100" th:value="${payer}" th:attr="aria-invalid=${errorField == 'payer'} ? 'true', aria-describedby=${errorField == 'payer'} ? 'payer-error'">
+        <p th:replace="~{fragments :: fieldError('payer')}"></p>
       </div>
       <div class="field">
         <div class="field-head">
           <label for="iban" th:text="#{income.field.iban}"></label>
           <details th:replace="~{fragments :: help('income.field.iban', 'income.payerHint')}"></details>
         </div>
-        <input id="iban" name="iban" type="text" autocomplete="off" th:value="${iban}">
+        <input id="iban" name="iban" type="text" autocomplete="off" th:value="${iban}" th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
+        <p th:replace="~{fragments :: fieldError('iban')}"></p>
       </div>
       <p class="actions">
         <button type="submit" th:text="#{income.save}"></button>

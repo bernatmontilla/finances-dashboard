@@ -46,6 +46,38 @@ class FieldErrorsTest {
     }
 
     @Test
+    void theFieldOfAKeyIsAskedOfTheFormThatWasPosted() {
+        assertThat(FieldErrors.field("reservation", "error.reservation.due_date_invalid")).isEqualTo("due");
+        assertThat(FieldErrors.field("reservation-reserved", "error.reservation.reserved_out_of_range")).isEqualTo("setReserved");
+        assertThat(FieldErrors.field("balance", "error.amount.ambiguous")).isEqualTo("amount");
+        assertThat(FieldErrors.field("flow", "error.amount.ambiguous")).isEqualTo("flowAmount");
+        assertThat(FieldErrors.field("flow-edit", "error.amount.ambiguous")).isEqualTo("amount");
+        assertThat(FieldErrors.field("income", "error.account.iban_invalid")).isEqualTo("iban");
+        assertThat(FieldErrors.field("offer", "error.rule.text_too_long.hint")).isEqualTo("offer-hint");
+        assertThat(FieldErrors.field("import", "error.import.confirmation_required")).isEqualTo("confirmDuplicates");
+    }
+
+    @Test
+    void aRefusalOfTheWholeFormAnUnknownFormOrNoKeyHasNoField() {
+        assertThat(FieldErrors.field("balance", "error.account.archived")).isNull();
+        assertThat(FieldErrors.field("offer", "error.rule.too_broad")).isNull();
+        assertThat(FieldErrors.field("import", "error.import.mapping_invalid")).isNull();
+        assertThat(FieldErrors.field("no-such-form", "error.account.name_required")).isNull();
+        assertThat(FieldErrors.field("account", null)).isNull();
+    }
+
+    @Test
+    void everyStartTheFormsNameMatchesAMessage() throws IOException {
+        Properties messages = new Properties();
+        try (InputStream in = getClass().getResourceAsStream("/messages.properties")) {
+            messages.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+
+        FieldErrors.formStarts().forEach((form, starts) -> assertThat(starts).as(form).isNotEmpty().allSatisfy(start -> assertThat(messages.stringPropertyNames())
+                .as(form + ": " + start).anyMatch(key -> key.startsWith(start))));
+    }
+
+    @Test
     void everyKeyTheMapNamesExistsInTheMessages() throws IOException {
         Properties messages = new Properties();
         try (InputStream in = getClass().getResourceAsStream("/messages.properties")) {

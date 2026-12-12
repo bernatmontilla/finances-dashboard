@@ -15,7 +15,8 @@
         <div class="field-head">
           <label for="file" th:text="#{import.field.file}"></label>
         </div>
-        <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required>
+        <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required th:attr="aria-invalid=${errorField == 'file'} ? 'true', aria-describedby=${errorField == 'file'} ? 'file-error'">
+        <p th:replace="~{fragments :: fieldError('file')}"></p>
       </div>
       <p class="actions">
         <button type="submit" th:text="#{import.upload}"></button>

@@ -120,12 +120,14 @@
         </select>
       </div>
 
-      <p th:if="${view.needsConfirmation()}">
+      <div th:if="${view.needsConfirmation()}">
         <label for="confirmDuplicates" class="check">
-          <input id="confirmDuplicates" name="confirmDuplicates" type="checkbox" th:value="${view.confirmKey}">
+          <input id="confirmDuplicates" name="confirmDuplicates" type="checkbox" th:value="${view.confirmKey}"
+                 th:attr="aria-invalid=${errorField == 'confirmDuplicates'} ? 'true', aria-describedby=${errorField == 'confirmDuplicates'} ? 'confirmDuplicates-error'">
           <span th:text="#{import.warning.confirm}"></span>
         </label>
-      </p>
+        <p th:replace="~{fragments :: fieldError('confirmDuplicates')}"></p>
+      </div>
 
       <p class="actions">
         <button type="submit" th:text="#{import.confirm}"></button>

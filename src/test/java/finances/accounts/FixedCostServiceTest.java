@@ -825,7 +825,7 @@ class FixedCostServiceTest {
         Account second = accounts.addManual("Second", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
         FixedCost cost = energy();
         assertThat(fixedCosts.summary(Scope.PRIVATE).basis()).hasValueSatisfying(b -> {
-            assertThat(b.accountIds()).containsExactlyInAnyOrder(everyday.id(), second.id());
+            assertThat(b.accountIds()).as("accounts that never hold a transaction cannot deliver one (issue #703)").isEmpty();
             assertThat(b.oldestDelivery()).as("nothing delivered yet").isEmpty();
         });
 
@@ -834,6 +834,7 @@ class FixedCostServiceTest {
         clock.set(date("2026-06-12"));
         pay(second, "2026-06-01", -500, TransactionStatus.BOOKED, "Corner Grocery", "NL80SHOP0000000102", "REF-B");
 
+        assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().accountIds()).containsExactlyInAnyOrder(everyday.id(), second.id());
         assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().oldestDelivery())
                 .contains(date("2026-06-10").atTime(12, 0).toInstant(ZoneOffset.UTC));
 
@@ -842,6 +843,19 @@ class FixedCostServiceTest {
         fixedCosts.remove(cost.id());
         assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().accountIds()).containsExactly(second.id());
         assertThat(tied.accountId()).isEqualTo(second.id());
+    }
+
+    @Test
+    void aFixedCostTiedToAManualAccountCountsOnlyOnceTheAccountHoldsATransaction() {
+        Account tied = accounts.addManual("Tied", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        fixedCosts.create("Tied", Scope.PRIVATE, eur("5.00"), Rhythm.MONTHLY, date("2026-01-20"), null, "NL53SHOP0000000103", tied.id());
+
+        assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().accountIds()).isEmpty();
+
+        clock.set(date("2026-06-10"));
+        pay(tied, "2026-06-01", -500, TransactionStatus.BOOKED, "Corner Grocery", "NL80SHOP0000000102", "REF-T");
+
+        assertThat(fixedCosts.summary(Scope.PRIVATE).basis().orElseThrow().accountIds()).containsExactly(tied.id());
     }
 
     @Test

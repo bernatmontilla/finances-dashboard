@@ -373,8 +373,8 @@ class BudgetPagesTest {
         accounts.addBalance(account, Money.eur(1000), today().minusDays(90));
 
         String page = get("/budgets").body();
-        assertThat(page).contains("Spending is read from transactions").contains("No transactions delivered yet").contains("Stale")
-                .contains("not updated for 90 days");
+        assertThat(page).contains("Spending is read from transactions").contains("No transactions delivered yet").doesNotContain("Stale")
+                .doesNotContain("not updated for 90 days"); // issue #703: an account that holds no transaction does not decide the age
 
         spend(1000, "Groceries");
         String withDelivery = get("/budgets").body();
@@ -383,6 +383,18 @@ class BudgetPagesTest {
 
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "10.00"));
         assertThat(get("/").body()).contains("id=\"budget-attention\"").contains("Read from transactions").contains("Stale");
+    }
+
+    @Test
+    void aManualDebtAccountWithOnlyTypedBalancesDoesNotHideTheAgeOfTheOnesThatDeliver() throws Exception {
+        long debt = accounts.addManual("Loan", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004").id();
+        accounts.addBalance(debt, Money.eur(-500000), today().minusDays(90));
+        spend(1000, "Groceries");
+
+        String page = get("/budgets").body();
+
+        assertThat(page).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
+                .doesNotContain("No transactions delivered yet").doesNotContain("Stale");
     }
 
     @Test

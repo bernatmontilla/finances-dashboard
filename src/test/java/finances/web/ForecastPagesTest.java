@@ -190,6 +190,9 @@ class ForecastPagesTest {
         everyday(10_000, today());
         long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
         accounts.addBalance(savings, Money.eur(500_000), today().minusDays(400));
+        // Issue #703: only an account that holds a transaction decides the age of the spending.
+        transactions.deliver(savings, Source.CSV, List.of(new DeliveredTransaction(today().minusDays(400), null, -1_000, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, "ref-rainy", "raw rainy")));
         reservations.create("Holiday", Scope.PRIVATE, Money.eur(60_000), today().plusDays(10), false, Money.zero());
 
         String page = get("/forecast").body();

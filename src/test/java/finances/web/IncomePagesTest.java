@@ -370,8 +370,8 @@ class IncomePagesTest {
         accounts.addBalance(account, Money.eur(1000), today().minusDays(90));
 
         String page = get("/income").body();
-        assertThat(page).contains("Received income is read from transactions").contains("No transactions delivered yet").contains("Stale")
-                .contains("not updated for 90 days");
+        assertThat(page).contains("Received income is read from transactions").contains("No transactions delivered yet").doesNotContain("Stale")
+                .doesNotContain("not updated for 90 days"); // issue #703: an account that holds no transaction does not decide the age
 
         pay(account, today(), 1000, "Example Client BV", CLIENT_IBAN, "REF-AGE");
         String withDelivery = get("/income").body();

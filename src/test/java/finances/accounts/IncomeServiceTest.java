@@ -213,7 +213,30 @@ class IncomeServiceTest {
         assertThat(month.isEmpty()).isTrue();
         assertThat(month.expectedTotal()).isEqualTo(Money.zero());
         assertThat(month.allIncome()).isEqualTo(Money.zero());
-        assertThat(month.basis()).as("a private account is in use, never delivered").hasValueSatisfying(b -> assertThat(b.oldestDelivery()).isEmpty());
+        assertThat(month.basis()).as("a private account is in use, but it holds no transaction so it cannot deliver one (issue #703)")
+                .hasValueSatisfying(b -> {
+                    assertThat(b.accountIds()).isEmpty();
+                    assertThat(b.oldestDelivery()).isEmpty();
+                });
+    }
+
+    @Test
+    void theBookkeepingAccountCountsWithoutATransactionWhenTheBuiltInSourceExists() {
+        Account bookkeeping = accounts.ensureBookkeepingAccount();
+        income.ensureBusinessPaidSource();
+
+        assertThat(income.month(month("2026-06")).basis()).hasValueSatisfying(b -> assertThat(b.accountIds()).containsExactly(bookkeeping.id()));
+    }
+
+    @Test
+    void aManualAccountWithoutTransactionsDoesNotCountNextToADeliveredOne() {
+        Account debt = accounts.addManual("Loan", Scope.PRIVATE, Kind.CURRENT, "NL67XMPL0000000004");
+        pay(everyday, "2026-06-15", "10.00", "Corner Grocery", null);
+
+        assertThat(income.month(month("2026-06")).basis()).hasValueSatisfying(b -> {
+            assertThat(b.accountIds()).containsExactly(everyday.id()).doesNotContain(debt.id());
+            assertThat(b.oldestDelivery()).isPresent();
+        });
     }
 
     @Test
@@ -366,6 +389,7 @@ class IncomeServiceTest {
     void theBasisAlsoCoversAnArchivedAccountThatHoldsRowsOfTheMonth() {
         Account old = accounts.addManual("Old everyday", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
         pay(old, "2026-06-10", "10.00", "Corner Grocery", null);
+        pay(everyday, "2026-06-11", "10.00", "Corner Grocery", null); // issue #703: only an account that holds a transaction counts
         accounts.archive(old.id());
 
         assertThat(income.month(month("2026-06")).basis()).hasValueSatisfying(b -> assertThat(b.accountIds()).contains(old.id(), everyday.id()));

@@ -427,4 +427,13 @@ class RowLayoutPagesTest {
         assertThat(detail.find()).isTrue();
         assertThat(detail.group(1)).contains("font-size: 0.875rem").contains("var(--muted)");
     }
+
+    @Test
+    void theFixedCostsRowGridCapsItsSecondTrackSoTheNameColumnKeepsItsWidth() throws Exception {
+        String css = get("/app.css").body();
+
+        Matcher row = Pattern.compile("\\.fixed-costs-table tr \\{([^}]*)\\}").matcher(css);
+        assertThat(row.find()).isTrue();
+        assertThat(row.group(1)).contains("grid-template-columns: minmax(0, 1fr) fit-content(50%)").doesNotContain("1fr) auto");
+    }
 }

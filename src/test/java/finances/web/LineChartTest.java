@@ -358,8 +358,8 @@ class LineChartTest {
 
         assertThat(chart.highest()).isEqualTo("€100.00");
         assertThat(chart.lowest()).isEqualTo("€50.00");
-        assertThat(ys(chart)).as("the solid line is drawn below the reserved one on the shared scale").containsOnly(100, 80);
-        assertThat(chart.putInPaths().get(0)).isEqualTo("M0 0H1");
+        assertThat(ys(chart)).as("the solid line is drawn below the reserved one on the shared scale").containsExactly(88, 100);
+        assertThat(chart.putInPaths().get(0)).as("the dashed line is at the top of the shared scale").isEqualTo("M0 0H1V0H2");
     }
 
     @Test

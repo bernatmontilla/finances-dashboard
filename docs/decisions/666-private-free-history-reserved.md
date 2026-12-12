@@ -14,3 +14,4 @@ Same as #598 for the Business available history (`598-available-history-reserved
 - The same spec change touches `onePrivateDayGivesTheNotEnoughSentenceAndSeveralDaysAChartWithABreakAtAStaleDay`: its days store nothing
   reserved, so the caption's lowest is now `€0.00` (the dashed line is on the same scale) and the paths are counted by kind (`solidPaths`),
   as #598 did for the business tests.
+- Superseded in part by #705: the caption's lowest and highest now come from the solid line only (`705-history-caption-solid-line.md`).

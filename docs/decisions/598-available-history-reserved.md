@@ -18,3 +18,4 @@ scale (the owner's issue offered a dashed line or a column; the line also puts t
 ## Left out
 
 The same second line for Private free to spend: filed as a new issue, no label.
+- Superseded in part by #705: the caption's lowest and highest now come from the solid line only (`705-history-caption-solid-line.md`).

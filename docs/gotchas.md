@@ -167,7 +167,7 @@ mention the test here.
   The phrase also reaches the counterparty IBAN, but only when it reads as the start of one (`TransactionFilter.ibanPhrase`, #136). Several accounts are
   `account=1,2` in one parameter (`accountIds`); the rows of an income source (#248) are worked out by `IncomeService.rowsOfSource` (the attribution is Java,
   not SQL) and held in the filter as ids, bound as one JSON list; *Other income* (#671, `?income=other`) is `IncomeService.otherIncomeRows` in the same way
-  (`IncomeRows.OTHER`, source id 0, which no source has), so its rows are exactly the income page's *Other income* and a new place that lists them goes through it, A row link on `/transactions` carries `?back=<the query of the list>` (#137): read it
+  (`IncomeRows.OTHER`, source id 0, which no source has), so its rows are exactly the income page's *Other income* and a new place that lists them goes through it. A row link on `/transactions` carries `?back=<the query of the list>` (#137): read it
   only through `TransactionViews.listContext`, which rebuilds the address from known parts. Choosing several rows (#262) is a mode of the page
   (`select=1`), not a filter, and writes only through `CategoryService.setHandForRows`. A counterparty name completed by the repair or the fill (#201) has no
   stored mark: `Transaction.nameCompleted()` compares the clean name with the pure derivation (#202).

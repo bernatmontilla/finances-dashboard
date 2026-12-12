@@ -16,7 +16,7 @@ Part of the M9 bundle #694. Left out of #576 (`576-yearly-review-income-link.md`
   exists without one). The summary line says *other income*. The totals, the CSV export and the links of the page keep the choice like they keep a
   source's (`form.income` is carried as it is).
 - **Dates.** Like a source's rows, the rows are listed by *booking date* inside the filter's from/to, while the reviews count a payment for the month
-  it is meant for. The reviews say so in the same note as for sources.
+  it is meant for. For other income the two agree (it always counts in its booking month), so the monthly review has no note; the yearly review shows its existing note.
 - **The reviews.** The yearly review shows *Show the payments* beside *Other income* (the same link and the same months as a source's), and its note
   about booking dates is shown when there is a source or an other-income link. The monthly review links the month's other income to the first to last
   day of the month. Both links are left out when the figure is 0: there is nothing to show.

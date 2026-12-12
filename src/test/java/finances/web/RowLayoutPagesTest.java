@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -435,5 +436,22 @@ class RowLayoutPagesTest {
         Matcher row = Pattern.compile("\\.fixed-costs-table tr \\{([^}]*)\\}").matcher(css);
         assertThat(row.find()).isTrue();
         assertThat(row.group(1)).contains("grid-template-columns: minmax(0, 1fr) fit-content(50%)").doesNotContain("1fr) auto");
+    }
+
+    @Test
+    void theFixedCostsColumnsGiveActionsRoomForAnOpenPanel() throws Exception {
+        String css = get("/app.css").body();
+
+        Map<String, Integer> width = new HashMap<>();
+        Matcher widths = Pattern.compile("\\.fixed-costs-table th\\.col-(\\w+) \\{ width: (\\d+)%").matcher(css);
+        while (widths.find()) {
+            width.put(widths.group(1), Integer.parseInt(widths.group(2)));
+        }
+        assertThat(width).containsOnlyKeys("name", "amount", "state", "date", "actions");
+        assertThat(width.get("actions")).isGreaterThanOrEqualTo(30).isGreaterThan(width.get("state"));
+        assertThat(width.get("state")).isLessThanOrEqualTo(16);
+        assertThat(width.get("amount")).isEqualTo(14);
+        assertThat(width.get("date")).isEqualTo(20);
+        assertThat(width.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(100);
     }
 }

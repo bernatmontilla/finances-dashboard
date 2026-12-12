@@ -246,4 +246,11 @@ class FieldErrorsPagesTest {
         assertThat(refused.statusCode()).isEqualTo(400);
         assertNamesNoField(refused);
     }
+
+    @Test
+    void everyControlKeepsRoomAboveItWhenJumpedTo() throws Exception {
+        String css = get("/app.css").body();
+
+        assertThat(css).contains("input, select, textarea { scroll-margin-top: calc(var(--tap) + var(--space-5)); }");
+    }
 }

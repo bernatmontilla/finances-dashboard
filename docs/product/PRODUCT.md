@@ -18,29 +18,39 @@ A single user per installation, on a private network.
 - **Notifications** tell the owner when something needs them, so they do not have to look every day.
 
 ## Look and use
-The app does a lot; it should look simple. These hold for every page:
+The app does a lot; it should look simple. These hold for every page. How they look (colours, type,
+parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 - **Number first, details on tap.** A page leads with its one to three key figures or a chart.
-  Explanations, assumptions and build-up lines fold away behind *Details* or a *?* help; nothing is
-  removed, only folded. An age is a small badge (*today*, *3 d*, a red *stale*), with the date on
-  hover or tap.
-- **Layout.** On a phone, one column and a bottom bar (Home, Inbox, Transactions, Plan, More). From
-  about 1024 px wide, a menu on the left and the page filling the rest of the screen: the overview
-  as a grid of cards, lists as tables with more columns, forms at a comfortable reading width.
-- **Menu.** Home · Inbox (with its count) · Transactions · Plan (Budgets, Reservations, Fixed costs,
-  Income, Advances, Forecast) · Reports (Monthly review, Yearly review) · Wealth (Net worth, Accounts,
-  Savings goals, Runway), and Settings (Categories and rules, History clean-up, Transfers and own
-  IBANs, Bank links, Sources, Notifications, Backup and export). No page is reachable only from inside another page, forms and
-  detail pages excepted.
-- **Colour with one meaning.** A calm neutral background with cards and one accent (teal) for
-  actions and the current menu item. Green is money in or on track, red is over, below zero or
-  stale, amber needs attention, slate is reserved or planned. Eight category colours are used the
-  same way in every chart. Colour never carries meaning alone: there is always a word or a sign.
-  Light and dark follow the system, with a switch in Settings.
-- **Accessible.** WCAG 2.2 AA: contrast in light and dark, every control reachable and visible by
-  keyboard, labels on every field, tap targets of at least 44 px, landmarks and headings a screen
-  reader can follow.
+  Explanations, assumptions and build-up lines fold away behind *Details*; nothing is removed, only
+  folded. Help is a sentence under the thing it explains, not a *?* to open.
+- **One thing to do at a time.** A page or card has at most one filled button: the thing most likely
+  wanted next. What needs a decision comes first, as a question with its two or three answers; the
+  rest of a row's actions are on that row's own page. No row shows more than three actions.
+- **Said once, in plain words.** A figure's age is quiet text next to it (*yesterday*, *5 days ago*).
+  When it is stale the figure says *out of date* with a sign, and the cause and the way to fix it
+  are said once, on *Today* and on the page of the source. Dates read *22 Dec*, never `2026-12-22`.
+  A sentence a first-time reader cannot follow is a bug.
+- **Layout.** On a phone, one column and a bottom bar (Today, To do, Transactions, Plan, More). From
+  about 1024 px wide, a bar at the top and the page centred below it at a comfortable width: *Today*
+  as a grid of cards, long lists (transactions, accounts, reviews) as tables, forms at a reading width.
+- **Menu.** Today · To do (with its count) · Transactions · Plan (Budgets, Fixed costs, Reserved,
+  Income, Advances, Forecast) · Wealth (Net worth, Accounts, Savings goals, Runway) · Reports
+  (Monthly review, Yearly review) · Settings (Categories and rules, Bank and sources, Transfers and
+  own IBANs, Notifications, Backup and export, Appearance). A group's pages are tabs at the top of
+  each of its pages. No page is reachable only from inside another page, forms and detail pages
+  excepted.
+- **Colour with one meaning.** A calm neutral background with cards and one accent (indigo) for
+  actions and the current menu item. Green is money in or on track, red is over or below zero,
+  amber needs attention or is out of date, slate is reserved or planned. Eight category colours are
+  used the same way in every chart. Colour never carries meaning alone: there is always a word or a
+  sign. Light and dark follow the system, with a switch in Settings.
+- **Accessible, and checked.** WCAG 2.2 AA: contrast in light and dark, every control reachable and
+  visible by keyboard, labels on every field, tap targets of at least 44 px, landmarks and headings
+  a screen reader can follow, text that can grow to 200% and a page that reflows at 320 px, no
+  motion for someone who asked for none. Each page is walked by keyboard and read by its headings
+  before its change merges; what can be checked by reading files is a guard test.
 - **Script is an extra.** One script file served by the app itself may add conveniences (values on
-  hover in a chart, keyboard shortcuts in the inbox); every page works without it.
+  hover in a chart, keyboard shortcuts in *To do*); every page works without it.
 
 ## Features
 
@@ -208,7 +218,8 @@ The app does a lot; it should look simple. These hold for every page:
 - **Private free to spend**: balances of private current accounts minus open private reservations.
 - **Business available**: after-tax available minus open business reservations.
 - **Yours in total**: *Private free to spend* plus *Business available*, shown folded below them.
-- **Reservation**: a virtual pot for an upcoming expense. No money moves.
+- **Reservation**: a virtual pot for an upcoming expense. No money moves. The page that lists them
+  is *Reserved* in the menu.
 - **Fixed cost**: a confirmed repeating expense with an amount and a rhythm.
 - **Income source**: where income comes from: repeating (confirmed from transactions) or irregular
   (an amount expected in a given month).
@@ -219,8 +230,12 @@ The app does a lot; it should look simple. These hold for every page:
   IBANs. A private expense paid to one of them is *money between own accounts*: not a *Transfer*
   (it has no pair on the business side), and counted as neither spending nor income.
 - **Rule**: a local match on counterparty, description or IBAN that sets a category.
-- **Review inbox** (*Inbox* in the menu): the transactions without a category from the inbox start
-  date on.
+- **To do**: the page that collects everything that needs the owner: the review inbox, possible
+  transfers, fixed costs that need a decision and possible income sources.
+- **Review inbox** (*Categorise* on the *To do* page): the transactions without a category from the
+  inbox start date on.
+- **Today**: the first page (the overview): the headline numbers, what needs the owner and what is
+  still to come.
 - **Inbox start date**: the first booking date the inbox asks about.
 - **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
   recent category. Never set without the owner's tap.

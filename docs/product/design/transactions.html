@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M11 design reference: Transactions</title>
+<!-- A picture of the M11 design (docs/product/DESIGN.md), fictional data only. Not code to copy: the real pages are Thymeleaf templates with their texts in messages.properties and their styles in app.css. -->
+<style>
+body{margin:0}
+.app{container-type:inline-size;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:var(--fs);line-height:1.45}
+.app *{box-sizing:border-box}
+.app h1,.app h2,.app h3,.app p,.app ul,.app fieldset,.app legend{margin:0;padding:0}
+.app ul{list-style:none}
+.app fieldset{border:0;min-width:0}
+.app a{color:var(--accent)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.muted{color:var(--muted)}
+.small{font-size:.87em}
+.in{color:var(--in)}.over{color:var(--over)}.att{color:var(--attention)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:var(--r);border:1.5px solid var(--accent);background:var(--accent);color:var(--accent-fg) !important;font:inherit;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--accent) !important}
+.btn.quiet{border-color:var(--control);background:var(--surface);color:var(--text) !important;font-weight:500}
+.row{display:flex;align-items:center;gap:12px}
+.wrap{flex-wrap:wrap}
+.grow{flex:1 1 0;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--rl);padding:var(--pad)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+.stack{display:flex;flex-direction:column;gap:var(--gap)}
+.track{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.track i{display:block;height:100%;border-radius:4px;background:var(--planned)}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:.82em;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.app legend{font-weight:600}
+.field input,.field select,.sel{min-height:44px;padding:0 12px;border:1.5px solid var(--control);border-radius:var(--r);background:var(--surface);color:var(--text);font:inherit;width:100%}
+.hint{color:var(--muted);font-size:.87em}
+.choice{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1.5px solid var(--control);border-radius:var(--r);background:var(--surface);cursor:pointer}
+.choice.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:600}
+.app details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;color:var(--accent)}
+.bar{display:none}
+.t{width:100%;border-collapse:collapse}
+.t th{text-align:left;font-weight:600;color:var(--muted);font-size:.85em;padding:8px 10px;border-bottom:1px solid var(--line)}
+.t td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.t tr:last-child td{border-bottom:0}
+.t .r{text-align:right}
+@container (max-width:700px){
+ .grid2,.grid3{grid-template-columns:minmax(0,1fr)}
+ .bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:4px 4px 8px}
+ .bar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;font-size:12px;text-decoration:none;color:var(--muted);position:relative;border-radius:10px}
+ .bar a.cur{color:var(--accent);font-weight:700}
+ .bar .dot{position:absolute;top:2px;left:calc(50% + 6px);background:var(--accent);color:var(--accent-fg);font-size:11px;font-weight:700;border-radius:999px;padding:0 5px;line-height:16px}
+ .hide-s{display:none !important}
+ .t.cards thead{display:none}
+ .t.cards tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+ .t.cards tr:last-child{border-bottom:0}
+ .t.cards td{padding:0;border:0}
+ .t.cards td.full{grid-column:1 / -1}
+}
+@container (min-width:701px){.only-s{display:none !important}.wide-l{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}}
+
+.app{--fs:17px;--r:12px;--rl:20px;--pad:24px;--gap:20px}
+.auto{--bg:#f1f2f7;--surface:#ffffff;--text:#14162e;--muted:#565a75;--line:#dfe1ec;--control:#7d819c;--accent:#4338ca;--accent-fg:#ffffff;--in:#15803d;--over:#b42318;--attention:#92400e;--att-bg:#fdf3e3;--planned:#4f5673;--soft:#e8e9f6;--hero:#191b45;--hero-fg:#ffffff;--hero-muted:#c3c6ea}
+@media (prefers-color-scheme: dark){.auto{--bg:#0c0e1d;--surface:#181b33;--text:#e8e9f6;--muted:#a9adc9;--line:#2e3256;--control:#7f84a8;--accent:#a5b4fc;--accent-fg:#11132b;--in:#4ade80;--over:#fca5a5;--attention:#fbbf24;--att-bg:#3a2c10;--planned:#aab0d0;--soft:#23274a;--hero:#262a63;--hero-fg:#ffffff;--hero-muted:#c3c6ea}}
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top .in-top{max-width:1120px;margin:0 auto;padding:0 32px;display:flex;align-items:center;gap:4px;min-height:64px}
+.top .brand{font-weight:800;font-size:18px;margin-right:24px;letter-spacing:-.01em}
+.top a{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;text-decoration:none;color:var(--muted);font-weight:600;font-size:16px}
+.top a.cur{background:var(--soft);color:var(--accent)}
+.top .cnt{background:var(--accent);color:var(--accent-fg);font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px}
+.main{max-width:1120px;margin:0 auto;padding:32px 32px 64px;display:flex;flex-direction:column;gap:24px}
+.app h1{font-size:34px;line-height:1.15;letter-spacing:-.02em;font-weight:800}
+.app h2{font-size:21px;letter-spacing:-.01em;font-weight:750}
+.hero{background:var(--hero);color:var(--hero-fg);border-radius:28px;padding:32px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px;align-items:end}
+.hero .lbl{color:var(--hero-muted);font-weight:600}
+.hero .big{color:var(--hero-fg);font-size:68px;font-weight:800;line-height:1.05;letter-spacing:-.03em}
+.hero p{color:var(--hero-muted)}
+.hero a{color:var(--hero-fg)}
+.seg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:4px;gap:4px}
+.seg a{min-height:40px;padding:0 16px;border-radius:999px;display:flex;align-items:center;text-decoration:none;font-weight:600;color:var(--hero-muted)}
+.seg a.cur{background:#ffffff;color:#191b45}
+.mini{border-top:1px solid rgba(255,255,255,.22);padding-top:12px;display:flex;justify-content:space-between;gap:12px}
+.mini small{font-size:.8em;color:var(--hero-muted)}
+.act{display:flex;flex-direction:column;gap:12px;justify-content:space-between}
+.act .n{font-size:40px;font-weight:800;line-height:1;letter-spacing:-.02em}
+.day{flex:none;width:52px;height:52px;border-radius:14px;background:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;line-height:1.05}
+.day small{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.app .line{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--text)}
+.line:last-child{border-bottom:0}
+.pill{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 18px;border-radius:14px;border:1.5px solid var(--control);background:var(--surface);color:var(--text);font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+.tabs{display:flex;gap:8px;overflow-x:auto}
+.tabs a{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;text-decoration:none;color:var(--muted);font-weight:600;border:1.5px solid var(--line);white-space:nowrap;background:var(--surface)}
+.tabs a.cur{background:var(--text);color:var(--bg);border-color:var(--text)}
+.prog{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.btn{min-height:48px;padding:0 20px}
+@container (max-width:700px){.top{display:none}.main{padding:16px 16px 32px;gap:16px}.app{--pad:18px;--gap:14px;--rl:18px}.app h1{font-size:28px}.hero{grid-template-columns:minmax(0,1fr);padding:22px;border-radius:22px;gap:18px}.hero .big{font-size:48px}}
+</style>
+</head>
+<body>
+<div class="app auto" style="min-height:100vh"><nav class="top" aria-label="Main menu"><div class="in-top">
+<span class="brand">Finances</span>
+<a href="today.html" class="">Today</a>
+<a href="to-do.html" class="">To do <span class="cnt">24</span></a>
+<a href="transactions.html" class="cur">Transactions</a>
+<a href="fixed-costs.html" class="">Plan</a>
+<a href="#">Wealth</a>
+<a href="#">Reports</a>
+<span style="flex:1"></span>
+<a href="#" aria-label="Settings"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></a>
+</div></nav><main class="main">
+<h1>Transactions</h1>
+<form class="card row wrap" style="gap:12px;align-items:flex-end">
+<div class="field" style="flex:2 1 220px"><label for="q">Search</label><input id="q" type="search" placeholder="Name, description or IBAN"></div>
+<div class="field" style="flex:1 1 150px"><label for="m">Month</label><select id="m"><option>December 2026</option></select></div>
+<div class="field" style="flex:1 1 150px"><label for="ac">Account</label><select id="ac"><option>All accounts</option></select></div>
+<a class="btn quiet" href="#">More filters</a>
+</form>
+<p class="muted">31 transactions in December 2026 · delivered today</p>
+<section class="card" style="padding-top:6px;padding-bottom:6px">
+<table class="t cards"><thead><tr><th>Date</th><th>Counterparty</th><th class="r">Amount</th><th>Category</th><th>Account</th></tr></thead><tbody>
+<tr><td class="muted num hide-s">12 Dec</td><td><a href="#"><strong>Alex Sample</strong></a><br><span class="muted small">Odd job<span class="only-s"> · 12 Dec · Everyday</span></span></td><td class="r num in"><strong>+ €350.00</strong></td><td class="full"><span class="tag att"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17.2v.3"/></svg>no category</span></td><td class="muted small hide-s">Everyday</td></tr>
+<tr><td class="muted num hide-s">11 Dec</td><td><a href="#"><strong>Corner Grocery</strong></a><br><span class="muted small">Refund, returned items<span class="only-s"> · 11 Dec · Everyday</span></span></td><td class="r num in"><strong>+ €12.50</strong></td><td class="full"><span class="tag att"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17.2v.3"/></svg>no category</span></td><td class="muted small hide-s">Everyday</td></tr>
+<tr><td class="muted num hide-s">10 Dec</td><td><a href="#"><strong>Corner Grocery</strong></a><br><span class="muted small">Card payment<span class="only-s"> · 10 Dec · Everyday</span></span></td><td class="r num "><strong>− €43.21</strong></td><td class="full"><span class="tag">Groceries</span></td><td class="muted small hide-s">Everyday</td></tr>
+<tr><td class="muted num hide-s">10 Dec</td><td><a href="#"><strong>Example Insurance</strong></a><br><span class="muted small">Yearly insurance premium<span class="only-s"> · 10 Dec · Everyday</span></span></td><td class="r num "><strong>− €240.00</strong></td><td class="full"><span class="tag att"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17.2v.3"/></svg>no category</span></td><td class="muted small hide-s">Everyday</td></tr>
+<tr><td class="muted num hide-s">4 Dec</td><td><a href="#"><strong>Example Telecom</strong></a><br><span class="muted small">Monthly subscription<span class="only-s"> · 4 Dec · Everyday</span></span></td><td class="r num "><strong>− €25.00</strong></td><td class="full"><span class="tag">Subscriptions</span></td><td class="muted small hide-s">Everyday</td></tr>
+<tr><td class="muted num hide-s">3 Dec</td><td><a href="#"><strong>Example Gym</strong></a><br><span class="muted small">Membership<span class="only-s"> · 3 Dec · Everyday</span></span></td><td class="r num "><strong>− €29.00</strong></td><td class="full"><span class="tag">Sport</span></td><td class="muted small hide-s">Everyday</td></tr>
+<tr><td class="muted num hide-s">1 Dec</td><td><a href="#"><strong>Example Telecom</strong></a><br><span class="muted small">Business phone<span class="only-s"> · 1 Dec · Business</span></span></td><td class="r num "><strong>− €25.00</strong></td><td class="full"><span class="tag att"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17.2v.3"/></svg>no category</span></td><td class="muted small hide-s">Business</td></tr>
+</tbody></table></section>
+<div class="row wrap"><a class="btn quiet" href="#">Show 24 more</a><span class="grow"></span><a href="#" style="display:inline-flex;min-height:44px;align-items:center">Download as CSV</a></div>
+</main><nav class="bar" aria-label="Main menu">
+<a href="today.html" class=""><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></svg>Today</a>
+<a href="to-do.html" class=""><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h5l1 2.5h4l1-2.5h5"/></svg>To do<span class="dot">24</span></a>
+<a href="#"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M8 7h12M8 12h12M8 17h12"/><path d="M4 7h.5M4 12h.5M4 17h.5"/></svg>Transactions</a>
+<a href="fixed-costs.html" class=""><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Plan</a>
+<a href="#"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12h.5M12 12h.5M19 12h.5"/></svg>More</a>
+</nav></div>
+</body>
+</html>

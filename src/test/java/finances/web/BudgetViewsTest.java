@@ -49,4 +49,24 @@ class BudgetViewsTest {
         assertThat(over.colourClass()).isEqualTo(finances.categories.CategoryColour.cssClass(10));
         assertThat(over.monthMark()).isEqualTo(83);
     }
+
+    private static BudgetRow budget(long id, String name, long spent) {
+        BudgetProgress progress = BudgetProgress.of(spent, 40_000, 80, NOVEMBER, LocalDate.of(2026, 11, 25));
+        return new BudgetRow(new Category(id, name, Scope.PRIVATE, false), progress, List.of());
+    }
+
+    @Test
+    void todayListsAtMostThreeBudgetsOverFirstThenNearThenTheRest() {
+        var month = new finances.categories.BudgetService.BudgetMonth(NOVEMBER, NOVEMBER, List.of(budget(1, "Calm", 1_000), budget(2, "Near one", 33_000),
+                budget(3, "Over one", 45_000), budget(4, "Near two", 34_000), budget(5, "Over two", 41_000)), List.of(), java.util.Optional.empty());
+        assertThat(BudgetViews.today(month)).extracting(BudgetViews.RowView::name).containsExactly("Over one", "Over two", "Near one");
+    }
+
+    @Test
+    void todayFillsUpWithTheBudgetsThatAreOnTrack() {
+        var month = new finances.categories.BudgetService.BudgetMonth(NOVEMBER, NOVEMBER, List.of(budget(1, "Calm", 1_000), budget(2, "Near one", 33_000),
+                budget(6, "Calm two", 2_000)), List.of(), java.util.Optional.empty());
+        assertThat(BudgetViews.today(month)).extracting(BudgetViews.RowView::name).containsExactly("Near one", "Calm", "Calm two");
+        assertThat(BudgetViews.today(new finances.categories.BudgetService.BudgetMonth(NOVEMBER, NOVEMBER, List.of(), List.of(), java.util.Optional.empty()))).isEmpty();
+    }
 }

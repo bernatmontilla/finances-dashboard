@@ -123,10 +123,10 @@ class OverviewNotificationPagesTest {
 
         String needs = needsYou();
 
-        assertThat(needs).containsOnlyOnce("id=\"notification-channel\"").contains("class=\"warning\"")
+        assertThat(needs).containsOnlyOnce("id=\"notification-channel\"").contains("need-card warn")
                 .contains("The last notification could not be sent (the server refused the message, ")
                 .contains("Nothing reaches your phone until a send works again.").contains("href=\"/settings#notifications\"")
-                .contains("Send a test in Settings").contains("<span class=\"sign\" aria-hidden=\"true\">!</span>")
+                .contains("Send a test in Settings").contains("<span class=\"need-sign\" aria-hidden=\"true\">!</span>")
                 .doesNotContain("Nothing needs you").doesNotContain("status 500");
         assertThat(NTFY.requests()).as("only the one test; the overview added none").hasSize(1);
     }

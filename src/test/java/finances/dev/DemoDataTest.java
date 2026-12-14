@@ -155,8 +155,8 @@ class DemoDataTest {
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
 
         String overview = page("/");
-        assertThat(overview).contains("Business available").contains("€12,195.00").contains("may be out of date").contains("⚠ out of date")
-                .containsPattern("\\d+ transactions to categorise");
+        assertThat(overview).contains("may be out of date").contains("⚠ out of date").containsPattern("\\d+ transactions to categorise");
+        assertThat(page("/?scope=business")).contains("Business available").contains("€12,195.00");
         // Issue #657: the ended consent of the business account (#617) is a Needs you item with Renew, next to the one that ends soon.
         assertThat(overview).contains("The consent for Example Bank has expired").containsPattern("/settings/bank/consents/\\d+/renew");
         assertThat(page("/build-up/private")).contains("Everyday (Example Bank)");
@@ -182,7 +182,7 @@ class DemoDataTest {
         assertThat(page("/income")).contains("Salary");
         assertThat(page("/advances")).contains("Owed to you").contains("€40.00").contains("Robin Example").contains("Alex Sample").contains("of €30.00");
         assertThat(page("/budgets")).contains("Groceries").contains("Eating out").contains("Subscriptions").contains("Near the limit");
-        assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries:");
+        assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries");
         assertThat(page("/categories")).contains("Groceries");
         assertThat(page("/rules")).contains("Corner Grocery");
         assertThat(page("/review?view=list")).contains("Example Insurance").contains("Accept suggestion: Insurance").contains("Accept all suggestions on this page");

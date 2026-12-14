@@ -209,7 +209,7 @@ class StalePagesTest {
 
         String page = get("/");
 
-        Matcher line = Pattern.compile("<div [^>]*id=\"attention\".*?</div>", Pattern.DOTALL).matcher(page);
+        Matcher line = Pattern.compile("<article [^>]*id=\"attention\".*?</article>", Pattern.DOTALL).matcher(page);
         assertThat(line.find()).isTrue();
         assertThat(line.group()).contains("3 accounts have a figure that may be out of date")
                 .contains(">Failed Bank Account</a>").contains(">Expired Bank Account</a>").contains(">Old Manual Account</a>")

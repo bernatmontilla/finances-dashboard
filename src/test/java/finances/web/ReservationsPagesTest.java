@@ -298,7 +298,8 @@ class ReservationsPagesTest {
     void everyReservationsPageHasTheNavLinkAndNoHorizontalLayoutTrap() throws Exception {
         String page = get("/reservations").body();
         assertThat(page).contains("href=\"/reservations\"").contains("name=\"viewport\"");
-        assertThat(get("/").body()).contains("href=\"/reservations\">Reservations<");
+        // The page is a tab of Plan now (issue #723), named Reserved; the menu no longer lists it.
+        assertThat(get("/budgets").body()).contains("href=\"/reservations\">Reserved<");
     }
 
     // ----- closing against a payment (issue #51), and the two review points of #20

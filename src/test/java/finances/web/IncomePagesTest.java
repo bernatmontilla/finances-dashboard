@@ -308,13 +308,14 @@ class IncomePagesTest {
 
     @Test
     void theNavigationShowsIncomeAndMarksTheCurrentPage() throws Exception {
-        String overview = get("/").body();
-        assertThat(overview).contains("href=\"/income\"").contains(">Income<");
+        // Income is a tab of Plan (issue #723), not an entry of the menu.
+        assertThat(get("/budgets").body()).contains("href=\"/income\"").contains(">Income<");
 
         String page = get("/income").body();
         assertThat(page).containsPattern("<a href=\"/income\" aria-current=\"page\">Income</a>");
         assertThat(get("/fixed-costs").body()).doesNotContainPattern("<a href=\"/income\" aria-current=\"page\"");
-        assertThat(get("/income/new").body()).containsPattern("<a href=\"/income\" aria-current=\"page\">Income</a>");
+        // A form has no tabs (issue #723): it marks its group, Plan, in the menu.
+        assertThat(get("/income/new").body()).containsPattern("aria-current=\"true\">Plan</a>").doesNotContain("aria-current=\"page\"");
     }
 
     @Test

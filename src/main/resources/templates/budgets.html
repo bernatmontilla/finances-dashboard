@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('budgets')}"></nav>
   <main id="content">
     <h1 th:text="#{budgets.title}"></h1>
+    <div th:replace="~{fragments :: groupTabs('budgets')}"></div>
     <div class="page-help"><th:block th:replace="~{fragments :: help('budgets.intro.name', 'budgets.intro')}"></th:block></div>
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${view != null}">

@@ -275,9 +275,19 @@
     restore();
   }
 
+  // Tabs of a group (issue #723): the row scrolls inside itself at phone width and opens at its start; bring the current tab to the middle. Without the
+  // script the row simply opens at its start. Only the row moves, never the page.
+  function tabs(row) {
+    var tab = row.querySelector("[aria-current=page]");
+    if (tab) {
+      row.scrollLeft += tab.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - tab.offsetWidth) / 2;
+    }
+  }
+
   if (document.querySelector("ul.review")) {
     inbox();
   }
+  Array.prototype.forEach.call(document.querySelectorAll(".tabs"), tabs);
   Array.prototype.forEach.call(document.querySelectorAll("form.filter-form"), filterForm);
   Array.prototype.forEach.call(document.querySelectorAll("figure.line-chart"), lineChart);
   Array.prototype.forEach.call(document.querySelectorAll("#months ol.month-chart"), bars);

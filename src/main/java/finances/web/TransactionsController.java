@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.AccountSummary;
 import finances.accounts.DebtService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeService;
@@ -27,6 +28,7 @@ import finances.sync.PrivateExpensesService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,10 +94,28 @@ class TransactionsController {
             @RequestParam(defaultValue = "") String hint,
             @RequestParam(defaultValue = "") String sort, @RequestParam(defaultValue = "") String order,
             @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String select,
-            @RequestParam(defaultValue = "") String all, @RequestParam(defaultValue = "") String set, Model model) {
+            @RequestParam(defaultValue = "") String all, @RequestParam(defaultValue = "") String set,
+            @RequestParam(defaultValue = "") String month, Model model) {
         LocalDate today = accounts.today();
         TransactionViews.FilterForm form = new TransactionViews.FilterForm(q, account, scope, from, to, direction, min, max, category, income, hint);
-        TransactionViews.Parsed parsed = withIncomeRows(TransactionViews.parse(form));
+        // The month select of the filter card (issue #726) is a way to fill in from and to: a GET that stores nothing and goes back to the same list
+        // with the two dates, so the address, the back link and the export keep the filters they always had. Empty leaves the dates as they are.
+        boolean monthError = false;
+        String chosen = month.strip();
+        if (!chosen.isEmpty()) {
+            TransactionSort keep = TransactionSort.parse(sort, order);
+            if (TransactionViews.ANY_MONTH.equals(chosen)) {
+                return "redirect:" + TransactionViews.href(PATH, new TransactionViews.FilterForm(q, account, scope, "", "", direction, min, max, category, income, hint),
+                        keep, 0, "1".equals(select));
+            }
+            LocalDate[] range = TransactionViews.monthRange(chosen);
+            if (range != null) {
+                return "redirect:" + TransactionViews.href(PATH, form.between(range[0], range[1]), keep, 0, "1".equals(select));
+            }
+            monthError = true;
+        }
+        TransactionViews.Parsed read = withIncomeRows(TransactionViews.parse(form));
+        TransactionViews.Parsed parsed = monthError ? new TransactionViews.Parsed(read.filter(), List.of("transactions.filter.error.month")) : read;
         List<IncomeSource> incomeSources = this.income.sources();
         TransactionSort sorted = TransactionSort.parse(sort, order);
         List<Account> everyAccount = accounts.everyAccount();
@@ -111,7 +131,7 @@ class TransactionsController {
         model.addAttribute("otherIncomeValue", TransactionViews.OTHER_INCOME);
         model.addAttribute("otherIncomeSelected", TransactionViews.OTHER_INCOME.equals(form.income()));
         model.addAttribute("clearPath", selecting ? PATH + "?select=1" : PATH);
-        model.addAttribute("filtersOpen", form.hasMore());
+        model.addAttribute("card", TransactionViews.card(form, today));
         model.addAttribute("sortInForm", !sorted.isDefault());
         model.addAttribute("sortCode", sorted.code());
         model.addAttribute("orderCode", sorted.orderCode());
@@ -128,6 +148,8 @@ class TransactionsController {
         if (set.matches("[0-9]{1,4}") && Integer.parseInt(set) > 0) {
             model.addAttribute("setCount", Integer.parseInt(set));
         }
+        Map<Long, Instant> delivered = transactions.lastDelivered();
+        List<AccountSummary> activeAccounts = accounts.list(false);
         if (parsed.valid()) {
             String accountName = TransactionViews.accountNames(parsed.filter(), everyAccount);
             String categoryName = everyCategory.stream().filter(c -> parsed.filter().categoryId() != null && c.id() == parsed.filter().categoryId())
@@ -136,7 +158,7 @@ class TransactionsController {
             Map<Long, Assignment> assignments = categories.assignments(found.items().stream().map(Transaction::id).toList());
             List<Long> shownIds = found.items().stream().map(Transaction::id).toList();
             Map<Long, Transfer> transferViews = transfers.transfers(shownIds);
-            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), true, selecting));
+            model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), selecting, today));
             if (allTicked) {
                 // Every box that is not disabled: a transfer between own accounts cannot be given a category.
                 model.addAttribute("tickedIds", ((TransactionViews.PageView) model.getAttribute("transactions")).rows().stream()
@@ -147,12 +169,15 @@ class TransactionsController {
                 model.addAttribute("pickOptions", CategoryViews.ruleOptions(everyCategory, ""));
             }
             model.addAttribute("totals", TransactionViews.totals(transactions.totals(parsed.filter())));
+            // How old the list is (hard rule 9, issue #726): the oldest delivery of the accounts it covers.
+            model.addAttribute("listAge", TransactionViews.oldestDelivery(parsed.filter(), activeAccounts.stream().map(AccountSummary::account).toList(), everyAccount, delivered)
+                    .map(at -> AccountViews.delivery(at, transactions.zone(), today)).orElse(null));
             model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName,
                     incomeSources.stream().filter(source -> parsed.filter().incomeRows() != null && source.id() == parsed.filter().incomeRows().sourceId())
                             .map(IncomeSource::name).findFirst().orElse(null)));
         }
         model.addAttribute("privateExpenses", PrivateExpensesViews.line(privateExpenses, clock));
-        model.addAttribute("groups", AccountViews.groups(accounts.list(false), today, transactions.lastDelivered(), transactions.zone(), accounts.latestBankBalances()));
+        model.addAttribute("groups", AccountViews.groups(activeAccounts, today, delivered, transactions.zone(), accounts.latestBankBalances()));
         return "transactions";
     }
 
@@ -197,7 +222,7 @@ class TransactionsController {
         }
         model.addAttribute("selectError", error);
         model.addAttribute("tickedIds", ticked);
-        return list(q, account, scope, from, to, direction, min, max, category, income, hint, sort, order, page, "1", "", "", model);
+        return list(q, account, scope, from, to, direction, min, max, category, income, hint, sort, order, page, "1", "", "", "", model);
     }
 
     /**

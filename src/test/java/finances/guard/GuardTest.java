@@ -288,7 +288,9 @@ class GuardTest {
         Matcher rule = Pattern.compile("([^{}]+)\\{([^{}]*)\\}").matcher(css.replaceAll("(?s)/\\*.*?\\*/", ""));
         List<String> found = new ArrayList<>();
         while (rule.find()) {
-            if ((rule.group(2).contains("text-overflow") || rule.group(2).contains("line-clamp")) && !rule.group(1).contains(".clip")) {
+            // The transactions list cuts a row's text to one line (issue #726): the whole is in the element's title and on the transaction page.
+            if ((rule.group(2).contains("text-overflow") || rule.group(2).contains("line-clamp")) && !rule.group(1).contains(".clip")
+                    && !rule.group(1).contains(".transactions-table")) {
                 found.add(rule.group(1).strip());
             }
         }

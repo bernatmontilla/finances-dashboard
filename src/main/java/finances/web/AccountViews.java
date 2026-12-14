@@ -112,11 +112,33 @@ final class AccountViews {
     }
 
     record AccountRow(long id, String name, String scopeKey, String kindKey, String iban, boolean debt,
-            BalanceView balance, DeliveryView delivery, StaleView stale) {
+            BalanceView balance, DeliveryView delivery, StaleView stale, String updateHref, String updateKey) {
 
         boolean hasBalance() {
             return balance != null;
         }
+
+        /** An out-of-date balance of an active account leads to where it is brought up to date (issue #726). */
+        public boolean hasUpdate() {
+            return updateHref != null;
+        }
+    }
+
+    /**
+     * Where the owner brings an out-of-date balance up to date (issue #726): a manual account has its balance form, a CSV account its import, a bank
+     * account the bank card of its page (which holds the renewal), the private-expenses account its source in Settings. {@code null} for a fresh
+     * balance and for an archived account, which is not updated.
+     */
+    static String[] updateLink(Account account, StaleView stale) {
+        if (stale == null || account.archived()) {
+            return null;
+        }
+        return switch (account.source()) {
+            case MANUAL -> new String[] {"/accounts/" + account.id() + "#balance-new", "accounts.update.manual"};
+            case CSV -> new String[] {"/accounts/" + account.id() + "/import", "accounts.update.csv"};
+            case BANK -> new String[] {"/accounts/" + account.id() + "#account-bank", "accounts.update.bank"};
+            case BOOKKEEPING -> new String[] {"/settings#private-expenses", "accounts.update.bookkeeping"};
+        };
     }
 
     record Group(String labelKey, List<AccountRow> rows) {
@@ -237,9 +259,11 @@ final class AccountViews {
         Account account = summary.account();
         Instant at = delivered.get(account.id());
         BankBalanceInfo bank = banks.get(account.id());
+        StaleView staleView = stale(stale.get(account.id()));
+        String[] update = updateLink(account, staleView);
         return new AccountRow(account.id(), account.name(), scopeKey(account.scope()), kindKey(account.kind()),
                 account.iban(), account.kind() == Kind.DEBT, summary.latest().map(e -> balance(e, today, bank, zone)).orElse(null),
-                at == null ? null : delivery(at, zone, today), stale(stale.get(account.id())));
+                at == null ? null : delivery(at, zone, today), staleView, update == null ? null : update[0], update == null ? null : update[1]);
     }
 
     /** One group per scope that has accounts, in the order of the list given (already sorted). */

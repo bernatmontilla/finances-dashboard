@@ -132,14 +132,180 @@ class TransactionsPagesTest {
     void theFilterFormKeepsItsButtonsAndTheScriptSubmitsItOnChange() throws Exception {
         String page = get("/transactions").body();
         String form = page.substring(page.indexOf("<form method=\"get\""), page.indexOf("</form>", page.indexOf("<form method=\"get\"")));
-        assertThat(form).contains("class=\"filter-form\"").contains("action=\"/transactions\"");
-        assertThat(form.split("type=\"submit\"", -1).length - 1).as("submit buttons the form has without the script").isEqualTo(2);
+        assertThat(form).contains("class=\"filter-form card\"").contains("action=\"/transactions\"");
+        assertThat(form.split("type=\"submit\"", -1).length - 1).as("submit buttons the form has without the script").isEqualTo(1);
         assertThat(page).as("no inline script, no handler: the one tag").doesNotContain(" onchange=").contains("<script src=\"/app.js\" defer></script>");
 
         String script = get("/app.js").body();
         assertThat(script).contains("form.filter-form").contains("addEventListener(\"change\"").contains("requestSubmit")
                 .contains("button[type=submit]").contains("button.hidden = true");
         assertThat(script).as("a reload, not a request of its own").doesNotContain("fetch(");
+    }
+
+    // ----- the filter card (issue #726)
+
+    private static String filtersTag(String page) {
+        int start = page.indexOf("<details class=\"filters\"");
+        return page.substring(start, page.indexOf('>', start) + 1);
+    }
+
+    private static String cardOf(String page) {
+        int start = page.indexOf("<form method=\"get\"");
+        return page.substring(start, page.indexOf("<details class=\"filters\"", start));
+    }
+
+    @Test
+    void theCardShowsSearchMonthAndAccountAndFoldsTheRestBehindMoreFilters() throws Exception {
+        String page = get("/transactions").body();
+
+        String card = cardOf(page);
+        assertThat(card).contains("id=\"q\" name=\"q\"").contains("id=\"month\" name=\"month\"").contains("id=\"account\" name=\"account\"")
+                .contains("Any time").contains("All accounts");
+        for (String folded : List.of("scope", "from", "to", "direction", "category", "min", "max")) {
+            assertThat(card).as(folded).doesNotContain("id=\"" + folded + "\" name=\"" + folded + "\"");
+            assertThat(page.substring(page.indexOf("<details class=\"filters\""))).as(folded).contains("id=\"" + folded + "\" name=\"" + folded + "\"");
+        }
+        assertThat(filtersTag(page)).as("closed without a filter").doesNotContain("open");
+        assertThat(filtersTag(get("/transactions?q=corner").body())).as("closed for the search phrase").doesNotContain("open");
+        assertThat(filtersTag(get("/transactions?direction=out").body())).contains("open=\"open\"");
+        assertThat(filtersTag(get("/transactions?min=5").body())).contains("open=\"open\"");
+        assertThat(filtersTag(get("/transactions?scope=private").body())).contains("open=\"open\"");
+    }
+
+    @Test
+    void theMonthSelectListsTwentyFourMonthsAndSelectsTheMonthOfTheDates() throws Exception {
+        java.time.YearMonth current = java.time.YearMonth.from(accounts.today());
+        java.time.YearMonth chosen = current.minusMonths(2);
+
+        String none = cardOf(get("/transactions").body());
+        assertThat(none).contains("value=\"" + current + "\"").contains("value=\"" + current.minusMonths(23) + "\"")
+                .doesNotContain("value=\"" + current.minusMonths(24) + "\"").contains(DateText.monthAndYear(current));
+        assertThat(none).contains("<option value=\"\" selected=\"selected\">Any time</option>");
+
+        String whole = get("/transactions?from=" + chosen.atDay(1) + "&to=" + chosen.atEndOfMonth()).body();
+        // The option the filter already has posts an empty month, so a date typed next to it is never overridden; the others post their month.
+        assertThat(cardOf(whole)).contains("<option value=\"\" selected=\"selected\">" + DateText.monthAndYear(chosen) + "</option>")
+                .contains("<option value=\"any\">Any time</option>").contains("<option value=\"" + current + "\">" + DateText.monthAndYear(current) + "</option>")
+                .doesNotContain("Dates under More filters");
+        assertThat(filtersTag(whole)).doesNotContain("open");
+
+        String part = get("/transactions?from=" + chosen.atDay(3) + "&to=" + chosen.atDay(20)).body();
+        assertThat(cardOf(part)).contains("<option value=\"\" selected=\"selected\">Dates under More filters</option>")
+                .contains("<option value=\"" + chosen + "\">" + DateText.monthAndYear(chosen) + "</option>");
+        assertThat(filtersTag(part)).contains("open=\"open\"");
+    }
+
+    @Test
+    void aChosenMonthGoesBackToTheSameListWithItsFirstAndLastDayAndKeepsTheOtherFilters() throws Exception {
+        HttpResponse<String> month = get("/transactions?month=2026-11&q=Corner&sort=amount&order=asc&page=3&from=2020-01-01");
+
+        assertThat(month.statusCode()).isEqualTo(302);
+        assertThat(month.headers().firstValue("Location").orElse("")).endsWith("/transactions?q=Corner&from=2026-11-01&to=2026-11-30&sort=amount&order=asc");
+        HttpResponse<String> leap = get("/transactions?month=2028-02");
+        assertThat(leap.headers().firstValue("Location").orElse("")).endsWith("/transactions?from=2028-02-01&to=2028-02-29");
+        HttpResponse<String> any = get("/transactions?month=any&from=2026-11-01&to=2026-11-30&q=Corner&select=1");
+        assertThat(any.statusCode()).isEqualTo(302);
+        assertThat(any.headers().firstValue("Location").orElse("")).endsWith("/transactions?q=Corner&select=1");
+        HttpResponse<String> left = get("/transactions?month=&from=2026-11-03&to=2026-11-20");
+        assertThat(left.statusCode()).as("an empty month leaves the dates as they are").isEqualTo(200);
+        assertThat(left.body()).contains("value=\"2026-11-03\"").contains("value=\"2026-11-20\"");
+    }
+
+    @Test
+    void aMonthThatIsNotAMonthShowsItsErrorAndNoListAndNoTotals() throws Exception {
+        long id = accounts.addManual("Month Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 11, 5), -1234, "Month Shop", "Month row", "MONTH-1")));
+
+        for (String bad : List.of("2026-13", "november", "2026-1")) {
+            HttpResponse<String> page = get("/transactions?month=" + bad);
+            assertThat(page.statusCode()).as(bad).isEqualTo(200);
+            assertThat(page.body()).as(bad).contains("Month: choose a month from the list.").doesNotContain("Month row").doesNotContain("transactions</strong>")
+                    .doesNotContain("class=\"totals\"");
+        }
+    }
+
+    @Test
+    void theAccountSelectShowsOneAccountAndSeveralAreTickedUnderMoreFiltersAndFilterAsAUnion() throws Exception {
+        long one = accounts.addManual("Union Account Alpha", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long two = accounts.addManual("Union Account Beta", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long three = accounts.addManual("Union Account Gamma", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(one, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 5), -100, "Union Shop", "Union alpha row", "UN-1")));
+        transactions.deliver(two, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 6), -200, "Union Shop", "Union beta row", "UN-2")));
+        transactions.deliver(three, Source.CSV, List.of(booked(LocalDate.of(2026, 10, 7), -300, "Union Shop", "Union gamma row", "UN-3")));
+
+        String single = get("/transactions?account=" + one).body();
+        assertThat(cardOf(single)).contains("<option value=\"" + one + "\" selected=\"selected\">Union Account Alpha</option>").doesNotContain("Several accounts");
+        assertThat(single.substring(single.indexOf("<details class=\"filters\""))).doesNotContain("checked=\"checked\"");
+        assertThat(filtersTag(single)).doesNotContain("open");
+        assertThat(single).contains("Union alpha row").doesNotContain("Union beta row");
+
+        String several = get("/transactions?account=" + one + "," + two).body();
+        assertThat(cardOf(several)).contains("<option value=\"\" selected=\"selected\">Several accounts</option>");
+        assertThat(filtersTag(several)).contains("open=\"open\"");
+        assertThat(several.split("checked=\"checked\"", -1).length - 1).isEqualTo(2);
+        assertThat(several).contains("Union alpha row").contains("Union beta row").doesNotContain("Union gamma row");
+
+        // The select (empty: all accounts) posts next to the ticked boxes: still the union of the boxes, and the address stays clean.
+        HttpResponse<String> posted = get("/transactions?q=&month=&account=&account=" + one + "&account=" + two + "&scope=&from=&to=");
+        assertThat(posted.statusCode()).isEqualTo(200);
+        assertThat(posted.body()).contains("Union alpha row").contains("Union beta row").doesNotContain("Union gamma row");
+        HttpResponse<String> monthAndAccounts = get("/transactions?month=2026-10&account=&account=" + one + "&account=" + two);
+        assertThat(monthAndAccounts.headers().firstValue("Location").orElse("")).endsWith("/transactions?account=" + one + "," + two + "&from=2026-10-01&to=2026-10-31");
+    }
+
+    @Test
+    void theLineUnderTheCardHasTheCountAndTheAgeOfTheOldestDeliveryOfTheAccountsTheListCovers() throws Exception {
+        long fresh = accounts.addManual("Age Account Fresh", Scope.PRIVATE, Kind.CURRENT, "").id();
+        long old = accounts.addManual("Age Account Old", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(fresh, Source.CSV, List.of(booked(LocalDate.now().minusDays(1), -100, "Age Shop", "Age fresh row", "AG-1")));
+        transactions.deliver(old, Source.CSV, List.of(booked(LocalDate.now().minusDays(9), -200, "Age Shop", "Age old row", "AG-2")));
+        jdbc.sql("update account set transactions_delivered_at = ? where id = ?")
+                .params(java.time.Instant.now().minus(java.time.Duration.ofDays(8)).toString(), old).update();
+
+        String one = get("/transactions?account=" + fresh).body();
+        assertThat(one).contains("1 transaction").containsPattern("Transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>");
+        String both = get("/transactions?q=age").body();
+        assertThat(both).contains("2 transactions").containsPattern("Transactions</span>\\s*<details[^>]*>\\s*<summary>8 days ago</summary>");
+        assertThat(both.indexOf("2 transactions")).as("the count line comes before the table").isLessThan(both.indexOf("<table"));
+    }
+
+    @Test
+    void theTableHasNoFoldInARowAndTheTitlesCarryTheWholeText() throws Exception {
+        long id = accounts.addManual("Table Fold Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        String longName = "Example Insurance " + "Very Long Counterparty Name ".repeat(6).strip();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.now(), -4321, longName, words(120), "TF-1")));
+        transactions.setNote(idOf(id, "TF-1"), "Remember this");
+
+        for (String path : List.of("/transactions?account=" + id, "/accounts/" + id)) {
+            String page = get(path).body();
+            String body = page.substring(page.indexOf("<tbody"), page.indexOf("</tbody>"));
+            assertThat(body).as(path).doesNotContain("<details").doesNotContain("<summary");
+            assertThat(body).as(path).contains("title=\"" + longName + "\"").contains("title=\"" + words(120) + " \u00b7 Remember this\"");
+            assertThat(body).as(path).contains("<time datetime=\"" + LocalDate.now() + "\"").contains(">\u2212 \u20ac43.21<");
+        }
+    }
+
+    @Test
+    void aDateOfAnEarlierYearShowsItsYearAndOneOfThisYearDoesNot() throws Exception {
+        long id = accounts.addManual("Year Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        LocalDate thisYear = LocalDate.of(accounts.today().getYear(), 1, 12);
+        LocalDate earlier = LocalDate.of(accounts.today().getYear() - 1, 12, 12);
+        transactions.deliver(id, Source.CSV, List.of(booked(thisYear, 1250, "Year Client", "Year one", "YR-1"), booked(earlier, -4321, "Year Shop", "Year two", "YR-2")));
+
+        String page = get("/transactions?account=" + id).body();
+        assertThat(page).contains(">12 Jan<").contains(">12 Dec " + earlier.getYear() + "<").contains("datetime=\"" + thisYear + "\"")
+                .contains("title=\"12 January " + thisYear.getYear() + "\"").contains(">+ \u20ac12.50<");
+    }
+
+    @Test
+    void aRowWithoutACategoryShowsAWarningTagAndACategorisedOneShowsItsNameAsATag() throws Exception {
+        long id = accounts.addManual("Tag Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.now(), -500, "Tag Shop", "tag one", "TG-1"), booked(LocalDate.now(), -600, "Tag Gym", "tag two", "TG-2")));
+        long groceries = categoryByName("Groceries");
+        categories.setHand(idOf(id, "TG-1"), groceries);
+
+        String body = get("/transactions?account=" + id).body();
+        assertThat(body).contains("<span class=\"tag warn\">\u26a0 no category</span>").contains("class=\"tag cat-name\" href=\"/transactions?category=" + groceries + "\"");
     }
 
     @Test
@@ -158,7 +324,7 @@ class TransactionsPagesTest {
     }
 
     @Test
-    void aLongDescriptionIsCutOffAndOpensToTheWholeTextOnBothPagesAndAShortOneIsLeftAlone() throws Exception {
+    void aLongDescriptionIsCutToOneLineWithTheWholeTextInItsTitleOnBothPagesAndTheTransactionPageHasItAll() throws Exception {
         long id = accounts.addManual("Clip Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         String longText = words(71);
         String exactly = words(70);
@@ -171,21 +337,19 @@ class TransactionsPagesTest {
 
         for (String path : List.of("/transactions", "/accounts/" + id)) {
             String page = get(path).body();
-            assertThat(page).as(path).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
-            assertThat(page.split(longText, -1).length - 1).as(path + ": the whole text once").isEqualTo(1);
-            assertThat(page).as(path).contains("<span class=\"muted\">" + exactly + "</span>");
-            if (path.startsWith("/accounts/")) {
-                assertThat(page.split("<details class=\"clip", -1).length - 1).as(path + ": only the long one is cut off").isEqualTo(1);
-            }
+            // Issue #726: a row holds no fold; the text is cut to one line by the stylesheet and the whole of it is in the title.
+            assertThat(page).as(path).contains("<span class=\"sub-text\" title=\"" + longText + "\">" + longText + "</span>");
+            assertThat(page).as(path).contains("<span class=\"sub-text\" title=\"" + exactly + "\">" + exactly + "</span>");
+            assertThat(page).as(path).doesNotContain("<details class=\"clip");
         }
+        assertThat(get("/transactions/" + idOf(id, "CLIP-LONG")).body()).contains(longText);
     }
 
     @Test
-    void aLongNoteIsCutOffInTheListsAndOpensToTheWholeTextAndAShortOneIsLeftAlone() throws Exception {
+    void aNoteSitsAfterTheDescriptionOnTheSameLineWithTheWholeTextInItsTitleAndTheTransactionPageHasIt() throws Exception {
         long id = accounts.addManual("Clip Note Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         String longNote = "Remember to ask about the invoice " + "n".repeat(60);
         String shortNote = "Remember the invoice";
-        assertThat(longNote.length()).isGreaterThan(70);
         transactions.deliver(id, Source.CSV, List.of(
                 booked(LocalDate.now().minusDays(2), -1000, "Clipnote Insurance", "Policy one", "CN-LONG"),
                 booked(LocalDate.now().minusDays(3), -1000, "Clipnote Gym", "Policy two", "CN-SHORT")));
@@ -194,9 +358,10 @@ class TransactionsPagesTest {
 
         for (String path : List.of("/transactions?q=clipnote", "/accounts/" + id)) {
             String page = get(path).body();
-            assertThat(page).as(path).contains("<details class=\"clip note\"><summary><span class=\"clip-text\">" + longNote + "</span></summary></details>");
-            assertThat(page.split(longNote, -1).length - 1).as(path + ": the whole note once").isEqualTo(1);
-            assertThat(page).as(path).contains("<span class=\"note\">" + shortNote + "</span>");
+            String whole = "Policy one \u00b7 " + longNote;
+            assertThat(page).as(path).contains("<span class=\"sub-text\" title=\"" + whole + "\">" + whole + "</span>");
+            assertThat(page).as(path).contains(">Policy two \u00b7 " + shortNote + "</span>");
+            assertThat(page).as(path).doesNotContain("<details class=\"clip");
         }
         assertThat(get("/transactions/" + idOf(id, "CN-LONG")).body()).contains(longNote);
     }
@@ -230,8 +395,8 @@ class TransactionsPagesTest {
 
         String page = get("/accounts/" + id).body();
 
-        assertThat(page).contains("Corner Grocery").contains("Weekly groceries").contains("-€12.34")
-                .contains("€1,234.56").contains("-€45.00").contains("Check this one");
+        assertThat(page).contains("Corner Grocery").contains("Weekly groceries").contains("\u2212 \u20ac12.34")
+                .contains("+ \u20ac1,234.56").contains("\u2212 \u20ac45.00").contains("Check this one");
         assertThat(page.indexOf("Example Insurance")).isLessThan(page.indexOf("Example Client BV"));
         assertThat(page.indexOf("Example Client BV")).isLessThan(page.indexOf("Corner Grocery"));
         assertThat(page).containsOnlyOnce(">pending<");
@@ -254,13 +419,13 @@ class TransactionsPagesTest {
         String page = get("/accounts/" + id).body();
 
         assertThat(page).containsOnlyOnce("<tr role=\"row\" class=\"incoming\">").containsOnlyOnce("class=\"amount incoming\"");
-        assertThat(page).contains(">€1,234.56<").contains(">-€12.34<");
+        assertThat(page).contains(">+ \u20ac1,234.56<").contains(">\u2212 \u20ac12.34<");
         String incoming = page.substring(page.indexOf("<tr role=\"row\" class=\"incoming\">"));
         assertThat(incoming.substring(0, incoming.indexOf("</tr>"))).contains("Example Client BV").doesNotContain("Corner Grocery");
     }
 
     @Test
-    void aCardPaymentShowsItsMerchantAndOffersWhatTheBankDeliveredWhileACleanRowHasNoSuchSection() throws Exception {
+    void aCardPaymentShowsItsMerchantInTheListsAndTheTransactionPageHoldsWhatTheBankDelivered() throws Exception {
         long id = accounts.addManual("Card Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         String card = "BEA, Example Pay*Corner Grocery NR:XX123456, 01.01.26/12:00 Exampletown KAARTNUMMER: **1234";
         transactions.deliver(id, Source.CSV, List.of(
@@ -270,16 +435,12 @@ class TransactionsPagesTest {
 
         for (String path : List.of("/transactions", "/accounts/" + id)) {
             String page = get(path).body();
-            int cardRow = page.indexOf("Corner Grocery");
-            assertThat(cardRow).as(path).isPositive();
+            assertThat(page.indexOf("Corner Grocery")).as(path).isPositive();
             assertThat(page).doesNotContain("(no counterparty)");
-            assertThat(page).containsOnlyOnce("As delivered");
-            assertThat(page).contains("<details class=\"as-delivered\"");
-            assertThat(page.substring(page.indexOf("As delivered"))).contains("BEA, Example Pay*Corner Grocery NR:XX123456");
-            // The plain row sits after the card row and has no "As delivered" of its own.
-            assertThat(page.indexOf("Example Energy")).isGreaterThan(cardRow);
-            assertThat(page.indexOf("As delivered")).isLessThan(page.indexOf("Example Energy"));
+            // Issue #726: no fold in a row, so the list has no "As delivered"; the transaction page shows the delivered text in full.
+            assertThat(page).as(path).doesNotContain("As delivered").doesNotContain("<details class=\"as-delivered\"");
         }
+        assertThat(get("/transactions/" + idOf(id, "CARD-1")).body()).contains("BEA, Example Pay*Corner Grocery NR:XX123456");
     }
 
     @Test
@@ -386,7 +547,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("2 transactions").contains("In: €100.00").contains("Out: -€12.34");
         assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("from 2026-10-01").contains("to 2026-10-31");
         assertThat(page).contains("Clear filters").contains("href=\"/transactions\"");
-        assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\" open=\"open\"");
+        assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\"");
         assertThat(page).contains("This month").contains("Last month").contains("This year").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
@@ -1028,7 +1189,7 @@ class TransactionsPagesTest {
         assertThat(page).containsOnlyOnce("class=\"dot " + colour + "\" aria-hidden=\"true\"").doesNotContain("style=\"");
         int dot = page.indexOf("class=\"dot " + colour);
         assertThat(page.indexOf(">Groceries<", dot)).as("the name sits beside the dot").isGreaterThan(dot).isLessThan(dot + 400);
-        assertThat(page).contains("No category");
+        assertThat(page).contains("\u26a0 no category");
     }
 
     @Test
@@ -1140,13 +1301,13 @@ class TransactionsPagesTest {
                 .contains("Remove split").contains("action=\"/transactions/" + id + "/split/remove\"");
         assertThat(page).doesNotContain("was made for");
         String list = get("/accounts/" + splitAccount).body();
-        assertThat(list).contains(">Split<").doesNotContain("check split").contains("-€100.00");
+        assertThat(list).contains(">Split<").doesNotContain("check split").contains("\u2212 \u20ac100.00");
         String groceries = get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Groceries")).body();
         assertThat(groceries).contains("Big shop SP-3").contains("Out: -€60.00");
         assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Shopping")).body()).contains("Out: -€30.00");
         assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Eating out")).body()).contains("Out: -€10.00");
         assertThat(get("/transactions?category=none&account=" + splitAccount).body()).doesNotContain("Big shop SP-3");
-        assertThat(get("/transactions?account=" + splitAccount).body()).contains("Big shop SP-3").contains("-€100.00");
+        assertThat(get("/transactions?account=" + splitAccount).body()).contains("Big shop SP-3").contains("\u2212 \u20ac100.00");
     }
 
     @Test

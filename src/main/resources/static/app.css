@@ -329,10 +329,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .transactions .who { display: flex; flex-direction: column; min-width: 0; }
 .transactions .amount { text-align: right; white-space: nowrap; font-weight: 600; }
 .transactions .note { font-style: italic; }
-/* What the bank delivered, where it differs from the clean text shown; opens on tap, with the keyboard, no script. */
-.transactions details.as-delivered { font-size: 0.875rem; color: var(--muted); }
-.transactions details.as-delivered summary { cursor: pointer; padding: var(--space-3) 0; }
-.transactions details.as-delivered[open] > span { display: block; overflow-wrap: anywhere; }
 .pending { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 var(--space-2); }
 summary .pending { white-space: nowrap; }
 .pager { display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-4) 0; }
@@ -478,9 +474,13 @@ form.sync { margin: var(--space-2) 0; }
 
 
 /* Search, filters and the totals of the transactions page (issue #84). The search is always visible; the other filters fold away. */
-.filter-form .search { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: end; margin: 0; }
-.filter-form .search .field { min-width: 0; margin: var(--space-3) 0 0; }
-.filter-form .search .field input { max-width: none; }
+.filter-form { margin: var(--space-3) 0; }
+.filter-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); align-items: end; }
+.filter-main .field { min-width: 0; margin: var(--space-2) 0 0; }
+.filter-main .field input, .filter-main .field select { max-width: none; min-width: 0; width: 100%; }
+.filter-main .filter-q { grid-column: 1 / -1; }
+@media (min-width: 43.75rem) { .filter-main { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); } .filter-main .filter-q { grid-column: auto; } }
+.filter-form > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin: 0; }
 /* The local script hides the buttons it makes unnecessary (issue #373); a button's own display would otherwise win over the hidden attribute. */
 .filter-form button[hidden] { display: none; }
 details.filters { margin: var(--space-2) 0; }
@@ -489,6 +489,12 @@ details.filters .quick { display: flex; gap: var(--space-4); flex-wrap: wrap; ma
 details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline-block; padding: var(--space-3) 0; }
 .totals p { margin: var(--space-1) 0; overflow-wrap: anywhere; }
 .chip + .chip::before { content: ", "; }
+.list-line > span::before { content: "\00a0\00b7\00a0"; }
+.list-line .delivered { display: inline-flex; align-items: center; gap: var(--space-1); }
+.list-line .delivered::before { content: none; }
+.list-line strong { color: var(--text); }
+form.export-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
+.update-link { margin-left: var(--space-2); font-size: 0.875rem; }
 dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-4) 0; }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; min-width: 0; }
@@ -751,47 +757,7 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .cards .reservations-glance p { margin: var(--space-1) 0; }
 @media (min-width: 90rem) { .cards > #accounts-card { grid-column: span 2; } }
 
-/* The transactions page as a table (issue #308). One table in the HTML: below 64rem each row is a small grid (counterparty and amount, then date and
-   account, description, category), from 64rem it is a real table. The roles in the markup keep the table semantics when a browser drops them for display: grid. */
 .dot { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--cat); align-self: center; }
-.transactions-table { display: block; width: 100%; margin: var(--space-2) 0; }
-.transactions-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.transactions-table tbody { display: block; }
-/* The sortable headers (issue #397): one copy of the header row. Below 64rem the sortable headers show as one wrapping line, the others stay hidden. */
-.transactions-table thead:has(th.sortable) { position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; }
-.transactions-table thead:has(th.sortable) tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); padding: 0; border: 0; }
-.transactions-table thead:has(th.sortable) th { display: block; font-weight: 600; font-size: 0.875rem; text-align: left; }
-.transactions-table thead:has(th.sortable) th:not(.sortable) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.transactions-table th.sortable a { display: inline-flex; align-items: center; min-height: var(--tap); }
-.transactions-table th.sortable .sort-order { margin-left: var(--space-2); font-weight: 400; color: var(--muted); }
-.transactions-table tr {
-  display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline;
-  padding: var(--space-3) 0 var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); border-left: 3px solid transparent;
-}
-.transactions-table tr.incoming { border-left-color: var(--in); }
-.transactions-table td { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
-.transactions-table td.col-who { grid-column: 1 / 3; grid-row: 1; font-size: 1rem; }
-.transactions-table td.col-amount { grid-column: 3; grid-row: 1; text-align: right; white-space: nowrap; font-weight: 600; font-size: 1rem; }
-.transactions-table td.col-date { grid-column: 1; grid-row: 2; color: var(--muted); }
-.transactions-table td.col-account { grid-column: 2 / 4; grid-row: 2; color: var(--muted); }
-.transactions-table td.col-description { grid-column: 1 / -1; grid-row: 3; }
-.transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 5; }
-.transactions-table td.col-pick label.check { min-height: var(--tap); }
-.transactions-table td.col-pick input { width: 1.5rem; height: 1.5rem; }
-.transactions-table td.col-category { grid-column: 1 / -1; grid-row: 4; }
-.transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: none; }
-.transactions-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
-.transactions-table .note { display: block; font-style: italic; }
-.name-completed { font-size: 0.875rem; }
-.transactions-table .name-completed { display: block; }
-.transactions-table .cat-name { display: inline-flex; gap: var(--space-2); align-items: center; min-width: 0; }
-.transactions-table .category { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: center; }
-.transactions-table details.as-delivered { font-size: 0.875rem; color: var(--muted); }
-.transactions-table details.as-delivered summary { cursor: pointer; padding: var(--space-2) 0; }
-.transactions-table details.as-delivered[open] > span { display: block; overflow-wrap: anywhere; }
-.transactions-table tr.removed { opacity: 0.7; }
-.transactions-table tr.removed .amount { text-decoration: line-through; }
-.transactions-table .amount.incoming { color: var(--in); }
 
 /* The filters sit above the table in a grid; from 64rem, where the browser can style ::details-content, the panel is open and its summary hidden.
    Without that support (or below 64rem) it stays the folded <details>: the summary is never hidden outside the @supports block. */
@@ -804,44 +770,6 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .account-options label.check { min-height: var(--tap); margin: 0; }
 .account-options input { width: 1.5rem; height: 1.5rem; flex: none; }
 @media (min-width: 40rem) { .filter-fields { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); } }
-@supports selector(::details-content) {
-  @media (min-width: 64rem) {
-    details.filters > summary { display: none; }
-    details.filters::details-content { content-visibility: visible; display: block; }
-  }
-}
-
-/* The sums of the filtered list as one small bar. */
-@media (min-width: 64rem) {
-  .totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-5); margin: var(--space-2) 0; padding: var(--space-1) var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-  .totals .export-form { margin-left: auto; }
-  .totals .export-form p { margin: 0; }
-}
-
-@media (min-width: 64rem) {
-  .transactions-table { display: table; border-collapse: collapse; }
-  .transactions-table thead, .transactions-table thead:has(th.sortable) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
-  .transactions-table thead:has(th.sortable) tr { display: table-row; }
-  .transactions-table thead:has(th.sortable) th { display: table-cell; }
-  .transactions-table thead:has(th.sortable) th:not(.sortable) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: nowrap; }
-  .transactions-table th.sortable a { min-height: 0; padding: var(--space-1) 0; }
-  .transactions-table tbody { display: table-row-group; }
-  .transactions-table tr { display: table-row; padding: 0; border: 0; }
-  .transactions-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
-  .transactions-table th.col-amount { text-align: right; }
-  .transactions-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: var(--text-table); }
-  .transactions-table td:first-child { border-left: 3px solid transparent; }
-  .transactions-table tr.incoming td:first-child { border-left-color: var(--in); }
-  .transactions-table td.col-who, .transactions-table td.col-amount { font-size: var(--text-table); }
-  .transactions-table td.col-date { color: inherit; white-space: nowrap; }
-  .transactions-table td.col-account { color: inherit; }
-  .transactions-table th.col-category, .transactions-table td.col-category, .transactions-table th.col-account, .transactions-table td.col-account { min-width: 9rem; }
-  .transactions-table td.col-date { width: 1%; }
-  .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: table-cell; }
-  .transactions-table td a { display: inline-block; min-height: 0; padding: var(--space-1) 0; }
-  .transactions-table td.col-amount { white-space: nowrap; }
-  .transactions-table .category { align-items: center; }
-}
 
 /* The transaction page (issue #308): the amount first, large. */
 .transaction-amount { font-size: var(--key-size); font-weight: 600; margin: var(--space-1) 0; }
@@ -1121,9 +1049,6 @@ label.check.choice input { flex: none; width: 1.25rem; height: 1.25rem; margin-t
 .choice-flag { flex: 1 1 100%; font-size: 0.875rem; }
 .choice-flag.likely-word { color: var(--in); }
 
-/* The account page's transaction list is the same table without the account column (issue #396): below 64rem the date takes the whole second line. */
-.transactions-table.no-account td.col-date { grid-column: 1 / -1; }
-
 /* The older balances of a long history sit in a fold under the newest ones (issue #267). */
 details#balance-history-older { margin: var(--space-2) 0; }
 #balance-history-older > summary { min-height: var(--tap); }
@@ -1189,6 +1114,59 @@ details#balance-history-older { margin: var(--space-2) 0; }
 /* A tag: a pill with a border for a category or a state; with a sign when it warns. */
 .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-3); border: 1px solid var(--control-line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.875rem; line-height: 1.75rem; white-space: nowrap; }
 .tag.warn { border-color: var(--attention); color: var(--attention); font-weight: 600; }
+
+/* The transactions list (issues #308, #726) is a .table: date, counterparty with its description under it, amount, category as a tag, account. Below 700 px
+   (43.75rem) each row is a block: the counterparty and the amount, the description with the date and account after it, then the tags. Long text is cut to one
+   line (the whole is in its title and on the transaction page); no row holds a fold. The roles in the markup keep the table semantics. */
+.transactions-table { margin: var(--space-2) 0; }
+.transactions-table .who-link { display: flex; min-width: 0; }
+.transactions-table .who-link strong { display: block; min-width: 0; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transactions-table .who-sub { display: flex; min-width: 0; max-width: 30rem; font-size: 0.875rem; }
+.transactions-table .sub-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transactions-table .only-phone { display: none; flex: none; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transactions-table .only-phone .sep::before { content: "\00a0\00b7\00a0"; }
+.transactions-table .category { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; min-width: 0; }
+.transactions-table .tag { text-decoration: none; }
+.transactions-table .tag.cat-name { gap: var(--space-2); }
+.transactions-table .tag a { text-decoration: none; }
+.transactions-table th.sortable a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.transactions-table th.sortable .sort-order { margin-left: var(--space-2); font-weight: 400; color: var(--muted); }
+.transactions-table th.col-who a + a, .transactions-table th.col-who .sort-order + a { margin-left: var(--space-3); }
+.transactions-table tr.removed { opacity: 0.7; }
+.transactions-table tr.removed .amount { text-decoration: line-through; }
+.transactions-table .amount.incoming { color: var(--in); }
+.transactions-table .name-completed { font-size: 0.875rem; }
+.transactions-table td.col-pick label.check { min-height: var(--tap); }
+.transactions-table td.col-pick input { width: 1.5rem; height: 1.5rem; }
+.transactions-table .pending { font-size: 0.875rem; }
+@media (max-width: 43.74rem) {
+  .table.transactions-table thead:has(th.sortable) { position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; }
+  .table.transactions-table thead:has(th.sortable) tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); padding: 0; border: 0; }
+  .table.transactions-table thead:has(th.sortable) th { display: block; padding: 0; border: 0; font-size: 0.875rem; }
+  .table.transactions-table thead:has(th.sortable) th:not(.sortable) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .table.transactions-table tr { padding: var(--space-3) 0 var(--space-3) var(--space-2); border-left: 3px solid transparent; }
+  .table.transactions-table tr.incoming { border-left-color: var(--in); }
+  .table.transactions-table td.col-who { grid-column: 1; grid-row: 1 / span 2; color: var(--text); font-size: var(--text-base); }
+  .table.transactions-table td.col-who .who-sub { color: var(--muted); }
+  .table.transactions-table td.col-amount { grid-column: 2; grid-row: 1; white-space: nowrap; color: var(--text); }
+  .table.transactions-table td.col-category { grid-column: 1 / -1; grid-row: 3; color: var(--text); padding-top: var(--space-1); }
+  .table.transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 4; color: var(--text); }
+  .table.transactions-table td.col-date, .table.transactions-table td.col-account { display: none; }
+  .transactions-table .only-phone { display: block; }
+  .transactions-table .who-link, .transactions-table .who-sub { max-width: none; }
+  .transactions-table .who-link strong { max-width: none; }
+}
+@media (min-width: 43.75rem) {
+  .table.transactions-table th.sortable a { min-height: 0; padding: var(--space-1) 0; }
+  .table.transactions-table td:first-child { border-left: 3px solid transparent; }
+  .table.transactions-table tr.incoming td:first-child { border-left-color: var(--in); }
+  .table.transactions-table td.col-date { width: 1%; white-space: nowrap; color: var(--muted); }
+  .table.transactions-table td.col-amount, .table.transactions-table th.col-amount { white-space: nowrap; }
+  .table.transactions-table td a:not(.tag) { display: inline-flex; min-height: 0; padding: var(--space-1) 0; }
+  .table.transactions-table td.col-who a.who-link { display: flex; }
+  .table.transactions-table th.col-date { white-space: nowrap; }
+  .table.transactions-table td.col-category, .table.transactions-table th.col-category { min-width: 9rem; }
+}
 
 /* A progress bar: 10 px, rounded; the words next to it carry the numbers. */
 .progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }

@@ -61,4 +61,10 @@ class DateTextTest {
         assertThat(DateText.monthName(java.time.YearMonth.of(2026, 12))).isEqualTo("December");
         assertThat(DateText.monthName(java.time.YearMonth.of(2027, 1))).isEqualTo("January");
     }
+
+    @Test
+    void aMonthWithItsYearIsNamedInFull() {
+        assertThat(DateText.monthAndYear(java.time.YearMonth.of(2026, 12))).isEqualTo("December 2026");
+        assertThat(DateText.monthAndYear(java.time.YearMonth.of(2025, 1))).isEqualTo("January 2025");
+    }
 }

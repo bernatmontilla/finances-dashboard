@@ -7,6 +7,7 @@ import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionSort;
 import finances.accounts.TransactionTotals;
 import finances.money.Money;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -152,7 +153,7 @@ class TransactionViewsTest {
                 .containsExactly("transactions.filter.error.category");
         assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "-5")).errors())
                 .containsExactly("transactions.filter.error.category");
-        assertThat(byId.hasMore()).isTrue();
+        assertThat(TransactionViews.card(byId, LocalDate.of(2026, 11, 20)).open()).isTrue();
         assertThat(TransactionViews.href("/transactions", byId, 0)).isEqualTo("/transactions?category=12");
         assertThat(TransactionViews.href("/transactions", none, 1)).isEqualTo("/transactions?category=none&page=1");
     }
@@ -277,5 +278,120 @@ class TransactionViewsTest {
         assertThat(TransactionViews.listContext(null).href("/transactions")).isEqualTo("/transactions");
         assertThat(TransactionViews.listContext("page=abc&sort=bogus").href("/transactions")).isEqualTo("/transactions");
         assertThat(TransactionViews.listContext("q=%zz").href("/transactions")).as("a broken escape").isEqualTo("/transactions");
+    }
+
+    // ----- the filter card (issue #726)
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 11, 20);
+
+    private static TransactionViews.FilterForm dates(String from, String to) {
+        return new TransactionViews.FilterForm("", "", "", from, to, "", "", "");
+    }
+
+    @Test
+    void theCardListsTwentyFourMonthsNewestFirstAndSelectsAnyTimeWithoutDates() {
+        TransactionViews.Card card = TransactionViews.card(TransactionViews.FilterForm.EMPTY, TODAY);
+
+        assertThat(card.months()).hasSize(25);
+        assertThat(card.months().get(0)).isEqualTo(new TransactionViews.MonthOption("any", null, true));
+        assertThat(card.months().get(1)).isEqualTo(new TransactionViews.MonthOption("2026-11", "November 2026", false));
+        assertThat(card.months().get(24).value()).isEqualTo("2024-12");
+        assertThat(card.customDates()).isFalse();
+        assertThat(card.open()).isFalse();
+        // The option the filter has posts nothing, the others post their month: a typed date is never undone by a select showing the old month.
+        assertThat(card.months().get(0).posted()).isEmpty();
+        assertThat(card.months().get(1).posted()).isEqualTo("2026-11");
+        TransactionViews.Card chosen = TransactionViews.card(dates("2026-10-01", "2026-10-31"), TODAY);
+        assertThat(chosen.months().get(0).posted()).isEqualTo("any");
+        assertThat(chosen.months().get(2).posted()).isEmpty();
+    }
+
+    @Test
+    void aWholeListedMonthIsSelectedAndKeepsMoreFiltersClosed() {
+        TransactionViews.Card card = TransactionViews.card(dates("2026-10-01", "2026-10-31"), TODAY);
+
+        assertThat(card.months()).filteredOn(TransactionViews.MonthOption::selected).extracting(TransactionViews.MonthOption::value).containsExactly("2026-10");
+        assertThat(card.customDates()).isFalse();
+        assertThat(card.open()).isFalse();
+    }
+
+    @Test
+    void otherDatesSelectNoMonthAndOpenMoreFilters() {
+        for (TransactionViews.FilterForm form : List.of(dates("2026-11-03", "2026-11-20"), dates("2026-11-01", ""), dates("", "2026-11-30"),
+                dates("2020-01-01", "2020-01-31"), dates("2026-12-01", "2026-12-31"))) {
+            TransactionViews.Card card = TransactionViews.card(form, TODAY);
+            assertThat(card.customDates()).as(form.toString()).isTrue();
+            assertThat(card.open()).as(form.toString()).isTrue();
+            assertThat(card.months()).as(form.toString()).noneMatch(TransactionViews.MonthOption::selected);
+        }
+    }
+
+    @Test
+    void oneAccountStaysInTheSelectAndSeveralOpenMoreFilters() {
+        assertThat(TransactionViews.card(new TransactionViews.FilterForm("", "1", "", "", "", "", "", ""), TODAY).severalAccounts()).isFalse();
+        assertThat(TransactionViews.card(new TransactionViews.FilterForm("", "1", "", "", "", "", "", ""), TODAY).open()).isFalse();
+        TransactionViews.Card several = TransactionViews.card(new TransactionViews.FilterForm("", "1,2", "", "", "", "", "", ""), TODAY);
+        assertThat(several.severalAccounts()).isTrue();
+        assertThat(several.open()).isTrue();
+    }
+
+    @Test
+    void everyOtherFieldOpensMoreFiltersAndTheSearchPhraseDoesNot() {
+        assertThat(TransactionViews.card(new TransactionViews.FilterForm("corner", "", "", "", "", "", "", ""), TODAY).open()).isFalse();
+        for (TransactionViews.FilterForm form : List.of(new TransactionViews.FilterForm("", "", "private", "", "", "", "", ""),
+                new TransactionViews.FilterForm("", "", "", "", "", "in", "", ""), new TransactionViews.FilterForm("", "", "", "", "", "", "5", ""),
+                new TransactionViews.FilterForm("", "", "", "", "", "", "", "50"), new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "none"),
+                new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "", "other"),
+                new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "", "", "hint"))) {
+            assertThat(TransactionViews.card(form, TODAY).open()).as(form.toString()).isTrue();
+        }
+    }
+
+    @Test
+    void aMonthIsReadAsItsFirstAndLastDayAndAnythingElseIsRefused() {
+        assertThat(TransactionViews.monthRange("2026-02")).containsExactly(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28));
+        assertThat(TransactionViews.monthRange("2028-02")).containsExactly(LocalDate.of(2028, 2, 1), LocalDate.of(2028, 2, 29));
+        for (String text : List.of("2026-13", "2026-00", "2026-1", "26-11", "2026-11-01", "abc", "any", "2026/11")) {
+            assertThat(TransactionViews.monthRange(text)).as(text).isNull();
+        }
+    }
+
+    @Test
+    void severalAccountsAreOneListWithoutEmptyParts() {
+        // The account select posts an empty value next to the ticked boxes.
+        assertThat(new TransactionViews.FilterForm("", ",1,2", "", "", "", "", "", "").account()).isEqualTo("1,2");
+        assertThat(new TransactionViews.FilterForm("", " 1 , , 2,", "", "", "", "", "", "").account()).isEqualTo("1,2");
+        assertThat(new TransactionViews.FilterForm("", ",", "", "", "", "", "", "").account()).isEmpty();
+    }
+
+    private static finances.accounts.Account account(long id, Scope scope, boolean archived) {
+        return new finances.accounts.Account(id, "Account " + id, scope, finances.accounts.Kind.CURRENT, finances.accounts.Source.MANUAL, "", archived);
+    }
+
+    @Test
+    void theAgeOfAListIsTheOldestDeliveryOfTheAccountsItCovers() {
+        List<finances.accounts.Account> active = List.of(account(1, Scope.PRIVATE, false), account(2, Scope.PRIVATE, false), account(3, Scope.BUSINESS, false));
+        List<finances.accounts.Account> every = new java.util.ArrayList<>(active);
+        every.add(account(4, Scope.PRIVATE, true));
+        Instant day1 = Instant.parse("2026-11-19T07:00:00Z");
+        Instant day2 = Instant.parse("2026-11-10T07:00:00Z");
+        Instant day3 = Instant.parse("2026-11-01T07:00:00Z");
+        Instant day4 = Instant.parse("2026-10-01T07:00:00Z");
+        java.util.Map<Long, Instant> delivered = java.util.Map.of(1L, day1, 2L, day2, 3L, day3, 4L, day4);
+
+        TransactionFilter all = TransactionViews.parse(TransactionViews.FilterForm.EMPTY).filter();
+        assertThat(TransactionViews.oldestDelivery(all, active, every, delivered)).contains(day3);
+        TransactionFilter privateOnly = TransactionViews.parse(new TransactionViews.FilterForm("", "", "private", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.oldestDelivery(privateOnly, active, every, delivered)).contains(day2);
+        TransactionFilter one = TransactionViews.parse(new TransactionViews.FilterForm("", "1", "", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.oldestDelivery(one, active, every, delivered)).contains(day1);
+        TransactionFilter several = TransactionViews.parse(new TransactionViews.FilterForm("", "1,2", "private", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.oldestDelivery(several, active, every, delivered)).contains(day2);
+        // An archived account named by the filter counts: its rows are in the list.
+        TransactionFilter archived = TransactionViews.parse(new TransactionViews.FilterForm("", "4", "", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.oldestDelivery(archived, active, every, delivered)).contains(day4);
+        // An account that never delivered is left out; none delivered at all gives nothing.
+        assertThat(TransactionViews.oldestDelivery(all, active, every, java.util.Map.of(1L, day1))).contains(day1);
+        assertThat(TransactionViews.oldestDelivery(all, active, every, java.util.Map.of())).isEmpty();
     }
 }

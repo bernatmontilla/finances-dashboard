@@ -610,7 +610,7 @@ class AccountsController {
         TransactionPage found = transactions.forAccount(account.id(), sort, page);
         model.addAttribute("transactions", TransactionViews.accountPage(found, "/accounts/" + account.id(), sort,
                 categories.assignments(found.items().stream().map(Transaction::id).toList()),
-                transfers.transfers(found.items().stream().map(Transaction::id).toList())));
+                transfers.transfers(found.items().stream().map(Transaction::id).toList()), today));
         model.addAttribute("delivery", transactions.lastDelivered(account.id())
                 .map(at -> AccountViews.delivery(at, transactions.zone(), today))
                 .orElse(null));

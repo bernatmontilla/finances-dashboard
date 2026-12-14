@@ -21,9 +21,9 @@
             <span class="row-amount">
               <span th:replace="~{fragments :: balance(${row.balance}, ${row.debt})}"></span>
               <th:block th:replace="~{fragments :: stale(${row.stale})}"></th:block>
+              <a th:if="${row.hasUpdate()}" class="update-link" th:href="@{${row.updateHref}}" th:text="#{${row.updateKey}}"></a>
             </span>
             <span class="row-detail">
-              <span th:text="#{${row.kindKey}}"></span>
               <span th:replace="~{fragments :: delivered(${row.delivery})}"></span>
             </span>
           </li>

@@ -181,8 +181,8 @@ class ForecastPagesTest {
         String page = get("/forecast").body();
         String overview = get("/").body();
 
-        assertThat(page).contains("Stale").contains("This forecast starts from a figure that may be out of date").contains("400 days ago");
-        assertThat(overview).contains("id=\"forecast-warning\"").contains("Stale").contains("400 days ago");
+        assertThat(page).contains("⚠ out of date").contains("This forecast starts from a figure that may be out of date").contains("400 days ago");
+        assertThat(overview).contains("id=\"forecast-warning\"").contains("⚠ out of date").contains("400 days ago");
     }
 
     @Test
@@ -199,8 +199,8 @@ class ForecastPagesTest {
         String overview = get("/").body();
 
         assertThat(page).as("the start is fresh, so no start reason").doesNotContain("This forecast starts from a figure that may be out of date");
-        assertThat(page).contains("Spending is read from transactions").contains("Stale");
-        assertThat(overview).contains("id=\"forecast-warning\"").contains("Spending is read from transactions").contains("Stale");
+        assertThat(page).contains("Spending is read from transactions").contains("⚠ out of date");
+        assertThat(overview).contains("id=\"forecast-warning\"").contains("Spending is read from transactions").contains("⚠ out of date");
     }
 
     @Test

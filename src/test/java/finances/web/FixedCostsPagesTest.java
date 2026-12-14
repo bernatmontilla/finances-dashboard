@@ -341,8 +341,8 @@ class FixedCostsPagesTest {
 
         deliverEnergy(account, today().minusDays(30), -999, "REF-OLD");
 
-        assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + today()).containsPattern("\\(today \\d\\d:\\d\\d\\)");
-        assertThat(get("/").body()).contains("Transactions delivered " + today()).containsPattern("\\(today \\d\\d:\\d\\d\\)");
+        assertThat(get("/fixed-costs").body()).contains("Transactions delivered " + DateText.longDate(today())).containsPattern("\\(today \\d\\d:\\d\\d\\)");
+        assertThat(get("/").body()).contains("Transactions delivered " + DateText.longDate(today())).containsPattern("\\(today \\d\\d:\\d\\d\\)");
         // The label, then the age as a badge (issues #110, #304); the sentence, the long phrase and the date open on tap.
         assertThat(get("/fixed-costs").body()).containsPattern("Matched against transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
                 .contains("only as current as the latest delivery");
@@ -356,7 +356,7 @@ class FixedCostsPagesTest {
         addEnergy();
 
         String page = get("/fixed-costs").body();
-        assertThat(page).contains("Matched against transactions").doesNotContain("Stale").doesNotContain("not updated for 90 days");
+        assertThat(page).contains("Matched against transactions").doesNotContain("⚠ out of date").doesNotContain("not updated for 90 days");
         deliverEnergy(account, today().minusDays(30), -999, "REF-STALE"); // issue #703: only an account that holds a transaction decides the age
         // The stale mark stays visible beside the phrase, not inside the details of the age (issue #110).
         String withDelivery = get("/fixed-costs").body();
@@ -364,8 +364,8 @@ class FixedCostsPagesTest {
                 .matcher(withDelivery);
         assertThat(badge.find()).isTrue();
         int age = badge.start();
-        assertThat(withDelivery.substring(age, withDelivery.indexOf("</details>", age))).doesNotContain("Stale");
-        assertThat(withDelivery).contains("Stale").contains("not updated for 90 days");
+        assertThat(withDelivery.substring(age, withDelivery.indexOf("</details>", age))).doesNotContain("⚠ out of date");
+        assertThat(withDelivery).contains("⚠ out of date").contains("not updated for 90 days");
         assertThat(get("/").body()).contains("not updated for 90 days");
     }
 
@@ -545,7 +545,7 @@ class FixedCostsPagesTest {
         deliverEnergy(account, today().minusDays(30), -999, "REF-ARCHIVED"); // issue #703: it holds a transaction, so it can decide the age
         accounts.archive(account);
 
-        assertThat(get("/fixed-costs").body()).contains("Matched against transactions").contains("Stale").contains("not updated for 90 days");
+        assertThat(get("/fixed-costs").body()).contains("Matched against transactions").contains("⚠ out of date").contains("not updated for 90 days");
         String overview = get("/").body();
         assertThat(overview).contains("Matched against transactions").contains("not updated for 90 days");
         assertThat(overview).as("the line at the top counts accounts in use only").doesNotContain("id=\"attention\"");

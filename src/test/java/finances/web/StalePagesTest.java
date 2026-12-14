@@ -179,17 +179,17 @@ class StalePagesTest {
         String page = get("/");
 
         String fresh = row(page, "Fresh Bank Account");
-        assertThat(fresh).contains("€1,234.56").containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("Stale");
+        assertThat(fresh).contains("€1,234.56").containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("⚠ out of date");
         String failed = row(page, "Failed Bank Account");
-        assertThat(failed).contains("Stale").contains("sync failed: the bank limits fetches, wait about six hours");
+        assertThat(failed).contains("⚠ out of date").contains("sync failed: the bank limits fetches, wait about six hours");
         String expired = row(page, "Expired Bank Account");
-        assertThat(expired).contains("Stale").contains("consent expired");
+        assertThat(expired).contains("⚠ out of date").contains("consent expired");
         String old = row(page, "Old Manual Account");
-        assertThat(old).contains("Stale").contains("not updated for 20 days").contains("(20 days ago)");
+        assertThat(old).contains("⚠ out of date").contains("not updated for 20 days").contains("(20 days ago)");
         // A stale figure keeps its age, as a badge, beside the red word (hard rule 9, issue #304).
-        assertThat(old).contains("<summary>2 w</summary>").contains("<summary>\u26A0 Stale</summary>");
-        assertThat(row(page, "Recent Manual Account")).doesNotContain("Stale").contains("(today)").contains("<summary>today</summary>");
-        assertThat(row(page, "Empty Manual Account")).contains("No balance yet").doesNotContain("Stale");
+        assertThat(old).contains("<summary>2 weeks ago</summary>").contains("<summary>\u26A0 out of date</summary>");
+        assertThat(row(page, "Recent Manual Account")).doesNotContain("⚠ out of date").contains("(today)").contains("<summary>today</summary>");
+        assertThat(row(page, "Empty Manual Account")).contains("No balance yet").doesNotContain("⚠ out of date");
     }
 
     @Test
@@ -199,7 +199,7 @@ class StalePagesTest {
         String old = row(get("/"), "Old Manual Account");
 
         // A word and a sign inside a control that opens on tap or from the keyboard, with no script involved.
-        assertThat(old).contains("<details class=\"stale\"").contains("<summary>\u26A0 Stale</summary>")
+        assertThat(old).contains("<details class=\"stale\"").contains("<summary>\u26A0 out of date</summary>")
                 .contains("title=\"not updated for 20 days\"");
     }
 
@@ -227,7 +227,7 @@ class StalePagesTest {
 
         String page = get("/");
 
-        assertThat(page).doesNotContain("id=\"attention\"").doesNotContain("Stale").doesNotContain("ends on");
+        assertThat(page).doesNotContain("id=\"attention\"").doesNotContain("⚠ out of date").doesNotContain("ends on");
     }
 
     @Test
@@ -299,16 +299,16 @@ class StalePagesTest {
         aFreshAFailedAnExpiredAndAnOldAccount();
 
         String list = get("/accounts");
-        assertThat(row(list, "Failed Bank Account")).contains("Stale").contains("sync failed");
-        assertThat(row(list, "Fresh Bank Account")).doesNotContain("Stale");
+        assertThat(row(list, "Failed Bank Account")).contains("⚠ out of date").contains("sync failed");
+        assertThat(row(list, "Fresh Bank Account")).doesNotContain("⚠ out of date");
         assertThat(row(list, "Old Manual Account")).contains("not updated for 20 days");
 
         long oldId = jdbc.sql("select id from account where name = 'Old Manual Account'").query(Long.class).single();
         long freshId = jdbc.sql("select id from account where name = 'Fresh Bank Account'").query(Long.class).single();
         long expiredId = jdbc.sql("select id from account where name = 'Expired Bank Account'").query(Long.class).single();
-        assertThat(get("/accounts/" + oldId)).contains("Stale").contains("not updated for 20 days");
-        assertThat(get("/accounts/" + expiredId)).contains("Stale").contains("consent expired");
-        assertThat(get("/accounts/" + freshId)).doesNotContain("Stale");
+        assertThat(get("/accounts/" + oldId)).contains("⚠ out of date").contains("not updated for 20 days");
+        assertThat(get("/accounts/" + expiredId)).contains("⚠ out of date").contains("consent expired");
+        assertThat(get("/accounts/" + freshId)).doesNotContain("⚠ out of date");
     }
 
     @Test
@@ -316,7 +316,7 @@ class StalePagesTest {
         long id = manual("Recent Manual Account", Kind.CURRENT, 40);
         accounts.addBalance(id, Money.eur(300), LocalDate.now(clock).minusDays(2));
 
-        assertThat(get("/accounts/" + id)).doesNotContain("Stale");
+        assertThat(get("/accounts/" + id)).doesNotContain("⚠ out of date");
     }
 
     @Test
@@ -324,7 +324,7 @@ class StalePagesTest {
         long bankB = consent("Sample Savings Bank", "expired", 90);
         long id = bankAccount("Brand New Bank Account", bankB, 4);
 
-        assertThat(get("/accounts/" + id)).contains("Stale").contains("consent expired");
+        assertThat(get("/accounts/" + id)).contains("⚠ out of date").contains("consent expired");
     }
 
     @Test

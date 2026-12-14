@@ -130,7 +130,7 @@ class AccountViewsTest {
         assertThat(old.ageDays()).isEqualTo(3);
         assertThat(old.ageArg()).isEqualTo(3L);
         assertThat(old.time()).isNull();
-        assertThat(old.date()).isEqualTo("2026-11-23");
+        assertThat(old.date()).isEqualTo("23 November 2026");
     }
 
     @Test
@@ -139,7 +139,7 @@ class AccountViewsTest {
         // 23:30 UTC on 25 November is 00:30 on 26 November there: today, at half past midnight.
         AccountViews.DeliveryView late = AccountViews.delivery(Instant.parse("2026-11-25T23:30:00Z"), amsterdam, TODAY);
 
-        assertThat(late.date()).isEqualTo("2026-11-26");
+        assertThat(late.date()).isEqualTo("26 November 2026");
         assertThat(late.ageKey()).isEqualTo("age.todayAt");
         assertThat(late.ageArg()).isEqualTo("00:30");
     }

@@ -131,7 +131,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        assertThat(page).contains("Net worth today").contains("€1,246.90").contains("Owes €100.00").contains("id=\"wealth-kinds\"")
+        assertThat(page).contains("Net worth today").contains("€1,246.90").contains("owes €100.00").contains("id=\"wealth-kinds\"")
                 .contains("id=\"wealth-scopes\"").contains("Company current").contains("href=\"/build-up/business\"").contains("Business available")
                 .contains("class=\"line-chart\"").contains("Oldest balance:").contains("href=\"/accounts/").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page).as("a cursor line, hidden until the script moves it (issue #370)")
@@ -246,7 +246,7 @@ class WealthPagesTest {
         String page = get("/wealth").body();
 
         String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
-        assertThat(section).contains("Oldest balance:").contains(today().minusDays(20).toString()).doesNotContain(today().minusDays(10).toString());
+        assertThat(section).contains("Oldest balance:").contains(DateText.longDate(today().minusDays(20))).doesNotContain(DateText.longDate(today().minusDays(10)));
     }
 
     @Test
@@ -283,7 +283,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        assertThat(page).contains("-€150.00").contains("Below zero: you owe more than you have.").contains("Owes €250.00");
+        assertThat(page).contains("-€150.00").contains("Below zero: you owe more than you have.").contains("owes €250.00");
     }
 
     @Test
@@ -458,7 +458,7 @@ class WealthPagesTest {
 
         String goalsSection = section(get("/wealth").body());
 
-        assertThat(goalsSection).contains("Progress is as of " + today().minusDays(300)).contains("Stale").contains("not updated for 300 days");
+        assertThat(goalsSection).contains("Progress is as of " + today().minusDays(300)).contains("⚠ out of date").contains("not updated for 300 days");
     }
 
     @Test

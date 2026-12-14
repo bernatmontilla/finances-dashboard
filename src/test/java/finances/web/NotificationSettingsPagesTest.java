@@ -137,7 +137,7 @@ class NotificationSettingsPagesTest {
         assertThat(section).contains("Notifications").contains("A notification channel is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing sent yet.").contains("No message has been sent yet.")
                 .contains("Send a test").contains("Include amounts and names").contains("sent as you typed them").contains("Save notification settings")
-                .doesNotContain("Stale").doesNotContain("Last try failed").doesNotContain("not on your private network")
+                .doesNotContain("⚠ out of date").doesNotContain("Last try failed").doesNotContain("not on your private network")
                 .contains("Kinds of message").contains("A bank consent ends soon").contains("A source failed two days in a row");
         assertThat(section).as("the switch is off by default").doesNotContainPattern("<input[^>]*name=\"include\"[^>]*checked");
         assertThat(section).as("a kind is on until the owner switches it off").containsPattern("<input[^>]*value=\"consent_ending\"[^>]*checked");
@@ -163,7 +163,7 @@ class NotificationSettingsPagesTest {
         assertThat(request.header("Click")).isEqualTo(NTFY.base() + "/settings#notifications");
         assertThat(request.body()).isEqualTo("Notifications reach this device.");
         assertThat(section).contains("The test message was sent.").contains("Last message sent").contains("class=\"age muted")
-                .contains("Test").doesNotContain("Nothing sent yet.").doesNotContain("No message has been sent yet.").doesNotContain("Stale");
+                .contains("Test").doesNotContain("Nothing sent yet.").doesNotContain("No message has been sent yet.").doesNotContain("⚠ out of date");
         assertThat(section).as("the list shows the kind and the time, not the message").doesNotContain("Notifications reach this device.")
                 .doesNotContain("Test from the finances dashboard");
         assertNoSecretsIn(page);
@@ -179,14 +179,14 @@ class NotificationSettingsPagesTest {
         String section = section(page);
 
         assertThat(section).contains("The test message could not be sent.").contains("Last try failed: the server refused the message")
-                .contains("(status 500)").contains("Stale").contains("the last message could not be sent: the server refused the message")
+                .contains("(status 500)").contains("⚠ out of date").contains("the last message could not be sent: the server refused the message")
                 .contains("Last message sent");
         assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).as("a failed send stores no sent event").isEqualTo(1);
         assertThat(jdbc.sql("select count(*) from notification_attempts where outcome = 'failed' and status = 500").query(Long.class).single()).isEqualTo(1);
         assertNoSecretsIn(page);
 
         NTFY.answer(200);
-        assertThat(section(pressTest())).doesNotContain("Stale").doesNotContain("Last try failed");
+        assertThat(section(pressTest())).doesNotContain("⚠ out of date").doesNotContain("Last try failed");
         assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).isEqualTo(2);
     }
 
@@ -413,7 +413,7 @@ class NotificationSettingsPagesTest {
         assertThat(notifications.send(NotificationKind.SOURCE_FAILED, "source:iban-guard", held)).isEqualTo(NotificationService.Outcome.FAILED);
 
         String page = get("/settings").body();
-        assertThat(section(page)).contains("Last try failed: the message looked like it held an IBAN, so it was not sent").contains("Stale");
+        assertThat(section(page)).contains("Last try failed: the message looked like it held an IBAN, so it was not sent").contains("⚠ out of date");
         assertThat(page).doesNotContain("NL51XMPL0000000001");
         assertThat(NTFY.requests()).hasSize((int) requests);
         assertThat(jdbc.sql("select count(*) from notification_sent").query(Long.class).single()).isEqualTo(sent);

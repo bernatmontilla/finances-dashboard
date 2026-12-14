@@ -97,8 +97,8 @@ class FoldingFragmentsTest {
     void aBalanceShowsItsAgeAsABadgeWithTheDateInTheTitleAndInsideIt() {
         String page = balance(null);
 
-        assertThat(page).containsPattern("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of 2026-11-26\">\\s*<summary>today</summary>"
-                + "\\s*<span>\\(today\\)</span>\\s*<span>as of 2026-11-26</span>");
+        assertThat(page).containsPattern("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of 26 November 2026\">\\s*<summary>today</summary>"
+                + "\\s*<span>\\(today\\)</span>\\s*<span>as of 26 November 2026</span>");
     }
 
     @Test
@@ -117,7 +117,7 @@ class FoldingFragmentsTest {
     void aFetchedTimeIsMarkedOnTheBadgeWithItsNoteInTheTitleAndInsideIt() {
         String page = balance(new BankBalanceInfo(Money.eur(123456), TODAY, "CLBD", FETCHED, AsOfBasis.FETCHED));
 
-        assertThat(page).containsPattern("class=\"age muted fetched\"").containsPattern("title=\"as of 2026-11-26, [^\"]+\"").containsPattern("<summary>today</summary>");
+        assertThat(page).containsPattern("class=\"age muted fetched\"").containsPattern("title=\"as of 26 November 2026, [^\"]+\"").containsPattern("<summary>today</summary>");
         int open = page.indexOf("</summary>");
         assertThat(page.substring(open, page.indexOf("</details>", open))).as("the note opens with the badge").contains("fetched");
     }

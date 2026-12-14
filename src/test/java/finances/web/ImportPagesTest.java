@@ -218,7 +218,7 @@ class ImportPagesTest {
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", form);
         assertThat(report.body()).contains("Added: 3").contains("added to the balance history")
                 .contains("Balance days added to the history: 3. Left alone because the history already had a balance on that date: 0.");
-        assertThat(get("/accounts/" + id).body()).contains("€2,480.00").contains("as of 2026-06-03");
+        assertThat(get("/accounts/" + id).body()).contains("€2,480.00").contains("as of 3 June 2026");
     }
 
     @Test
@@ -235,7 +235,7 @@ class ImportPagesTest {
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
         assertThat(report.body()).contains("Balance days not stored, because a row of that day was refused: 2026-06-02.")
                 .contains("Balance days added to the history: 2.");
-        assertThat(get("/accounts/" + id).body()).contains("as of 2026-06-03");
+        assertThat(get("/accounts/" + id).body()).contains("as of 3 June 2026");
     }
 
     @Test
@@ -250,7 +250,7 @@ class ImportPagesTest {
 
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
         assertThat(report.body()).contains("Balance days added to the history: 2.").doesNotContain("Already known");
-        assertThat(get("/accounts/" + id).body()).contains("€1,050.00").contains("as of 2026-06-08");
+        assertThat(get("/accounts/" + id).body()).contains("€1,050.00").contains("as of 8 June 2026");
     }
 
     @Test

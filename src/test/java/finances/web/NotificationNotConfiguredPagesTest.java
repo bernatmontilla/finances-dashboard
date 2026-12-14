@@ -67,7 +67,7 @@ class NotificationNotConfiguredPagesTest {
         assertThat(page).contains("href=\"#notifications\"");
         assertThat(section).contains("No notification channel is configured.").contains("docs/install.md")
                 .doesNotContain("Send a test").doesNotContain("/settings/notifications").doesNotContain("Include amounts and names")
-                .doesNotContain("Stale");
+                .doesNotContain("⚠ out of date");
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 

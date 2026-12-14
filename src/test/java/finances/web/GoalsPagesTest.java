@@ -264,7 +264,7 @@ class GoalsPagesTest {
         post("/goals", goal(fresh, "Fresh goal", "1000.00", "", "0.00"));
 
         String page = get("/goals").body();
-        assertThat(page).contains("Progress is as of " + today().minusDays(200)).contains("Stale").contains("No balance entered yet");
+        assertThat(page).contains("Progress is as of " + today().minusDays(200)).contains("⚠ out of date").contains("No balance entered yet");
         assertThat(page).doesNotContain("Progress: €0.00");
     }
 

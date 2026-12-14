@@ -456,9 +456,6 @@ ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min
 /* Placed after the plain `.row-detail` rule so the stylesheet test reads that rule first (#475). */
 .list li.error .row-detail { color: inherit; }
 /* A payment proposed for closing a reservation (issue #55): a visible line under the details, a sign and a word, the form below it. */
-ul.rows > li > .reservation-proposal { grid-column: 1 / -1; margin-top: var(--space-2); font-size: 0.875rem; }
-.reservation-proposal p { margin: 0; }
-.reservation-proposal .likely-word { color: var(--in); }
 .reservation-proposal .proposal-form { margin-top: var(--space-1); }
 .reservation-proposal .proposal-form .actions { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }
 ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows > li > form, ul.rows > li > ul { grid-column: 1 / -1; }
@@ -1355,3 +1352,9 @@ main > section.card { margin: var(--space-4) 0; }
 .account-rows .row-amount { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
 .account-rows .row-amount .balance { display: flex; flex-direction: column; align-items: flex-end; }
 .account-rows .row-amount .balance > span { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--space-2); }
+
+/* The Reserved, Advances and Forecast pages (issue #747) reuse the Plan-page parts above; only the warning edge of a summary card is new. */
+.summary-card.warning { border-color: var(--attention); border-left-width: 4px; }
+.summary-card .summary-number.negative { color: var(--over); }
+.summary-card .forecast-lowest-free { font-size: 0.875rem; }
+.summary-card .owed-people { margin: 0; }

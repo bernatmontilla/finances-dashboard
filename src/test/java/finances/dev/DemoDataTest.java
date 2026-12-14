@@ -167,7 +167,7 @@ class DemoDataTest {
         page("/transactions/" + transaction);
         assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
         // Issue #55: the booked 240.00 premium is proposed for the reservation of the same amount, as a proposal and nothing closed.
-        assertThat(page("/reservations")).contains("Example Insurance yearly").contains("Looks paid:").contains("€240.00 on " + java.time.LocalDate.now().minusDays(2))
+        assertThat(page("/reservations")).contains("Example Insurance yearly").contains("Looks paid").contains("€240.00 on " + java.time.LocalDate.now().minusDays(2))
                 .contains("Close against it");
         assertThat(page("/goals")).contains("New bike").contains("Holiday fund").contains("Pension top-up").contains("Winter tyres")
                 .contains("Past its target date").contains("Reached goals");

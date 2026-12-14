@@ -93,6 +93,7 @@ class ReservationsController {
             }
         }
         model.addAttribute("groups", groups);
+        model.addAttribute("decisions", ReservationViews.decisions(groups));
         model.addAttribute("yesValue", "yes");
         return "reservations";
     }

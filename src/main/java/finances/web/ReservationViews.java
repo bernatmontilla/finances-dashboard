@@ -90,6 +90,11 @@ final class ReservationViews {
         }
     }
 
+    /** The open reservations whose payment was found (issue #747), in scope order and then row order: the decisions the page asks for. */
+    static List<Row> decisions(List<Group> groups) {
+        return groups.stream().flatMap(group -> group.open().stream()).filter(Row::hasProposal).toList();
+    }
+
     static Row row(ReservationStanding standing) {
         return row(standing, null);
     }

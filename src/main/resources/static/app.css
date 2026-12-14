@@ -1242,3 +1242,5 @@ li > a.date-row:hover .row-name, li > a.date-row:focus-visible .row-name { text-
 .proposals-line { margin: var(--space-4) 0; }
 .proposals-line a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .fixed-costs-help { margin: var(--space-4) 0; }
+.summary-card .summary-rhythm { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+.decision-card .decision-name .amount { display: block; font-weight: 600; }

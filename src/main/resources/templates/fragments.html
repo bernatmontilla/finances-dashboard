@@ -610,32 +610,32 @@
   -->
   <div th:fragment="decisionCard(row, flag, onPage)" class="decision-card" th:id="${'decision-' + row.id + '-' + (flag.priceChange() ? 'price' : 'missing')}">
     <p class="decision-label"><span aria-hidden="true" th:text="#{${flag.signKey}}"></span> <span th:text="#{${flag.wordKey}}"></span></p>
-    <h3 class="decision-name"><span th:text="${row.name}"></span> · <span class="amount" th:text="${row.amount}"></span></h3>
+    <h3 class="decision-name"><span th:text="${row.name}"></span> <span class="amount" th:text="${row.amount}"></span></h3>
     <p class="decision-sentence" th:if="${flag.priceChange()}" th:text="#{fixedcosts.flag.priceChange(${flag.charged}, ${row.amount}, ${flag.booked})}"></p>
     <p class="decision-sentence" th:if="${flag.missing()}" th:text="#{fixedcosts.flag.missing(${flag.expected})}"></p>
     <div class="actions">
       <form method="post" th:if="${flag.priceChange()}" th:action="@{/fixed-costs/{id}/take-over-amount(id=${row.id})}" class="inline">
         <input type="hidden" name="transaction" th:value="${flag.transaction}">
-        <input type="hidden" name="from" value="page" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
         <button type="submit" class="filled" th:text="#{fixedcosts.flag.takeOver(${flag.charged})}"></button>
       </form>
       <form method="post" th:if="${flag.priceChange()}" th:action="@{/fixed-costs/{id}/keep-amount(id=${row.id})}" class="inline">
         <input type="hidden" name="transaction" th:value="${flag.transaction}">
-        <input type="hidden" name="from" value="page" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
         <button type="submit" class="outlined" th:text="#{fixedcosts.flag.keep(${row.amount})}"></button>
       </form>
       <form method="post" th:if="${flag.missing()}" th:action="@{/fixed-costs/{id}/mark-paid(id=${row.id})}" class="inline">
         <input type="hidden" name="month" th:value="${flag.month}">
-        <input type="hidden" name="from" value="page" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
         <button type="submit" class="filled" th:text="#{fixedcosts.flag.markPaid}"></button>
       </form>
       <form method="post" th:if="${flag.missing()}" th:action="@{/fixed-costs/{id}/skip(id=${row.id})}" class="inline">
         <input type="hidden" name="month" th:value="${flag.month}">
-        <input type="hidden" name="from" value="page" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
         <button type="submit" class="outlined" th:text="#{fixedcosts.flag.skip(${flag.monthName})}"></button>
       </form>
       <form method="post" th:if="${flag.missing() and onPage}" th:action="@{/fixed-costs/{id}/end(id=${row.id})}" class="inline">
-        <input type="hidden" name="from" value="page">
+        <input type="hidden" name="from" th:value="${fromPage}">
         <button type="submit" th:text="#{fixedcosts.flag.end}"></button>
       </form>
       <a class="button" th:if="${flag.missing() and !onPage}" th:href="@{/fixed-costs/{id}(id=${row.id})}" th:text="#{fixedcosts.more}"></a>
@@ -667,6 +667,7 @@
           <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
           <span th:if="${row.paid() and row.hasPayment()}" th:text="#{fixedcosts.paid.on(${row.paidShort})}"></span>
           <th:block th:if="${row.showWord()}"><th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block></th:block>
+          <span class="nowrap" th:if="${row.hasNextDue() and !row.hasExpected()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
           <span th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOn})}"></span>
         </span>
       </span>
@@ -681,44 +682,44 @@
   <!-- What can be done with a fixed cost, on its own page (issues #313, #727): tick, skip, choose the payment, edit, make a rule, pause, resume and end. Every route and field is as before, and each form also posts from=page. -->
   <div th:fragment="fixedCostActions(row)" class="actions fixed-cost-actions">
     <form method="post" th:if="${row.tickable() and !row.paid()}" th:action="@{/fixed-costs/{id}/tick(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.tick}"></button>
     </form>
     <form method="post" th:if="${row.paid()}" th:action="@{/fixed-costs/{id}/untick(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.untick}"></button>
     </form>
     <form method="post" th:if="${row.nextOpen()}" th:action="@{/fixed-costs/{id}/tick-next(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.tickNext}"></button>
     </form>
     <form method="post" th:if="${row.nextTicked()}" th:action="@{/fixed-costs/{id}/untick-next(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.untickNext}"></button>
     </form>
     <form method="post" th:if="${row.stillToCome() and !row.hasMissing()}" th:action="@{/fixed-costs/{id}/skip(id=${row.id})}" class="inline">
       <input type="hidden" name="month" th:value="${row.expectedMonth()}">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.skip}"></button>
     </form>
     <form method="post" th:if="${row.skipped()}" th:action="@{/fixed-costs/{id}/unskip(id=${row.id})}" class="inline">
       <input type="hidden" name="month" th:value="${row.expectedMonth()}">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.unskip}"></button>
     </form>
     <a class="button" th:if="${row.tickable()}" th:href="@{/fixed-costs/{id}/match(id=${row.id})}" th:text="#{fixedcosts.choosePayment}"></a>
     <a class="button" th:unless="${row.ended()}" th:href="@{/fixed-costs/{id}/edit(id=${row.id})}" th:text="#{fixedcosts.edit}"></a>
     <a class="button" th:if="${row.hasCategory()}" th:href="@{/rules/new(fixedCost=${row.id})}" th:text="#{fixedcosts.makeRule}"></a>
     <form method="post" th:if="${!row.paused() and !row.ended()}" th:action="@{/fixed-costs/{id}/pause(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.pause}"></button>
     </form>
     <form method="post" th:if="${row.paused() or row.ended()}" th:action="@{/fixed-costs/{id}/resume(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.resume}"></button>
     </form>
     <form method="post" th:unless="${row.ended()}" th:action="@{/fixed-costs/{id}/end(id=${row.id})}" class="inline">
-      <input type="hidden" name="from" value="page">
+      <input type="hidden" name="from" th:value="${fromPage}">
       <button type="submit" th:text="#{fixedcosts.end}"></button>
     </form>
   </div>

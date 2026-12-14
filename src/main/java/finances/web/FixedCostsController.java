@@ -142,6 +142,7 @@ class FixedCostsController {
         FixedCostViews.Row row = java.util.stream.Stream.of(group.running(), group.paused(), group.ended()).flatMap(List::stream)
                 .filter(candidate -> candidate.id() == cost.id()).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         model.addAttribute("row", row);
+        model.addAttribute("fromPage", FROM_PAGE);
         model.addAttribute("scopeKey", group.labelKey());
         model.addAttribute("basis", group.basis());
         model.addAttribute("monthName", DateText.monthName(YearMonth.from(accounts.today())));

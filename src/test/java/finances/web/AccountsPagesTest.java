@@ -427,7 +427,7 @@ class AccountsPagesTest {
         String flowId = flow.group(1);
 
         assertThat(get("/accounts/" + fund + "/flows/" + flowId + "/edit").body()).contains("Correct a deposit or withdrawal").contains("100.00")
-                .doesNotContain("??").contains(">Withdrawal</option>");
+                .doesNotContain("??").contains("<span>Withdrawal</span>");
         assertThat(get("/accounts/" + other + "/flows/" + flowId + "/edit").statusCode()).isEqualTo(404);
         assertThat(post("/accounts/" + other + "/flows/" + flowId + "/remove", Map.of()).statusCode()).isEqualTo(404);
         assertThat(post("/accounts/" + other + "/flows/" + flowId, Map.of("amount", "1", "direction", "deposit", "date", days(1))).statusCode())
@@ -1100,7 +1100,7 @@ class AccountsPagesTest {
         HttpResponse<String> ask = get("/accounts/" + id + "/clear-choices?scope=business");
         assertThat(ask.statusCode()).isEqualTo(200);
         assertThat(ask.body()).contains("This removes 3 hand choices and no splits").contains("action=\"/accounts/" + id + "/clear-choices\"")
-                .contains("name=\"scope\" value=\"business\"").contains("name=\"choices\" value=\"3\"").contains("class=\"danger\"").doesNotContain("onclick=");
+                .contains("name=\"scope\" value=\"business\"").contains("name=\"choices\" value=\"3\"").contains("class=\"destructive\"").doesNotContain("onclick=");
         assertThat(rowsOf(id)).as("a GET writes nothing").isEqualTo(3);
         HttpResponse<String> changed = post("/accounts/" + id + "/clear-choices", Map.of("scope", "business", "choices", "2", "splits", "0"));
         assertThat(changed.statusCode()).isEqualTo(302);
@@ -1116,7 +1116,7 @@ class AccountsPagesTest {
         assertThat(rowsOf(other)).as("no other account is touched").isEqualTo(1);
         assertThat(scopeOf(id)).isEqualTo("private");
         String form = get(back.substring(back.indexOf("/accounts/"))).body();
-        assertThat(form).contains("3 choices were cleared. You can save the scope change now.").contains("<option value=\"business\" selected");
+        assertThat(form).contains("3 choices were cleared. You can save the scope change now.").containsPattern("value=\"business\"[^>]*checked");
         assertThat(post("/accounts/" + id, change).statusCode()).isEqualTo(302);
         assertThat(scopeOf(id)).isEqualTo("business");
     }

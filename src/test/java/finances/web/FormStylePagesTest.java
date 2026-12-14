@@ -133,7 +133,7 @@ class FormStylePagesTest {
         assertThat(body).containsPattern(Pattern.compile("(?s)<p class=\"error\" role=\"alert\"><span>Counterparty: at most 100 characters\\. Nothing was saved\\.</span>\\s*<a class=\"error-link\" href=\"#counterparty\">Go to the field</a></p>"));
         assertThat(body).containsPattern(Pattern.compile("(?s)<p id=\"counterparty-error\" class=\"field-error\">.*?Counterparty: at most 100 characters\\. Nothing was saved\\."));
         assertThat(body).containsPattern(Pattern.compile("<input id=\"counterparty\"[^>]*aria-invalid=\"true\""));
-        assertThat(body).containsPattern(Pattern.compile("<input id=\"counterparty\"[^>]*aria-describedby=\"counterparty-error\""));
+        assertThat(body).containsPattern(Pattern.compile("<input id=\"counterparty\"[^>]*aria-describedby=\"counterparty-hint counterparty-error\""));
         assertThat(body).contains(typed);
         assertThat(body).containsOnlyOnce("aria-invalid=\"true\"");
     }
@@ -148,11 +148,12 @@ class FormStylePagesTest {
     }
 
     @Test
-    void theHintsOfTheRuleFormAreBehindAQuestionMark() throws Exception {
+    void theHintsOfTheRuleFormAreSentencesUnderTheFieldsAndNoQuestionMarkIsLeft() throws Exception {
         String page = get("/rules/new").body();
 
-        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"help\">(?:(?!</details>).)*A part of the name is enough"));
-        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"help\">(?:(?!</details>).)*All of these words")).doesNotContain("<span class=\"muted\"");
+        assertThat(page).containsPattern(Pattern.compile("<p class=\"field-hint\" id=\"counterparty-hint\">A part of the name is enough"));
+        assertThat(page).containsPattern(Pattern.compile("<p class=\"field-hint\" id=\"words-hint\">All of these words")).doesNotContain("<span class=\"muted\"")
+                .doesNotContain("class=\"help\"");
     }
 
     // ----- own IBANs

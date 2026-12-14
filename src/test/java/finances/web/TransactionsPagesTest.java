@@ -1417,7 +1417,7 @@ class TransactionsPagesTest {
     void theSplitPageFitsAPhoneAndSupportsDarkMode() throws Exception {
         long id = groceryPayment("SP-7");
 
-        assertThat(get("/transactions/" + id + "/split").body()).contains("name=\"color-scheme\"").contains("class=\"split");
+        assertThat(get("/transactions/" + id + "/split").body()).contains("name=\"color-scheme\"").contains("class=\"card split-form\"");
         assertThat(get("/app.css").body()).contains(".split");
     }
 

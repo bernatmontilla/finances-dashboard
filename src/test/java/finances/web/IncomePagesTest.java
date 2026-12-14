@@ -780,7 +780,7 @@ class IncomePagesTest {
         long id = proposalId();
 
         String filled = get("/income/new?proposal=" + id).body();
-        assertThat(filled).containsPattern("value=\"irregular\"\\s+selected").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
+        assertThat(filled).containsPattern("value=\"irregular\"[^>]*checked").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
                 .containsPattern("name=\"iban\"[^>]*value=\"" + CLIENT_IBAN + "\"").containsPattern("name=\"expected\"[^>]*value=\"100.00\"")
                 .containsPattern("name=\"expectedMonth\"[^>]*value=\"" + thisMonth() + "\"").contains("Expected in " + thisMonth());
         assertThat(filled).containsPattern("name=\"amount\"[^>]*value=\"\"");

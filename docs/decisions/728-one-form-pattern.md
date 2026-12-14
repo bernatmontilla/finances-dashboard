@@ -52,3 +52,9 @@ first and third rule (`EXEMPT_UNTIL_730`); #730 removes it.
 ## Left out
 
 Field errors next to the field for forms whose controller names no field: #764.
+
+Also changed to follow the new markup (same behaviour checked): `AccountsPagesTest` (a flow's direction and the account's scope are
+radio boxes, the clear-choices button is `destructive`), `FixedCostsPagesTest` (the rule form's scope and direction are `checked`
+radios), `FormStylePagesTest` (the rule form's hints are `p.field-hint`, the control is described by hint and error),
+`IncomePagesTest` (the kind is a `checked` radio), `ReservationsPagesTest` (the close page's intro is a *Details* fold),
+`TransactionsPagesTest` (the split form's class), `FieldErrorsPagesTest` (a refused choice names its `fieldset`).

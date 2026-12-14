@@ -727,7 +727,7 @@ class ReservationsPagesTest {
         String page = get("/reservations/" + id + "/close").body();
 
         assertThat(page).contains("id=\"reservation-standing\"").contains("class=\"progress-bar reserved\"");
-        assertThat(page).containsPattern("(?s)<details class=\"help\">.*?Pick the payment that settled this reservation");
+        assertThat(page).containsPattern("(?s)<details class=\"details\" id=\"close-details\">.*?Pick the payment that settled this reservation");
         assertThat(page).contains("class=\"list payments choices\"").contains("class=\"check choice likely\"")
                 .containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span><span>Likely match</span>");
         assertThat(page).containsPattern("value=\"" + likely + "\"");

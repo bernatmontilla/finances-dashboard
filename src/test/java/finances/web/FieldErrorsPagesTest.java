@@ -104,9 +104,9 @@ class FieldErrorsPagesTest {
         assertThat(refused.statusCode()).as("status").isBetween(200, 400);
         assertThat(body).as("the box links to the field").containsPattern(Pattern.compile("<a class=\"error-link\" href=\"#" + field + "\">Go to the field</a>"));
         assertThat(body).as("the message beside the field").containsPattern(Pattern.compile("<p id=\"" + field + "-error\" class=\"field-error\">"));
-        assertThat(body).as("the field is marked").containsPattern(Pattern.compile("<(?:input|select)\\b[^>]*\\bid=\"" + field + "\"[^>]*aria-invalid=\"true\""));
+        assertThat(body).as("the field is marked").containsPattern(Pattern.compile("<(?:input|select|fieldset)\\b[^>]*\\bid=\"" + field + "\"[^>]*aria-invalid=\"true\""));
         assertThat(body).as("the field is described by it").containsPattern(
-                Pattern.compile("<(?:input|select)\\b[^>]*\\bid=\"" + field + "\"[^>]*aria-describedby=\"(?:[^\"]* )?" + field + "-error(?: [^\"]*)?\""));
+                Pattern.compile("<(?:input|select|fieldset)\\b[^>]*\\bid=\"" + field + "\"[^>]*aria-describedby=\"(?:[^\"]* )?" + field + "-error(?: [^\"]*)?\""));
         assertThat(body).as("one field is marked").containsOnlyOnce("aria-invalid=\"true\"");
     }
 

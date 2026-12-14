@@ -165,7 +165,7 @@ class AdvancesPagesTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(page).contains("<h1>Advances</h1>").contains("Owed to you").contains("€0.00").contains("Nobody owes you anything")
                 .doesNotContain("advances-table").doesNotContain("id=\"repaid\"");
-        assertThat(page).contains("href=\"/advances\" aria-current=\"page\"").containsPattern("aria-current=\"true\"[^>]*>Plan</span>");
+        assertThat(page).contains("href=\"/advances\" aria-current=\"page\"").containsPattern("aria-current=\"true\">Plan</a>");
     }
 
     @Test

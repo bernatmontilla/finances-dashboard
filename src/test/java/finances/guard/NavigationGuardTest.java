@@ -63,7 +63,7 @@ class NavigationGuardTest {
         assertThat(at).as("fragments.html has the groupTabs fragment").isPositive();
         String tag = html.substring(html.lastIndexOf('<', at), html.indexOf("</th:block>", at));
         assertThat(tag).contains("role=\"navigation\"").contains("th:aria-label=");
-        assertThat(tag).as("the tabs are not a <nav> (a page has exactly one)").doesNotStartWith("<nav");
+        assertThat(tag).as("the tabs are not a nav element (a page has exactly one)").doesNotStartWith("<nav");
     }
 
     @Test

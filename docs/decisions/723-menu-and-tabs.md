@@ -34,5 +34,6 @@ Issue #723 (M11). The left menu and its full-screen sheet are replaced by the se
 `aFormAndTheBuildUpMarkTheSectionTheyBelongTo` (a form has no `"page"` mark, its group is `"true"`; the build-up marks *Today*),
 `theSettingsSectionsAreAGroupOfTheMenu…` (class list of the entry), `thePageAndItsGroupAreMarked` (a group entry is a link marked `"true"`; Settings
 marks `"page"` on all its pages). `ReservationsPagesTest`: the link is a tab named *Reserved* on `/budgets`, no longer in the menu on `/`.
+`IncomePagesTest.theNavigationShowsIncomeAndMarksTheCurrentPage` (Income is a tab on `/budgets`, no longer in the menu; the new-income form has no tab, Plan is `"true"`), `AdvancesPagesTest.withNoAdvances…` (the Plan mark is a link).
 Added: `everyListPageOfAGroupHasItsTabsWithItsOwnTabMarked`, `theMenuNamesTheOldPagesByTheirNewNames`, `NavigationGuardTest`.
 No guard was loosened; `--menu-width` stays defined (the guard requires it) but is no longer used.

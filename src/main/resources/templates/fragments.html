@@ -73,7 +73,7 @@
   <!--
     The tabs of a group (issue #723): the pages of Plan, Wealth or Reports as one row of links at the top of each of its list pages, right after the h1.
     The group follows from `current`; the tab of the current page carries aria-current="page". It is the second navigation landmark, a div with
-    role="navigation" and its own name, because a page has exactly one <nav> (AccessibilityGuardTest, PageStructure). Only the list pages include it
+    role="navigation" and its own name, because a page has exactly one nav element (AccessibilityGuardTest, PageStructure, GuardTest). Only the list pages include it
     (NavigationGuardTest); a form or a detail page only marks its group in the menu.
   -->
   <div th:fragment="groupTabs(current)" class="tabs" role="navigation"

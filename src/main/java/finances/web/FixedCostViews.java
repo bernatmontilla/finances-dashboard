@@ -400,11 +400,24 @@ final class FixedCostViews {
         }
     }
 
+    /** How many rows of what is still to come Today lists per group; the rest is one tap away on the fixed costs page (issue #724). */
+    static final int TODAY_ROWS = 5;
+
     /** What is still to come this month in one scope of the overview. */
     record Coming(String slug, String labelKey, String total, List<Row> rows, Basis basis) {
 
         public boolean hasBasis() {
             return basis != null;
+        }
+
+        /** The rows Today lists: the first {@link #TODAY_ROWS}. */
+        public List<Row> visible() {
+            return rows.size() <= TODAY_ROWS ? rows : rows.subList(0, TODAY_ROWS);
+        }
+
+        /** How many rows Today does not list. */
+        public int hiddenCount() {
+            return Math.max(0, rows.size() - TODAY_ROWS);
         }
     }
 

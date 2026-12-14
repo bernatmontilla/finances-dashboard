@@ -1,341 +1,186 @@
 <!DOCTYPE html>
 <html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
-  <title th:text="#{app.name}"></title>
+  <title th:text="#{today.title}"></title>
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('overview')}"></nav>
   <main id="content">
-    <h1 th:text="#{app.name}"></h1>
-    <section class="headlines" id="headlines">
-      <th:block th:each="headline : ${headlines}">
-        <div th:replace="~{fragments :: headline(${headline}, true)}"></div>
-      </th:block>
-    </section>
-    <!-- Yours in total (issue #631): the two numbers above added, folded; never a partial sum, and the age and stale parts are the two numbers' own. -->
-    <section class="yours-total" id="yours-in-total" aria-labelledby="yours-in-total-title">
-      <details class="yours-total-fold">
-        <summary>
-          <span id="yours-in-total-title" class="yours-total-title" th:text="#{yoursTotal.title}"></span>
-          <th:block th:if="${yoursTotal.shown()}">
-            <span class="yours-total-amount" th:classappend="${yoursTotal.negative} ? 'negative'" th:text="${yoursTotal.amount}"></span>
-            <span class="yours-total-age muted" th:text="#{${yoursTotal.oldest.shortAge().key}(${yoursTotal.oldest.shortAge().arg})}"></span>
-            <span th:if="${yoursTotal.hasStale()}" class="yours-total-stale" th:text="#{stale.mark}"></span>
-          </th:block>
-        </summary>
-        <div class="yours-total-body">
-          <p class="muted" th:text="#{yoursTotal.explain}"></p>
-          <th:block th:if="${yoursTotal.shown()}">
-            <p th:if="${yoursTotal.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
-            <div class="age-line muted">
-              <span th:text="#{headline.oldest}"></span>
-              <th:block th:replace="~{fragments :: ageBadge(${yoursTotal.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
-            </div>
-            <div th:if="${yoursTotal.hasStale()}" class="stale yours-total-stale-parts">
-              <p th:text="#{yoursTotal.stale.intro}"></p>
-              <ul class="stale-parts">
-                <li th:each="part : ${yoursTotal.staleParts()}">
-                  <strong th:text="#{${part.titleKey}}"></strong>
-                  <ul>
-                    <li th:each="stalePart : ${part.stale}">
-                      <strong th:if="${stalePart.hasName()}" th:text="${stalePart.name}"></strong>
-                      <strong th:unless="${stalePart.hasName()}" th:text="#{${stalePart.nameKey}}"></strong>
-                      <span th:if="${!stalePart.stale.hasDetail()}" th:text="#{${stalePart.stale.key}(${stalePart.stale.arg})}"></span>
-                      <span th:if="${stalePart.stale.hasDetail()}" th:text="#{${stalePart.stale.key}(#{${stalePart.stale.detailKey}})}"></span>
-                    </li>
-                  </ul>
-                </li>
-              </ul>
-            </div>
-          </th:block>
-          <th:block th:unless="${yoursTotal.shown()}">
-            <p class="headline-hidden" th:if="${yoursTotal.tooLarge}" th:text="#{yoursTotal.tooLarge}"></p>
-            <th:block th:unless="${yoursTotal.tooLarge}">
-              <p class="headline-hidden" th:text="#{yoursTotal.hidden}"></p>
-              <ul class="yours-total-hidden">
-                <li th:each="part : ${yoursTotal.hiddenParts()}">
-                  <strong th:text="#{${part.titleKey}}"></strong>
-                  <span th:text="#{${part.hidden.textKey}}"></span>
-                  <ul th:if="${part.hidden.hasLinks()}" class="attention headline-links">
-                    <li th:each="link : ${part.hidden.links}">
-                      <a th:href="@{${link.href}}" th:text="${link.hasKey()} ? #{${link.textKey}} : ${link.text}"></a>
-                    </li>
-                  </ul>
-                </li>
-              </ul>
-            </th:block>
-          </th:block>
-          <ul class="yours-total-parts" th:if="${yoursTotal.shown()}">
-            <li th:each="part : ${yoursTotal.parts}" th:if="${part.shown()}">
-              <a th:href="@{/build-up/{slug}(slug=${part.slug})}" th:text="#{${part.titleKey}}"></a>
-              <span class="amount" th:classappend="${part.negative} ? 'negative'" th:text="${part.amount}"></span>
-              <th:block th:replace="~{fragments :: ageBadge(${part.oldest}, 'balance.asOf', null, null)}"></th:block>
-            </li>
-          </ul>
-        </div>
-      </details>
-    </section>
+    <h1 th:text="#{today.title}"></h1>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
-    <div class="cards">
-      <section class="card" id="needs-you" aria-labelledby="needs-you-title"
-               th:with="needsNothing=${attention.empty and expiring.empty and expired.empty and fixedCostFlags le 0 and incomeProposals le 0 and reviewInbox le 0 and transferProposals le 0 and splitReview le 0 and staleAfterTax == null and !afterTaxSourceChanged and !businessFixedCostsSourceChanged and !privateExpensesSourceChanged and stalePrivateExpenses == null and forecastWarning == null and notificationFailure == null}">
-        <h2 id="needs-you-title" th:text="#{overview.needsYou}"></h2>
-        <p th:if="${needsNothing}"
-           class="needs-none" th:text="#{overview.needsYou.none}"></p>
-        <ul class="needs-list" th:unless="${needsNothing}">
-          <li th:if="${reviewInbox gt 0}" id="review-inbox">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <a th:href="@{/review}" th:text="#{overview.reviewInbox(${reviewInbox})}"></a>
-          </li>
-          <li th:if="${transferProposals gt 0}" id="transfer-proposals">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <a th:href="@{/transfers/proposals}" th:text="#{overview.transferProposals(${transferProposals})}"></a>
-          </li>
-          <li th:if="${splitReview gt 0}" id="split-review">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <a th:href="@{/splits/review}" th:text="#{overview.splitReview(${splitReview})}"></a>
-          </li>
-          <li th:if="${fixedCostFlags gt 0}" id="fixed-cost-flags">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsFlags(${fixedCostFlags})}"></a>
-          </li>
-          <li th:if="${incomeProposals gt 0}" id="income-proposals">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <a th:href="@{/income#proposals}" th:text="#{overview.incomeProposals(${incomeProposals})}"></a>
-          </li>
-          <li th:each="ended : ${expired}" class="warning consent-expired">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <span th:text="#{overview.consentExpired(${ended.bankName})}"></span>
-            <form method="post" th:action="@{/settings/bank/consents/{id}/renew(id=${ended.consentId})}">
-              <p class="actions"><button type="submit" th:text="#{bank.renew}"></button></p>
-            </form>
-          </li>
-          <li th:each="expiring : ${expiring}">
-            <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-            <span th:text="#{overview.consentEnds(${expiring.bankName}, ${expiring.endsOn}, ${expiring.daysLeft})}"></span>
-            <form method="post" th:action="@{/settings/bank/consents/{id}/renew(id=${expiring.consentId})}">
-              <p class="actions"><button type="submit" th:text="#{bank.renew}"></button></p>
-            </form>
-          </li>
-          <li th:if="${staleAfterTax != null}" id="stale-after-tax" class="warning">
-            <div>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.staleSource.afterTax}"></span>
-              <th:block th:replace="~{fragments :: stale(${staleAfterTax})}"></th:block>
-              <a th:href="@{/settings#after-tax}" th:text="#{overview.staleSource.link}"></a>
-            </div>
-          </li>
-          <li th:if="${afterTaxSourceChanged}" id="after-tax-source-changed" class="warning">
-            <div>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.sourceChanged.afterTax}"></span>
-              <a th:href="@{/settings#after-tax}" th:text="#{overview.staleSource.link}"></a>
-            </div>
-          </li>
-          <li th:if="${businessFixedCostsSourceChanged}" id="business-fixed-costs-source-changed" class="warning">
-            <div>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.sourceChanged.businessFixedCosts}"></span>
-              <a th:href="@{/settings#business-fixed-costs}" th:text="#{overview.staleSource.link}"></a>
-            </div>
-          </li>
-          <li th:if="${privateExpensesSourceChanged}" id="private-expenses-source-changed" class="warning">
-            <div>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.sourceChanged.privateExpenses}"></span>
-              <a th:href="@{/settings#private-expenses}" th:text="#{overview.staleSource.link}"></a>
-            </div>
-          </li>
-          <li th:if="${stalePrivateExpenses != null}" id="stale-private-expenses" class="warning">
-            <div>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.staleSource.privateExpenses}"></span>
-              <th:block th:replace="~{fragments :: stale(${stalePrivateExpenses})}"></th:block>
-              <a th:href="@{/settings#private-expenses}" th:text="#{overview.staleSource.link}"></a>
-            </div>
-          </li>
-          <li th:if="${!attention.empty}" class="warning">
-            <div id="attention">
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.stale(${attention.size()})}"></span>
-              <ul class="attention">
-                <li th:each="row : ${attention}"><a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a></li>
-              </ul>
-            </div>
-          </li>
-          <li th:if="${forecastWarning != null}" id="forecast-warning" class="warning">
-            <p>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <a th:href="@{/forecast}" th:text="#{overview.forecast(${forecastWarning.lowest.amount}, ${forecastWarning.lowest.date})}"></a>
-              <span class="pending" th:text="${forecastWarning.lowest.negative} ? #{overview.forecast.negative} : #{overview.forecast.threshold(${forecastWarning.threshold})}"></span>
-            </p>
-            <div th:replace="~{fragments :: forecastAge(${forecastWarning.headline}, ${forecastWarning.basis})}"></div>
-          </li>
-          <li th:if="${notificationFailure != null}" id="notification-channel" class="warning">
-            <p>
-              <span class="sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-              <span th:text="#{overview.notificationChannel(#{${notificationFailure.reasonKey}}, ${notificationFailure.when})}"></span>
-              <a th:href="@{/settings#notifications}" th:text="#{overview.notificationChannel.link}"></a>
-            </p>
+
+    <!-- Today (issue #724): one number first, then what needs you, then the rest. Nothing here adds amounts: every figure is a service's own. -->
+    <div class="today-top">
+    <section th:replace="~{fragments :: headlineBlock(${block})}"></section>
+
+    <section class="needs" id="needs-you" aria-labelledby="needs-you-title">
+      <h2 id="needs-you-title" th:if="${today.empty}" th:text="#{overview.needsYou}"></h2>
+      <h2 id="needs-you-title" th:unless="${today.empty}" th:text="#{today.needs(${today.total})}"></h2>
+      <p th:if="${today.empty}" class="needs-none" th:text="#{overview.needsYou.none}"></p>
+      <div th:unless="${today.empty}" class="needs-grid">
+        <th:block th:each="item, state : ${today.cards}">
+          <article th:replace="~{fragments :: needCard(${item}, ${state.first})}"></article>
+        </th:block>
+      </div>
+      <th:block th:if="${today.hasAlso()}">
+        <p class="also-label" th:text="#{today.alsoWaiting}"></p>
+        <ul class="also-list">
+          <li th:each="item : ${today.also}">
+            <a th:id="${item.id}" th:href="@{${item.linkHref}}" th:text="#{${item.linkKey}(${item.arg0}, ${item.arg1}, ${item.arg2})}"></a>
+            <!-- Hard rule 9: the reason a source is out of date is not lost when its need is only a link. -->
+            <th:block th:if="${item.hasStale()}"><th:block th:replace="~{fragments :: stale(${item.stale})}"></th:block></th:block>
           </li>
         </ul>
-      </section>
+      </th:block>
+    </section>
 
+    <div th:replace="~{fragments :: headlineSide(${block})}"></div>
+    </div>
+
+    <div class="today-grid">
       <section class="card" id="still-to-come" aria-labelledby="still-to-come-title">
-        <h2 id="still-to-come-title" th:text="#{overview.stillToCome}"></h2>
+        <div class="card-head">
+          <h2 id="still-to-come-title" th:text="#{overview.stillToCome}"></h2>
+          <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsAll}"></a>
+        </div>
         <div th:each="group : ${fixedCostsComing}" class="fixed-costs-glance" th:id="${'fixed-costs-' + group.slug}">
-          <details>
-            <summary th:text="#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}"></summary>
-            <ul class="list rows">
-              <li th:each="row : ${group.rows}">
+          <h3 th:text="#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}"></h3>
+          <ul class="date-rows">
+            <li th:each="row : ${group.visible()}" class="date-row" th:classappend="${row.overdue} ? 'overdue'">
+              <span th:if="${row.overdue}" class="date-tile overdue" aria-hidden="true"><span class="tile-day" th:text="#{overview.needsYou.sign}"></span></span>
+              <span th:unless="${row.overdue}" class="date-tile">
+                <span aria-hidden="true" class="tile-day" th:text="${row.tileDay}"></span>
+                <span aria-hidden="true" class="tile-month" th:text="${row.tileMonth}"></span>
+                <span class="visually-hidden" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
+              </span>
+              <span class="date-row-body">
                 <span class="row-name" th:text="${row.name}"></span>
-                <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
-                <span class="row-detail">
-                  <span class="nowrap" th:text="#{fixedcosts.expected(${row.expected})}"></span>
-                  <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{fixedcosts.overdue}"></span></strong>
-                </span>
-              </li>
-            </ul>
-            <div th:replace="~{fragments :: help('overview.fixedCostsNote.name', 'overview.fixedCostsNote')}"></div>
-            <p><a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsAll}"></a></p>
-          </details>
+                <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+                <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span> <span th:text="#{fixedcosts.overdue}"></span></strong>
+              </span>
+              <span class="amount" th:text="${row.amount}"></span>
+            </li>
+          </ul>
+          <p th:if="${group.hiddenCount() gt 0}" class="muted" th:text="#{today.fixedCostsMore(${group.hiddenCount()})}"></p>
           <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
         </div>
         <div th:if="${businessComing != null}" class="fixed-costs-glance" id="business-fixed-costs-coming">
-          <details>
-            <summary th:text="#{overview.businessFixedCostsComing(${businessComing.total})}"></summary>
-            <ul class="list rows">
-              <li th:each="row : ${businessComing.rows}">
+          <h3 th:text="#{overview.businessFixedCostsComing(${businessComing.total})}"></h3>
+          <ul class="date-rows">
+            <li th:each="row : ${businessComing.visible()}" class="date-row" th:classappend="${row.overdue} ? 'overdue'">
+              <span th:if="${row.overdue}" class="date-tile overdue" aria-hidden="true"><span class="tile-day" th:text="#{overview.needsYou.sign}"></span></span>
+              <span th:unless="${row.overdue}" class="date-tile">
+                <span aria-hidden="true" class="tile-day" th:text="${row.tileDay}"></span>
+                <span aria-hidden="true" class="tile-month" th:text="${row.tileMonth}"></span>
+                <span class="visually-hidden" th:text="#{fixedcosts.expected(${row.nextDue})}"></span>
+              </span>
+              <span class="date-row-body">
                 <span class="row-name" th:text="${row.name}"></span>
-                <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
-                <span class="row-detail">
-                  <span class="nowrap" th:text="#{fixedcosts.expected(${row.nextDue})}"></span>
-                  <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{fixedcosts.overdue}"></span></strong>
-                </span>
-              </li>
-            </ul>
-            <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
-            <p><a th:href="@{/fixed-costs#business-fixed-costs}" th:text="#{overview.fixedCostsAll}"></a></p>
-          </details>
+                <span class="muted" th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
+                <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span> <span th:text="#{fixedcosts.overdue}"></span></strong>
+              </span>
+              <span class="amount" th:text="${row.amount}"></span>
+            </li>
+          </ul>
+          <p th:if="${businessComing.hiddenCount() gt 0}" class="muted" th:text="#{today.fixedCostsMore(${businessComing.hiddenCount()})}"></p>
+          <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
           <div class="muted fixed-basis">
             <span th:replace="~{fragments :: sourceAge(${businessComing.age})}"></span>
             <th:block th:replace="~{fragments :: stale(${businessComing.stale})}"></th:block>
           </div>
         </div>
-        <div th:each="group : ${reservationGroups}" class="reservations-glance">
-          <h3><a th:href="@{/reservations}" th:text="#{overview.reservations(#{${group.labelKey}})}"></a></h3>
-          <p class="scope-total"><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
-          <p th:if="${group.noNumber}" class="muted" th:text="#{reservation.noBusinessNumber}"></p>
-          <ul class="list rows reservations-glance-rows">
-            <li th:each="row : ${group.open}" th:id="${'overview-reservation-' + row.id}">
-              <span class="row-name" th:text="${row.name}"></span>
-              <span class="row-amount"><span class="amount" th:text="${row.amount}"></span></span>
-              <svg class="progress-bar reserved" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-                <rect class="track" x="0" y="0" width="100%" height="4"></rect>
-                <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
-              </svg>
-              <span class="row-detail">
-                <span class="nowrap" th:text="#{reservation.due(${row.dueDate})}"></span>
-                <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span><span th:text="#{reservation.overdue}"></span></strong>
-                <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
-                <span th:text="#{reservation.reservedOf(${row.reserved}, ${row.amount})}"></span>
-              </span>
+        <p th:if="${fixedCostsComing.empty and businessComing == null}" class="muted" th:text="#{today.stillToCome.none}"></p>
+        <p th:unless="${fixedCostsComing.empty and businessComing == null}" class="muted fixed-costs-note" th:text="#{overview.fixedCostsNote}"></p>
+      </section>
+
+      <div class="today-stack">
+        <section class="card" id="budgets-card" aria-labelledby="budgets-card-title">
+          <div class="card-head">
+            <h2 id="budgets-card-title" th:text="#{overview.budgetsCard}"></h2>
+            <a th:href="@{/budgets}" th:text="#{overview.budgets.all}"></a>
+          </div>
+          <div th:if="${!budgetAttention.empty}" id="budget-attention">
+            <p th:text="#{overview.budgets(${budgetAttention.size()})}"></p>
+          </div>
+          <ul class="list budget-rows" th:if="${!budgetRows.empty}">
+            <li th:each="row : ${budgetRows}" th:class="${row.colourClass}" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')">
+              <div class="budget-line">
+                <strong class="row-name" th:text="${row.name}"></strong>
+                <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
+              </div>
+              <div class="progress">
+                <progress max="100" th:value="${row.bar}" th:aria-label="${row.name}"></progress>
+                <span class="progress-words" th:text="#{today.budget.of(${row.spent}, ${row.limit})}"></span>
+              </div>
+              <p class="budget-word muted" th:classappend="${row.over or row.near} ? 'attention'">
+                <span th:if="${row.over or row.near}" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
+                <span th:text="#{${row.wordKey}}"></span>
+              </p>
             </li>
           </ul>
-        </div>
-        <th:block th:if="${fixedCostsComing.empty and reservationGroups.empty and businessComing == null}">
-          <p th:text="#{overview.stillToCome.none}"></p>
-          <p class="card-links">
-            <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsAll}"></a>
+          <th:block th:if="${hasBudgets and budgetAttention.empty}">
+            <div id="budgets-on-track" class="on-track-line">
+              <span th:text="#{overview.budgets.onTrack}"></span>
+              <th:block th:if="${budgetBasis != null}"><th:block th:replace="~{fragments :: stale(${budgetBasis.stale})}"></th:block></th:block>
+            </div>
+          </th:block>
+          <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>
+        </section>
+
+        <section class="card" id="reserved-card" aria-labelledby="reserved-card-title" th:if="${!reservationGroups.empty}">
+          <div class="card-head">
+            <h2 id="reserved-card-title" th:text="#{today.reserved}"></h2>
             <a th:href="@{/reservations}" th:text="#{overview.reservationsAll}"></a>
-          </p>
-        </th:block>
-      </section>
-
-      <section class="card" id="budgets-card" aria-labelledby="budgets-card-title">
-        <h2 id="budgets-card-title" th:text="#{overview.budgetsCard}"></h2>
-        <div th:if="${!budgetAttention.empty}" id="budget-attention">
-          <p><a th:href="@{/budgets}" th:text="#{overview.budgets(${budgetAttention.size()})}"></a></p>
-          <ul class="list budget-rows">
-            <li th:each="row : ${budgetAttention}" th:class="${row.colourClass}" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')">
-              <span th:text="#{overview.budgets.row(${row.name}, ${row.spent}, ${row.limit})}"></span>
-              <span class="budget-percent" th:text="#{budgets.percent(${row.percent})}"></span>
-              <span th:if="${row.hasState()}" class="pending budget-state" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')" th:text="#{${row.stateKey}}"></span>
-              <svg class="budget-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-                <rect class="track" x="0" y="0" width="100%" height="4"></rect>
-                <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
-              </svg>
-            </li>
-          </ul>
-        </div>
-        <th:block th:if="${hasBudgets and budgetAttention.empty}">
-          <div id="budgets-on-track" class="on-track-line">
-            <span th:text="#{overview.budgets.onTrack}"></span>
-            <th:block th:if="${budgetBasis != null}"><th:block th:replace="~{fragments :: stale(${budgetBasis.stale})}"></th:block></th:block>
           </div>
-        </th:block>
-        <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>
-        <th:block th:if="${budgetAttention.empty}">
-          <p class="card-links"><a th:href="@{/budgets}" th:text="#{overview.budgets.all}"></a></p>
-        </th:block>
-      </section>
-
-      <section class="card" id="wealth-card" aria-labelledby="wealth-card-title">
-        <h2 id="wealth-card-title" th:text="#{overview.wealthCard}"></h2>
-        <th:block th:if="${wealth.hasAccounts}">
-          <p th:if="${wealth.total.shown()}" class="wealth-figure">
-            <span class="muted" th:text="#{wealth.netWorth}"></span>
-            <a th:href="@{/wealth}" class="amount wealth-amount" th:classappend="${wealth.total.negative} ? 'negative'" th:text="${wealth.total.amount}"></a>
-          </p>
-          <p th:if="${wealth.total.shown() and wealth.total.negative}" class="muted" th:text="#{wealth.negative}"></p>
-          <p th:unless="${wealth.total.shown()}" class="headline-hidden"><a th:href="@{/wealth}" th:text="#{${wealth.total.hiddenKey}}"></a>
-            <strong th:if="${wealth.hasUnknown()}" th:text="${wealth.unknownNames()}"></strong></p>
-          <div th:if="${wealth.hasOldest()}" class="age-line muted">
-            <span th:text="#{overview.wealth.age}"></span>
-            <th:block th:replace="~{fragments :: ageBadge(${wealth.oldest}, 'balance.asOf', 'wealth.age.balances', null)}"></th:block>
+          <div th:each="group : ${reservationGroups}" class="reservations-glance">
+            <h3 th:text="#{overview.reservations(#{${group.labelKey}})}"></h3>
+            <p class="scope-total"><strong class="amount" th:text="#{overview.reserved(${group.reserved})}"></strong></p>
+            <p th:if="${group.noNumber}" class="muted" th:text="#{reservation.noBusinessNumber}"></p>
+            <ul class="list reservations-glance-rows">
+              <li th:each="row : ${group.open}" th:id="${'overview-reservation-' + row.id}">
+                <strong class="row-name" th:text="${row.name}"></strong>
+                <div class="progress reserved">
+                  <progress max="100" th:value="${row.bar}" th:aria-label="${row.name}"></progress>
+                  <span class="progress-words" th:text="#{reservation.reservedOf(${row.reserved}, ${row.amount})}"></span>
+                </div>
+                <p class="muted reservation-words">
+                  <span class="nowrap" th:text="#{reservation.due(${row.dueDate})}"></span>
+                  <strong class="fc-word attention" th:if="${row.overdue}"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span> <span th:text="#{reservation.overdue}"></span></strong>
+                  <span th:if="${row.yearly}" th:text="#{reservation.yearly.mark}"></span>
+                </p>
+              </li>
+            </ul>
           </div>
-          <details th:if="${wealth.stale}" class="stale wealth-stale">
-            <summary th:text="#{stale.mark}"></summary>
-            <span><span th:text="#{wealth.stale.intro}"></span> <a th:href="@{/wealth}" th:text="#{overview.wealth.all}"></a></span>
-          </details>
-        </th:block>
-        <p th:unless="${wealth.hasAccounts}"><span th:text="#{wealth.none}"></span> <a th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
-        <div th:if="${runway != null}" id="runway-line">
-          <p>
-            <a th:href="@{/runway}" th:if="${runway.savings.shown()}" th:text="#{overview.runway(${runway.savings.months})}"></a>
-            <a th:href="@{/runway}" th:unless="${runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${runway.savings.shortKey}})}"></a>
-            <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
-          </p>
-          <div th:replace="~{fragments :: runwayAgeLine(${runway})}"></div>
-          <details class="details">
-            <summary th:text="#{details.label}"></summary>
-            <div th:replace="~{fragments :: runwayAgeMore(${runway})}"></div>
-          </details>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <section class="card" id="accounts-card" aria-labelledby="accounts-card-title">
-        <h2 id="accounts-card-title" th:text="#{overview.accounts}"></h2>
-        <form th:if="${canSync}" method="post" th:action="@{/sync}" class="sync">
-          <div class="actions">
-            <button type="submit" class="secondary" th:text="#{bank.syncNow}"></button>
-            <div th:replace="~{fragments :: help('overview.syncNow.name', 'bank.syncNow.hint')}"></div>
-          </div>
-        </form>
+        <div class="card-head">
+          <h2 id="accounts-card-title" th:text="#{overview.accounts}"></h2>
+          <form th:if="${canSync}" method="post" th:action="@{/sync}" class="sync">
+            <div class="actions">
+              <button type="submit" th:text="#{bank.syncNow}"></button>
+              <div th:replace="~{fragments :: help('overview.syncNow.name', 'bank.syncNow.hint')}"></div>
+            </div>
+          </form>
+          <a th:unless="${groups.empty}" th:href="@{/accounts}" th:text="#{today.accountsAll}"></a>
+        </div>
         <th:block th:if="${groups.empty}">
           <p th:text="#{overview.noAccounts}"></p>
-          <p><a class="button" th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
+          <p><a class="button filled" th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
         </th:block>
         <div th:each="group : ${groups}" class="account-group">
           <h3 th:text="#{${group.labelKey}}"></h3>
-          <ul class="list rows">
+          <ul class="list account-rows">
             <li th:each="row : ${group.rows}">
-              <span class="row-name"><a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a></span>
+              <span class="row-main">
+                <a class="row-name" th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a>
+                <span class="muted" th:text="#{${row.kindKey}}"></span>
+              </span>
               <span class="row-amount">
                 <span th:replace="~{fragments :: balance(${row.balance}, ${row.debt})}"></span>
                 <th:block th:replace="~{fragments :: stale(${row.stale})}"></th:block>
               </span>
-              <span class="row-detail" th:text="#{${row.kindKey}}"></span>
             </li>
           </ul>
         </div>

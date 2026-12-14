@@ -61,7 +61,7 @@ class ApplicationTest {
     void overviewShowsNameVersionAndNoAccountsYet() throws Exception {
         HttpResponse<String> response = get("/");
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("Finances dashboard").contains("No accounts yet");
+        assertThat(response.body()).contains("<h1>Today</h1>").contains("No accounts yet");
         // The version is the released one (#4), so only its shape is fixed here.
         assertThat(response.body()).containsPattern("Version \\d+\\.\\d+\\.\\d+");
         assertThat(response.body()).contains("name=\"viewport\"");

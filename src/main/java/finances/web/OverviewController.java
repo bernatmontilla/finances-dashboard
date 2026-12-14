@@ -24,6 +24,7 @@ import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
 import finances.sync.NetWorthService;
+import finances.sync.Needs;
 import finances.sync.NotificationService;
 import finances.sync.PrivateExpensesService;
 import finances.sync.RunwayService;
@@ -103,21 +104,9 @@ class OverviewController {
         this.notifications = notifications;
     }
 
-    /** An account whose figure may be out of date, as the line at the top links to it. */
-    record AttentionRow(long id, String name) {
-    }
-
-    /** A consent that has ended (issue #657), offered for renewal with the name of its bank only. */
-    record ExpiredRow(long consentId, String bankName) {
-    }
-
-    /** A consent that ends soon, announced with its Renew action before it makes anything stale. */
-    record ExpiringRow(long consentId, String bankName, String endsOn, long daysLeft) {
-    }
-
     @GetMapping("/")
     String overview(@RequestParam(required = false) String sync, @RequestParam(defaultValue = "0") int ok,
-            @RequestParam(defaultValue = "0") int failed, Model model) {
+            @RequestParam(defaultValue = "0") int failed, @RequestParam(required = false) String scope, Model model) {
         // "Sync now" is offered when a bank is linked and the application is set up.
         model.addAttribute("canSync", bank.applicationConfigured() && !bank.consents().isEmpty());
         String key = sync == null ? null : switch (sync) {
@@ -135,65 +124,91 @@ class OverviewController {
         Map<Long, Freshness.Stale> stale = freshness.stale(active);
         Map<Long, BankBalanceInfo> banks = accounts.latestBankBalances();
         HeadlineService.Headlines both = headlines.headlines(active, stale);
-        model.addAttribute("headlines", HeadlineViews.headlines(both, accounts.today(), accounts.zone(), banks));
-        model.addAttribute("yoursTotal", HeadlineViews.yoursInTotal(both, accounts.today(), accounts.zone(), banks));
-        // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
-        ForecastService.Estimate estimate = forecast.estimate(both);
-        model.addAttribute("forecastWarning", forecast.warns(estimate)
-                ? ForecastViews.page(forecast, estimate, accounts.zone(), accounts.today(), banks, ForecastViews.basis(estimate, accounts, freshness))
-                : null);
+        // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the stale accounts
+        // below count accounts in use only.
+        List<FixedCostViews.Coming> fixedCostsComing = fixedCostsComing(FixedCostViews.staleOfAll(accounts, freshness));
         // Runway of the private savings (issue #127): one line with its age, only when a private savings account is in use.
         RunwayService.Estimate runwayEstimate = runway.estimate(false);
-        model.addAttribute("runway", RunwayViews.line(runwayEstimate, accounts, freshness));
-        // Net worth today (issue #307): the light read, without the history of the wealth page; its age and stale mark come with it.
-        model.addAttribute("wealth", WealthViews.glance(netWorth.today()));
-        // The notification channel itself failing (issue #414): only when the newest attempt failed, as Settings says. It reads the stored attempts and
-        // sends nothing; no address, token or message goes to the page.
-        model.addAttribute("notificationFailure", NotificationViews.failure(notifications, accounts.zone()));
+        // The headline block of the selected scope (issue #724): Private unless the address says another one. Net worth (issue #307) is the light read,
+        // without the history of the wealth page; its age and stale mark come with it.
+        HeadlineViews.Block block = HeadlineViews.block(HeadlineViews.scopeOf(scope), both, accounts.today(), accounts.zone(), banks, fixedCostsComing,
+                WealthViews.glance(netWorth.today()), RunwayViews.line(runwayEstimate, accounts, freshness));
+        model.addAttribute("block", block);
+        model.addAttribute("today", needs(active, stale, both, banks));
         model.addAttribute("reservationGroups", reservationGroups());
-        // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the line at the top
-        // below counts accounts in use only.
-        model.addAttribute("fixedCostsComing", fixedCostsComing(FixedCostViews.staleOfAll(accounts, freshness)));
+        model.addAttribute("fixedCostsComing", fixedCostsComing);
         // The business fixed costs the bookkeeping tool reports (issue #175): shown only, with their own age, never in a headline number.
         model.addAttribute("businessComing", BusinessFixedCostsViews.coming(businessFixedCosts, clock));
-        // The line counts what needs a look: the flags and the open proposals (issue #71).
-        model.addAttribute("fixedCostFlags", fixedCosts.flags().size() + proposals.proposals().size());
-        // The open income proposals of the income page (issue #529): a count of rows, no figure from a source, so no age.
-        model.addAttribute("incomeProposals", incomeProposals.proposals().size());
-        // The transactions waiting in the review inbox (issue #92): a count of rows, no figure from a source, so no age.
-        model.addAttribute("reviewInbox", transactions.reviewInboxCount());
-        // The pairs of transactions that look like a transfer but have no IBAN to say so (issue #148): a count of rows, no age either.
-        model.addAttribute("transferProposals", transfers.proposalCount());
-        // A source that is stale is an item of its own in the Needs you card (issue #379), with the reason the headline's mark gives. Both read the stored
-        // answer only and are null when nothing is stored, so an unconfigured source shows nothing.
-        model.addAttribute("staleAfterTax", AccountViews.stale(afterTax.standing().orElse(null)));
-        model.addAttribute("stalePrivateExpenses", PrivateExpensesViews.stale(privateExpenses));
-        // Values of an earlier after-tax source that are set apart (issue #45): a count and dates, no figure, so no age; null when none.
-        model.addAttribute("afterTaxSourceChanged", afterTax.sourceChange().isPresent());
-        // The same for the business-fixed-costs list of an earlier source (issue #626): the Still to come list is empty until the new source answers.
-        // The private-expenses source changed its address and fetching waits for the owner's answer (issue #681).
-        model.addAttribute("privateExpensesSourceChanged", privateExpenses.sourceChange().isPresent());
-        model.addAttribute("businessFixedCostsSourceChanged", businessFixedCosts.sourceChange().isPresent());
-        // The splits whose transaction has another amount now than the one they were made for (issue #154): a count of rows, no age either.
-        model.addAttribute("splitReview", categories.splitReviewCount());
-        // The budgets of this month that are near or over their limit (issue #119), with the age of what they rest on (hard rule 9).
+        // The budgets of this month (issue #119): at most three, over and near first, with the age of what they rest on (hard rule 9).
         var budgetMonth = budgets.month(budgets.thisMonth());
         var budgetAttention = BudgetViews.attention(budgetMonth);
         model.addAttribute("budgetAttention", budgetAttention);
+        model.addAttribute("budgetRows", BudgetViews.today(budgetMonth));
         // The on-track sentence is a claim about the same spending, so it carries the age too; with no budget there is no claim and no basis.
         boolean hasBudgets = !budgetMonth.rows().isEmpty();
         model.addAttribute("hasBudgets", hasBudgets);
         model.addAttribute("budgetBasis", !hasBudgets ? null
                 : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness)));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
-        model.addAttribute("attention", active.stream().filter(s -> stale.containsKey(s.account().id()))
-                .map(s -> new AttentionRow(s.account().id(), s.account().name())).toList());
-        model.addAttribute("expiring", freshness.expiringConsents().stream()
-                .map(e -> new ExpiringRow(e.consent().id(), e.consent().bankName(), e.endsOn().toString(), e.daysLeft())).toList());
-        // Issue #657: a consent that has ended is a Needs you item of its own, with Renew, not only a stale mark on its accounts.
-        model.addAttribute("expired", freshness.expiredConsents().stream()
-                .map(e -> new ExpiredRow(e.consent().id(), e.consent().bankName())).toList());
         return "overview";
+    }
+
+    /**
+     * Everything the old <i>Needs you</i> card could list, as needs (issue #724): {@link TodayViews} orders them by the rule of
+     * {@link finances.sync.Needs} and splits them into cards and links. Every read is of what is stored: no GET asks the bank or a source.
+     */
+    private TodayViews.Today needs(List<AccountSummary> active, Map<Long, Freshness.Stale> stale, HeadlineService.Headlines both,
+            Map<Long, BankBalanceInfo> banks) {
+        List<TodayViews.Entry> entries = new java.util.ArrayList<>();
+        freshness.expiredConsents().forEach(e -> entries.add(TodayViews.consentExpired(e.consent().id(), e.consent().bankName())));
+        freshness.expiringConsents().forEach(e -> entries.add(TodayViews.consentEnds(e.consent().id(), e.consent().bankName(), e.endsOn().toString(),
+                e.daysLeft())));
+        // A source that changed its address and set older values apart (issues #45, #626 and #681).
+        if (afterTax.sourceChange().isPresent()) {
+            entries.add(TodayViews.sourceChanged(Needs.AFTER_TAX));
+        }
+        if (privateExpenses.sourceChange().isPresent()) {
+            entries.add(TodayViews.sourceChanged(Needs.PRIVATE_EXPENSES));
+        }
+        if (businessFixedCosts.sourceChange().isPresent()) {
+            entries.add(TodayViews.sourceChanged(Needs.BUSINESS_FIXED_COSTS));
+        }
+        List<TodayViews.AccountLink> staleAccounts = active.stream().filter(s -> stale.containsKey(s.account().id()))
+                .map(s -> new TodayViews.AccountLink(s.account().id(), s.account().name())).toList();
+        if (!staleAccounts.isEmpty()) {
+            entries.add(TodayViews.accountsStale(staleAccounts));
+        }
+        // A source that is stale is a need of its own (issue #379), with the reason the headline's mark gives. Both read the stored answer only and are
+        // null when nothing is stored, so an unconfigured source shows nothing.
+        AccountViews.StaleView staleAfterTax = AccountViews.stale(afterTax.standing().orElse(null));
+        if (staleAfterTax != null) {
+            entries.add(TodayViews.afterTaxStale(staleAfterTax));
+        }
+        AccountViews.StaleView stalePrivateExpenses = PrivateExpensesViews.stale(privateExpenses);
+        if (stalePrivateExpenses != null) {
+            entries.add(TodayViews.privateExpensesStale(stalePrivateExpenses));
+        }
+        // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
+        ForecastService.Estimate estimate = forecast.estimate(both);
+        if (forecast.warns(estimate)) {
+            entries.add(TodayViews.forecast(ForecastViews.page(forecast, estimate, accounts.zone(), accounts.today(), banks,
+                    ForecastViews.basis(estimate, accounts, freshness))));
+        }
+        // The notification channel itself failing (issue #414): only when the newest attempt failed, as Settings says. It reads the stored attempts
+        // and sends nothing; no address, token or message goes to the page.
+        NotificationViews.FailureView notificationFailure = NotificationViews.failure(notifications, accounts.zone());
+        if (notificationFailure != null) {
+            entries.add(TodayViews.notificationFailed(notificationFailure));
+        }
+        // The rest are counts of rows, no figure from a source, so no age: the review inbox (issue #92), the flags and the open proposals of the fixed
+        // costs (issue #71), the pairs that look like a transfer but have no IBAN to say so (issue #148), the open income proposals (issue #529) and
+        // the splits whose transaction has another amount now than the one they were made for (issue #154).
+        entries.add(TodayViews.toCategorise(transactions.reviewInboxCount()));
+        entries.add(TodayViews.fixedCosts(fixedCosts.flags().size() + proposals.proposals().size()));
+        entries.add(TodayViews.transfers(transfers.proposalCount()));
+        entries.add(TodayViews.income(incomeProposals.proposals().size()));
+        entries.add(TodayViews.splits(categories.splitReviewCount()));
+        return TodayViews.of(entries);
     }
 
     /** Per scope with an open reservation: the total reserved and the next ones that come due (issue #20). */

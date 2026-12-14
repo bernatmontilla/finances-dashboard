@@ -209,7 +209,7 @@ class StalePagesTest {
 
         String page = get("/");
 
-        Matcher line = Pattern.compile("<div [^>]*id=\"attention\".*?</div>", Pattern.DOTALL).matcher(page);
+        Matcher line = Pattern.compile("<article [^>]*id=\"attention\".*?</article>", Pattern.DOTALL).matcher(page);
         assertThat(line.find()).isTrue();
         assertThat(line.group()).contains("3 accounts have a figure that may be out of date")
                 .contains(">Failed Bank Account</a>").contains(">Expired Bank Account</a>").contains(">Old Manual Account</a>")
@@ -259,6 +259,30 @@ class StalePagesTest {
         assertThat(page).contains("The consent for Example Bank ends on " + endsOn).contains("in 10 days")
                 .contains("/settings/bank/consents/" + soon + "/renew").doesNotContain("Sample Savings Bank ends")
                 .doesNotContain("/settings/bank/consents/" + later + "/renew").doesNotContain("id=\"attention\"");
+    }
+
+    /** Issue #724: a consent that ends soon but falls past the third need is a link in the Also waiting line, to the page that has Renew. */
+    @Test
+    void aConsentThatEndsSoonAndFallsPastTheThirdNeedIsALinkToItsPageWithoutARenewForm() throws Exception {
+        long endedOne = consent("Example Bank", "expired", 90);
+        bankAccount("Expired Bank Account", endedOne, 1);
+        long endedTwo = consent("Sample Savings Bank", "expired", 90);
+        bankAccount("Second Expired Account", endedTwo, 2);
+        long soon = consent("Example Bank Business", "authorized", 10);
+        long fresh = bankAccount("Fresh Bank Account", soon, 3);
+        bankBalance(fresh, now.minus(1, ChronoUnit.HOURS));
+        run(fresh, now.minus(1, ChronoUnit.HOURS), true, null);
+
+        String page = get("/");
+
+        String needs = page.substring(page.indexOf("id=\"needs-you\""), page.indexOf("class=\"headline-side\""));
+        assertThat(needs).contains("4 things need you");
+        assertThat(needs.split("<article class=\"need-card", -1).length - 1).as("three cards").isEqualTo(3);
+        String also = needs.substring(needs.indexOf("class=\"also-list\""));
+        assertThat(also).contains("<a id=\"consent-ends-" + soon + "\" href=\"/settings/bank/consents/" + soon + "\">")
+                .contains("The consent for Example Bank Business ends").contains("in 10 days");
+        assertThat(needs).as("its Renew form is on the consent's page, not here").doesNotContain("/settings/bank/consents/" + soon + "/renew")
+                .contains("/settings/bank/consents/" + endedOne + "/renew").contains("/settings/bank/consents/" + endedTwo + "/renew");
     }
 
     @Test

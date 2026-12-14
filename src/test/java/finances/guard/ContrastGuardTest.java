@@ -25,7 +25,7 @@ class ContrastGuardTest {
     private static final double UI = 3.0;
 
     private static final List<String> TOKENS = List.of("bg", "surface", "text", "muted", "line", "control-line", "accent", "accent-fg", "soft", "headline",
-            "headline-fg", "in", "over", "over-bg", "over-fg", "attention", "planned", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8");
+            "headline-fg", "headline-over", "in", "over", "over-bg", "over-fg", "attention", "planned", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8");
 
     private record Pair(String foreground, String background, double minimum) {}
 
@@ -48,6 +48,7 @@ class ContrastGuardTest {
         pairs.add(new Pair("control-line", "soft", UI));
         pairs.add(new Pair("headline-fg", "headline", TEXT));
         pairs.add(new Pair("headline-fg", "headline", UI)); // the focus ring inside the headline block
+        pairs.add(new Pair("headline-over", "headline", TEXT)); // a negative number on Today (issue #724)
         pairs.add(new Pair("accent-fg", "accent", TEXT));
         pairs.add(new Pair("over-fg", "over", TEXT));
         pairs.add(new Pair("over", "over-bg", TEXT));
@@ -206,5 +207,33 @@ class ContrastGuardTest {
         String css = Files.readString(CSS);
         assertThat(tokens(css, LIGHT_BLOCK, "light")).containsEntry("bg", "#f1f2f7").containsEntry("accent", "#4338ca");
         assertThat(tokens(css, DEVICE_DARK_BLOCK, "dark (device)")).containsEntry("bg", "#0c0e1d").containsEntry("accent", "#a5b4fc");
+    }
+
+    /**
+     * Issue #724: text inside the headline block (and the small figures that sit on it) is read against {@code --headline}, so a rule there may only set
+     * the block's own colours or {@code inherit}; a muted or amber colour there was 2.4:1 in light. The title of the number must be one of those too.
+     */
+    @Test
+    void textInsideTheHeadlineBlockOnlyUsesTheBlocksOwnColours() throws IOException {
+        String css = Files.readString(CSS).replaceAll("(?s)/\\*.*?\\*/", "");
+        Matcher rule = Pattern.compile("([^{}]+)\\{([^}]*)\\}").matcher(css);
+        int checked = 0;
+        while (rule.find()) {
+            for (String selector : rule.group(1).split(",")) {
+                String sel = selector.strip();
+                if (!(sel.startsWith(".headline-block ") || sel.startsWith(".headline-side ") || sel.startsWith(".scope-switch"))) {
+                    continue;
+                }
+                Matcher color = Pattern.compile("(?<![-\\w])color\\s*:\\s*([^;]+)").matcher(rule.group(2));
+                while (color.find()) {
+                    checked++;
+                    assertThat(color.group(1).strip()).as("the colour of `%s`", sel)
+                            .isIn("inherit", "var(--headline-fg)", "var(--headline)", "var(--headline-over)");
+                }
+            }
+        }
+        assertThat(checked).as("rules with a colour were found").isPositive();
+        assertThat(css).as("the title of the number has the block's text colour")
+                .contains(".headline-block .headline-title { margin: var(--space-1) 0 0; font-weight: 600; color: var(--headline-fg); }");
     }
 }

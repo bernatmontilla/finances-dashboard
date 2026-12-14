@@ -83,4 +83,13 @@ class NeedsTest {
         Needs.ordered(input);
         assertThat(input).extracting(Need::kind).containsExactly(Kind.SPLITS, Kind.CONSENT_EXPIRED);
     }
+
+    @Test
+    void twoEqualNeedsOfTheSameKindBothStayInTheirInputOrder() {
+        record Tagged(String tag, Need need) {
+        }
+        Need same = new Need(Kind.TO_CATEGORISE, 3, null);
+        List<Tagged> out = Needs.orderedBy(List.of(new Tagged("a", same), new Tagged("b", need(Kind.CONSENT_EXPIRED)), new Tagged("c", same)), Tagged::need);
+        assertThat(out).extracting(Tagged::tag).containsExactly("b", "a", "c");
+    }
 }

@@ -261,6 +261,30 @@ class StalePagesTest {
                 .doesNotContain("/settings/bank/consents/" + later + "/renew").doesNotContain("id=\"attention\"");
     }
 
+    /** Issue #724: a consent that ends soon but falls past the third need is a link in the Also waiting line, to the page that has Renew. */
+    @Test
+    void aConsentThatEndsSoonAndFallsPastTheThirdNeedIsALinkToItsPageWithoutARenewForm() throws Exception {
+        long endedOne = consent("Example Bank", "expired", 90);
+        bankAccount("Expired Bank Account", endedOne, 1);
+        long endedTwo = consent("Sample Savings Bank", "expired", 90);
+        bankAccount("Second Expired Account", endedTwo, 2);
+        long soon = consent("Example Bank Business", "authorized", 10);
+        long fresh = bankAccount("Fresh Bank Account", soon, 3);
+        bankBalance(fresh, now.minus(1, ChronoUnit.HOURS));
+        run(fresh, now.minus(1, ChronoUnit.HOURS), true, null);
+
+        String page = get("/");
+
+        String needs = page.substring(page.indexOf("id=\"needs-you\""), page.indexOf("class=\"headline-side\""));
+        assertThat(needs).contains("4 things need you");
+        assertThat(needs.split("<article class=\"need-card", -1).length - 1).as("three cards").isEqualTo(3);
+        String also = needs.substring(needs.indexOf("class=\"also-list\""));
+        assertThat(also).contains("<a id=\"consent-ends-" + soon + "\" href=\"/settings/bank/consents/" + soon + "\">")
+                .contains("The consent for Example Bank Business ends").contains("in 10 days");
+        assertThat(needs).as("its Renew form is on the consent's page, not here").doesNotContain("/settings/bank/consents/" + soon + "/renew")
+                .contains("/settings/bank/consents/" + endedOne + "/renew").contains("/settings/bank/consents/" + endedTwo + "/renew");
+    }
+
     @Test
     void aConsentThatEndsWithinFourteenDaysButHasOnlyArchivedAccountsIsNotAnnounced() throws Exception {
         long soon = consent("Example Bank", "authorized", 5);

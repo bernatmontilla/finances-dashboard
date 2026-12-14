@@ -3,6 +3,7 @@ package finances.sync;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * What needs the owner, in the order of urgency (issue #724). The principle: first what already makes a shown figure wrong, then what soon will,
@@ -66,9 +67,20 @@ public final class Needs {
      * count kind with a count of 0 or less is dropped. The input is not changed.
      */
     public static List<Need> ordered(Collection<Need> needs) {
+        return orderedBy(needs, Function.identity());
+    }
+
+    /**
+     * The same order for things that carry a need (a card with its need): the items in the order of their needs, those whose need is dropped left out.
+     * Two items with equal needs both stay, in their input order (the sort is stable).
+     */
+    public static <T> List<T> orderedBy(Collection<T> items, Function<T, Need> needOf) {
         Comparator<Need> order = Comparator.comparing((Need need) -> need.kind())
                 .thenComparingLong(need -> need.kind() == Kind.CONSENT_ENDS ? need.count() : 0)
                 .thenComparing(Need::ref, Comparator.nullsFirst(Comparator.naturalOrder()));
-        return needs.stream().filter(need -> !need.kind().countKind() || need.count() > 0).sorted(order).toList();
+        return items.stream().filter(item -> {
+            Need need = needOf.apply(item);
+            return !need.kind().countKind() || need.count() > 0;
+        }).sorted(Comparator.comparing(needOf, order)).toList();
     }
 }

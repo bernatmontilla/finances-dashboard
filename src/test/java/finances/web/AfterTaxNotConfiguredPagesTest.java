@@ -88,7 +88,7 @@ class AfterTaxNotConfiguredPagesTest {
 
         int at = business.indexOf("id=\"headline-title\">Business available<");
         assertThat(at).isGreaterThan(0);
-        String headline = business.substring(at, business.indexOf("<div class=\"headline-side\">", at));
+        String headline = business.substring(at, business.indexOf("</section>", at));
         assertThat(headline).contains("Not shown: no after-tax source is configured.").contains("finances.outbound.after-tax.url")
                 .contains("href=\"/settings\"").doesNotContain("headline-number").doesNotContain("€");
         String overview = get("/").body();

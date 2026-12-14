@@ -349,10 +349,8 @@
           <span th:if="${block.severalParts}" th:text="#{headline.oldest}"></span>
           <th:block th:replace="~{fragments :: ageBadge(${block.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
           <span th:if="${block.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
+          <a th:each="link : ${block.buildUps}" class="headline-buildup" th:href="@{/build-up/{slug}(slug=${link.slug})}" th:text="#{today.buildUp(#{${link.titleKey}})}"></a>
         </div>
-        <p class="headline-buildups">
-          <a th:each="link : ${block.buildUps}" th:href="@{/build-up/{slug}(slug=${link.slug})}" th:text="#{today.buildUp(#{${link.titleKey}})}"></a>
-        </p>
       </th:block>
       <th:block th:unless="${block.shown()}">
         <p class="headline-hidden" th:text="#{${block.hidden.textKey}}"></p>
@@ -374,7 +372,13 @@
         </ul>
       </th:block>
     </div>
-    <div class="headline-side">
+  </section>
+
+  <!--
+    The small figures of the headline block (issues #724): still to come, net worth and runway, each with its own age line. They follow what needs you in
+    the page, so on a phone the number and what needs you come first; from 64rem they sit on the headline block, beside the number.
+  -->
+  <div th:fragment="headlineSide(block)" class="headline-side" role="group" th:aria-label="#{today.side.label}">
       <div th:if="${block.hasStillToCome()}" class="mini" id="headline-still-to-come">
         <div class="mini-head">
           <span class="mini-label" th:text="#{overview.stillToCome}"></span>
@@ -404,8 +408,7 @@
         <div th:replace="~{fragments :: runwayAgeLine(${block.runway})}"></div>
         <span th:if="${block.runway.savings.shown() and block.runway.savings.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
       </div>
-    </div>
-  </section>
+  </div>
 
   <!--
     A need card of Today (issue #724): a large count or short word, what it is, one button. The first card's button is filled, the others outlined. The

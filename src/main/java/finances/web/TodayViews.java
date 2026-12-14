@@ -3,10 +3,7 @@ package finances.web;
 import finances.sync.Needs;
 import finances.sync.Needs.Kind;
 import finances.sync.Needs.Need;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * What <i>Today</i> shows of what needs the owner (issue #724). The order is {@link Needs}' (a domain rule); this class only maps the ordered needs
@@ -86,16 +83,9 @@ final class TodayViews {
         }
     }
 
-    /** The entries in the order of {@link Needs#ordered}, the first {@value #CARDS} as cards and the rest as links. */
+    /** The entries in the order of {@link Needs#orderedBy}, the first {@value #CARDS} as cards and the rest as links. */
     static Today of(List<Entry> entries) {
-        Map<Need, Item> byNeed = new HashMap<>();
-        for (Entry entry : entries) {
-            byNeed.put(entry.need(), entry.item());
-        }
-        List<Item> ordered = new ArrayList<>();
-        for (Need need : Needs.ordered(byNeed.keySet())) {
-            ordered.add(byNeed.get(need));
-        }
+        List<Item> ordered = Needs.orderedBy(entries, Entry::need).stream().map(Entry::item).toList();
         int cards = Math.min(CARDS, ordered.size());
         return new Today(ordered.size(), List.copyOf(ordered.subList(0, cards)), List.copyOf(ordered.subList(cards, ordered.size())));
     }

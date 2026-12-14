@@ -1236,38 +1236,51 @@ fieldset.choices label.choice-box:has(input:checked) { border-color: var(--accen
 @media (min-width: 64rem) { .headline-block .headline-number { font-size: var(--headline-size); } }
 .headline-block .headline-sentence { margin: 0 0 var(--space-2); }
 
-/* Today (issue #724): the headline block is one column on a phone (the number first, the small figures under it) and two from 64rem. The scope switch is
-   three links in a pill; the current one is filled with the block's text colour. A negative number reads in --headline-over, which holds 4.5:1 on the
-   headline background in light and dark; the minus sign and the word carry it as well. */
-.today-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: 0 0 var(--space-4); }
-@media (min-width: 64rem) { .today-block { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-6); align-items: end; padding: var(--space-6); } }
-.headline-main, .headline-side { display: flex; flex-direction: column; min-width: 0; }
-.headline-main { gap: var(--space-1); }
-.headline-side { gap: var(--space-2); }
-.scope-switch { display: inline-flex; flex-wrap: wrap; align-self: flex-start; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--headline-fg); border-radius: 999px; }
-.scope-switch a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border-radius: 999px; font-weight: 600; text-decoration: none; }
+/* Today (issue #724). The headline block is the number first. The small figures (still to come, net worth, runway) come after what needs you in the page, so
+   on a phone the number, the heading and the first need card are in the first screen; from 64rem they sit on the headline block, beside the number (a grid of
+   two columns, the block spans both and keeps 40% of its width free on the right, the figures sit in that column). The scope switch is three links in a pill;
+   the current one is filled with the block's text colour. A negative number reads in --headline-over, which holds 4.5:1 on the headline background in light and
+   dark; the minus sign and the word carry it as well. The figures and the block share one text colour (--headline-fg, 4.5:1 on --headline). */
+.today-top { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-4); }
+.today-top > .needs { margin: var(--space-1) 0 0; }
+.today-block { display: flex; flex-direction: column; gap: var(--space-2); }
+.headline-main { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.headline-block a, .headline-side a, .headline-side .muted, .headline-side details.age { color: inherit; }
+.headline-side { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; background: var(--headline); color: var(--headline-fg); border-radius: var(--radius-card); padding: var(--card-padding); overflow-wrap: anywhere; }
+.headline-side details.stale > summary { color: inherit; }
+.headline-side details.stale > summary::before { border-color: currentColor; }
+.headline-side :focus-visible { outline: 3px solid var(--headline-fg); outline-offset: 2px; }
+.scope-switch { display: flex; flex-wrap: nowrap; align-self: flex-start; max-width: 100%; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--headline-fg); border-radius: 999px; }
+.scope-switch a { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-2); border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .scope-switch a[aria-current="true"] { background: var(--headline-fg); color: var(--headline); }
-.headline-block .headline-title { margin: var(--space-2) 0 0; font-weight: 600; }
+.headline-block .headline-title { margin: var(--space-1) 0 0; font-weight: 600; color: var(--headline-fg); }
 .headline-block .headline-number { margin: 0; }
 .headline-block .headline-number.negative, .headline-block .headline-negative { color: var(--headline-over); }
 .headline-block .headline-negative { margin: 0; font-weight: 700; }
 .headline-block .headline-sentence { margin: 0; }
-.headline-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
-.headline-buildups { margin: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
-.headline-buildups a, .headline-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.headline-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
+.headline-meta .headline-buildup { display: inline-flex; align-items: center; min-height: var(--tap); }
 .headline-links { list-style: none; margin: 0; padding: 0; }
+.headline-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .headline-block .headline-hidden { margin: 0; }
-.mini { display: flex; flex-direction: column; border-top: 1px solid color-mix(in srgb, var(--headline-fg) 30%, transparent); padding-top: var(--space-2); min-width: 0; }
+.mini { display: flex; flex-direction: column; border-top: 1px solid color-mix(in srgb, var(--headline-fg) 30%, transparent); padding-top: var(--space-1); min-width: 0; }
+.mini:first-child { border-top: 0; padding-top: 0; }
 .mini-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-3); }
 .mini-amount { font-weight: 700; }
 .mini .age-line, .mini .fixed-basis, .mini .runway-age, .mini-note { font-size: 0.875rem; margin: 0; }
+.mini .fixed-basis, .mini .runway-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .out-of-date { color: var(--attention); font-weight: 600; }
-.headline-block .out-of-date { color: inherit; }
+.headline-block .out-of-date, .headline-side .out-of-date { color: inherit; }
+@media (min-width: 64rem) {
+  .today-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0; }
+  .today-top > .today-block { grid-column: 1 / -1; grid-row: 1; padding: var(--space-6) 40% var(--space-6) var(--space-6); }
+  .today-top > .headline-side { grid-column: 2; grid-row: 1; align-self: end; background: transparent; border-radius: 0; padding: 0; margin: var(--space-6) var(--space-6) var(--space-6) 0; z-index: 1; }
+  .today-top > .needs { grid-column: 1 / -1; grid-row: 2; margin: var(--space-4) 0 0; }
+}
 
 /* What needs you: at most three cards side by side from 48rem, then one line of links. A card that makes a figure wrong has an amber border, its sign and
    its word; the first card's button is filled, the others outlined. */
-.needs { margin: var(--space-4) 0; }
-.needs > h2 { margin: 0 0 var(--space-3); }
+.needs > h2 { margin: 0 0 var(--space-2); }
 .needs-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 @media (min-width: 48rem) { .needs-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .need-card { justify-content: space-between; }
@@ -1277,40 +1290,52 @@ fieldset.choices label.choice-box:has(input:checked) { border-color: var(--accen
 .need-card .need-count { margin: 0; }
 .need-card .need-sign { margin-right: var(--space-2); }
 .need-card .need-action { margin: 0; }
+.need-card ul.need-accounts { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+.need-card ul.need-accounts li { display: block; }
+.need-card ul.need-accounts li::after { content: none; }
 .need-card ul.need-accounts a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .need-card .forecast-age { font-size: 0.875rem; }
-.also-label { margin: var(--space-3) 0 0; color: var(--muted); }
+.also-label { margin: var(--space-2) 0 0; color: var(--muted); }
 .also-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+.also-list li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .also-list a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .needs-none { margin: 0; }
 
-/* The rest of Today: Still to come beside Budgets and Reserved from 64rem, Accounts under them over the whole width. */
+/* The rest of Today: one column on a phone; from 64rem Still to come beside the stack of Budgets and Reserved, Accounts under them; from 80rem three columns
+   side by side. Each column stacks its own cards, so no card leaves a gap for the height of its neighbour. */
 .today-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: var(--space-4) 0; align-items: start; }
-@media (min-width: 64rem) { .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 64rem) { .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .today-grid > #accounts-card { grid-column: 1 / -1; } }
+@media (min-width: 80rem) { .today-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .today-grid > #accounts-card { grid-column: auto; } }
 .today-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .today-grid > .card, .today-stack > .card { min-width: 0; overflow-wrap: anywhere; }
-.today-grid > #accounts-card { grid-column: 1 / -1; }
-.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); }
 .card-head h2 { margin: 0; }
 .card-head > a { display: inline-flex; align-items: center; min-height: var(--tap); }
-.today-grid .card h3 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-base); }
+.today-grid .card h3 { margin: var(--space-2) 0 0; font-size: var(--text-base); }
+.today-grid .date-row { padding: var(--space-2) 0; }
 .date-row .date-tile.overdue { background: transparent; color: var(--attention); border: 1px solid var(--attention); }
 .date-row .date-row-body .muted { font-size: 0.875rem; }
 .date-row > .amount { font-weight: 600; text-align: right; }
-.today-grid .fixed-costs-note { font-size: 0.875rem; }
+.today-grid .card p.muted { margin: var(--space-1) 0 0; font-size: 0.875rem; }
+.today-grid .fixed-basis { font-size: 0.875rem; margin-top: var(--space-1); }
+.today-grid .list li { padding: var(--space-2) 0; }
 .budget-rows > li { display: flex; flex-direction: column; gap: var(--space-1); }
 .budget-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-3); }
 .budget-line .amount { font-weight: 600; }
 .budget-rows .budget-word, .reservations-glance-rows .reservation-words { margin: 0; font-size: 0.875rem; }
-.progress.near progress::-webkit-progress-value { background: var(--attention); }
-.progress.near progress::-moz-progress-bar { background: var(--attention); }
-.progress.over progress::-webkit-progress-value { background: var(--over); }
-.progress.over progress::-moz-progress-bar { background: var(--over); }
+/* The budget rows keep the colour of their category (decision 417): the state is told by the words, never by an amber or red bar. */
+.budget-rows .progress progress::-webkit-progress-value { background: var(--cat, var(--accent)); }
+.budget-rows .progress progress::-moz-progress-bar { background: var(--cat, var(--accent)); }
 .progress.reserved progress::-webkit-progress-value { background: var(--planned); }
 .progress.reserved progress::-moz-progress-bar { background: var(--planned); }
 .reservations-glance-rows > li { display: flex; flex-direction: column; gap: var(--space-1); }
-.account-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: center; }
+.today-grid .scope-total { margin: 0; }
+.today-grid .scope-total .amount { font-size: var(--text-base); }
+.today-grid .progress progress { flex: 1 1 6rem; }
+.account-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: start; }
 .account-rows .row-main { display: flex; flex-direction: column; min-width: 0; }
 .account-rows .row-main a { align-self: flex-start; font-weight: 600; }
-.account-rows .row-amount { text-align: right; }
+.account-rows .row-main .muted { font-size: 0.875rem; }
+.account-rows .row-amount { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
 .account-rows .row-amount .balance { display: flex; flex-direction: column; align-items: flex-end; }
+.account-rows .row-amount .balance > span { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--space-2); }

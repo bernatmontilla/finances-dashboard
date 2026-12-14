@@ -138,7 +138,7 @@ class RunwayPagesTest {
 
     private static String headlinesOf(String overview) {
         int from = overview.indexOf("id=\"headlines\"");
-        return overview.substring(from, overview.indexOf("<div class=\"headline-side\">", from));
+        return overview.substring(from, overview.indexOf("</section>", from));
     }
 
     // ----- the page
@@ -171,8 +171,8 @@ class RunwayPagesTest {
                 .contains("How it moved").contains("class=\"age muted\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page.split("runway-history-row", -1).length - 1).as("one row per month-end").isEqualTo(12);
         assertThat(overview).contains("id=\"runway-line\"").contains("Runway: 8.1 months (estimate)").contains("href=\"/runway\"");
-        assertThat(overview.indexOf("id=\"runway-line\"")).as("issue #724: a small figure beside the number, before what needs you")
-                .isGreaterThan(overview.indexOf("<div class=\"headline-side\">")).isLessThan(overview.indexOf("id=\"needs-you\""));
+        assertThat(overview.indexOf("id=\"runway-line\"")).as("issue #724: a small figure beside the number, after what needs you and before the rest")
+                .isGreaterThan(overview.indexOf("id=\"needs-you\"")).isLessThan(overview.indexOf("class=\"today-grid\""));
         assertThat(headlinesOf(overview)).as("the headline numbers do not change").isEqualTo(headlinesBefore);
         assertThat(page).as("fresh figures carry no stale mark").doesNotContain("This figure may be out of date");
     }
@@ -204,7 +204,7 @@ class RunwayPagesTest {
         String line = overview.substring(overview.indexOf("id=\"runway-line\""));
         assertThat(line).contains("⚠ out of date");
         assertThat(line.indexOf("400 days ago")).as("the age of the oldest balance is on the figure (hard rule 9)").isPositive();
-        assertThat(line.substring(0, line.indexOf("id=\"needs-you\""))).as("the cause is a need of its own, not a list here").doesNotContain("class=\"stale-parts\"");
+        assertThat(line.substring(0, line.indexOf("class=\"today-grid\""))).as("the cause is a need of its own, not a list here").doesNotContain("class=\"stale-parts\"");
     }
 
     @Test

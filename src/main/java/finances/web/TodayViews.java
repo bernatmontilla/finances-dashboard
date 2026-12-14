@@ -143,11 +143,14 @@ final class TodayViews {
                 0, "/settings#private-expenses", "overview.staleSource.link", null, "/settings#private-expenses", null, stale, null));
     }
 
-    /** The lowest expected balance is below zero or below the threshold (issue #122): the amount and its age. */
+    /**
+     * The lowest expected balance is below zero or below the threshold (issue #122): the amount and its age on the card. As a link in the also-list it
+     * carries no amount, because that line has no place for the age (hard rule 9).
+     */
     static Entry forecast(ForecastViews.Page page) {
         Kind kind = page.lowest().negative() ? Kind.FORECAST_BELOW_ZERO : Kind.FORECAST_BELOW_THRESHOLD;
         return new Entry(new Need(kind, 0, null), new Item("forecast-warning", kind, true, "overview.forecast", page.lowest().amount(),
-                page.lowest().date(), null, null, "overview.forecast", page.lowest().amount(), null, 0, "/forecast", "today.button.forecast", null,
+                page.lowest().date(), null, null, "today.also.forecast", null, null, 0, "/forecast", "today.button.forecast", null,
                 "/forecast", null, null, page));
     }
 

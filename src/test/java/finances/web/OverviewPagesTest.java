@@ -652,6 +652,23 @@ class OverviewPagesTest {
                 .contains("<summary>⚠ out of date</summary>").contains("the figure from the source is 30 days old");
     }
 
+    /** Hard rule 9 on Today: a forecast that falls past the third need is a link without the amount, since that line has no place for its age. */
+    @Test
+    void aForecastThatFallsPastTheThirdNeedIsALinkWithoutAnAmount() throws Exception {
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
+        expiredConsentWithAccount("Example Bank", 1);
+        expiredConsentWithAccount("Sample Savings Bank", 2);
+        fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
+
+        String needs = card(overview(), "needs-you");
+
+        assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
+        String also = needs.substring(needs.indexOf("class=\"also-list\""));
+        assertThat(also).contains("<a id=\"forecast-warning\" href=\"/forecast\">").contains("see the forecast").doesNotContain("Expected lowest balance");
+    }
+
     private void fetchAfterTax(Instant asOf) throws Exception {
         SOURCE.answer(FakeAfterTaxSource.available(asOf, 10_000));
         HttpResponse<String> fetched = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/test"))

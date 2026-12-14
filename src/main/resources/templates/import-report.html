@@ -6,6 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('accounts')}"></nav>
   <main id="content">
+    <p th:replace="~{fragments :: backLink(@{/accounts/{id}(id=${view.account.id})})}"></p>
     <h1 th:text="#{import.report.title}"></h1>
     <p th:text="${view.account.name}"></p>
     <p th:if="${view.valuesOnly() and !view.report.noRows()}" th:text="#{import.report.values(${view.report.refused})}"></p>
@@ -35,8 +36,8 @@
       <p th:if="${view.hasMoreRefused()}" class="muted" th:text="#{import.moreRefused}"></p>
     </th:block>
     <p class="actions">
-      <a class="button" th:href="@{/accounts/{id}(id=${view.account.id})}" th:text="#{import.report.back}"></a>
-      <a th:href="@{/accounts/{id}/import(id=${view.account.id})}" th:text="#{import.another}"></a>
+      <a class="button filled" th:href="@{/accounts/{id}(id=${view.account.id})}" th:text="#{import.report.back}"></a>
+      <a class="button" th:href="@{/accounts/{id}/import(id=${view.account.id})}" th:text="#{import.another}"></a>
     </p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

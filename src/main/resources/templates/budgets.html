@@ -67,17 +67,13 @@
                 <div class="budget-forms">
                   <form method="post" th:action="@{/budgets/{id}/limit(id=${row.id})}" class="inline expected-form">
                     <div class="field">
-                      <div class="field-head">
-                        <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
-                      </div>
+                      <label th:for="${'limit-' + row.id}" th:text="#{budgets.change.label}"></label>
                       <input th:id="${'limit-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${errorField == 'limit-' + row.id ? typedAmount : row.limitPlain}"
                              th:attr="aria-invalid=${errorField == 'limit-' + row.id} ? 'true', aria-describedby=${errorField == 'limit-' + row.id} ? ${'limit-' + row.id + '-error'}">
                       <p th:replace="~{fragments :: fieldError('limit-' + ${row.id})}"></p>
                     </div>
                     <div class="field">
-                      <div class="field-head">
-                        <label th:for="${'from-' + row.id}" th:text="#{budgets.change.from}"></label>
-                      </div>
+                      <label th:for="${'from-' + row.id}" th:text="#{budgets.change.from}"></label>
                       <select th:id="${'from-' + row.id}" name="from"
                               th:attr="aria-invalid=${errorField == 'from-' + row.id} ? 'true', aria-describedby=${errorField == 'from-' + row.id} ? ${'from-' + row.id + '-error'}">
                         <option value="" th:text="#{budgets.change.fromNow}"></option>
@@ -121,25 +117,20 @@
           <summary th:text="#{budgets.add.fold}"></summary>
           <form method="post" th:action="@{/budgets}" class="link-form">
             <div class="field">
-              <div class="field-head">
-                <label for="budget-category" th:text="#{budgets.add.category}"></label>
-              </div>
-              <select id="budget-category" name="category" th:attr="aria-invalid=${errorField == 'budget-category'} ? 'true', aria-describedby=${errorField == 'budget-category'} ? 'budget-category-error'">
+              <label for="budget-category" th:text="#{budgets.add.category}"></label>
+              <select id="budget-category" name="category" th:attr="aria-invalid=${errorField == 'budget-category'} ? 'true', aria-describedby=${errorField == 'budget-category'} ? 'budget-category-hint budget-category-error' : 'budget-category-hint'">
                 <option th:each="option : ${view.available}" th:value="${option.id}" th:selected="${typedCategory == '' + option.id}" th:text="${option.name}"></option>
               </select>
+              <p class="field-hint" id="budget-category-hint" th:text="#{budgets.add.hint}"></p>
               <p th:replace="~{fragments :: fieldError('budget-category')}"></p>
             </div>
             <div class="field">
-              <div class="field-head">
-                <label for="budget-amount" th:text="#{budgets.add.amount}"></label>
-              </div>
+              <label for="budget-amount" th:text="#{budgets.add.amount}"></label>
               <input id="budget-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${typedAmount}" th:attr="aria-invalid=${errorField == 'budget-amount'} ? 'true', aria-describedby=${errorField == 'budget-amount'} ? 'budget-amount-error'">
               <p th:replace="~{fragments :: fieldError('budget-amount')}"></p>
             </div>
             <div class="field">
-              <div class="field-head">
-                <label for="budget-from" th:text="#{budgets.change.from}"></label>
-              </div>
+              <label for="budget-from" th:text="#{budgets.change.from}"></label>
               <select id="budget-from" name="from" th:attr="aria-invalid=${errorField == 'budget-from'} ? 'true', aria-describedby=${errorField == 'budget-from'} ? 'budget-from-error'">
                 <option value="" th:text="#{budgets.change.fromNow}"></option>
                 <option th:each="m : ${view.fromMonths}" th:value="${m}" th:text="${m}"></option>
@@ -147,8 +138,7 @@
               <p th:replace="~{fragments :: fieldError('budget-from')}"></p>
             </div>
             <p class="actions">
-              <button type="submit" th:text="#{budgets.add.save}"></button>
-              <span class="muted" th:text="#{budgets.add.hint}"></span>
+              <button type="submit" class="filled" th:text="#{budgets.add.save}"></button>
             </p>
           </form>
           </details>

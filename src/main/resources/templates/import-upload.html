@@ -5,22 +5,24 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('accounts')}"></nav>
-  <main id="content" class="narrow">
+  <main id="content" class="narrow" th:with="cancelTo=@{/accounts/{id}(id=${account.id})}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{import.title}"></h1>
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
-    <details th:replace="~{fragments :: help('import.title', 'import.intro')}"></details>
-    <form method="post" enctype="multipart/form-data" th:action="@{/accounts/{id}/import(id=${account.id})}">
+    <details class="details" id="import-details">
+      <summary th:text="#{details.label}"></summary>
+      <p th:text="#{import.intro}"></p>
+    </details>
+    <form class="card" method="post" enctype="multipart/form-data" th:action="@{/accounts/{id}/import(id=${account.id})}">
       <div class="field">
-        <div class="field-head">
-          <label for="file" th:text="#{import.field.file}"></label>
-        </div>
+        <label for="file" th:text="#{import.field.file}"></label>
         <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required th:attr="aria-invalid=${errorField == 'file'} ? 'true', aria-describedby=${errorField == 'file'} ? 'file-error'">
         <p th:replace="~{fragments :: fieldError('file')}"></p>
       </div>
       <p class="actions">
-        <button type="submit" th:text="#{import.upload}"></button>
-        <a th:href="@{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{import.upload}"></button>
+        <a class="button" th:href="${cancelTo}" th:text="#{account.cancel}"></a>
       </p>
     </form>
   </main>

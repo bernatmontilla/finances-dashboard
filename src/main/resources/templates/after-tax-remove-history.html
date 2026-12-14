@@ -6,15 +6,16 @@
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/settings#after-tax})}"></p>
     <h1 th:text="#{aftertax.remove.title}"></h1>
     <p class="purpose" th:text="#{aftertax.remove.purpose}"></p>
     <th:block th:if="${change != null}">
       <p th:text="#{${change.messageKey}(${change.count}, ${change.from}, ${change.to})}"></p>
       <p class="notice warning" th:text="#{aftertax.remove.warning}"></p>
-      <form method="post" th:action="@{/settings/after-tax/old-history/remove}">
+      <form class="card" method="post" th:action="@{/settings/after-tax/old-history/remove}">
         <p class="actions">
-          <button type="submit" class="danger" th:text="#{aftertax.sourceChanged.remove}"></button>
-          <a th:href="@{/settings#after-tax}" th:text="#{aftertax.remove.cancel}"></a>
+          <button type="submit" class="destructive" th:text="#{aftertax.sourceChanged.remove}"></button>
+          <a class="button" th:href="@{/settings#after-tax}" th:text="#{aftertax.remove.cancel}"></a>
         </p>
       </form>
     </th:block>

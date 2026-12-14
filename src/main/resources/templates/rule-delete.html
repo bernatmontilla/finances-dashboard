@@ -6,6 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/rules})}"></p>
     <h1 th:text="#{rule.delete.title}"></h1>
     <p class="purpose" th:text="#{rule.delete.purpose}"></p>
     <p>
@@ -13,10 +14,10 @@
     </p>
     <p th:text="#{rule.delete.sets(${setCount})}"></p>
     <p class="notice warning" th:text="#{rule.delete.warning}"></p>
-    <form method="post" th:action="@{/rules/{id}/delete(id=${ruleId})}">
+    <form class="card" method="post" th:action="@{/rules/{id}/delete(id=${ruleId})}">
       <p class="actions">
-        <button type="submit" class="danger" th:text="#{rule.delete.confirm}"></button>
-        <a th:href="@{/rules}" th:text="#{rule.cancel}"></a>
+        <button type="submit" class="destructive" th:text="#{rule.delete.confirm}"></button>
+        <a class="button" th:href="@{/rules}" th:text="#{rule.cancel}"></a>
       </p>
     </form>
   </main>

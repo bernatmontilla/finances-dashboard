@@ -568,7 +568,7 @@ class FixedCostsPagesTest {
     @Test
     void theTransferBoxIsStoredOnlyWhenSentAndAnEditWithoutItClearsIt() throws Exception {
         assertThat(get("/fixed-costs/new").body()).contains("name=\"transfer\"").contains("This is a transfer to one of my own accounts")
-                .doesNotContain("checked");
+                .doesNotContainPattern("name=\"transfer\"[^>]*checked");
         Map<String, String> marked = form("Example Wallet move", "private", "10.00", "monthly", today().toString());
         marked.put("transfer", "yes");
         assertThat(post("/fixed-costs", marked).statusCode()).isEqualTo(302);
@@ -1043,8 +1043,8 @@ class FixedCostsPagesTest {
 
         String form = get("/rules/new?fixedCost=" + id).body();
         assertThat(form).containsPattern("name=\"counterparty\"[^>]*value=\"Example Telecom\"").containsPattern("name=\"iban\"[^>]*value=\"NL53SHOP0000000103\"")
-                .containsPattern("value=\"" + category("Telecom") + "\"[^>]*selected").containsPattern("value=\"private\"[^>]*selected")
-                .containsPattern("value=\"out\"[^>]*selected");
+                .containsPattern("value=\"" + category("Telecom") + "\"[^>]*selected").containsPattern("value=\"private\"[^>]*checked")
+                .containsPattern("value=\"out\"[^>]*checked");
         assertThat(jdbc.sql("select count(*) from category_rule").query(Long.class).single()).as("nothing is stored until the owner saves").isZero();
     }
 

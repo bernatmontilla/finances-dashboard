@@ -5,10 +5,14 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
-  <main id="content">
+  <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/rules})}"></p>
     <h1 th:text="#{apply.title}"></h1>
     <p class="purpose" th:text="#{apply.purpose}"></p>
-    <details th:replace="~{fragments :: help('apply.title', 'apply.intro')}"></details>
+    <details class="details" id="apply-details">
+      <summary th:text="#{details.label}"></summary>
+      <p th:text="#{apply.intro}"></p>
+    </details>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${done}" class="notice" role="status" th:text="#{apply.done(${changed})}"></p>
     <h2 th:text="#{apply.preview}"></h2>
@@ -20,11 +24,11 @@
       <li class="muted" th:text="#{apply.kept(${preview.keptByHand})}"></li>
     </ul>
     <p th:unless="${preview.hasChanges()}" th:text="#{apply.nothing}"></p>
-    <form th:if="${preview.hasChanges()}" method="post" th:action="@{/rules/apply}">
+    <form class="card" th:if="${preview.hasChanges()}" method="post" th:action="@{/rules/apply}">
       <input type="hidden" name="fingerprint" th:value="${preview.fingerprint}">
       <p class="actions">
-        <button type="submit" th:text="#{apply.confirm(${preview.total})}"></button>
-        <a th:href="@{/rules}" th:text="#{apply.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{apply.confirm(${preview.total})}"></button>
+        <a class="button" th:href="@{/rules}" th:text="#{apply.cancel}"></a>
       </p>
     </form>
     <p th:unless="${preview.hasChanges()}"><a th:href="@{/rules}" th:text="#{apply.back}"></a></p>

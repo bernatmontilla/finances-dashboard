@@ -5,7 +5,8 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
-  <main id="content" class="narrow">
+  <main id="content" class="narrow" th:with="cancelTo=@{/rules}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{rules.clearLimits.title}"></h1>
     <p class="purpose" th:text="#{rules.clearLimits.purpose}"></p>
     <p th:if="${error != null}" class="notice warning" role="alert" th:text="#{${error}}"></p>
@@ -19,11 +20,11 @@
         </li>
       </ul>
       <p class="notice warning" th:text="#{rules.clearLimits.warning}"></p>
-      <form method="post" th:action="@{/rules/clear-limits}">
+      <form class="card" method="post" th:action="@{/rules/clear-limits}">
         <input type="hidden" name="ids" th:each="row : ${flagged}" th:value="${row.id}">
         <p class="actions">
-          <button type="submit" th:text="#{rules.clearLimits.confirm}"></button>
-          <a th:href="@{/rules}" th:text="#{rule.cancel}"></a>
+          <button type="submit" class="filled" th:text="#{rules.clearLimits.confirm}"></button>
+          <a class="button" th:href="${cancelTo}" th:text="#{rule.cancel}"></a>
         </p>
       </form>
     </th:block>

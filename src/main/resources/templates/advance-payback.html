@@ -6,6 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('advances')}"></nav>
   <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/advances})}"></p>
     <h1 th:text="#{advances.pick.title}"></h1>
     <p>
       <strong th:text="${picker.person}"></strong>
@@ -17,7 +18,7 @@
     </p>
 
     <th:block th:if="${picker.hasRows()}">
-      <p class="muted" th:text="#{advances.pick.intro}"></p>
+      <p class="purpose" th:text="#{advances.pick.intro}"></p>
       <ul class="list advance-candidates">
         <li th:each="row : ${picker.rows}">
           <a th:href="@{/transactions/{id}/payback(id=${row.transactionId}, advance=${picker.advanceId})}">

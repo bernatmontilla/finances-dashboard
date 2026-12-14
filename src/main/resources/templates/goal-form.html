@@ -5,7 +5,8 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('goals')}"></nav>
-  <main id="content" class="narrow">
+  <main id="content" class="narrow" th:with="cancelTo=@{/goals}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{goals.edit.title}"></h1>
     <p><a th:href="@{/accounts/{id}(id=${goal.accountId})}" th:text="${accountName}"></a></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -17,58 +18,53 @@
     <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
     <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
 
-    <form th:if="${open}" method="post" th:action="@{/goals/{id}(id=${goal.id})}">
+    <form class="card" th:if="${open}" method="post" th:action="@{/goals/{id}(id=${goal.id})}">
       <div class="field">
-        <div class="field-head">
-          <label for="name" th:text="#{goals.field.name}"></label>
-        </div>
+        <label for="name" th:text="#{goals.field.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="target" th:text="#{goals.field.target}"></label>
-        </div>
+        <label for="target" th:text="#{goals.field.target}"></label>
         <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}" th:attr="aria-invalid=${errorField == 'target'} ? 'true', aria-describedby=${errorField == 'target'} ? 'target-error'">
         <p th:replace="~{fragments :: fieldError('target')}"></p>
       </div>
+      <details class="details" id="goal-details" th:open="${!#strings.isEmpty(date) or !#strings.isEmpty(share) or errorField == 'date' or errorField == 'share'}">
+        <summary th:text="#{goals.details}"></summary>
       <div class="field">
-        <div class="field-head">
-          <label for="date" th:text="#{goals.field.date}"></label>
-          <details th:replace="~{fragments :: help('goals.field.date', 'goals.field.date.hint')}"></details>
-        </div>
-        <input id="date" name="date" type="date" th:value="${date}" th:attr="aria-invalid=${errorField == 'date'} ? 'true', aria-describedby=${errorField == 'date'} ? 'date-error'">
+        <label for="date" th:text="#{goals.field.date}"></label>
+        <input id="date" name="date" type="date" th:value="${date}" th:attr="aria-invalid=${errorField == 'date'} ? 'true', aria-describedby=${errorField == 'date'} ? 'date-hint date-error' : 'date-hint'">
+        <p class="field-hint" id="date-hint" th:text="#{goals.field.date.hint}"></p>
         <p th:replace="~{fragments :: fieldError('date')}"></p>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="share" th:text="#{goals.field.share}"></label>
-          <details th:replace="~{fragments :: help('goals.field.share', 'goals.field.share.hint')}"></details>
-        </div>
-        <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}" th:attr="aria-invalid=${errorField == 'share'} ? 'true', aria-describedby=${errorField == 'share'} ? 'share-error'">
+        <label for="share" th:text="#{goals.field.share}"></label>
+        <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}" th:attr="aria-invalid=${errorField == 'share'} ? 'true', aria-describedby=${errorField == 'share'} ? 'share-hint share-error' : 'share-hint'">
+        <p class="field-hint" id="share-hint" th:text="#{goals.field.share.hint}"></p>
         <p th:replace="~{fragments :: fieldError('share')}"></p>
       </div>
+      </details>
       <p class="actions">
-        <button type="submit" th:text="#{goals.save}"></button>
-        <a th:href="@{/goals}" th:text="#{goals.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{goals.save}"></button>
+        <a class="button" th:href="${cancelTo}" th:text="#{goals.cancel}"></a>
       </p>
     </form>
     <p th:unless="${open}" class="muted" th:text="#{goals.reachedHint}"></p>
 
     <form th:if="${open and !paused}" method="post" th:action="@{/goals/{id}/pause(id=${goal.id})}">
-      <p><button type="submit" th:text="#{goals.pause}"></button> <span class="muted" th:text="#{goals.pause.hint}"></span></p>
+      <p><button type="submit" class="outlined" th:text="#{goals.pause}"></button> <span class="muted" th:text="#{goals.pause.hint}"></span></p>
     </form>
     <form th:if="${paused}" method="post" th:action="@{/goals/{id}/resume(id=${goal.id})}">
-      <p><button type="submit" th:text="#{goals.resume}"></button></p>
+      <p><button type="submit" class="outlined" th:text="#{goals.resume}"></button></p>
     </form>
     <form th:if="${open}" method="post" th:action="@{/goals/{id}/reached(id=${goal.id})}">
-      <p><button type="submit" th:text="#{goals.reached}"></button> <span class="muted" th:text="#{goals.reached.hint}"></span></p>
+      <p><button type="submit" class="outlined" th:text="#{goals.reached}"></button> <span class="muted" th:text="#{goals.reached.hint}"></span></p>
     </form>
     <form th:unless="${open}" method="post" th:action="@{/goals/{id}/reopen(id=${goal.id})}">
-      <p><button type="submit" th:text="#{goals.reopen}"></button> <span class="muted" th:text="#{goals.reopen.hint}"></span></p>
+      <p><button type="submit" class="outlined" th:text="#{goals.reopen}"></button> <span class="muted" th:text="#{goals.reopen.hint}"></span></p>
     </form>
     <form method="post" th:action="@{/goals/{id}/remove(id=${goal.id})}">
-      <p><button type="submit" class="danger" th:text="#{goals.remove}"></button></p>
+      <p><button type="submit" class="destructive" th:text="#{goals.remove}"></button></p>
     </form>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

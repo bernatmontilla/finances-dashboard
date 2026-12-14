@@ -205,6 +205,7 @@ class IncomePagesTest {
         String edit = get("/income/" + id + "/edit").body();
         assertThat(edit).contains("value=\"Monthly subsidy\"").contains("value=\"1000.00\"").contains("value=\"" + SUBSIDY_IBAN + "\"")
                 .contains("cannot be changed");
+        assertThat(edit).as("the kind is sent once, as the hidden field, and is not a choice").containsOnlyOnce("name=\"kind\"").containsPattern("type=\"hidden\" name=\"kind\"");
         assertThat(post("/income/" + id + "/remove", Map.of()).statusCode()).isEqualTo(302);
         assertThat(get("/income").body()).doesNotContain("Monthly subsidy");
     }
@@ -780,7 +781,7 @@ class IncomePagesTest {
         long id = proposalId();
 
         String filled = get("/income/new?proposal=" + id).body();
-        assertThat(filled).containsPattern("value=\"irregular\"\\s+selected").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
+        assertThat(filled).containsPattern("value=\"irregular\"[^>]*checked").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
                 .containsPattern("name=\"iban\"[^>]*value=\"" + CLIENT_IBAN + "\"").containsPattern("name=\"expected\"[^>]*value=\"100.00\"")
                 .containsPattern("name=\"expectedMonth\"[^>]*value=\"" + thisMonth() + "\"").contains("Expected in " + thisMonth());
         assertThat(filled).containsPattern("name=\"amount\"[^>]*value=\"\"");

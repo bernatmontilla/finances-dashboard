@@ -45,33 +45,20 @@
       <h2 th:text="#{transfers.ownIbans.add}"></h2>
       <form method="post" th:action="@{/transfers/own-ibans}">
         <div class="field field-iban">
-          <div class="field-head">
-            <label for="iban" th:text="#{transfers.ownIbans.iban}"></label>
-          </div>
+          <label for="iban" th:text="#{transfers.ownIbans.iban}"></label>
           <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" required th:value="${iban}"
                  th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
           <p th:replace="~{fragments :: fieldError('iban')}"></p>
         </div>
         <div class="field">
-          <div class="field-head">
-            <label for="name" th:text="#{transfers.ownIbans.name}"></label>
-          </div>
+          <label for="name" th:text="#{transfers.ownIbans.name}"></label>
           <input id="name" name="name" type="text" maxlength="100" required th:value="${name}"
                  th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
           <p th:replace="~{fragments :: fieldError('name')}"></p>
         </div>
-        <div class="field">
-          <div class="field-head">
-            <label for="scope" th:text="#{transfers.ownIbans.scope}"></label>
-          </div>
-          <select id="scope" name="scope"
-                  th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
-            <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
-          </select>
-          <p th:replace="~{fragments :: fieldError('scope')}"></p>
-        </div>
+        <th:block th:replace="~{fragments :: choices('scope', 'transfers.ownIbans.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
         <p class="actions">
-          <button type="submit" th:text="#{transfers.ownIbans.save}"></button>
+          <button type="submit" class="filled" th:text="#{transfers.ownIbans.save}"></button>
         </p>
       </form>
     </section>

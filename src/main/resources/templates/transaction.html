@@ -61,9 +61,7 @@
       <form th:unless="${split != null}" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <div class="field">
-          <div class="field-head">
-            <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
-          </div>
+          <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
           <select id="categoryChoice" name="category" required>
             <option value="" th:text="#{transaction.category.placeholder}"></option>
             <option th:value="${noCategoryValue}" th:selected="${noCategoryChosen}" th:text="#{transaction.category.noneOption}"></option>
@@ -87,9 +85,7 @@
       <form method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <div class="field">
-          <div class="field-head">
-            <label for="note" th:text="#{transaction.note.label}"></label>
-          </div>
+          <label for="note" th:text="#{transaction.note.label}"></label>
           <textarea id="note" name="note" rows="4" maxlength="1000" th:text="${noteText}"></textarea>
         </div>
         <p class="actions">
@@ -99,7 +95,7 @@
       <form th:if="${transaction.hasNote()}" method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="note" value="">
-        <p><button type="submit" class="danger" th:text="#{transaction.note.remove}"></button></p>
+        <p><button type="submit" class="destructive" th:text="#{transaction.note.remove}"></button></p>
       </form>
     </section>
 
@@ -196,7 +192,7 @@
         </p>
         <form th:unless="${split.locked}" method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
-          <p><button type="submit" class="danger" th:text="#{transaction.split.remove}"></button></p>
+          <p><button type="submit" class="destructive" th:text="#{transaction.split.remove}"></button></p>
         </form>
       </th:block>
       <th:block th:if="${split == null and canSplit}">

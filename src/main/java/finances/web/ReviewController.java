@@ -165,6 +165,8 @@ class ReviewController {
         model.addAttribute("tabCurrent", "categorise");
         model.addAttribute("total", total);
         model.addAttribute("at", at);
+        model.addAttribute("viewValue", ONE);
+        model.addAttribute("noCategoryValue", NO_CATEGORY);
         addInboxFacts(model);
         model.addAttribute("doneLine", doneLine(doneId));
         if (error != null) {

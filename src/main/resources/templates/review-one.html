@@ -36,7 +36,7 @@
         <strong class="progress-words" th:text="#{review.one.progress(${one.number}, ${one.total})}"></strong>
         <progress th:max="${one.total}" th:value="${one.at}" th:attr="aria-label=#{review.one.progress(${one.number}, ${one.total})}"></progress>
       </div>
-      <p class="muted one-when"><span th:text="${one.date}"></span> · <span th:text="${one.accountName}"></span></p>
+      <p class="muted one-when" th:text="#{review.one.when(${one.date}, ${one.accountName})}"></p>
       <h2 id="current" class="one-who" tabindex="-1">
         <span th:if="${one.hasCounterparty()}" th:text="${one.counterparty}"></span>
         <span th:unless="${one.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></span>
@@ -54,7 +54,7 @@
         <th:block th:if="${one.hasSuggestion()}">
           <p class="muted" th:text="#{review.one.suggestion(${one.suggestion.name})}"></p>
           <form method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="one-accept">
-            <input type="hidden" name="view" value="one">
+            <input type="hidden" name="view" th:value="${viewValue}">
             <input type="hidden" name="at" th:value="${one.at}">
             <input type="hidden" name="category" th:value="${one.suggestion.categoryId}">
             <button type="submit" class="filled one-yes" data-accept>
@@ -64,7 +64,7 @@
           </form>
         </th:block>
         <form th:if="${one.hasPills()}" method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="one-pills">
-          <input type="hidden" name="view" value="one">
+          <input type="hidden" name="view" th:value="${viewValue}">
           <input type="hidden" name="at" th:value="${one.at}">
           <fieldset>
             <legend class="muted" th:text="#{review.one.other}"></legend>
@@ -81,19 +81,19 @@
       <details class="one-all">
         <summary th:text="#{review.one.all}"></summary>
         <form method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="pick">
-          <input type="hidden" name="view" value="one">
+          <input type="hidden" name="view" th:value="${viewValue}">
           <input type="hidden" name="at" th:value="${one.at}">
           <div class="field">
             <select name="category" required th:aria-label="#{review.choose}">
               <option value="" th:text="#{transaction.category.placeholder}"></option>
               <option th:each="o : ${one.options}" th:value="${o.id}" th:text="${o.name}"></option>
-              <option value="none" th:text="#{transaction.category.noneOption}"></option>
+              <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
             </select>
           </div>
           <button type="submit" th:text="#{review.set}"></button>
         </form>
         <form method="post" th:action="@{/review/{id}/skip(id=${one.id})}" class="skip">
-          <input type="hidden" name="view" value="one">
+          <input type="hidden" name="view" th:value="${viewValue}">
           <input type="hidden" name="at" th:value="${one.at}">
           <button type="submit" class="secondary" th:text="#{review.skip}"></button>
         </form>

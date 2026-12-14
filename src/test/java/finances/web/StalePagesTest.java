@@ -335,6 +335,28 @@ class StalePagesTest {
         assertThat(get("/accounts/" + freshId)).doesNotContain("⚠ out of date");
     }
 
+    /** Issue #726: an out-of-date balance on the accounts list leads to where it is brought up to date; a fresh one and an archived one lead nowhere. */
+    @Test
+    void anOutOfDateBalanceOnTheAccountsListLinksToWhereItIsUpdatedAndAFreshOrArchivedOneDoesNot() throws Exception {
+        aFreshAFailedAnExpiredAndAnOldAccount();
+        long csv = accounts.addCsv("Old Csv Account", Scope.PRIVATE, Kind.CURRENT, null).id();
+        accounts.addBalance(csv, Money.eur(25000), LocalDate.now(clock).minusDays(20));
+        long archived = manual("Old Archived Account", Kind.CURRENT, 20);
+        accounts.archive(archived);
+        long oldId = jdbc.sql("select id from account where name = 'Old Manual Account'").query(Long.class).single();
+        long failedId = jdbc.sql("select id from account where name = 'Failed Bank Account'").query(Long.class).single();
+
+        String list = get("/accounts");
+
+        assertThat(row(list, "Old Manual Account")).contains("href=\"/accounts/" + oldId + "#balance-new\"").contains(">Add a balance<");
+        assertThat(row(list, "Old Csv Account")).contains("href=\"/accounts/" + csv + "/import\"").contains(">Import a file<");
+        assertThat(row(list, "Failed Bank Account")).contains("href=\"/accounts/" + failedId + "#account-bank\"").contains(">See the bank link<");
+        assertThat(row(list, "Fresh Bank Account")).doesNotContain("update-link");
+        assertThat(row(list, "Recent Manual Account")).doesNotContain("update-link");
+        assertThat(row(list, "Old Archived Account")).doesNotContain("update-link").doesNotContain("Add a balance");
+        assertThat(list.split("href=\"/accounts/new\"", -1).length - 1).as("the add button once").isEqualTo(1);
+    }
+
     @Test
     void anOldBalanceInTheHistoryOfAnAccountIsNotMarkedOnlyTheCurrentOne() throws Exception {
         long id = manual("Recent Manual Account", Kind.CURRENT, 40);

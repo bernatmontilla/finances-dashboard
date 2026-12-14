@@ -175,6 +175,7 @@ mention the test here.
   only through `TransactionViews.listContext`, which rebuilds the address from known parts. Choosing several rows (#262) is a mode of the page
   (`select=1`), not a filter, and writes only through `CategoryService.setHandForRows`. A counterparty name completed by the repair or the fill (#201) has no
   stored mark: `Transaction.nameCompleted()` compares the clean name with the pure derivation (#202).
+- Transactions list (#726): `/transactions?month=YYYY-MM` is a redirect that fills `from`/`to`, never a filter of its own, so a new link or form that keeps the filters needs no `month`; the select reads the month back from `from`/`to` (`TransactionViews.card`). A row of `transactionsTable` holds no `details` (the text is cut by CSS, whole in the `title`), and an age badge (`details`) must not sit in a `<p>`: the parser closes the paragraph (`docs/decisions/726-transactions-and-accounts-lists.md`).
 - Categories (#88): categories, rules and a category the owner chose (`transaction_category`) are written only by `CategoryService`, never by a delivery, an
   import, a sync or a migration; what rules gave a row is `rule_category_id`, `rule_id` and `rules_checked` on `transactions`, also written only there. The category
   of a row is `coalesce(hand choice, rule_category_id)`: never read `rule_category_id` alone to show or filter. A changed rule changes no existing row; only *Apply

@@ -926,14 +926,15 @@
   </table>
 
   <!--
-    The transactions list of /transactions and of an account page as one table (issues #308, #396): from 64rem a table, below it the same markup is a
-    grid of rows (CSS only, one copy of every row). `showAccount` is false on the account page, where every row is of that account: the account column
-    is left out and the table has `no-account`.
+    The transactions list of /transactions and of an account page as one table (issues #308, #396, #726): from 43.75rem a table, below it the same
+    markup is a block per row (CSS only, one copy of every row): counterparty and amount, then the description with the date and account after it
+    (the phone-only span), then the tags. `showAccount` is false on the account page, where every row is of that account: the account column is left
+    out and the table has `no-account`. A row holds no fold: long text is cut to one line and the transaction page has all of it.
   -->
   <th:block th:fragment="transactionsTable(view, labelledBy, showAccount)">
     <p th:if="${view.empty and !view.hasPrevious}" th:text="${view.filtered} ? #{transactions.noMatch} : #{transactions.none}"></p>
     <p th:if="${view.empty and view.hasPrevious}" th:text="#{transactions.noMore}"></p>
-    <table th:unless="${view.empty}" class="transactions-table" th:classappend="${showAccount} ? '' : 'no-account'" role="table" th:attr="aria-labelledby=${labelledBy}">
+    <table th:unless="${view.empty}" class="table transactions-table" th:classappend="${showAccount} ? '' : 'no-account'" role="table" th:attr="aria-labelledby=${labelledBy}">
       <thead role="rowgroup">
         <tr role="row">
           <th role="columnheader" scope="col" class="col-pick" th:if="${selecting}" th:text="#{transactions.select.column}"></th>
@@ -942,16 +943,22 @@
             <span th:if="${view.sort.date.current}" class="sort-order" th:text="#{${view.sort.date.orderKey}}"></span>
           </th>
           <th role="columnheader" scope="col" class="col-date" th:unless="${view.hasSort()}" th:text="#{transactions.column.date}"></th>
-          <th role="columnheader" scope="col" class="col-who sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.counterparty.ariaSort}">
+          <th role="columnheader" scope="col" class="col-who sortable" th:if="${view.hasSort()}"
+              th:attr="aria-sort=${view.sort.description.current} ? ${view.sort.description.ariaSort} : ${view.sort.counterparty.ariaSort}">
             <a th:href="${view.sort.counterparty.href}" th:text="#{transaction.counterparty}"></a>
             <span th:if="${view.sort.counterparty.current}" class="sort-order" th:text="#{${view.sort.counterparty.orderKey}}"></span>
-          </th>
-          <th role="columnheader" scope="col" class="col-who" th:unless="${view.hasSort()}" th:text="#{transaction.counterparty}"></th>
-          <th role="columnheader" scope="col" class="col-description sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.description.ariaSort}">
             <a th:href="${view.sort.description.href}" th:text="#{transaction.description}"></a>
             <span th:if="${view.sort.description.current}" class="sort-order" th:text="#{${view.sort.description.orderKey}}"></span>
           </th>
-          <th role="columnheader" scope="col" class="col-description" th:unless="${view.hasSort()}" th:text="#{transaction.description}"></th>
+          <th role="columnheader" scope="col" class="col-who" th:unless="${view.hasSort()}">
+            <span th:text="#{transaction.counterparty}"></span>
+            <span class="muted" th:text="#{transaction.description}"></span>
+          </th>
+          <th role="columnheader" scope="col" class="col-amount sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.amount.ariaSort}">
+            <a th:href="${view.sort.amount.href}" th:text="#{transaction.amount}"></a>
+            <span th:if="${view.sort.amount.current}" class="sort-order" th:text="#{${view.sort.amount.orderKey}}"></span>
+          </th>
+          <th role="columnheader" scope="col" class="col-amount" th:unless="${view.hasSort()}" th:text="#{transaction.amount}"></th>
           <th role="columnheader" scope="col" class="col-category sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.category.ariaSort}">
             <a th:href="${view.sort.category.href}" th:text="#{transaction.category}"></a>
             <span th:if="${view.sort.category.current}" class="sort-order" th:text="#{${view.sort.category.orderKey}}"></span>
@@ -962,11 +969,6 @@
             <span th:if="${view.sort.account.current}" class="sort-order" th:text="#{${view.sort.account.orderKey}}"></span>
           </th>
           <th role="columnheader" scope="col" class="col-account" th:if="${showAccount and !view.hasSort()}" th:text="#{transaction.account}"></th>
-          <th role="columnheader" scope="col" class="col-amount sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.amount.ariaSort}">
-            <a th:href="${view.sort.amount.href}" th:text="#{transaction.amount}"></a>
-            <span th:if="${view.sort.amount.current}" class="sort-order" th:text="#{${view.sort.amount.orderKey}}"></span>
-          </th>
-          <th role="columnheader" scope="col" class="col-amount" th:unless="${view.hasSort()}" th:text="#{transaction.amount}"></th>
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -980,59 +982,61 @@
             </label>
           </td>
           <td role="cell" class="col-date">
-            <span th:text="${row.date}"></span>
-            <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
-            <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
+            <time th:datetime="${row.date}" th:title="${row.longDate}" th:text="${row.shortDate}"></time>
           </td>
           <td role="cell" class="col-who">
-            <a th:href="${row.href()}">
+            <a class="who-link" th:href="${row.href()}" th:title="${row.hasCounterparty()} ? ${row.counterparty}">
               <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
               <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
             </a>
-            <span th:if="${row.nameCompleted}" class="muted name-completed" th:text="#{transactions.nameCompleted}"></span>
-            <details th:if="${row.hasDelivered()}" class="as-delivered">
-              <summary th:text="#{transactions.asDelivered}"></summary>
-              <span th:if="${row.hasDeliveredCounterparty()}" th:text="${row.deliveredCounterparty}"></span>
-              <span th:if="${row.hasDeliveredDescription()}" class="muted" th:text="${row.deliveredDescription}"></span>
-            </details>
+            <span class="who-sub muted">
+              <span th:if="${row.hasSubline()}" class="sub-text" th:title="${row.subline}" th:text="${row.subline}"></span>
+              <span class="only-phone" th:title="${showAccount} ? ${row.shortDate + ' ' + row.accountName} : ${row.shortDate}">
+                <span th:if="${row.hasSubline()}" class="sep" aria-hidden="true"></span>
+                <span th:text="${row.shortDate}"></span>
+                <th:block th:if="${showAccount}">
+                  <span class="sep" aria-hidden="true"></span>
+                  <span th:text="${row.accountName}"></span>
+                </th:block>
+              </span>
+            </span>
           </td>
-          <td role="cell" class="col-description">
-            <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
-            <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
-            <span th:if="${row.hasNote() and !row.hasLongNote()}" class="note" th:text="${row.note}"></span>
-            <details th:if="${row.hasLongNote()}" class="clip note"><summary><span class="clip-text" th:text="${row.note}"></span></summary></details>
+          <td role="cell" class="col-amount">
+            <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.signedAmount}"></span>
           </td>
           <td role="cell" class="col-category">
-            <span th:if="${row.hasTransfer()}" class="category transfer">
-              <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
-                 th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>
-              <span th:if="${!row.transfer.hasOther() and row.transfer.hasAccount()}" th:text="#{${row.transfer.key}(${row.transfer.account})}"></span>
-              <span th:if="${!row.transfer.hasOther() and !row.transfer.hasAccount()}" th:text="#{${row.transfer.key}}"></span>
-              <span th:if="${row.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
-              <span th:if="${row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
-            </span>
-            <span th:unless="${row.hasTransfer()}" class="category">
-              <th:block th:if="${row.category.bySplit()}">
-                <a th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}" th:text="#{transactions.split}"></a>
-                <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
+            <span class="category">
+              <span th:if="${row.hasTransfer()}" class="tag transfer">
+                <a th:if="${row.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${row.transfer.otherId})}"
+                   th:text="#{${row.transfer.key}(${row.transfer.account})}"></a>
+                <span th:if="${!row.transfer.hasOther() and row.transfer.hasAccount()}" th:text="#{${row.transfer.key}(${row.transfer.account})}"></span>
+                <span th:if="${!row.transfer.hasOther() and !row.transfer.hasAccount()}" th:text="#{${row.transfer.key}}"></span>
+              </span>
+              <span th:if="${row.hasTransfer() and row.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+              <span th:if="${row.hasTransfer() and row.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+              <th:block th:unless="${row.hasTransfer()}">
+                <th:block th:if="${row.category.bySplit()}">
+                  <a class="tag" th:href="@{/transactions/{id}(id=${row.id})} + ${'#split'}" th:text="#{transactions.split}"></a>
+                  <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
+                </th:block>
+                <th:block th:unless="${row.category.bySplit()}">
+                  <a th:if="${row.category.hasCategory()}" class="tag cat-name" th:href="@{/transactions(category=${row.category.categoryId})}">
+                    <span class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
+                    <span th:text="${row.category.name}"></span>
+                  </a>
+                  <span th:unless="${row.category.hasCategory()}" class="tag warn" th:text="#{transactions.noCategory.tag}"></span>
+                  <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
+                  <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
+                </th:block>
               </th:block>
-              <th:block th:unless="${row.category.bySplit()}">
-                <span th:if="${row.category.hasCategory()}" class="cat-name">
-                  <span class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
-                  <a th:href="@{/transactions(category=${row.category.categoryId})}" th:text="${row.category.name}"></a>
-                </span>
-                <span th:unless="${row.category.hasCategory()}" class="muted" th:text="#{category.none}"></span>
-                <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
-                <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
-              </th:block>
+              <a th:if="${row.possibleTransfer}" class="pending possible-transfer" th:href="@{/transfers/proposals}" th:text="#{transactions.possibleTransfer}"></a>
+              <span th:if="${row.pending}" class="pending" th:text="#{transactions.pending}"></span>
+              <span th:if="${row.noLongerReported}" class="pending" th:text="#{${row.noLongerReportedKey}}"></span>
+              <span th:if="${row.nameCompleted}" class="muted name-completed" th:text="#{transactions.nameCompleted}"></span>
             </span>
-            <a th:if="${row.possibleTransfer}" class="pending possible-transfer" th:href="@{/transfers/proposals}" th:text="#{transactions.possibleTransfer}"></a>
           </td>
           <td role="cell" class="col-account" th:if="${showAccount}">
             <a th:href="@{/accounts/{id}(id=${row.accountId})}" th:text="${row.accountName}"></a>
-          </td>
-          <td role="cell" class="col-amount">
-            <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.amount}"></span>
           </td>
         </tr>
       </tbody>

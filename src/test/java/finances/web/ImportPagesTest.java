@@ -165,7 +165,7 @@ class ImportPagesTest {
         assertThat(report.body()).contains("Added: 5").contains("Already known: 0").contains("Refused: 0");
 
         String page = get("/accounts/" + id).body();
-        assertThat(page).contains("Corner Grocery").contains("-€12.34").contains("€2,500.00").contains("Transactions delivered");
+        assertThat(page).contains("Corner Grocery").contains("\u2212 \u20ac12.34").contains("€2,500.00").contains("Transactions delivered");
 
         // The file is not kept: the same token cannot be used again, and a second upload is deduplicated.
         assertThat(post("/accounts/" + id + "/import/confirm", form).statusCode()).isEqualTo(400);

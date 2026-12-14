@@ -42,7 +42,7 @@ final class TransactionViews {
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
             String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back,
-            boolean nameCompleted, boolean possibleTransfer) {
+            boolean nameCompleted, boolean possibleTransfer, String shortDate, String longDate, String signedAmount) {
 
         /**
          * Where the row leads: the page of the transaction, which remembers the list it was opened from (issue #137) in {@code back}, the query
@@ -90,18 +90,19 @@ final class TransactionViews {
             return !description.isEmpty();
         }
 
-        /** The description is too long for the row: it is cut off and opens to the whole text (issue #109). */
-        public boolean hasLongDescription() {
-            return LongText.isLong(description, LongText.DESCRIPTION);
-        }
-
         public boolean hasNote() {
             return note != null;
         }
 
-        /** The note is too long for the row (issue #221): it is cut off and opens to the whole text, like a description. */
-        public boolean hasLongNote() {
-            return LongText.isLong(note, LongText.NOTE);
+        /** The line under the counterparty (issue #726): the description, then the note after a dot. Empty when there is neither. */
+        public String subline() {
+            String text = description == null ? "" : description.strip();
+            String own = note == null ? "" : note.strip();
+            return text.isEmpty() ? own : own.isEmpty() ? text : text + " · " + own;
+        }
+
+        public boolean hasSubline() {
+            return !subline().isEmpty();
         }
     }
 
@@ -183,66 +184,40 @@ final class TransactionViews {
         return t.source() == Source.BOOKKEEPING ? "transactions.removedInBookkeeping" : "transactions.noLongerReported";
     }
 
-    static Row row(Transaction t, Assignment assignment) {
-        return row(t, assignment, null);
-    }
-
-    static Row row(Transaction t, Assignment assignment, Transfer transfer) {
-        return row(t, assignment, transfer, null);
-    }
-
-    static Row row(Transaction t, Assignment assignment, Transfer transfer, String back) {
-        return row(t, assignment, transfer, back, false);
-    }
-
-    /** {@code possibleTransfer}: the row is one side of a pair the dashboard proposes (issue #228); it shows a mark that leads to the proposals. */
-    static Row row(Transaction t, Assignment assignment, Transfer transfer, String back, boolean possibleTransfer) {
+    /**
+     * {@code possibleTransfer}: the row is one side of a pair the dashboard proposes (issue #228); it shows a mark that leads to the proposals.
+     * {@code today} only decides how the date is written ({@code 12 Dec} this year, {@code 12 Dec 2025} before, issue #726).
+     */
+    static Row row(Transaction t, Assignment assignment, Transfer transfer, String back, boolean possibleTransfer, LocalDate today) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
                 t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
-                transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted(), possibleTransfer);
+                transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted(), possibleTransfer,
+                DateText.shortDate(t.bookingDate(), today), DateText.longDate(t.bookingDate()), AmountText.signed(t.amount()));
     }
 
-    /** A page of transactions with the category of each and how it was set (issue #88). */
-    static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments) {
-        return page(page, path, form, assignments, Map.of());
-    }
-
-    /** The same, with which of them are transfers between own accounts (issue #96). */
-    static PageView page(TransactionPage page, String path, FilterForm form, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
-        return page(page, path, form, TransactionSort.DEFAULT, assignments, transfers, false);
-    }
-
-    /** The same in the order of {@code sort}, with the pager links keeping it; {@code sortable} gives the table headers that choose the order (issue #397). */
+    /**
+     * A page of transactions of the list: the rows remember the list they are in (issue #137), the headers choose the order (issue #397) and
+     * {@code choosing} keeps the mode of choosing several rows in the pager and the headers (issue #577). {@code proposed} holds the ids of the rows
+     * that are one side of a proposed transfer (issue #228).
+     */
     static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
-            Map<Long, Transfer> transfers, boolean sortable) {
-        return page(page, path, form, sort, assignments, transfers, java.util.Set.of(), sortable);
-    }
-
-    /** The same, with the ids of the rows that are one side of a proposed transfer (issue #228). */
-    static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
-            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable) {
-        // The rows of the transactions page remember the list they are in (issue #137).
-        return page(page, path, form, sort, assignments, transfers, proposed, sortable, sortable, false);
-    }
-
-    /** The page of the transactions list while the owner is choosing several rows (issue #577): the pager and the sort headers keep that mode. */
-    static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
-            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean choosing) {
-        return page(page, path, form, sort, assignments, transfers, proposed, sortable, sortable, choosing);
+            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean choosing, LocalDate today) {
+        return page(page, path, form, sort, assignments, transfers, proposed, true, true, choosing, today);
     }
 
     /** The page of one account in the order of {@code sort} (issue #488): sortable headers, no filters, and rows that have no list to go back to. */
-    static PageView accountPage(TransactionPage page, String path, TransactionSort sort, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
-        return page(page, path, FilterForm.EMPTY, sort, assignments, transfers, java.util.Set.of(), true, false, false);
+    static PageView accountPage(TransactionPage page, String path, TransactionSort sort, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers,
+            LocalDate today) {
+        return page(page, path, FilterForm.EMPTY, sort, assignments, transfers, java.util.Set.of(), true, false, false, today);
     }
 
     private static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
-            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean rowsRememberTheList, boolean choosing) {
+            Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean rowsRememberTheList, boolean choosing, LocalDate today) {
         String back = rowsRememberTheList ? backQuery(form, sort, page.page()) : null;
-        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back, proposed.contains(t.id()))).toList(), page.page(), page.hasPrevious(),
-                page.hasNext(), href(path, form, sort, page.page() - 1, choosing), href(path, form, sort, page.page() + 1, choosing), !form.equals(FilterForm.EMPTY),
-                sortable ? sortView(path, form, sort, choosing) : null);
+        return new PageView(page.items().stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), back, proposed.contains(t.id()), today)).toList(),
+                page.page(), page.hasPrevious(), page.hasNext(), href(path, form, sort, page.page() - 1, choosing), href(path, form, sort, page.page() + 1, choosing),
+                !form.equals(FilterForm.EMPTY), sortable ? sortView(path, form, sort, choosing) : null);
     }
 
     // ----- the list a transaction was opened from (issue #137)
@@ -318,15 +293,6 @@ final class TransactionViews {
                 current ? "transactions.sort." + column.code() + "." + shown.code() : null);
     }
 
-    /** The page of an account: no filters. */
-    static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments) {
-        return page(page, path, FilterForm.EMPTY, assignments, Map.of());
-    }
-
-    static PageView page(TransactionPage page, String path, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers) {
-        return page(page, path, FilterForm.EMPTY, assignments, transfers);
-    }
-
     // ----- the filters (issue #84)
 
     /** What the filter form posted, as typed (stripped, never null): it goes back into the form and into the links, so a filtered view can be bookmarked. */
@@ -353,7 +319,7 @@ final class TransactionViews {
 
         FilterForm {
             q = tidy(q);
-            account = tidy(account);
+            account = accountList(account);
             scope = tidy(scope);
             from = tidy(from);
             to = tidy(to);
@@ -369,14 +335,19 @@ final class TransactionViews {
             return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income, hint);
         }
 
-        /** Something other than the search phrase is set: the other filters are shown open at phone width. */
-        public boolean hasMore() {
-            return !(account.isEmpty() && scope.isEmpty() && from.isEmpty() && to.isEmpty() && direction.isEmpty() && min.isEmpty()
-                    && max.isEmpty() && category.isEmpty() && income.isEmpty() && hint.isEmpty());
-        }
-
         private static String tidy(String text) {
             return text == null ? "" : text.strip();
+        }
+
+        /**
+         * The accounts as one comma-separated list without empty parts (issue #726): the account select and the boxes under More filters post the
+         * same parameter, and the select's "all accounts" arrives as an empty part next to the ticked ones.
+         */
+        private static String accountList(String text) {
+            if (text == null) {
+                return "";
+            }
+            return java.util.Arrays.stream(text.split(",", -1)).map(String::strip).filter(part -> !part.isEmpty()).distinct().collect(java.util.stream.Collectors.joining(","));
         }
     }
 
@@ -814,5 +785,100 @@ final class TransactionViews {
         }
         // An id that is no account is shown as it is: the filter then lists nothing for it.
         return names.size() == ids.size() ? String.join(", ", names) : null;
+    }
+
+    // ----- the filter card (issue #726)
+
+    /** How many months the month select lists: the current one and the 23 before it. */
+    static final int MONTHS_LISTED = 24;
+
+    /** The value of the month select that means no period. */
+    static final String ANY_MONTH = "any";
+
+    /** One choice of the month select: its value in the address, the words, and whether the filter has it. */
+    record MonthOption(String value, String label, boolean selected) {
+
+        /**
+         * What the option posts: the one the filter already has posts nothing (an empty month), so a date typed under *More filters* is never
+         * overridden by the select that still shows the old month; any other option posts its month.
+         */
+        public String posted() {
+            return selected ? "" : value;
+        }
+    }
+
+    /**
+     * The filter card: the month choices, whether the account select shows one account or says several, and whether *More filters* is open.
+     * {@code customDates} is true when {@code from} and {@code to} are set but are not exactly one listed whole month: the select then has one more
+     * choice that says the dates are under *More filters*.
+     */
+    record Card(List<MonthOption> months, boolean customDates, boolean severalAccounts, boolean open) {
+    }
+
+    /** The card for a filter and today. The month option is chosen from {@code from} and {@code to}, never stored. */
+    static Card card(FilterForm form, LocalDate today) {
+        java.time.YearMonth current = java.time.YearMonth.from(today);
+        java.time.YearMonth whole = wholeMonth(form);
+        boolean listed = whole != null && !whole.isAfter(current) && !whole.isBefore(current.minusMonths(MONTHS_LISTED - 1L));
+        boolean noDates = form.from().isEmpty() && form.to().isEmpty();
+        boolean custom = !noDates && !listed;
+        List<MonthOption> months = new ArrayList<>();
+        months.add(new MonthOption(ANY_MONTH, null, noDates));
+        for (int i = 0; i < MONTHS_LISTED; i++) {
+            java.time.YearMonth month = current.minusMonths(i);
+            months.add(new MonthOption(month.toString(), DateText.monthAndYear(month), listed && month.equals(whole)));
+        }
+        boolean several = form.account().contains(",");
+        boolean open = several || custom || !(form.scope().isEmpty() && form.direction().isEmpty() && form.min().isEmpty() && form.max().isEmpty()
+                && form.category().isEmpty() && form.income().isEmpty() && form.hint().isEmpty());
+        return new Card(List.copyOf(months), custom, several, open);
+    }
+
+    /** The month that {@code from} and {@code to} are exactly the first and the last day of, or null. */
+    private static java.time.YearMonth wholeMonth(FilterForm form) {
+        try {
+            LocalDate from = LocalDate.parse(form.from());
+            LocalDate to = LocalDate.parse(form.to());
+            java.time.YearMonth month = java.time.YearMonth.from(from);
+            return from.equals(month.atDay(1)) && to.equals(month.atEndOfMonth()) ? month : null;
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /**
+     * A month the month select posted, as the first and the last day of it; {@code null} for a value that is not a month ({@code YYYY-MM}, a real one).
+     * The two arrive as one array so a caller cannot mix them up.
+     */
+    static LocalDate[] monthRange(String value) {
+        if (!value.matches("[0-9]{4}-[0-9]{2}")) {
+            return null;
+        }
+        try {
+            java.time.YearMonth month = java.time.YearMonth.parse(value);
+            return new LocalDate[] {month.atDay(1), month.atEndOfMonth()};
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /**
+     * When the newest delivery of the accounts a list covers was, as far as the list is concerned the oldest of them (issue #726, the rule of fixed
+     * costs): a list is only as current as its least current account. Accounts that never delivered are left out; empty when none has.
+     */
+    static java.util.Optional<Instant> oldestDelivery(TransactionFilter filter, List<Account> active, List<Account> every, Map<Long, Instant> delivered) {
+        List<Long> ids = new ArrayList<>(filter.accountIds());
+        if (filter.accountId() != null) {
+            ids.add(filter.accountId());
+        }
+        java.util.stream.Stream<Account> covered;
+        if (!ids.isEmpty()) {
+            covered = every.stream().filter(a -> ids.contains(a.id()));
+        } else if (filter.scope() != null) {
+            covered = active.stream().filter(a -> a.scope() == filter.scope());
+        } else {
+            covered = active.stream();
+        }
+        return covered.map(a -> delivered.get(a.id())).filter(Objects::nonNull).min(java.util.Comparator.naturalOrder());
     }
 }

@@ -21,6 +21,7 @@ final class DateText {
 
     private static final DateTimeFormatter TILE_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
     private static final DateTimeFormatter MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH);
+    private static final DateTimeFormatter MONTH_AND_YEAR = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH);
 
     private DateText() {
     }
@@ -53,5 +54,10 @@ final class DateText {
     /** The name of a month in a sentence or on a button: {@code December} (issue #727). */
     static String monthName(YearMonth month) {
         return month.format(MONTH_NAME);
+    }
+
+    /** A month with its year, as a choice in a list: {@code December 2026} (issue #726). */
+    static String monthAndYear(YearMonth month) {
+        return month.format(MONTH_AND_YEAR);
     }
 }

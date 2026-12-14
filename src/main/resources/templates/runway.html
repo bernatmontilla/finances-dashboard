@@ -32,7 +32,10 @@
               <span th:if="${page.hasAverage()}" th:text="#{runway.input.average(${page.average}, ${page.averageMonths})}"></span>
             </p>
           </details>
-          <div th:replace="~{fragments :: runwayAge(${page})}"></div>
+          <div class="muted runway-age">
+            <th:block th:replace="~{fragments :: runwayAgeLineOnly(${page})}"></th:block>
+            <th:block th:replace="~{fragments :: runwayStaleOnly(${page})}"></th:block>
+          </div>
         </section>
 
         <section id="runway-investments" class="card" th:if="${page.hasInvestments}">
@@ -78,6 +81,11 @@
           </li>
         </ul>
         </details>
+      </section>
+
+      <section id="runway-basis" class="card muted runway-age" th:if="${page.hasBasis() or page.hasGaps()}">
+        <h2 th:text="#{runway.basis}"></h2>
+        <th:block th:replace="~{fragments :: runwayBasisOnly(${page})}"></th:block>
       </section>
     </th:block>
 

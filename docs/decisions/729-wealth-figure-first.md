@@ -47,5 +47,5 @@ No figure, no URL, no calculation. `monthly-review.html` changed only in the `go
 
 ## Runway page
 
-The runway chart card follows the figure cards, so the chart is in the first screen. The age and its stale causes, what the average rests on and the
-gap list stay open in the savings card (hard rule 9); only the page's own text is folded. `runway-savings` and `runway-investments` are `<section>`s now.
+The runway chart card follows the figure cards, so the chart is in the first screen. The oldest balance with its age and the stale causes stay open in the savings card; what the average rests on (its age and mark) and the
+gap list are an open card after the chart, so the chart is in the first screen (hard rule 9: nothing folded, only moved); only the page's own text is folded. `runway-savings` and `runway-investments` are `<section>`s now.

@@ -28,7 +28,7 @@ class TodayViewsTest {
         assertThat(today.total()).isEqualTo(5);
         assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("consent-expired-5", "review-inbox", "transfer-proposals");
         assertThat(today.also()).extracting(TodayViews.Item::id).containsExactly("income-proposals", "split-review");
-        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/income#proposals", "/splits/review");
+        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/income/proposals", "/splits/review");
     }
 
     @Test

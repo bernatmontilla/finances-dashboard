@@ -78,11 +78,9 @@ class IncomeController {
         model.addAttribute("view", IncomeViews.month(result, income.thisMonth(), accounts.zone(), accounts.today(), stale,
                 income.pauses().stream().filter(pause -> pause.until() == null).map(finances.accounts.IncomeService.Pause::sourceId)
                         .collect(java.util.stream.Collectors.toSet())));
-        // Proposals count in no figure above: they are what the owner may still confirm (issue #167).
-        Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = proposals.charges();
-        model.addAttribute("proposals", proposals.proposals().stream()
-                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
-        model.addAttribute("rejections", proposals.rejections().stream().map(IncomeViews::rejectionRow).toList());
+        // Proposals count in no figure above: they are what the owner may still confirm (issue #167). Only a line with their count is here (issue #748).
+        model.addAttribute("proposalCount", proposals.proposals().size());
+        model.addAttribute("hiddenProposals", !proposals.rejections().isEmpty());
         if (error != null) {
             return refused(response, model, error, "income");
         }
@@ -256,14 +254,28 @@ class IncomeController {
 
     // ----- proposals (issue #167)
 
+    /** The proposals and the hidden ones on a page of their own (issue #748); the month page holds only a line with their count. */
+    @GetMapping("/income/proposals")
+    String proposalsPage(Model model) {
+        return proposalsPageOf(model);
+    }
+
+    private String proposalsPageOf(Model model) {
+        Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = proposals.charges();
+        model.addAttribute("proposals", proposals.proposals().stream()
+                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+        model.addAttribute("rejections", proposals.rejections().stream().map(IncomeViews::rejectionRow).toList());
+        return "income-proposals";
+    }
+
     /** "Not an income source": the proposal is hidden until the owner undoes it, or its amount changes beyond the matching tolerance. */
     @PostMapping("/income/proposals/{id}/reject")
     String rejectProposal(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
         try {
             proposals.reject(id);
-            return FROM_TODO.equals(from) ? "redirect:/review/income" : "redirect:/income";
+            return FROM_TODO.equals(from) ? "redirect:/review/income" : "redirect:/income/proposals";
         } catch (IncomeException e) {
-            return monthPage(null, model, response, e);
+            return refused(response, model, e, proposalsPageOf(model));
         }
     }
 
@@ -271,9 +283,9 @@ class IncomeController {
     String undoRejection(@PathVariable long id, Model model, HttpServletResponse response) {
         try {
             proposals.undoRejection(id);
-            return "redirect:/income";
+            return "redirect:/income/proposals";
         } catch (IncomeException e) {
-            return monthPage(null, model, response, e);
+            return refused(response, model, e, proposalsPageOf(model));
         }
     }
 

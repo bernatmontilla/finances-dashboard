@@ -7,8 +7,8 @@
   <nav th:replace="~{fragments :: nav('accounts')}"></nav>
   <main id="content">
     <h1 th:text="#{accounts.title}"></h1>
-    <div th:replace="~{fragments :: groupTabs('accounts')}"></div>
     <p><a class="button" th:href="@{/accounts/new}" th:text="#{accounts.add}"></a></p>
+    <div th:replace="~{fragments :: groupTabs('accounts')}"></div>
     <p class="muted own-ibans-link"><a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.link}"></a></p>
     <p th:if="${scopes.empty and archivedGroups.empty}" th:text="#{accounts.none}"></p>
     <section th:each="scope : ${scopes}">

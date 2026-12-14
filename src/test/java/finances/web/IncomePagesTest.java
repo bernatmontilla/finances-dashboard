@@ -728,7 +728,7 @@ class IncomePagesTest {
 
         String page = get("/income/proposals").body();
         assertThat(page).doesNotContain("Found in your transactions (").contains("Not income sources (1)").contains("Example Client BV")
-                .doesNotContain("<details id=\"rejections\" class=\"details\" open");
+                .contains("<details id=\"rejections\">");
         long rejection = jdbc.sql("select id from income_rejection").query(Long.class).single();
         HttpResponse<String> undone = post("/income/rejections/" + rejection + "/undo", Map.of());
         assertThat(undone.statusCode()).isEqualTo(302);

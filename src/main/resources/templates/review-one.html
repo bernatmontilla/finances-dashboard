@@ -107,7 +107,7 @@
       <p class="muted one-keys" hidden th:text="#{review.one.keys}"></p>
     </section>
 
-    <p class="view-switch"><a th:href="@{/review(view='list')}" th:text="#{review.one.list(${total})}"></a></p>
+    <p th:if="${total gt 0}" class="view-switch"><a th:href="@{/review(view='list')}" th:text="#{review.one.list(${total})}"></a></p>
     <th:block th:replace="~{fragments :: inboxFacts}"></th:block>
     <p><a th:href="@{/categories}" th:text="#{review.back}"></a></p>
   </main>

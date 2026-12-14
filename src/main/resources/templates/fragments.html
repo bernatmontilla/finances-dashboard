@@ -791,12 +791,12 @@
       <span th:if="${!p.irregular}" class="amount" th:text="${p.amount}"></span>
       <span th:if="${p.irregular}" class="amount" th:text="#{income.proposal.about(${p.amount})}"></span>
     </h3>
-    <p class="decision-sentence">
-      <span th:if="${!p.irregular}" th:text="#{${p.rhythmKey}}"></span>
-      <span th:if="${p.irregular}" th:text="#{income.proposal.irregular}"></span>
-      <span th:if="${p.irregular}" th:text="#{income.proposal.months(${p.months})}"></span>
-      <span th:text="#{income.proposal.seen(${p.charges})}"></span>
-      <span th:text="#{income.proposal.latest(${p.latestBooked})}"></span>
+    <p class="decision-sentence decision-parts">
+      <span class="part" th:if="${!p.irregular}" th:text="#{${p.rhythmKey}}"></span>
+      <span class="part" th:if="${p.irregular}" th:text="#{income.proposal.irregular}"></span>
+      <span class="part" th:if="${p.irregular}" th:text="#{income.proposal.months(${p.months})}"></span>
+      <span class="part" th:text="#{income.proposal.seen(${p.charges})}"></span>
+      <span class="part" th:text="#{income.proposal.latest(${p.latestBooked})}"></span>
     </p>
     <div class="actions">
       <a class="button filled" th:href="@{/income/new(proposal=${p.id}, from='todo')}" th:text="#{income.proposal.add}"></a>

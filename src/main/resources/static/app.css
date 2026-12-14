@@ -1147,6 +1147,7 @@ details#balance-history-older { margin: var(--space-2) 0; }
 .decision-card .decision-label { display: inline-block; margin: 0 0 var(--space-2); color: var(--attention); font-weight: 700; }
 .decision-card .decision-name { margin: 0 0 var(--space-1); font-size: var(--section); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
 .decision-card .decision-sentence { margin: 0 0 var(--space-3); }
+.decision-card .decision-parts .part + .part::before { content: " \00b7 "; }
 .decision-card .actions { margin-top: var(--space-3); }
 
 /* A need card: a large count or duration, what it is, one button. */

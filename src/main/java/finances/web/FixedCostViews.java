@@ -166,6 +166,35 @@ final class FixedCostViews {
             return status.equals("paused");
         }
 
+        /** The date of its tile on the list: this month's charge, or the next one when it is not charged this month (issue #727); null for none. */
+        private LocalDate tileDate() {
+            String date = status.equals("not_this_month") ? (nextDue != null ? nextDue : expected) : (expected != null ? expected : nextDue);
+            return date == null ? null : LocalDate.parse(date);
+        }
+
+        public boolean hasTile() {
+            return tileDate() != null;
+        }
+
+        public String tileDay() {
+            return DateText.tileDay(tileDate());
+        }
+
+        public String tileMonth() {
+            return DateText.tileMonth(tileDate());
+        }
+
+        /** When it was paid, as {@code 4 Dec}; the year is shown when it is not the year of this month's charge (issue #727). */
+        public String paidShort() {
+            LocalDate paid = LocalDate.parse(paidOn);
+            return DateText.shortDate(paid, expected == null ? paid : LocalDate.parse(expected));
+        }
+
+        /** The word needs saying in a row of the list: the state is not already the section the row is in. */
+        public boolean showWord() {
+            return hasFlags() || !(status.equals("paid") || status.equals("still_to_come"));
+        }
+
         public boolean ended() {
             return status.equals("ended");
         }
@@ -206,6 +235,30 @@ final class FixedCostViews {
         public boolean missing() {
             return kind.equals("missing");
         }
+
+        /** The word and the sign of the label of a decision card (issue #727). */
+        public String wordKey() {
+            return missing() ? "fixedcosts.status.missing" : "fixedcosts.status.price_changed";
+        }
+
+        public String signKey() {
+            return missing() ? "fixedcosts.sign.missing" : "fixedcosts.sign.price_changed";
+        }
+
+        /** The month of the flag as a name, for {@code Skip December}. */
+        public String monthName() {
+            return DateText.monthName(java.time.YearMonth.parse(month));
+        }
+    }
+
+    /** One decision card of the list (issue #727): the fixed cost and the flag it asks about. */
+    record Decision(Row row, FlagRow flag) {
+    }
+
+    /** Every flag of every running fixed cost, in the order of the groups. */
+    static List<Decision> decisions(List<Group> groups) {
+        return groups.stream().flatMap(group -> group.running().stream()).flatMap(row -> row.flags().stream().map(flag -> new Decision(row, flag)))
+                .toList();
     }
 
     /**
@@ -295,8 +348,8 @@ final class FixedCostViews {
     }
 
     /** The fixed costs of one scope: totals, then the running ones, the paused ones and the ended ones. */
-    record Group(String slug, String labelKey, String perMonth, String perYear, List<Row> running, List<Row> paused, List<Row> ended,
-            Basis basis) {
+    record Group(String slug, String labelKey, String perMonth, String perYear, String stillToComeTotal, List<Row> running, List<Row> paused,
+            List<Row> ended, Basis basis) {
 
         public boolean hasBasis() {
             return basis != null;
@@ -308,6 +361,42 @@ final class FixedCostViews {
 
         public boolean hasRunning() {
             return !running.isEmpty();
+        }
+
+        /** The running ones whose charge this month is still open, in the order of the list (issue #727). */
+        public List<Row> stillToComeRows() {
+            return running.stream().filter(Row::stillToCome).toList();
+        }
+
+        public List<Row> paidRows() {
+            return running.stream().filter(Row::paid).toList();
+        }
+
+        /** Nothing is charged this month, or the owner skipped it. */
+        public List<Row> notThisMonthRows() {
+            return running.stream().filter(row -> row.status().equals("not_this_month") || row.skipped()).toList();
+        }
+
+        /** How many of this month's charges are paid ({@link #payable()} counts the paid and the still open ones): counting rows, not adding amounts. */
+        public int paidCount() {
+            return paidRows().size();
+        }
+
+        public int payable() {
+            return paidCount() + stillToComeRows().size();
+        }
+
+        public boolean hasPayable() {
+            return payable() > 0;
+        }
+
+        /** The paused ones, then the ended ones: one fold. */
+        public List<Row> closedRows() {
+            return java.util.stream.Stream.concat(paused.stream(), ended.stream()).toList();
+        }
+
+        public boolean hasClosed() {
+            return !paused.isEmpty() || !ended.isEmpty();
         }
     }
 
@@ -426,8 +515,8 @@ final class FixedCostViews {
                 .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
         List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)
                 .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
-        return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(), running,
-                paused, ended, basis);
+        return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(),
+                summary.stillToComeTotal().format(), running, paused, ended, basis);
     }
 
     // ----- the order of the running costs (issue #431)

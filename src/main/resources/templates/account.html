@@ -192,7 +192,7 @@
 
       <p th:if="${linkError != null}" class="error" role="alert" th:text="#{${linkError}}"></p>
       <p id="debt-fixed-cost" th:if="${debtFixedCost != null}">
-        <a th:href="@{/fixed-costs} + '#fixed-cost-' + ${debtFixedCost.id}" th:text="#{debt.fixedCost.link(${debtFixedCost.name}, ${debtFixedCost.amount})}"></a>
+        <a th:href="@{/fixed-costs/{id}(id=${debtFixedCost.id})}" th:text="#{debt.fixedCost.link(${debtFixedCost.name}, ${debtFixedCost.amount})}"></a>
         <span th:if="${debtFixedCost.differs()}" class="muted" th:text="#{debt.fixedCost.differs(${debtFixedCost.termsAmount})}"></span>
       </p>
       <p id="debt-fixed-cost-offer" th:if="${debtFixedCostOffer}">

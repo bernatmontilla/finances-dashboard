@@ -63,7 +63,7 @@ final class MonthlyReviewFixedCostViews {
     }
 
     private static String href(FixedCostReview.Line line) {
-        return "/fixed-costs#fixed-cost-" + line.cost().id();
+        return "/fixed-costs/" + line.cost().id();
     }
 
     private static LineView line(FixedCostReview.Line line) {

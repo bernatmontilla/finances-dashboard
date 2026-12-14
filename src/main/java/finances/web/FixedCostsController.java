@@ -95,10 +95,7 @@ class FixedCostsController {
         Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
         Set<Long> transfers = fixedCosts.transferCosts();
         for (Scope scope : Scope.values()) {
-            FixedCostSummary summary = fixedCosts.summary(scope);
-            FixedCostViews.Group group = FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
-                    FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope),
-                    fixedCosts.history(scope), transfers);
+            FixedCostViews.Group group = groupOf(scope, sort, stale, flags, transfers);
             if (!group.isEmpty()) {
                 groups.add(group);
             }
@@ -114,7 +111,51 @@ class FixedCostsController {
         model.addAttribute("fromTool", fromTool);
         model.addAttribute("businessSourceChange", businessSourceChange);
         model.addAttribute("groups", groups);
+        model.addAttribute("decisions", FixedCostViews.decisions(groups));
+        model.addAttribute("monthName", DateText.monthName(YearMonth.from(accounts.today())));
         model.addAttribute("categoryProposalCount", fixedCosts.categoryProposals().size());
+        model.addAttribute("proposalCount", proposals.proposals().size());
+        model.addAttribute("hiddenProposals", !proposals.rejections().isEmpty() || !proposals.exclusions().isEmpty());
+        return "fixed-costs";
+    }
+
+    private FixedCostViews.Group groupOf(Scope scope, FixedCostSort sort, Map<Long, Freshness.Stale> stale, Map<Long, List<FixedCostFlag>> flags,
+            Set<Long> transfers) {
+        FixedCostSummary summary = fixedCosts.summary(scope);
+        return FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
+                FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope),
+                fixedCosts.history(scope), transfers);
+    }
+
+    // ----- one fixed cost's own page (issue #727)
+
+    /** The facts of one fixed cost, this month, the past months and every action it has; an ended one has a page too, it is resumed there. */
+    @GetMapping("/fixed-costs/{id}")
+    String costPage(@PathVariable long id, Model model) {
+        return costPageOf(found(id), model);
+    }
+
+    private String costPageOf(FixedCost cost, Model model) {
+        Map<Long, Freshness.Stale> stale = FixedCostViews.staleOfAll(accounts, freshness);
+        Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
+        FixedCostViews.Group group = groupOf(cost.scope(), FixedCostSort.NONE, stale, flags, fixedCosts.transferCosts());
+        FixedCostViews.Row row = java.util.stream.Stream.of(group.running(), group.paused(), group.ended()).flatMap(List::stream)
+                .filter(candidate -> candidate.id() == cost.id()).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        model.addAttribute("row", row);
+        model.addAttribute("scopeKey", group.labelKey());
+        model.addAttribute("basis", group.basis());
+        model.addAttribute("monthName", DateText.monthName(YearMonth.from(accounts.today())));
+        return "fixed-cost";
+    }
+
+    // ----- the proposals page (issue #727; the rules are those of issue #71)
+
+    @GetMapping("/fixed-costs/proposals")
+    String proposalsPage(Model model) {
+        return proposalsPageOf(model);
+    }
+
+    private String proposalsPageOf(Model model) {
         Map<Long, List<FixedCostProposalCharge>> charges = proposals.charges();
         Map<Long, Long> proposedAccounts = proposals.proposedAccounts();
         model.addAttribute("proposals", proposals.proposals().stream()
@@ -122,7 +163,7 @@ class FixedCostsController {
                         proposedAccounts.containsKey(p.id()) ? accountName(proposedAccounts.get(p.id())) : null)).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(FixedCostViews::rejectionRow).toList());
         model.addAttribute("exclusions", proposals.exclusions().stream().map(FixedCostViews::excludedRow).toList());
-        return "fixed-costs";
+        return "fixed-cost-proposals";
     }
 
     // ----- one fixed cost: add, edit
@@ -241,45 +282,46 @@ class FixedCostsController {
     // ----- pause, resume, end, remove, tick
 
     @PostMapping("/fixed-costs/{id}/pause")
-    String pause(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.pause(id));
+    String pause(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.pause(id));
     }
 
     @PostMapping("/fixed-costs/{id}/resume")
-    String resume(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.resume(id));
+    String resume(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.resume(id));
     }
 
     /** Ends a fixed cost on the date given, or today when it is blank. */
     @PostMapping("/fixed-costs/{id}/end")
-    String end(@PathVariable long id, @RequestParam(defaultValue = "") String endedOn, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.end(id, parseEndDate(endedOn)));
+    String end(@PathVariable long id, @RequestParam(defaultValue = "") String endedOn, @RequestParam(defaultValue = "") String from, Model model,
+            HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.end(id, parseEndDate(endedOn)));
     }
 
     @PostMapping("/fixed-costs/{id}/remove")
-    String remove(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.remove(id));
+    String remove(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.remove(id));
     }
 
     @PostMapping("/fixed-costs/{id}/tick")
-    String tick(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.tick(id));
+    String tick(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.tick(id));
     }
 
     @PostMapping("/fixed-costs/{id}/untick")
-    String untick(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.untick(id));
+    String untick(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.untick(id));
     }
 
     /** Next month's charge was paid already (issue #67). */
     @PostMapping("/fixed-costs/{id}/tick-next")
-    String tickNext(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.tickNext(id));
+    String tickNext(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.tickNext(id));
     }
 
     @PostMapping("/fixed-costs/{id}/untick-next")
-    String untickNext(@PathVariable long id, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.untickNext(id));
+    String untickNext(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.untickNext(id));
     }
 
     // ----- a category for every uncategorised fixed cost in bulk (issue #387)
@@ -369,30 +411,33 @@ class FixedCostsController {
 
     /** The owner says the charge of a month flagged as missing was paid. */
     @PostMapping("/fixed-costs/{id}/mark-paid")
-    String markPaid(@PathVariable long id, @RequestParam(defaultValue = "") String month, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.markPaid(id, parseMonth(month)));
+    String markPaid(@PathVariable long id, @RequestParam(defaultValue = "") String month, @RequestParam(defaultValue = "") String from,
+            Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.markPaid(id, parseMonth(month)));
     }
 
     @PostMapping("/fixed-costs/{id}/skip")
-    String skip(@PathVariable long id, @RequestParam(defaultValue = "") String month, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.skip(id, parseMonth(month)));
+    String skip(@PathVariable long id, @RequestParam(defaultValue = "") String month, @RequestParam(defaultValue = "") String from,
+            Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.skip(id, parseMonth(month)));
     }
 
     @PostMapping("/fixed-costs/{id}/unskip")
-    String unskip(@PathVariable long id, @RequestParam(defaultValue = "") String month, Model model, HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.unskip(id, parseMonth(month)));
+    String unskip(@PathVariable long id, @RequestParam(defaultValue = "") String month, @RequestParam(defaultValue = "") String from,
+            Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.unskip(id, parseMonth(month)));
     }
 
     @PostMapping("/fixed-costs/{id}/take-over-amount")
-    String takeOverAmount(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model,
-            HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.takeOverAmount(id, parseTransaction(transaction)));
+    String takeOverAmount(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, @RequestParam(defaultValue = "") String from,
+            Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.takeOverAmount(id, parseTransaction(transaction)));
     }
 
     @PostMapping("/fixed-costs/{id}/keep-amount")
-    String keepAmount(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, Model model,
-            HttpServletResponse response) {
-        return act(id, model, response, () -> fixedCosts.keepAmount(id, parseTransaction(transaction)));
+    String keepAmount(@PathVariable long id, @RequestParam(defaultValue = "") String transaction, @RequestParam(defaultValue = "") String from,
+            Model model, HttpServletResponse response) {
+        return act(id, from, model, response, () -> fixedCosts.keepAmount(id, parseTransaction(transaction)));
     }
 
     // ----- proposals (issue #71)
@@ -402,9 +447,9 @@ class FixedCostsController {
     String rejectProposal(@PathVariable long id, Model model, HttpServletResponse response) {
         try {
             proposals.reject(id);
-            return "redirect:/fixed-costs";
+            return "redirect:/fixed-costs/proposals";
         } catch (FixedCostException e) {
-            return refused(response, model, e, listPage(model));
+            return refused(response, model, e, proposalsPageOf(model));
         }
     }
 
@@ -413,9 +458,9 @@ class FixedCostsController {
     String excludeCharge(@PathVariable long id, @PathVariable long transaction, Model model, HttpServletResponse response) {
         try {
             proposals.exclude(id, transaction);
-            return "redirect:/fixed-costs#proposals";
+            return "redirect:/fixed-costs/proposals";
         } catch (FixedCostException e) {
-            return refused(response, model, e, listPage(model));
+            return refused(response, model, e, proposalsPageOf(model));
         }
     }
 
@@ -423,9 +468,9 @@ class FixedCostsController {
     String includeCharge(@PathVariable long transaction, Model model, HttpServletResponse response) {
         try {
             proposals.includeAgain(transaction);
-            return "redirect:/fixed-costs#proposals";
+            return "redirect:/fixed-costs/proposals";
         } catch (FixedCostException e) {
-            return refused(response, model, e, listPage(model));
+            return refused(response, model, e, proposalsPageOf(model));
         }
     }
 
@@ -433,23 +478,31 @@ class FixedCostsController {
     String undoRejection(@PathVariable long id, Model model, HttpServletResponse response) {
         try {
             proposals.undoRejection(id);
-            return "redirect:/fixed-costs";
+            return "redirect:/fixed-costs/proposals";
         } catch (FixedCostException e) {
-            return refused(response, model, e, listPage(model));
+            return refused(response, model, e, proposalsPageOf(model));
         }
     }
 
     // ----- pages and helpers
 
-    private String act(long id, Model model, HttpServletResponse response, Runnable change) {
-        found(id);
+    /**
+     * Runs one answer about a fixed cost. A form on the cost's own page posts {@code from=page} (issue #727): then the answer comes back to that
+     * page, and a refusal is shown on it; every other form behaves as before.
+     */
+    private String act(long id, String from, Model model, HttpServletResponse response, Runnable change) {
+        FixedCost cost = found(id);
+        boolean onPage = FROM_PAGE.equals(from);
         try {
             change.run();
-            return "redirect:/fixed-costs";
+            return onPage ? "redirect:/fixed-costs/" + id : "redirect:/fixed-costs";
         } catch (FixedCostException e) {
-            return refused(response, model, e, listPage(model));
+            return refused(response, model, e, onPage ? costPageOf(cost, model) : listPage(model));
         }
     }
+
+    /** The value of the hidden field that says a form is on the page of one fixed cost. */
+    private static final String FROM_PAGE = "page";
 
     /** The value of the box "this is a transfer to one of my own accounts" (issue #482). */
     private static final String TRANSFER_YES = "yes";

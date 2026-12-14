@@ -242,7 +242,7 @@
           <a th:href="@{/reservations} + ${'#reservation-' + link.id}" th:text="#{transaction.reservation(${link.name})}"></a>
         </li>
         <li th:if="${transaction.hasFixedCost()}">
-          <a th:href="@{/fixed-costs} + ${'#fixed-cost-' + transaction.fixedCost.id}"
+          <a th:href="@{/fixed-costs/{id}(id=${transaction.fixedCost.id})}"
              th:text="#{transaction.fixedCost(${transaction.fixedCost.name}, ${transaction.fixedCost.month})}"></a>
         </li>
       </ul>

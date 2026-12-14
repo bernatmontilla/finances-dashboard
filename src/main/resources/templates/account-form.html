@@ -5,12 +5,13 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('accounts')}"></nav>
-  <main id="content" class="narrow">
+  <main id="content" class="narrow" th:with="cancelTo=${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="${account == null} ? #{account.new.title} : #{account.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${scopeCleared != null}" id="cleared" class="notice" role="status" th:text="#{account.cleared(${scopeCleared})}"></p>
     <p th:if="${scopeCleared != null and scopeKept gt 0}" class="notice warning" role="status" th:text="#{account.clear.kept(${scopeKept})}"></p>
-    <form method="post" th:action="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}">
+    <form class="card" method="post" th:action="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}">
       <section th:if="${scopeWarningRules != null}" class="notice warning" role="status" aria-labelledby="scope-warning-title">
         <h2 id="scope-warning-title" th:text="#{account.scopeWarning.rules.title}"></h2>
         <p th:text="#{account.scopeWarning.rules.text(${#lists.size(scopeWarningRules)})}"></p>
@@ -38,51 +39,21 @@
         </p>
       </section>
       <div class="field">
-        <div class="field-head">
-          <label for="name" th:text="#{account.field.name}"></label>
-        </div>
+        <label for="name" th:text="#{account.field.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
+      <th:block th:replace="~{fragments :: choices('scope', 'account.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
+      <th:block th:replace="~{fragments :: choices('kind', 'account.field.kind', ${kinds}, ${kind}, 'kind.', 'account.debtHint')}"></th:block>
+      <th:block th:if="${account == null}" th:replace="~{fragments :: choices('source', 'account.field.source', ${sources}, ${source}, 'source.', 'account.sourceHint')}"></th:block>
       <div class="field">
-        <div class="field-head">
-          <label for="scope" th:text="#{account.field.scope}"></label>
-        </div>
-        <select id="scope" name="scope" th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
-          <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
-        </select>
-        <p th:replace="~{fragments :: fieldError('scope')}"></p>
-      </div>
-      <div class="field">
-        <div class="field-head">
-          <label for="kind" th:text="#{account.field.kind}"></label>
-          <details th:replace="~{fragments :: help('account.field.kind', 'account.debtHint')}"></details>
-        </div>
-        <select id="kind" name="kind" th:attr="aria-invalid=${errorField == 'kind'} ? 'true', aria-describedby=${errorField == 'kind'} ? 'kind-error'">
-          <option th:each="code : ${kinds}" th:value="${code}" th:selected="${code == kind}" th:text="#{'kind.' + ${code}}"></option>
-        </select>
-        <p th:replace="~{fragments :: fieldError('kind')}"></p>
-      </div>
-      <div class="field" th:if="${account == null}">
-        <div class="field-head">
-          <label for="source" th:text="#{account.field.source}"></label>
-          <details th:replace="~{fragments :: help('account.field.source', 'account.sourceHint')}"></details>
-        </div>
-        <select id="source" name="source" th:attr="aria-invalid=${errorField == 'source'} ? 'true', aria-describedby=${errorField == 'source'} ? 'source-error'">
-          <option th:each="code : ${sources}" th:value="${code}" th:selected="${code == source}" th:text="#{'source.' + ${code}}"></option>
-        </select>
-        <p th:replace="~{fragments :: fieldError('source')}"></p>
-      </div>
-      <div class="field">
-        <div class="field-head">
-          <label for="iban" th:text="#{account.field.iban}"></label>
-        </div>
+        <label for="iban" th:text="#{account.field.iban}"></label>
         <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" th:value="${iban}" th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
         <p th:replace="~{fragments :: fieldError('iban')}"></p>
       </div>
       <p class="actions">
-        <button type="submit" th:text="#{account.save}"></button>
-        <a th:href="${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}" th:text="#{account.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{account.save}"></button>
+        <a class="button" th:href="${cancelTo}" th:text="#{account.cancel}"></a>
       </p>
     </form>
   </main>

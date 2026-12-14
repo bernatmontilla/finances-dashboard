@@ -5,11 +5,12 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('inbox')}"></nav>
-  <main id="content">
+  <main id="content" th:with="cancelTo=${backHref}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{review.acceptAll.title}"></h1>
-    <p class="muted" th:text="#{review.acceptAll.intro(${#lists.size(view.rows)})}"></p>
+    <p class="purpose" th:text="#{review.acceptAll.intro(${#lists.size(view.rows)})}"></p>
     <p th:replace="~{fragments :: error}"></p>
-    <form method="post" th:action="@{/review/accept-all}" class="accept-form">
+    <form class="card accept-form" method="post" th:action="@{/review/accept-all}">
       <input type="hidden" name="page" th:value="${view.page}">
       <ul class="list rows transactions review accept-rows">
         <li th:each="row : ${view.rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'">
@@ -29,8 +30,8 @@
         </li>
       </ul>
       <div class="pick">
-        <button type="submit" th:text="#{review.acceptAll.confirm(${#lists.size(view.rows)})}"></button>
-        <a class="button secondary" th:href="${backHref}" th:text="#{review.acceptAll.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{review.acceptAll.confirm(${#lists.size(view.rows)})}"></button>
+        <a class="button" th:href="${backHref}" th:text="#{review.acceptAll.cancel}"></a>
       </div>
     </form>
   </main>

@@ -160,7 +160,7 @@
           <form th:if="${canSync}" method="post" th:action="@{/sync}" class="sync">
             <div class="actions">
               <button type="submit" th:text="#{bank.syncNow}"></button>
-              <div th:replace="~{fragments :: help('overview.syncNow.name', 'bank.syncNow.hint')}"></div>
+              <span class="muted" th:text="#{bank.syncNow.hint}"></span>
             </div>
           </form>
           <a th:unless="${groups.empty}" th:href="@{/accounts}" th:text="#{today.accountsAll}"></a>

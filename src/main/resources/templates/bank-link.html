@@ -5,7 +5,8 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
-  <main id="content">
+  <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/settings})}"></p>
     <h1 th:text="#{bank.link.title}"></h1>
     <p class="purpose" th:text="#{bank.link.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -24,24 +25,21 @@
     <th:block th:if="${country != null and banks != null}">
       <h2 th:text="${countryName}"></h2>
       <p th:if="${banks.empty}" th:text="#{bank.link.noBanks}"></p>
-      <form th:unless="${banks.empty}" method="post" th:action="@{/settings/bank/link}">
+      <form class="card" th:unless="${banks.empty}" method="post" th:action="@{/settings/bank/link}">
         <input type="hidden" name="country" th:value="${country}">
         <div class="field">
-          <div class="field-head">
-            <label for="bank" th:text="#{bank.link.bank}"></label>
-            <details th:replace="~{fragments :: help('bank.link.bank', 'bank.link.afterwards')}"></details>
-          </div>
-          <select id="bank" name="bank">
+          <label for="bank" th:text="#{bank.link.bank}"></label>
+          <select id="bank" name="bank" aria-describedby="bank-hint">
             <option th:each="bank : ${banks}" th:value="${bank.name}" th:text="${bank.name}"></option>
           </select>
+          <p class="field-hint" id="bank-hint" th:text="#{bank.link.afterwards}"></p>
         </div>
         <p class="actions">
-          <button type="submit" th:text="#{bank.link.continue}"></button>
-          <a th:href="@{/settings/bank/link}" th:text="#{bank.link.otherCountry}"></a>
+          <button type="submit" class="filled" th:text="#{bank.link.continue}"></button>
+          <a class="button" th:href="@{/settings/bank/link}" th:text="#{bank.link.otherCountry}"></a>
         </p>
       </form>
     </th:block>
-    <p><a th:href="@{/settings}" th:text="#{bank.back}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

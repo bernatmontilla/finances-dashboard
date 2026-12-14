@@ -6,6 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/settings})}"></p>
     <h1 th:text="#{restore.title}"></h1>
     <p class="purpose" th:text="#{restore.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -24,22 +25,20 @@
     </ul>
     <p class="notice warning" th:text="#{restore.warning}"></p>
 
-    <form method="post" th:action="@{/settings/backup/restore/{token}(token=${plan.token})}">
+    <form class="card" method="post" th:action="@{/settings/backup/restore/{token}(token=${plan.token})}">
       <div class="field">
-        <div class="field-head">
-          <label for="confirm" th:text="#{restore.type(${restoreWord})}"></label>
-        </div>
+        <label for="confirm" th:text="#{restore.type(${restoreWord})}"></label>
         <input id="confirm" name="confirm" type="text" autocomplete="off" required
                th:attr="aria-invalid=${errorField == 'confirm'} ? 'true', aria-describedby=${errorField == 'confirm'} ? 'confirm-error'">
         <p th:replace="~{fragments :: fieldError('confirm')}"></p>
       </div>
       <p class="actions">
-        <button type="submit" class="danger" th:text="#{restore.confirm}"></button>
+        <button type="submit" class="destructive" th:text="#{restore.confirm}"></button>
       </p>
     </form>
     <form method="post" th:action="@{/settings/backup/restore/{token}/cancel(token=${plan.token})}">
       <p class="actions">
-        <button type="submit" class="link" th:text="#{restore.cancel}"></button>
+        <button type="submit" th:text="#{restore.cancel}"></button>
       </p>
     </form>
   </main>

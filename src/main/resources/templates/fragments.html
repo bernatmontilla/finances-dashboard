@@ -293,6 +293,27 @@
     <p th:text="#{${textKey}}"></p>
   </details>
 
+  <!--
+    The form parts (issue #728, DESIGN.md "A form"). `backLink(href)`: the link above the title of a form or confirm page, to where Cancel goes.
+    `choices(name, legendKey, codes, current, prefix, hintKey)`: two to four fixed answers as radio boxes; the label of a code is the message `prefix + code` (the empty code is "Any"), the
+    checked box is the one equal to `current` (the first when none is), so a refused form shows what was chosen and a post sends what a select sent.
+    The fieldset takes the field's id, so "go to the field" lands on it; `hintKey` (or null) is the sentence under the group.
+  -->
+  <p th:fragment="backLink(href)"><a class="back-link" th:href="${href}" th:text="#{form.back}"></a></p>
+
+  <div th:fragment="choices(name, legendKey, codes, current, prefix, hintKey)" class="field">
+    <fieldset class="choices" th:id="${name}"
+              th:attr="aria-invalid=${errorField == name} ? 'true', aria-describedby=${(hintKey != null ? name + '-hint' : '') + (errorField == name ? ' ' + name + '-error' : '')}">
+      <legend th:text="#{${legendKey}}"></legend>
+      <label class="choice-box" th:each="code, state : ${codes}">
+        <input type="radio" th:name="${name}" th:value="${code}" th:checked="${code == current or (state.first and !#lists.contains(codes, current))}">
+        <span th:text="${code == ''} ? #{transactions.filter.any} : #{${prefix + code}}"></span>
+      </label>
+    </fieldset>
+    <p th:if="${hintKey != null}" class="field-hint" th:id="${name + '-hint'}" th:text="#{${hintKey}}"></p>
+    <p th:replace="~{fragments :: fieldError(${name})}"></p>
+  </div>
+
   <!-- A stale figure is marked by words and a sign ("out of date"), never by colour alone; the reason opens on tap or hover. -->
   <details th:fragment="stale(view)" th:if="${view != null}" class="stale"
            th:title="${view.hasDetail()} ? #{${view.key}(#{${view.detailKey}})} : #{${view.key}(${view.arg})}">
@@ -1067,24 +1088,18 @@
       <input type="hidden" name="category" th:value="${offer.category}">
       <input type="hidden" name="page" th:value="${offer.page}">
       <div class="field field-iban">
-        <div class="field-head">
-          <label for="offer-iban" th:text="#{rule.field.iban}"></label>
-        </div>
+        <label for="offer-iban" th:text="#{rule.field.iban}"></label>
         <input id="offer-iban" name="iban" type="text" autocomplete="off" th:value="${offer.iban}" th:attr="aria-invalid=${offer.errorField == 'offer-iban'} ? 'true', aria-describedby=${offer.errorField == 'offer-iban'} ? 'offer-iban-error'">
         <p th:replace="~{fragments :: fieldErrorOf('offer-iban', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
-          <details th:replace="~{fragments :: help('rule.field.counterparty', 'offer.hint')}"></details>
-        </div>
-        <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}" th:attr="aria-invalid=${offer.errorField == 'offer-counterparty'} ? 'true', aria-describedby=${offer.errorField == 'offer-counterparty'} ? 'offer-counterparty-error'">
+        <label for="offer-counterparty" th:text="#{rule.field.counterparty}"></label>
+        <input id="offer-counterparty" name="counterparty" type="text" maxlength="100" autocomplete="off" th:value="${offer.counterparty}" th:attr="aria-invalid=${offer.errorField == 'offer-counterparty'} ? 'true', aria-describedby=${offer.errorField == 'offer-counterparty'} ? 'offer-counterparty-hint offer-counterparty-error' : 'offer-counterparty-hint'">
+        <p class="field-hint" id="offer-counterparty-hint" th:text="#{offer.hint}"></p>
         <p th:replace="~{fragments :: fieldErrorOf('offer-counterparty', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="offer-direction" th:text="#{rule.field.direction}"></label>
-        </div>
+        <label for="offer-direction" th:text="#{rule.field.direction}"></label>
         <select id="offer-direction" name="direction" th:attr="aria-invalid=${offer.errorField == 'offer-direction'} ? 'true', aria-describedby=${offer.errorField == 'offer-direction'} ? 'offer-direction-error'">
           <option value="" th:text="#{transactions.filter.any}"></option>
           <option th:value="'in'" th:selected="${offer.direction == 'in'}" th:text="#{transactions.filter.in}"></option>
@@ -1093,11 +1108,9 @@
         <p th:replace="~{fragments :: fieldErrorOf('offer-direction', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <div class="field" th:if="${offer.hasHint()}">
-        <div class="field-head">
-          <label for="offer-hint" th:text="#{rule.field.hint}"></label>
-          <details th:replace="~{fragments :: help('rule.field.hint', 'offer.hint.hint')}"></details>
-        </div>
-        <input id="offer-hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${offer.hint}" th:attr="aria-invalid=${offer.errorField == 'offer-hint'} ? 'true', aria-describedby=${offer.errorField == 'offer-hint'} ? 'offer-hint-error'">
+        <label for="offer-hint" th:text="#{rule.field.hint}"></label>
+        <input id="offer-hint" name="hint" type="text" maxlength="100" autocomplete="off" th:value="${offer.hint}" th:attr="aria-invalid=${offer.errorField == 'offer-hint'} ? 'true', aria-describedby=${offer.errorField == 'offer-hint'} ? 'offer-hint-hint offer-hint-error' : 'offer-hint-hint'">
+        <p class="field-hint" id="offer-hint-hint" th:text="#{offer.hint.hint}"></p>
         <p th:replace="~{fragments :: fieldErrorOf('offer-hint', ${offer.error}, ${offer.errorField})}"></p>
       </div>
       <p class="offer-count" th:if="${offer.hasCaught()}" th:text="#{offer.caught(${offer.caught})}"></p>

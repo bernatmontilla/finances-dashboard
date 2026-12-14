@@ -921,6 +921,13 @@ input, select, textarea { scroll-margin-top: calc(var(--tap) + var(--space-5)); 
 .field select { width: auto; min-width: 12rem; max-width: 100%; }
 .field input[type="file"] { width: 100%; max-width: 100%; }
 .field [aria-invalid="true"] { border-color: var(--over); border-width: 2px; }
+/* A form or confirm page (issue #728, DESIGN.md "A form"): a back link, the title, one card at reading width. The details line folds the fields that are rarely used. */
+a.back-link { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 600; }
+form.card > .field:first-child { margin-top: 0; }
+.field > label { margin-top: 0; }
+form.card > .actions:last-child { margin-bottom: 0; }
+form.card details.details { margin: var(--space-3) 0; }
+form.card details.details > .field:first-of-type { margin-top: var(--space-2); }
 /* An error beside its field: a sign and the words, never colour alone. */
 /* A control without a visible label inside a row (the category pickers): its field sits in the pick line without the field's own margin (#474). */
 .pick > .field { flex: 1 1 auto; min-width: 0; margin: 0; }

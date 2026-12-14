@@ -5,7 +5,8 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
-  <main id="content">
+  <main id="content" class="narrow" th:with="cancelTo=@{/transfers/own-ibans}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{transfers.ownIbans.editTitle}"></h1>
     <p class="purpose" th:text="#{transfers.ownIbans.editPurpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -22,34 +23,21 @@
       <p th:if="${ownIbanBlockMore != 0}" class="muted" th:text="#{account.scopeBlock.more(${ownIbanBlockMore})}"></p>
     </section>
 
-    <form method="post" th:action="@{/transfers/own-ibans/{id}(id=${entry.id})}">
+    <form class="card" method="post" th:action="@{/transfers/own-ibans/{id}(id=${entry.id})}">
       <div class="field">
-        <div class="field-head">
-          <span th:text="#{transfers.ownIbans.iban}"></span>
-        </div>
+        <span th:text="#{transfers.ownIbans.iban}"></span>
         <p id="iban" th:text="${entry.iban}"></p>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="name" th:text="#{transfers.ownIbans.name}"></label>
-        </div>
+        <label for="name" th:text="#{transfers.ownIbans.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}"
                th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
-      <div class="field">
-        <div class="field-head">
-          <label for="scope" th:text="#{transfers.ownIbans.scope}"></label>
-        </div>
-        <select id="scope" name="scope"
-                th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
-          <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
-        </select>
-        <p th:replace="~{fragments :: fieldError('scope')}"></p>
-      </div>
+      <th:block th:replace="~{fragments :: choices('scope', 'transfers.ownIbans.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
       <p class="actions">
-        <button type="submit" th:text="#{transfers.ownIbans.editSave}"></button>
-        <a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.editCancel}"></a>
+        <button type="submit" class="filled" th:text="#{transfers.ownIbans.editSave}"></button>
+        <a class="button" th:href="${cancelTo}" th:text="#{transfers.ownIbans.editCancel}"></a>
       </p>
     </form>
   </main>

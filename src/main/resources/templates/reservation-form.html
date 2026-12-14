@@ -5,37 +5,25 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('reservations')}"></nav>
-  <main id="content" class="narrow">
+  <main id="content" class="narrow" th:with="cancelTo=@{/reservations}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="${reservation == null} ? #{reservation.new.title} : #{reservation.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
-    <form method="post" th:action="${reservation == null} ? @{/reservations} : @{/reservations/{id}(id=${reservation.id})}">
+    <form class="card" method="post" th:action="${reservation == null} ? @{/reservations} : @{/reservations/{id}(id=${reservation.id})}">
       <div class="field">
-        <div class="field-head">
-          <label for="name" th:text="#{reservation.field.name}"></label>
-        </div>
+        <label for="name" th:text="#{reservation.field.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
+      <th:block th:replace="~{fragments :: choices('scope', 'reservation.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
       <div class="field">
-        <div class="field-head">
-          <label for="scope" th:text="#{reservation.field.scope}"></label>
-        </div>
-        <select id="scope" name="scope" th:attr="aria-invalid=${errorField == 'scope'} ? 'true', aria-describedby=${errorField == 'scope'} ? 'scope-error'">
-          <option th:each="code : ${scopes}" th:value="${code}" th:selected="${code == scope}" th:text="#{'scope.' + ${code}}"></option>
-        </select>
-        <p th:replace="~{fragments :: fieldError('scope')}"></p>
-      </div>
-      <div class="field">
-        <div class="field-head">
-          <label for="amount" th:text="#{reservation.field.amount}"></label>
-        </div>
-        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-error'">
+        <label for="amount" th:text="#{reservation.field.amount}"></label>
+        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-hint amount-error' : 'amount-hint'">
+        <p th:if="${reservation != null}" class="field-hint" id="amount-hint" th:text="#{reservation.changeHint}"></p>
         <p th:replace="~{fragments :: fieldError('amount')}"></p>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="due" th:text="#{reservation.field.due}"></label>
-        </div>
+        <label for="due" th:text="#{reservation.field.due}"></label>
         <input id="due" name="due" type="date" required th:value="${due}" th:attr="aria-invalid=${errorField == 'due'} ? 'true', aria-describedby=${errorField == 'due'} ? 'due-error'">
         <p th:replace="~{fragments :: fieldError('due')}"></p>
       </div>
@@ -46,17 +34,14 @@
         </label>
       </p>
       <div class="field" th:if="${reservation == null}">
-        <div class="field-head">
-          <label for="reserved" th:text="#{reservation.field.alreadyReserved}"></label>
-          <details th:replace="~{fragments :: help('reservation.field.alreadyReserved', 'reservation.alreadyReservedHint')}"></details>
-        </div>
-        <input id="reserved" name="reserved" type="text" inputmode="decimal" autocomplete="off" th:value="${reserved}" th:attr="aria-invalid=${errorField == 'reserved'} ? 'true', aria-describedby=${errorField == 'reserved'} ? 'reserved-error'">
+        <label for="reserved" th:text="#{reservation.field.alreadyReserved}"></label>
+        <input id="reserved" name="reserved" type="text" inputmode="decimal" autocomplete="off" th:value="${reserved}" th:attr="aria-invalid=${errorField == 'reserved'} ? 'true', aria-describedby=${errorField == 'reserved'} ? 'reserved-hint reserved-error' : 'reserved-hint'">
+        <p class="field-hint" id="reserved-hint" th:text="#{reservation.alreadyReservedHint}"></p>
         <p th:replace="~{fragments :: fieldError('reserved')}"></p>
       </div>
-      <p th:if="${reservation != null}" class="muted" th:text="#{reservation.changeHint}"></p>
       <p class="actions">
-        <button type="submit" th:text="#{reservation.save}"></button>
-        <a th:href="@{/reservations}" th:text="#{reservation.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{reservation.save}"></button>
+        <a class="button" th:href="${cancelTo}" th:text="#{reservation.cancel}"></a>
       </p>
     </form>
     <th:block th:if="${reservation != null}">
@@ -69,17 +54,15 @@
       <p th:unless="${standing.hasPerMonth()}" class="notice" th:text="#{reservation.setReservedDue}"></p>
       <form th:if="${standing.hasPerMonth()}" method="post" th:action="@{/reservations/{id}/reserved(id=${reservation.id})}">
         <div class="field">
-          <div class="field-head">
-            <label for="setReserved" th:text="#{reservation.field.setReserved}"></label>
-            <details th:replace="~{fragments :: help('reservation.field.setReserved', 'reservation.setReservedHint')}"></details>
-          </div>
-          <input id="setReserved" name="reserved" type="text" inputmode="decimal" autocomplete="off" required th:value="${reserved}" th:attr="aria-invalid=${errorField == 'setReserved'} ? 'true', aria-describedby=${errorField == 'setReserved'} ? 'setReserved-error'">
+          <label for="setReserved" th:text="#{reservation.field.setReserved}"></label>
+          <input id="setReserved" name="reserved" type="text" inputmode="decimal" autocomplete="off" required th:value="${reserved}" th:attr="aria-invalid=${errorField == 'setReserved'} ? 'true', aria-describedby=${errorField == 'setReserved'} ? 'setReserved-hint setReserved-error' : 'setReserved-hint'">
+          <p class="field-hint" id="setReserved-hint" th:text="#{reservation.setReservedHint}"></p>
           <p th:replace="~{fragments :: fieldError('setReserved')}"></p>
         </div>
-        <p class="actions"><button type="submit" class="secondary" th:text="#{reservation.setReserved}"></button></p>
+        <p class="actions"><button type="submit" class="outlined" th:text="#{reservation.setReserved}"></button></p>
       </form>
       <form method="post" th:action="@{/reservations/{id}/remove(id=${reservation.id})}">
-        <p><button type="submit" class="danger" th:text="#{reservation.remove}"></button></p>
+        <p><button type="submit" class="destructive" th:text="#{reservation.remove}"></button></p>
       </form>
     </th:block>
   </main>

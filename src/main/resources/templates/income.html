@@ -72,11 +72,9 @@
               <form method="post" th:unless="${row.repeating}" th:action="@{/income/{id}/expected(id=${row.id})}" class="inline expected-form">
                 <input type="hidden" name="month" th:value="${view.month}">
                 <div class="field">
-                  <div class="field-head">
-                    <label th:for="${'expected-' + row.id}" th:text="#{income.expected.label}"></label>
-                    <details th:replace="~{fragments :: help('income.expected.label', 'income.expected.hint')}"></details>
-                  </div>
-                  <input th:id="${'expected-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.expectedPlain}">
+                  <label th:for="${'expected-' + row.id}" th:text="#{income.expected.label}"></label>
+                  <input th:id="${'expected-' + row.id}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.expectedPlain}" th:attr="aria-describedby=${'expected-' + row.id + '-hint'}">
+                  <p class="field-hint" th:id="${'expected-' + row.id + '-hint'}" th:text="#{income.expected.hint}"></p>
                 </div>
                 <button type="submit" class="secondary" th:text="#{income.expected.save}"></button>
               </form>
@@ -148,17 +146,13 @@
             <form method="post" th:if="${view.hasOptions()}" th:action="@{/income/transactions/{id}/link(id=${received.id})}" class="link-form">
               <input type="hidden" name="view" th:value="${view.month}">
               <div class="field">
-                <div class="field-head">
-                  <label th:for="${'link-source-' + received.id}" th:text="#{income.link.source}"></label>
-                </div>
+                <label th:for="${'link-source-' + received.id}" th:text="#{income.link.source}"></label>
                 <select th:id="${'link-source-' + received.id}" name="source">
                   <option th:each="option : ${view.options}" th:value="${option.id}" th:text="${option.name}"></option>
                 </select>
               </div>
               <div class="field">
-                <div class="field-head">
-                  <label th:for="${'link-month-' + received.id}" th:text="#{income.link.month}"></label>
-                </div>
+                <label th:for="${'link-month-' + received.id}" th:text="#{income.link.month}"></label>
                 <select th:id="${'link-month-' + received.id}" name="month">
                   <option th:each="linkMonth : ${received.linkMonths}" th:value="${linkMonth}" th:text="${linkMonth}"></option>
                 </select>
@@ -189,17 +183,13 @@
             <form method="post" th:if="${view.hasOptions()}" th:action="@{/income/transactions/{id}/link(id=${received.id})}" class="link-form">
               <input type="hidden" name="view" th:value="${view.month}">
               <div class="field">
-                <div class="field-head">
-                  <label th:for="${'cat-link-source-' + received.id}" th:text="#{income.link.source}"></label>
-                </div>
+                <label th:for="${'cat-link-source-' + received.id}" th:text="#{income.link.source}"></label>
                 <select th:id="${'cat-link-source-' + received.id}" name="source">
                   <option th:each="option : ${view.options}" th:value="${option.id}" th:text="${option.name}"></option>
                 </select>
               </div>
               <div class="field">
-                <div class="field-head">
-                  <label th:for="${'cat-link-month-' + received.id}" th:text="#{income.link.month}"></label>
-                </div>
+                <label th:for="${'cat-link-month-' + received.id}" th:text="#{income.link.month}"></label>
                 <select th:id="${'cat-link-month-' + received.id}" name="month">
                   <option th:each="linkMonth : ${received.linkMonths}" th:value="${linkMonth}" th:text="${linkMonth}"></option>
                 </select>

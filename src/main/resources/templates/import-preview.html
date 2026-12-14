@@ -5,7 +5,8 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('accounts')}"></nav>
-  <main id="content">
+  <main id="content" th:with="cancelTo=@{/accounts/{id}(id=${view.account.id})}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{import.preview.title}"></h1>
     <p th:text="${view.account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -62,22 +63,18 @@
       <p th:if="${view.refusedCount gt view.refused.size()}" class="muted" th:text="#{import.moreRefused}"></p>
     </th:block>
 
-    <form method="post" th:action="@{/accounts/{id}/import/confirm(id=${view.account.id})}">
+    <form class="card" method="post" th:action="@{/accounts/{id}/import/confirm(id=${view.account.id})}">
       <input type="hidden" name="token" th:value="${view.token}">
 
       <h2 th:text="#{import.settings}"></h2>
       <div class="field">
-        <div class="field-head">
-          <label for="delimiter" th:text="#{import.setting.delimiter}"></label>
-        </div>
+        <label for="delimiter" th:text="#{import.setting.delimiter}"></label>
         <select id="delimiter" name="delimiter">
           <option th:each="code : ${delimiters}" th:value="${code}" th:selected="${code == view.delimiter}" th:text="#{'import.delimiter.' + ${code}}"></option>
         </select>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="encoding" th:text="#{import.setting.encoding}"></label>
-        </div>
+        <label for="encoding" th:text="#{import.setting.encoding}"></label>
         <select id="encoding" name="encoding">
           <option th:each="code : ${encodings}" th:value="${code}" th:selected="${code == view.encoding}" th:text="#{'import.encoding.' + ${code}}"></option>
         </select>
@@ -89,28 +86,22 @@
         </label>
       </p>
       <div class="field">
-        <div class="field-head">
-          <label for="dateFormat" th:text="#{import.setting.dateFormat}"></label>
-        </div>
+        <label for="dateFormat" th:text="#{import.setting.dateFormat}"></label>
         <select id="dateFormat" name="dateFormat">
           <option th:each="format : ${dateFormats}" th:value="${format}" th:selected="${format == view.dateFormat}" th:text="${format}"></option>
         </select>
       </div>
       <div class="field">
-        <div class="field-head">
-          <label for="decimal" th:text="#{import.setting.decimal}"></label>
-        </div>
+        <label for="decimal" th:text="#{import.setting.decimal}"></label>
         <select id="decimal" name="decimal">
           <option th:each="code : ${decimals}" th:value="${code}" th:selected="${code == view.decimal}" th:text="#{'import.decimal.' + ${code}}"></option>
         </select>
       </div>
 
       <h2 th:text="#{import.columns}"></h2>
-      <p class="muted" th:text="#{import.columns.hint}"></p>
+      <p class="purpose" th:text="#{import.columns.hint}"></p>
       <div class="field" th:each="field : ${view.fields}">
-        <div class="field-head">
-          <label th:for="${field.name}" th:text="#{'import.field.' + ${field.name}}"></label>
-        </div>
+        <label th:for="${field.name}" th:text="#{'import.field.' + ${field.name}}"></label>
         <select th:id="${field.name}" th:name="${field.name}">
           <option th:value="-1" th:selected="${field.value == -1}" th:text="#{import.none}"></option>
           <th:block th:if="${view.columns gt 0}">
@@ -130,9 +121,9 @@
       </div>
 
       <p class="actions">
-        <button type="submit" th:text="#{import.confirm}"></button>
+        <button type="submit" class="filled" th:text="#{import.confirm}"></button>
         <button type="submit" class="secondary" th:formaction="@{/accounts/{id}/import/preview(id=${view.account.id})}" th:text="#{import.update}"></button>
-        <a th:href="@{/accounts/{id}(id=${view.account.id})}" th:text="#{account.cancel}"></a>
+        <a class="button" th:href="${cancelTo}" th:text="#{account.cancel}"></a>
       </p>
     </form>
   </main>

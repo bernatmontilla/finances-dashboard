@@ -5,7 +5,8 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('transactions')}"></nav>
-  <main id="content" class="narrow">
+  <main id="content" class="narrow" th:with="cancelTo=@{/transactions/{id}(id=${form.id})}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{payback.title}"></h1>
     <p>
       <strong th:if="${form.hasCounterparty()}" th:text="${form.counterparty}"></strong>
@@ -20,16 +21,14 @@
       <a th:if="${form.errorField != null}" class="error-link" th:href="${'#' + form.errorField}" th:text="#{form.summary.goTo}"></a></p>
 
     <th:block th:if="${form.hasRows()}">
-      <p class="muted" th:text="#{payback.intro(${form.amount})}"></p>
-      <form method="post" th:action="@{/transactions/{id}/payback(id=${form.id})}" class="payback-form">
+      <p class="purpose" th:text="#{payback.intro(${form.amount})}"></p>
+      <form class="card payback-form" method="post" th:action="@{/transactions/{id}/payback(id=${form.id})}">
         <ul class="list payback">
           <li th:each="row, n : ${form.rows}">
             <input type="hidden" name="advance" th:value="${row.advanceId}">
             <div class="field">
-              <div class="field-head">
-                <label th:for="${'amount-' + n.count}"
+              <label th:for="${'amount-' + n.count}"
                        th:text="#{payback.field.amount(${row.person}, ${row.since}, ${row.open})}"></label>
-              </div>
               <input th:id="${'amount-' + n.count}" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${row.typed}"
                      th:attr="aria-invalid=${form.errorField == ('amount-' + n.count)} ? 'true', aria-describedby=${form.errorField == ('amount-' + n.count)} ? ${'amount-' + n.count + '-error'}">
               <p th:replace="~{fragments :: fieldErrorOf(${'amount-' + n.count}, ${form.error}, ${form.errorField})}"></p>
@@ -38,8 +37,8 @@
           </li>
         </ul>
         <p class="actions">
-          <button type="submit" th:text="#{payback.save}"></button>
-          <a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{payback.cancel}"></a>
+          <button type="submit" class="filled" th:text="#{payback.save}"></button>
+          <a class="button" th:href="${cancelTo}" th:text="#{payback.cancel}"></a>
         </p>
       </form>
     </th:block>

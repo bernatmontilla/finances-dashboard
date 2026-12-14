@@ -187,7 +187,8 @@ class ReviewController {
         model.addAttribute("noCategoryValue", NO_CATEGORY);
         addInboxFacts(model);
         model.addAttribute("doneLine", doneLine(doneId));
-        model.addAttribute("doneToday", transactions.reviewAnsweredOn(accounts.today()));
+        LocalDate today = accounts.today();
+        model.addAttribute("doneToday", transactions.reviewAnsweredOn(today));
         model.addAttribute("upNext", List.<CategoryViews.UpNextRow>of());
         if (error != null) {
             model.addAttribute("error", error);
@@ -207,7 +208,6 @@ class ReviewController {
                 : MostUsed.buttons(every, categories.rowsPerCategory(), scope, suggestion == null ? null : suggestion.categoryId());
         model.addAttribute("one", CategoryViews.one(t, at, total, accounts.today(), every, scope, transfer, suggestion, buttons));
         model.addAttribute("group", group());
-        LocalDate today = accounts.today();
         List<Transaction> next = transactions.reviewInboxFrom(at + 1, UP_NEXT);
         List<CategoryViews.UpNextRow> upNext = new ArrayList<>();
         for (int i = 0; i < next.size(); i++) {

@@ -56,6 +56,9 @@ class PartsPageTest {
     @Autowired
     TemplateEngine engine;
 
+    @Autowired
+    org.springframework.context.ApplicationContext context;
+
     private String render() {
         LocalDate today = LocalDate.of(2026, 12, 14);
         Context context = new Context(Locale.ENGLISH);
@@ -95,6 +98,13 @@ class PartsPageTest {
     @Test
     void thePageHasTheStructureOfAnyOther() {
         assertThat(PageStructure.problems("parts", render())).isEmpty();
+    }
+
+    @Test
+    void theRouteExistsOnlyWhenTheDemoSwitchesItOn() {
+        assertThat(context.getBeanNamesForType(DemoPartsPage.class)).as("no test and no installation has the parts page").isEmpty();
+        assertThat(DemoApplication.arguments(Path.of("demo"), "8080", "http://127.0.0.1:5", "http://127.0.0.1:1", "http://127.0.0.1:2", "http://127.0.0.1:3",
+                "http://127.0.0.1:4")).contains("--finances.demo.parts=true");
     }
 
     @Test

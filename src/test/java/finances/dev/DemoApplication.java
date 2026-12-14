@@ -77,7 +77,7 @@ public final class DemoApplication {
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
         ConfigurableApplicationContext context;
         try {
-            context = SpringApplication.run(new Class<?>[] {FinancesApplication.class, DemoPartsPage.class},
+            context = SpringApplication.run(FinancesApplication.class,
                     arguments(folder, args[1], bank.baseUrl(), source.url(), ntfy.url(), costs.url(), expenses.url()).toArray(String[]::new));
         } catch (RuntimeException e) {
             source.close();
@@ -229,6 +229,8 @@ public final class DemoApplication {
                 "--server.port=" + port,
                 "--server.address=127.0.0.1",
                 "--finances.sync.enabled=false",
+                // The parts page of the new look (issue #722): only the demo turns it on.
+                "--finances.demo.parts=true",
                 // The folder is new and empty, so there is nothing to catch up; the thread would race DemoData.fill (issue #573).
                 "--finances.start-up-catch-up.enabled=false",
                 "--finances.outbound.enable-banking.base-url=" + enableBankingUrl,

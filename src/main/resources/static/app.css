@@ -803,6 +803,8 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
   .transactions-table td.col-who, .transactions-table td.col-amount { font-size: var(--text-table); }
   .transactions-table td.col-date { color: inherit; white-space: nowrap; }
   .transactions-table td.col-account { color: inherit; }
+  .transactions-table th.col-category, .transactions-table td.col-category, .transactions-table th.col-account, .transactions-table td.col-account { min-width: 9rem; }
+  .transactions-table td.col-date { width: 1%; }
   .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: table-cell; }
   .transactions-table td a { display: inline-block; min-height: 0; padding: var(--space-1) 0; }
   .transactions-table td.col-amount { white-space: nowrap; }
@@ -941,7 +943,9 @@ ul.review-bars > li > details.details { grid-column: 1 / -1; }
 .month-chart > li > svg.bars { display: block; width: 100%; height: 6rem; border-bottom: 1px solid var(--line); }
 .month-chart > li > a, .month-chart > li > span { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); margin-top: auto; }
 @media (min-width: 40rem) { .month-chart { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
-table.month-figures th[scope="row"] { font-weight: 400; }
+table.month-figures th[scope="row"] { font-weight: 400; white-space: nowrap; }
+/* The figures of a table may wrap at a space ("Out €1,303.68" under "Out"), so a folded table never makes the page scroll sideways (issue #722: .amount is nowrap). */
+table.month-figures .amount, table.chart-details .amount, table.balance-history .amount { white-space: normal; }
 
 /* The categories of the yearly review as a table, as the transactions page (issue #308): below 64rem each row is a small grid (name and amount, the
    small columns of the months, the year before), from 64rem it is a real table. The roles in the markup keep the table semantics. */

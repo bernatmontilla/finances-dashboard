@@ -9,6 +9,7 @@
     <h1 th:text="${source == null} ? #{income.new.title} : #{income.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form method="post" th:action="${source == null} ? @{/income} : @{/income/{id}(id=${source.id})}">
+      <input type="hidden" name="from" th:value="'todo'" th:if="${source == null and from == 'todo'}">
       <div class="field">
         <div class="field-head">
           <label for="name" th:text="#{income.field.name}"></label>
@@ -89,7 +90,7 @@
       </div>
       <p class="actions">
         <button type="submit" th:text="#{income.save}"></button>
-        <a th:href="@{/income}" th:text="#{income.cancel}"></a>
+        <a th:href="${source == null and from == 'todo'} ? @{/review/income} : @{/income}" th:text="#{income.cancel}"></a>
       </p>
     </form>
     <form th:if="${source != null}" method="post" th:action="@{/income/{id}/remove(id=${source.id})}">

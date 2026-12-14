@@ -69,9 +69,12 @@ class ReviewController {
     private final FixedCostService fixedCosts;
     private final FixedCostProposalService fixedCostProposals;
     private final IncomeProposalService incomeProposals;
+    private final FixedCostGroups fixedCostGroups;
 
     ReviewController(TransactionService transactions, CategoryService categories, AccountService accounts, InboxStartService inboxStart,
-            TransferService transfers, FixedCostService fixedCosts, FixedCostProposalService fixedCostProposals, IncomeProposalService incomeProposals) {
+            TransferService transfers, FixedCostService fixedCosts, FixedCostProposalService fixedCostProposals, IncomeProposalService incomeProposals,
+            FixedCostGroups fixedCostGroups) {
+        this.fixedCostGroups = fixedCostGroups;
         this.transactions = transactions;
         this.categories = categories;
         this.accounts = accounts;
@@ -117,30 +120,41 @@ class ReviewController {
         return show(model, number, null, offered, caughtCount, setCount, leftCount);
     }
 
+    /** To do, the Transfers tab (issue #743): each proposed pair as a card that answers it; the pairs are found as on the proposals page. */
     @GetMapping(PATH + "/transfers")
     String transfersTab(Model model) {
-        return tab(model, "transfers", "overview.transferProposals", "/transfers/proposals", "review.tab.open.transfers", "review.tab.empty.transfers");
+        model.addAttribute("transferCards", transfers.proposals().stream().map(TransfersController::view).toList());
+        return tab(model, "transfers", "overview.transferProposals", "review.tab.empty.transfers");
     }
 
+    /**
+     * To do, the Fixed costs tab: the decision cards of the fixed costs list, answered with {@code from=todo} so every answer comes back here. The
+     * proposals stay on their page; the tab says how many wait.
+     */
     @GetMapping(PATH + "/fixed-costs")
     String fixedCostsTab(Model model) {
-        return tab(model, "fixedCosts", "overview.fixedCostsFlags", "/fixed-costs", "review.tab.open.fixedCosts", "review.tab.empty.fixedCosts");
+        model.addAttribute("decisions", FixedCostViews.decisions(fixedCostGroups.groups(FixedCostSort.NONE)));
+        model.addAttribute("fromPage", "todo");
+        model.addAttribute("fixedCostProposalCount", fixedCostProposals.proposals().size());
+        return tab(model, "fixedCosts", "overview.fixedCostsFlags", "review.tab.empty.fixedCosts");
     }
 
+    /** To do, the Income tab: each possible income source as a card; adding one opens the pre-filled form, which comes back here. */
     @GetMapping(PATH + "/income")
     String incomeTab(Model model) {
-        return tab(model, "income", "overview.incomeProposals", "/income#proposals", "review.tab.open.income", "review.tab.empty.income");
+        Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = incomeProposals.charges();
+        model.addAttribute("incomeCards", incomeProposals.proposals().stream()
+                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+        return tab(model, "income", "overview.incomeProposals", "review.tab.empty.income");
     }
 
-    /** A tab that only says how many things wait and leads to the page that answers them: how they are found is not decided here. */
-    private String tab(Model model, String id, String sentenceKey, String href, String openKey, String emptyKey) {
+    /** What every tab but Categorise shares: the tabs with their counts, the sentence that says how many wait and the sentence for none. */
+    private String tab(Model model, String id, String sentenceKey, String emptyKey) {
         List<CategoryViews.TabView> tabs = tabs(transactions.reviewInboxCount());
         model.addAttribute("tabs", tabs);
         model.addAttribute("tabCurrent", id);
         model.addAttribute("tab", tabs.stream().filter(t -> t.id().equals(id)).findFirst().orElseThrow());
         model.addAttribute("tabSentence", sentenceKey);
-        model.addAttribute("tabHref", href);
-        model.addAttribute("tabOpen", openKey);
         model.addAttribute("tabEmpty", emptyKey);
         return "review-tab";
     }
@@ -199,7 +213,7 @@ class ReviewController {
         }
         QueueGroup group = picked.get();
         if (group.kind() == QueueGroup.Kind.TRANSFERS) {
-            return new CategoryViews.QueueGroupView(true, group.count(), null, "/transfers/proposals");
+            return new CategoryViews.QueueGroupView(true, group.count(), null, PATH + "/transfers");
         }
         String name = transaction(group.rowId()).shownCounterparty();
         return new CategoryViews.QueueGroupView(false, group.count(), name, PATH + "/counterparty/" + group.rowId());

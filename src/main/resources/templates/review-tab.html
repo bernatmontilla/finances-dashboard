@@ -8,12 +8,26 @@
   <main id="content">
     <h1 th:text="#{review.title}"></h1>
     <div th:replace="~{fragments :: todoTabs(${tabCurrent}, ${tabs})}"></div>
-    <section class="card todo-tab">
+    <section class="todo-tab">
+      <p th:unless="${tab.count gt 0}" class="card" th:text="#{${tabEmpty}}"></p>
       <th:block th:if="${tab.count gt 0}">
-        <p th:text="#{${tabSentence}(${tab.count})}"></p>
-        <a class="button outlined" th:href="@{${tabHref}}" th:text="#{${tabOpen}}"></a>
+        <h2 th:text="#{${tabSentence}(${tab.count})}"></h2>
+        <div th:if="${tabCurrent == 'transfers'}" class="decision-grid">
+          <th:block th:each="p : ${transferCards}"><div th:replace="~{fragments :: transferDecisionCard(${p})}"></div></th:block>
+        </div>
+        <th:block th:if="${tabCurrent == 'fixedCosts'}">
+          <div th:if="${!decisions.empty}" class="decision-grid">
+            <th:block th:each="decision : ${decisions}"><div th:replace="~{fragments :: decisionCard(${decision.row}, ${decision.flag}, false)}"></div></th:block>
+          </div>
+          <p th:if="${fixedCostProposalCount gt 0}" class="notice">
+            <a th:href="@{/fixed-costs/proposals}" th:text="#{review.tab.fixedCosts.proposals(${fixedCostProposalCount})}"></a>
+          </p>
+        </th:block>
+        <div th:if="${tabCurrent == 'income'}" class="decision-grid">
+          <th:block th:each="p : ${incomeCards}"><div th:replace="~{fragments :: incomeDecisionCard(${p})}"></div></th:block>
+        </div>
+        <p th:if="${tabCurrent == 'transfers'}" class="muted"><a th:href="@{/transfers/proposals}" th:text="#{review.tab.transfers.rejected}"></a></p>
       </th:block>
-      <p th:unless="${tab.count gt 0}" th:text="#{${tabEmpty}}"></p>
     </section>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

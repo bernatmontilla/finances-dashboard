@@ -8,21 +8,17 @@ import finances.accounts.DebtException;
 import finances.accounts.DebtService;
 import finances.accounts.FixedCost;
 import finances.accounts.FixedCostException;
-import finances.accounts.FixedCostFlag;
 import finances.accounts.FixedCostProposal;
 import finances.accounts.FixedCostProposalCharge;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
-import finances.accounts.FixedCostSummary;
 import finances.accounts.Scope;
 import finances.categories.Category;
 import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
-import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.BusinessFixedCostsService;
-import finances.sync.FreshnessService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -34,7 +30,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -56,15 +51,17 @@ class FixedCostsController {
 
     private final FixedCostService fixedCosts;
     private final AccountService accounts;
-    private final FreshnessService freshness;
     private final FixedCostProposalService proposals;
     private final CategoryService categories;
     private final BusinessFixedCostsService businessFixedCosts;
     private final Clock clock;
     private final DebtService debts;
+    private final FixedCostGroups groupBuilder;
 
     FixedCostsController(FixedCostService fixedCosts, FixedCostProposalService proposals, AccountService accounts,
-            FreshnessService freshness, CategoryService categories, BusinessFixedCostsService businessFixedCosts, Clock clock, DebtService debts) {
+            CategoryService categories, BusinessFixedCostsService businessFixedCosts, Clock clock, DebtService debts,
+            FixedCostGroups groupBuilder) {
+        this.groupBuilder = groupBuilder;
         this.debts = debts;
         this.businessFixedCosts = businessFixedCosts;
         this.clock = clock;
@@ -72,7 +69,6 @@ class FixedCostsController {
         this.fixedCosts = fixedCosts;
         this.proposals = proposals;
         this.accounts = accounts;
-        this.freshness = freshness;
     }
 
     // ----- the list
@@ -90,23 +86,13 @@ class FixedCostsController {
 
     private String listPage(Model model, FixedCostSort sort) {
         model.addAttribute("fixedSort", FixedCostViews.sortView("/fixed-costs", sort));
-        List<FixedCostViews.Group> groups = new ArrayList<>();
-        Map<Long, Freshness.Stale> stale = FixedCostViews.staleOfAll(accounts, freshness);
-        Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
-        Set<Long> transfers = fixedCosts.transferCosts();
-        for (Scope scope : Scope.values()) {
-            FixedCostViews.Group group = groupOf(scope, sort, stale, flags, transfers);
-            if (!group.isEmpty()) {
-                groups.add(group);
-            }
-        }
+        List<FixedCostViews.Group> groups = groupBuilder.groups(sort);
         // The costs the bookkeeping tool reports (issue #175) sit under the business group, even when the owner entered none of their own.
         BusinessFixedCostsViews.Block fromTool = BusinessFixedCostsViews.block(businessFixedCosts, clock);
         BusinessFixedCostsViews.SourceChange businessSourceChange = BusinessFixedCostsViews.sourceChange(businessFixedCosts, clock.getZone());
         // A set-apart list of an earlier source shows no costs, but its notice needs the business group to sit in (issue #626).
         if ((fromTool != null || businessSourceChange != null) && groups.stream().noneMatch(group -> group.slug().equals(Scope.BUSINESS.code()))) {
-            groups.add(FixedCostViews.group(Scope.BUSINESS, fixedCosts.summary(Scope.BUSINESS), List.of(), this::accountName, this::categoryName, null,
-                    Map.of()));
+            groups.add(groupBuilder.emptyGroup(Scope.BUSINESS));
         }
         model.addAttribute("fromTool", fromTool);
         model.addAttribute("businessSourceChange", businessSourceChange);
@@ -119,14 +105,6 @@ class FixedCostsController {
         return "fixed-costs";
     }
 
-    private FixedCostViews.Group groupOf(Scope scope, FixedCostSort sort, Map<Long, Freshness.Stale> stale, Map<Long, List<FixedCostFlag>> flags,
-            Set<Long> transfers) {
-        FixedCostSummary summary = fixedCosts.summary(scope);
-        return FixedCostViews.group(scope, summary, fixedCosts.months(scope), this::accountName, this::categoryName,
-                FixedCostViews.basis(summary, accounts.zone(), accounts.today(), stale), flags, sort, fixedCosts.nextMonths(scope),
-                fixedCosts.history(scope), transfers);
-    }
-
     // ----- one fixed cost's own page (issue #727)
 
     /** The facts of one fixed cost, this month, the past months and every action it has; an ended one has a page too, it is resumed there. */
@@ -136,9 +114,7 @@ class FixedCostsController {
     }
 
     private String costPageOf(FixedCost cost, Model model) {
-        Map<Long, Freshness.Stale> stale = FixedCostViews.staleOfAll(accounts, freshness);
-        Map<Long, List<FixedCostFlag>> flags = fixedCosts.flags().stream().collect(Collectors.groupingBy(flag -> flag.cost().id()));
-        FixedCostViews.Group group = groupOf(cost.scope(), FixedCostSort.NONE, stale, flags, fixedCosts.transferCosts());
+        FixedCostViews.Group group = groupBuilder.groupOf(cost.scope(), FixedCostSort.NONE);
         FixedCostViews.Row row = java.util.stream.Stream.of(group.running(), group.paused(), group.ended()).flatMap(List::stream)
                 .filter(candidate -> candidate.id() == cost.id()).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         model.addAttribute("row", row);
@@ -489,13 +465,17 @@ class FixedCostsController {
 
     /**
      * Runs one answer about a fixed cost. A form on the cost's own page posts {@code from=page} (issue #727): then the answer comes back to that
-     * page, and a refusal is shown on it; every other form behaves as before.
+     * page, and a refusal is shown on it. A card of the To do tab posts {@code from=todo} (issue #743): the answer comes back to the tab, a refusal is shown on
+     * the list as before; every other form behaves as before.
      */
     private String act(long id, String from, Model model, HttpServletResponse response, Runnable change) {
         FixedCost cost = found(id);
         boolean onPage = FROM_PAGE.equals(from);
         try {
             change.run();
+            if (FROM_TODO.equals(from)) {
+                return "redirect:/review/fixed-costs";
+            }
             return onPage ? "redirect:/fixed-costs/" + id : "redirect:/fixed-costs";
         } catch (FixedCostException e) {
             return refused(response, model, e, onPage ? costPageOf(cost, model) : listPage(model));
@@ -504,6 +484,9 @@ class FixedCostsController {
 
     /** The value of the hidden field that says a form is on the page of one fixed cost. */
     private static final String FROM_PAGE = "page";
+
+    /** The value of the hidden field that says a form is a card of the To do tab (issue #743): the answer comes back to that tab; a refusal is shown here. */
+    private static final String FROM_TODO = "todo";
 
     /** The value of the box "this is a transfer to one of my own accounts" (issue #482). */
     private static final String TRANSFER_YES = "yes";

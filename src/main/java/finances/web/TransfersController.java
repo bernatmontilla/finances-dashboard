@@ -157,7 +157,8 @@ class TransfersController {
     record Why(String key, String account) {
     }
 
-    private static ProposalView view(TransferProposal p) {
+    /** A proposal as a page shows it; the To do tab (issue #743) draws the same cards from it. */
+    static ProposalView view(TransferProposal p) {
         return new ProposalView(p.outId(), p.inId(), p.outAccountName(), p.inAccountName(), p.outDate().toString(), p.inDate().toString(),
                 p.amount().format(), why(p));
     }
@@ -192,21 +193,25 @@ class TransfersController {
     }
 
     @PostMapping(PATH + "/pair")
-    String pair(@RequestParam long out, @RequestParam("in") long in, Model model) {
-        return act(model, () -> transfers.pairProposal(out, in));
+    String pair(@RequestParam long out, @RequestParam("in") long in, @RequestParam(defaultValue = "") String from, Model model) {
+        return act(model, from, () -> transfers.pairProposal(out, in));
     }
 
     @PostMapping(PATH + "/reject")
-    String reject(@RequestParam long out, @RequestParam("in") long in, Model model) {
-        return act(model, () -> transfers.rejectProposal(out, in));
+    String reject(@RequestParam long out, @RequestParam("in") long in, @RequestParam(defaultValue = "") String from, Model model) {
+        return act(model, from, () -> transfers.rejectProposal(out, in));
     }
 
     @PostMapping("/transfers/rejections/undo")
     String undo(@RequestParam long out, @RequestParam("in") long in, Model model) {
-        return act(model, () -> transfers.undoRejection(out, in));
+        return act(model, "", () -> transfers.undoRejection(out, in));
     }
 
-    private String act(Model model, Runnable action) {
+    /**
+     * Runs one answer. A card of the To do tab posts {@code from=todo} (issue #743): the answer comes back to that tab; a refusal is shown on this
+     * page, as it always was, and any other value changes nothing.
+     */
+    private String act(Model model, String from, Runnable action) {
         try {
             action.run();
         } catch (TransferException e) {
@@ -221,7 +226,7 @@ class TransfersController {
                 default -> "error.transfer.not_a_candidate";
             });
         }
-        return "redirect:" + PATH;
+        return "todo".equals(from) ? "redirect:/review/transfers" : "redirect:" + PATH;
     }
 
     private String show(Model model, String error) {

@@ -93,7 +93,9 @@ class IncomeController {
 
     /** The empty form, or with {@code proposal} the form filled in from an open proposal (issue #167); posting it is the ordinary create. */
     @GetMapping("/income/new")
-    String newForm(@RequestParam(required = false) Long proposal, Model model, HttpServletResponse response) {
+    String newForm(@RequestParam(required = false) Long proposal, @RequestParam(defaultValue = "") String from, Model model,
+            HttpServletResponse response) {
+        keepFromTodo(from, model);
         if (proposal != null) {
             Optional<IncomeProposal> open = proposals.open(proposal);
             if (open.isPresent()) {
@@ -119,14 +121,15 @@ class IncomeController {
             @RequestParam(defaultValue = "") String amount, @RequestParam(defaultValue = "") String rhythm,
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String endedOn,
             @RequestParam(defaultValue = "") String payer, @RequestParam(defaultValue = "") String iban,
-            @RequestParam(defaultValue = "") String expected, @RequestParam(defaultValue = "") String expectedMonth, Model model,
-            HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String expected, @RequestParam(defaultValue = "") String expectedMonth,
+            @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        keepFromTodo(from, model);
         try {
             Money expectedAmount = parseAmount(expected);
             income.create(name, parseKind(kind), parseAmount(amount), parseRhythm(rhythm), parseDate(firstDue, Reason.FIRST_DUE_INVALID),
                     parseDate(endedOn, Reason.END_DATE_INVALID), payer, iban, expectedAmount == null ? null : parseMonth(expectedMonth),
                     expectedAmount);
-            return "redirect:/income";
+            return FROM_TODO.equals(from) ? "redirect:/review/income" : "redirect:/income";
         } catch (IncomeException | AccountException | AmountFormatException e) {
             String view = refused(response, model, e,
                     form(model, null, name, kind, amount, rhythm, firstDue, endedOn, payer, iban, expected, expectedMonth), "income");
@@ -255,10 +258,10 @@ class IncomeController {
 
     /** "Not an income source": the proposal is hidden until the owner undoes it, or its amount changes beyond the matching tolerance. */
     @PostMapping("/income/proposals/{id}/reject")
-    String rejectProposal(@PathVariable long id, Model model, HttpServletResponse response) {
+    String rejectProposal(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
         try {
             proposals.reject(id);
-            return "redirect:/income";
+            return FROM_TODO.equals(from) ? "redirect:/review/income" : "redirect:/income";
         } catch (IncomeException e) {
             return monthPage(null, model, response, e);
         }
@@ -275,6 +278,16 @@ class IncomeController {
     }
 
     // ----- helpers
+
+    /** The value of the hidden field that says a form was opened from a card of the To do tab (issue #743): saving or answering comes back to that tab. */
+    private static final String FROM_TODO = "todo";
+
+    /** The add form keeps {@code from=todo} through a refusal, so its Cancel and its next try still lead back to the tab. */
+    private static void keepFromTodo(String from, Model model) {
+        if (FROM_TODO.equals(from)) {
+            model.addAttribute("from", FROM_TODO);
+        }
+    }
 
     private String act(String viewMonth, Model model, HttpServletResponse response, Runnable change) {
         YearMonth month;

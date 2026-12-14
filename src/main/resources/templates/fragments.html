@@ -726,22 +726,22 @@
     <div class="actions">
       <form method="post" th:if="${flag.priceChange()}" th:action="@{/fixed-costs/{id}/take-over-amount(id=${row.id})}" class="inline">
         <input type="hidden" name="transaction" th:value="${flag.transaction}">
-        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${fromPage != null}">
         <button type="submit" class="filled" th:text="#{fixedcosts.flag.takeOver(${flag.charged})}"></button>
       </form>
       <form method="post" th:if="${flag.priceChange()}" th:action="@{/fixed-costs/{id}/keep-amount(id=${row.id})}" class="inline">
         <input type="hidden" name="transaction" th:value="${flag.transaction}">
-        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${fromPage != null}">
         <button type="submit" class="outlined" th:text="#{fixedcosts.flag.keep(${row.amount})}"></button>
       </form>
       <form method="post" th:if="${flag.missing()}" th:action="@{/fixed-costs/{id}/mark-paid(id=${row.id})}" class="inline">
         <input type="hidden" name="month" th:value="${flag.month}">
-        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${fromPage != null}">
         <button type="submit" class="filled" th:text="#{fixedcosts.flag.markPaid}"></button>
       </form>
       <form method="post" th:if="${flag.missing()}" th:action="@{/fixed-costs/{id}/skip(id=${row.id})}" class="inline">
         <input type="hidden" name="month" th:value="${flag.month}">
-        <input type="hidden" name="from" th:value="${fromPage}" th:if="${onPage}">
+        <input type="hidden" name="from" th:value="${fromPage}" th:if="${fromPage != null}">
         <button type="submit" class="outlined" th:text="#{fixedcosts.flag.skip(${flag.monthName})}"></button>
       </form>
       <form method="post" th:if="${flag.missing() and onPage}" th:action="@{/fixed-costs/{id}/end(id=${row.id})}" class="inline">
@@ -749,6 +749,61 @@
         <button type="submit" th:text="#{fixedcosts.flag.end}"></button>
       </form>
       <a class="button" th:if="${flag.missing() and !onPage}" th:href="@{/fixed-costs/{id}(id=${row.id})}" th:text="#{fixedcosts.more}"></a>
+    </div>
+  </div>
+
+  <!--
+    A proposed transfer on the To do tab (issue #743): the amount, the two sides as links to their transactions, why they look like a pair, and the two answers.
+    Nothing is paired until the button is tapped; both forms post from=todo, so the answer comes back to the tab.
+  -->
+  <div th:fragment="transferDecisionCard(p)" class="decision-card transfer-proposal" th:id="${'decision-transfer-' + p.outId + '-' + p.inId}">
+    <p class="decision-label"><span aria-hidden="true" th:text="#{review.card.sign}"></span> <span th:text="#{review.card.transfer.word}"></span></p>
+    <h3 class="decision-name"><span class="amount" th:text="${p.amount}"></span></h3>
+    <p class="decision-sentence">
+      <a th:href="@{/transactions/{id}(id=${p.outId})}" th:text="#{transfers.proposals.out(${p.outAccount}, ${p.outDate})}"></a>
+      <a th:href="@{/transactions/{id}(id=${p.inId})}" th:text="#{transfers.proposals.in(${p.inAccount}, ${p.inDate})}"></a>
+    </p>
+    <p class="decision-sentence muted"><span th:each="w : ${p.why}" th:text="#{${w.key}(${w.account})}"></span></p>
+    <div class="actions">
+      <form method="post" th:action="@{/transfers/proposals/pair}" class="inline">
+        <input type="hidden" name="out" th:value="${p.outId}">
+        <input type="hidden" name="in" th:value="${p.inId}">
+        <input type="hidden" name="from" th:value="'todo'">
+        <button type="submit" class="filled" th:text="#{transfers.proposals.pair}"></button>
+      </form>
+      <form method="post" th:action="@{/transfers/proposals/reject}" class="inline">
+        <input type="hidden" name="out" th:value="${p.outId}">
+        <input type="hidden" name="in" th:value="${p.inId}">
+        <input type="hidden" name="from" th:value="'todo'">
+        <button type="submit" class="outlined" th:text="#{transfers.proposals.reject}"></button>
+      </form>
+    </div>
+  </div>
+
+  <!--
+    A possible income source on the To do tab (issue #743): its name, amount and rhythm (or "irregular"), how often it was seen and the latest booked date (its age).
+    "Add as income source" opens the pre-filled form, the step where the owner checks the guesses; "Not an income source" posts from=todo. Both come back to the tab.
+  -->
+  <div th:fragment="incomeDecisionCard(p)" class="decision-card income-proposal" th:id="${'decision-income-' + p.id}">
+    <p class="decision-label"><span aria-hidden="true" th:text="#{review.card.sign}"></span> <span th:text="#{review.card.income.word}"></span></p>
+    <h3 class="decision-name">
+      <span th:text="${p.name}"></span>
+      <span th:if="${!p.irregular}" class="amount" th:text="${p.amount}"></span>
+      <span th:if="${p.irregular}" class="amount" th:text="#{income.proposal.about(${p.amount})}"></span>
+    </h3>
+    <p class="decision-sentence">
+      <span th:if="${!p.irregular}" th:text="#{${p.rhythmKey}}"></span>
+      <span th:if="${p.irregular}" th:text="#{income.proposal.irregular}"></span>
+      <span th:if="${p.irregular}" th:text="#{income.proposal.months(${p.months})}"></span>
+      <span th:text="#{income.proposal.seen(${p.charges})}"></span>
+      <span th:text="#{income.proposal.latest(${p.latestBooked})}"></span>
+    </p>
+    <div class="actions">
+      <a class="button filled" th:href="@{/income/new(proposal=${p.id}, from='todo')}" th:text="#{income.proposal.add}"></a>
+      <form method="post" th:action="@{/income/proposals/{id}/reject(id=${p.id})}" class="inline">
+        <input type="hidden" name="from" th:value="'todo'">
+        <button type="submit" class="outlined" th:text="#{income.proposal.reject}"></button>
+      </form>
     </div>
   </div>
 

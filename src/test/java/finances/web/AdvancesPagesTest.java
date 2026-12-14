@@ -179,11 +179,12 @@ class AdvancesPagesTest {
         assertThat(page).as("what for is the part's note, else the counterparty, and links to the transaction")
                 .contains(">the cake</a>").contains(">Corner Grocery</a>").contains("href=\"/transactions/" + dinner + "\"");
         assertThat(page).as("the age of what it rests on").contains("Read from transactions").contains("only as current as the latest delivery");
+        assertThat(page).as("the total is the summary card").contains("id=\"owed\"").contains("summary-number").doesNotContain("headline-amount");
         assertThat(page.indexOf("Owed to you")).as("the total comes first").isLessThan(page.indexOf("advances-table"));
         assertThat(page).doesNotContain(" of €30.00").doesNotContain("id=\"repaid\"").doesNotContain("Nobody owes you anything");
         String table = page.substring(page.indexOf("class=\"advances-table\""));
         assertThat(table.indexOf("Robin Example")).as("oldest first, in the order of the split").isLessThan(table.indexOf("Alex Sample"));
-        assertThat(page).as("a help mark holds the intro").contains("<details class=\"help\">").contains("This pays back an advance");
+        assertThat(page).as("the intro is behind Details").contains("<details class=\"details advances-help\">").contains("This pays back an advance");
     }
 
     @Test

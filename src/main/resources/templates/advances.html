@@ -6,14 +6,14 @@
 <body>
   <nav th:replace="~{fragments :: nav('advances')}"></nav>
   <main id="content">
-    <h1 th:text="#{advances.title}"></h1>
+    <div class="page-head">
+      <h1 th:text="#{advances.title}"></h1>
+    </div>
     <div th:replace="~{fragments :: groupTabs('advances')}"></div>
-    <div class="page-help"><th:block th:replace="~{fragments :: help('advances.intro.name', 'advances.intro')}"></th:block></div>
 
-    <div class="headlines single">
-      <section class="headline" id="owed" aria-labelledby="owed-title">
-        <h2 class="headline-title" id="owed-title" th:text="#{advances.owed}"></h2>
-        <p class="headline-amount" th:text="${view.owed}"></p>
+    <section class="card summary-card" id="owed" aria-labelledby="owed-title">
+        <h2 class="muted summary-label" id="owed-title" th:text="#{advances.owed}"></h2>
+        <p class="summary-number amount" th:text="${view.owed}"></p>
         <ul th:if="${view.hasPeople()}" class="list owed-people" id="owed-people" th:attr="aria-label=#{advances.people}">
           <li th:each="person : ${view.people}">
             <strong th:text="${person.person}"></strong>
@@ -22,8 +22,7 @@
           </li>
         </ul>
         <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: advancesBasis(${view.basis})}"></div></th:block>
-      </section>
-    </div>
+    </section>
 
     <p th:unless="${view.hasOpen()}" id="none" th:text="#{advances.none}"></p>
 
@@ -87,6 +86,11 @@
           </form>
         </li>
       </ul>
+    </details>
+
+    <details class="details advances-help">
+      <summary th:text="#{details.label}"></summary>
+      <p th:text="#{advances.intro}"></p>
     </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

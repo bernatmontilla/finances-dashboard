@@ -608,6 +608,13 @@ class ReservationsPagesTest {
                 .stream().map(name -> name + "=" + jdbc.sql("select count(*) from \"" + name + "\"").query(Long.class).single()).toList();
     }
 
+    /** The decision card of a reservation whose payment was found (issue #747). */
+    private static String cardOf(String page, long id) {
+        int start = page.indexOf("id=\"decision-reservation-" + id + "\"");
+        assertThat(start).as("the decision card of reservation " + id).isGreaterThanOrEqualTo(0);
+        return page.substring(start, page.indexOf("</form>", start));
+    }
+
     private static String rowOf(String page, long id) {
         int start = page.indexOf("id=\"reservation-" + id + "\"");
         assertThat(start).as("the row of reservation " + id).isGreaterThanOrEqualTo(0);
@@ -623,18 +630,24 @@ class ReservationsPagesTest {
         List<String> before = tableCounts();
 
         HttpResponse<String> response = get("/reservations");
-        String row = rowOf(response.body(), id);
+        String body = response.body();
+        String row = rowOf(body, id);
+        String card = cardOf(body, id);
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(tableCounts()).as("reading the page writes nothing").isEqualTo(before);
-        assertThat(row).contains("class=\"reservation-proposal\"").contains("Looks paid:")
+        assertThat(body).as("the decision is above the rows, once").contains("id=\"decisions\"").contains("1 needs a decision");
+        assertThat(body).contains("class=\"decision-card reservation-proposal\" id=\"decision-reservation-" + id + "\"");
+        assertThat(card).contains("Looks paid")
                 .contains("€240.00 on " + today().minusDays(2) + ", Everyday, Example Insurance");
-        assertThat(row).containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span><span>Looks paid:</span>");
+        assertThat(card).containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span> <span>Looks paid</span>");
+        assertThat(row).as("the row no longer holds the proposal").doesNotContain("reservation-proposal").doesNotContain("Looks paid");
+        row = card;
         assertThat(row).contains("action=\"/reservations/" + id + "/close\"").contains("name=\"transaction\" value=\"" + paid + "\"")
                 .contains("Close against it").contains("href=\"/reservations/" + id + "/close\"").contains("Other payments");
         assertThat(row).as("a one-off reservation has no paid-amount box").doesNotContain("usePaid");
-        assertThat(row.indexOf("reservation-proposal")).as("visible, not inside the folded menu").isLessThan(row.indexOf("reservation-menu"));
-        assertThat(rowOf(get("/reservations").body(), without)).as("no likely row, no proposal").doesNotContain("reservation-proposal");
+        assertThat(body.indexOf("id=\"decisions\"")).as("visible, above the rows").isLessThan(body.indexOf("id=\"reservation-" + id + "\""));
+        assertThat(get("/reservations").body()).as("no likely payment, no decision").doesNotContain("id=\"decision-reservation-" + without + "\"");
     }
 
     @Test
@@ -654,7 +667,7 @@ class ReservationsPagesTest {
         long id = yearlyAt("Example Insurance yearly", 24_000);
         long paid = payment(everyday(), today().minusDays(2), -24_500, TransactionStatus.BOOKED, "REF-A");
 
-        String row = rowOf(get("/reservations").body(), id);
+        String row = cardOf(get("/reservations").body(), id);
         assertThat(row).containsPattern("name=\"usePaid\"[^>]*checked").contains("Use the paid amount for next year");
 
         assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid), "usePaid", "yes")).statusCode()).isEqualTo(302);
@@ -877,16 +890,20 @@ class ReservationsPagesTest {
     }
 
     @Test
-    void theIntroIsBehindAHelpAndTheTotalReservedComesBeforeTheFirstCard() throws Exception {
+    void theIntroIsBehindDetailsAndTheTotalReservedIsTheSummaryCardBeforeTheRows() throws Exception {
         String due = today().plusDays(100).toString();
         assertThat(post("/reservations", form("Example Insurance premium", "private", "100,00", due, null, "50,00")).statusCode()).isEqualTo(302);
 
         String page = get("/reservations").body();
 
-        assertThat(page).containsPattern("<details class=\"help\">\\s*<summary>.*?</summary>\\s*<p>Money that is already meant for something")
-                .contains("href=\"/fixed-costs\"");
+        assertThat(page).containsPattern("<details class=\"details reservations-help\">\\s*<summary>Details</summary>\\s*<p>Money that is already meant for something")
+                .contains("href=\"/fixed-costs\"").doesNotContain("page-help").doesNotContain("<details class=\"help\">");
         assertThat(page).doesNotContain("<p class=\"muted\">Money that is already meant for something");
-        assertThat(page.indexOf("class=\"scope-total\"")).isPositive().isLessThan(page.indexOf("class=\"list reservations rows\""));
+        assertThat(page).contains("Reserved so far").contains("class=\"summary-number amount\">€50.00<");
+        assertThat(page.indexOf("summary-number")).isPositive().isLessThan(page.indexOf("class=\"list reservations rows\""));
+        assertThat(page.indexOf("Money that is already meant for something")).as("the intro comes after the figure").isGreaterThan(page.indexOf("summary-number"));
+        assertThat(page.split("href=\"/reservations/new\"", -1).length - 1).as("one add button").isEqualTo(1);
+        assertThat(page).contains("class=\"button filled\" href=\"/reservations/new\"");
     }
 
     // ----- changing or removing the payment of a closed reservation (issue #53)

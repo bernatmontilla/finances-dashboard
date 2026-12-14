@@ -753,6 +753,24 @@
   </div>
 
   <!--
+    A reservation whose payment was found (issue #747): the same answer as the proposal under a row used to be (the same close form), as a decision card above the rows.
+    Nothing is closed until the button is tapped.
+  -->
+  <div th:fragment="reservationDecisionCard(row)" class="decision-card reservation-proposal" th:id="${'decision-reservation-' + row.id}">
+    <p class="decision-label"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span> <span th:text="#{reservation.decision.word}"></span></p>
+    <h3 class="decision-name"><span th:text="${row.name}"></span> <span class="amount" th:text="${row.amount}"></span></h3>
+    <p class="decision-sentence" th:text="#{${row.proposal.counterparty != null ? 'reservation.proposal.lineNamed' : 'reservation.proposal.line'}(${row.proposal.amount}, ${row.proposal.date}, ${row.proposal.account}, ${row.proposal.counterparty})}"></p>
+    <form method="post" class="proposal-form" th:action="@{/reservations/{id}/close(id=${row.id})}">
+      <input type="hidden" name="transaction" th:value="${row.proposal.id}">
+      <label class="check" th:if="${row.yearly}"><input type="checkbox" name="usePaid" th:value="${yesValue}" checked><span th:text="#{reservation.close.usePaid}"></span></label>
+      <div class="actions">
+        <button type="submit" class="filled" th:attr="aria-label=#{reservation.proposal.for(${row.name})}" th:text="#{reservation.proposal.button}"></button>
+        <a class="button" th:href="@{/reservations/{id}/close(id=${row.id})}" th:text="#{reservation.proposal.link}"></a>
+      </div>
+    </form>
+  </div>
+
+  <!--
     One fixed cost as a row of the list (issue #727): a date tile (or the sign of its state), the name with one muted line, the amount and an arrow. The row is a link to
     the cost's own page and holds no form; every action is on that page.
   -->

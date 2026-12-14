@@ -46,7 +46,8 @@
         </div>
         <div class="field">
           <label for="iban" th:text="#{fixedcost.field.iban}"></label>
-          <input id="iban" name="iban" type="text" autocomplete="off" th:value="${iban}">
+          <input id="iban" name="iban" type="text" autocomplete="off" th:value="${iban}" th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">
+        <p th:replace="~{fragments :: fieldError('iban')}"></p>
         </div>
         <div class="field">
           <label for="account" th:text="#{fixedcost.field.account}"></label>

@@ -602,17 +602,13 @@ h2.counterparty { overflow-wrap: anywhere; }
 /* Splitting a transaction (issue #99): a row is stacked at phone width (category, advanced for, amount, note), four columns from 40 rem; every control is at least 44 px tall. */
 .split li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-3); }
 .split select, .split input, .split-form button { min-height: var(--tap); }
-.split-form .actions a, .split-parts a { display: inline-block; padding: var(--space-2) 0; }
+.split-form .actions a:not(.button), .split-parts a { display: inline-block; padding: var(--space-2) 0; }
+.split li .field { min-width: 0; }
+.split li select, .split li input { width: 100%; min-width: 0; }
 .split-parts li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
 .split-parts .note { font-style: italic; flex-basis: 100%; }
 @media (min-width: 40rem) {
-  .split li { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr); align-items: end; }
-  .split li label { grid-row: 1; margin-top: var(--space-3); }
-  .split li label:nth-of-type(1), .split li select { grid-column: 1; }
-  .split li label:nth-of-type(2), .split li input[name="person"] { grid-column: 2; }
-  .split li label:nth-of-type(3), .split li input[name="amount"] { grid-column: 3; }
-  .split li label:nth-of-type(4), .split li input[name="note"] { grid-column: 4; }
-  .split li select, .split li input { grid-row: 2; }
+  .split li { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 
 /* A status of a source or of the bank runs that wraps over several lines: its own box, so wrapped lines never overlap (issues #117, #673). */
@@ -706,6 +702,9 @@ details.details { margin: var(--space-2) 0; }
 details.details > summary { cursor: pointer; display: flex; align-items: center; min-height: var(--tap); font-weight: 600; }
 details.details > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 details.details > summary::marker { color: var(--accent); }
+/* The fold shows that it opens (issue #728): a chevron after the summary, as on the pages that add their own. */
+details.details > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+details.details[open] > summary::after { content: "\25B4"; }
 details.help { display: inline-block; vertical-align: middle; max-width: 100%; }
 details.help > summary { cursor: pointer; list-style: none; color: var(--muted); font-weight: 700; }
 details.help > summary::-webkit-details-marker { display: none; }

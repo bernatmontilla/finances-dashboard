@@ -89,7 +89,7 @@ class PartsPageTest {
     void aStaleFigureReadsOutOfDate() {
         String page = render();
 
-        assertThat(page).contains("⚠ out of date").doesNotContainIgnoringCase("stale<").doesNotContain("⚠ out of date");
+        assertThat(page).contains("\u26A0 out of date").doesNotContain("Stale").doesNotContain("\u26A0 Stale");
     }
 
     @Test

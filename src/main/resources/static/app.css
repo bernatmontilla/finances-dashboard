@@ -1026,9 +1026,13 @@ main p > a, main h2 > a, main h3 > a, main li > a { padding-block: var(--space-3
 
 /* The folds of the wealth, goals and runway pages (issue #452): their summary is a flex box, which hides the browser's triangle, so a chevron says it opens. */
 #goal-add > summary::after, #runway-history-details > summary::after, #runway-assumed > summary::after, .runway-inputs > summary::after,
-.wealth-debts-details > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+.wealth-debts-details > summary::after, .runway-basis > summary::after, .wealth-intro > summary::after, .wealth-history-details > summary::after, .goals-intro > summary::after, .runway-intro > summary::after,
+.wealth-goals-details > summary::after, .wealth-investments-since > summary::after, #wealth-history details.details > summary::after,
+#wealth-investments-history details.details > summary::after, #runway-history-chart details.details > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
 #goal-add[open] > summary::after, #runway-history-details[open] > summary::after, #runway-assumed[open] > summary::after, .runway-inputs[open] > summary::after,
-.wealth-debts-details[open] > summary::after { content: "\25B4"; }
+.wealth-debts-details[open] > summary::after, .runway-basis[open] > summary::after, .wealth-intro[open] > summary::after, .wealth-history-details[open] > summary::after, .goals-intro[open] > summary::after, .runway-intro[open] > summary::after,
+.wealth-goals-details[open] > summary::after, .wealth-investments-since[open] > summary::after, #wealth-history details.details[open] > summary::after,
+#wealth-investments-history details.details[open] > summary::after, #runway-history-chart details.details[open] > summary::after { content: "\25B4"; }
 
 /* The overview's reservation and fixed-cost blocks and the close page in the new style (issue #429): the same bar, total and state words as the
    plan pages. A word with a sign always sits beside the colour. */

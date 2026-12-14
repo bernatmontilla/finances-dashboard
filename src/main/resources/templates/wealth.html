@@ -52,7 +52,10 @@
         <th:block th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: namedLineChart(${page.chart}, 'wealth.history')}"></th:block></th:block>
         <p th:if="${page.hasChartEnd()}" class="muted wealth-chart-end" th:text="#{wealth.history.endsBefore(${page.chartEnd})}"></p>
         <p th:unless="${page.hasChart()}" class="muted" th:text="#{wealth.history.notEnough}"></p>
-        <p th:if="${page.hasChart()}" class="muted" th:text="#{wealth.history.intro}"></p>
+        <details th:if="${page.hasChart()}" class="details wealth-history-details">
+          <summary th:text="#{details.label}"></summary>
+          <p class="muted" th:text="#{wealth.history.intro}"></p>
+        </details>
       </section>
 
       <div class="cards">
@@ -205,7 +208,7 @@
               </div>
             </details>
           </div>
-          <details class="wealth-debts-details">
+          <details class="details wealth-debts-details">
             <summary th:text="#{wealth.debts.details}"></summary>
             <p>
               <span th:text="#{wealth.debts.interest(${page.debts.lastYear.year})}"></span>

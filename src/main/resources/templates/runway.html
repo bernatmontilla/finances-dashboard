@@ -32,6 +32,7 @@
               <span th:if="${page.hasAverage()}" th:text="#{runway.input.average(${page.average}, ${page.averageMonths})}"></span>
             </p>
           </details>
+          <div th:replace="~{fragments :: runwayAge(${page})}"></div>
         </div>
 
         <div id="runway-investments" class="card" th:if="${page.hasInvestments}">
@@ -50,7 +51,33 @@
             <p class="muted" th:text="#{runway.input.investments(${page.savingsAmount}, ${page.investmentsAmount})}"></p>
           </details>
         </div>
-        <div th:replace="~{fragments :: runwayAge(${page})}"></div>
+      </section>
+
+      <section id="runway-history" class="card">
+        <h2 th:text="#{runway.history}"></h2>
+        <div id="runway-history-chart" th:if="${page.hasHistoryChart()}">
+          <th:block th:replace="~{fragments :: namedLineChart(${page.historyChart}, 'runway.history')}"></th:block>
+          <p class="muted" th:text="#{runway.history.chartNote}"></p>
+        </div>
+        <p id="runway-history-chart-none" class="muted" th:unless="${page.hasHistoryChart()}" th:text="#{runway.history.chartNone}"></p>
+        <details id="runway-history-details" class="details">
+        <summary th:text="#{details.label}"></summary>
+        <p class="muted" th:text="#{runway.history.intro}"></p>
+        <ul class="list rows">
+          <li th:each="row : ${page.history}" class="runway-history-row">
+            <span class="row-name" th:text="#{runway.history.end(${row.end})}"></span>
+            <span class="row-amount">
+              <span class="amount" th:if="${row.hasSavings()}" th:text="${row.savings}"></span>
+              <span class="pending" th:unless="${row.hasSavings()}" th:text="#{runway.history.notKnown}"></span>
+            </span>
+            <span class="row-detail">
+              <strong th:if="${row.figure.shown()}" th:text="#{runway.months(${row.figure.months})}"></strong>
+              <span th:unless="${row.figure.shown() or !row.hasSavings()}" th:text="#{${row.figure.shortKey}}"></span>
+              <span class="muted" th:if="${row.hasAverage()}" th:text="#{runway.input.average(${row.average}, ${row.averageMonths})}"></span>
+            </span>
+          </li>
+        </ul>
+        </details>
       </section>
     </th:block>
 
@@ -109,32 +136,6 @@
         <p class="muted" th:if="${page.hasAssignedInvestments()}" th:text="#{runway.goals.investments(${page.assignedInvestments})}"></p>
       </section>
 
-      <section id="runway-history" class="card">
-        <h2 th:text="#{runway.history}"></h2>
-        <div id="runway-history-chart" th:if="${page.hasHistoryChart()}">
-          <th:block th:replace="~{fragments :: namedLineChart(${page.historyChart}, 'runway.history')}"></th:block>
-          <p class="muted" th:text="#{runway.history.chartNote}"></p>
-        </div>
-        <p id="runway-history-chart-none" class="muted" th:unless="${page.hasHistoryChart()}" th:text="#{runway.history.chartNone}"></p>
-        <details id="runway-history-details" class="details">
-        <summary th:text="#{details.label}"></summary>
-        <p class="muted" th:text="#{runway.history.intro}"></p>
-        <ul class="list rows">
-          <li th:each="row : ${page.history}" class="runway-history-row">
-            <span class="row-name" th:text="#{runway.history.end(${row.end})}"></span>
-            <span class="row-amount">
-              <span class="amount" th:if="${row.hasSavings()}" th:text="${row.savings}"></span>
-              <span class="pending" th:unless="${row.hasSavings()}" th:text="#{runway.history.notKnown}"></span>
-            </span>
-            <span class="row-detail">
-              <strong th:if="${row.figure.shown()}" th:text="#{runway.months(${row.figure.months})}"></strong>
-              <span th:unless="${row.figure.shown() or !row.hasSavings()}" th:text="#{${row.figure.shortKey}}"></span>
-              <span class="muted" th:if="${row.hasAverage()}" th:text="#{runway.input.average(${row.average}, ${row.averageMonths})}"></span>
-            </span>
-          </li>
-        </ul>
-        </details>
-      </section>
     </th:block>
 
     <details id="runway-assumed" class="details"

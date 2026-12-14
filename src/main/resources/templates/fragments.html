@@ -645,9 +645,14 @@
     The age of a runway figure (issue #127, hard rule 9): the oldest balance it starts from, the stale accounts among them and why, and what the
     spending rests on with its own stale mark. Used by the page and by the line on the overview and the wealth page.
   -->
+  <!-- The page and the wealth card (issue #729): the age and the stale mark stay by the figure, what the average rests on is one Details. -->
   <div th:fragment="runwayAge(page)" class="muted runway-age">
     <th:block th:replace="~{fragments :: runwayAgeLineOnly(${page})}"></th:block>
-    <th:block th:replace="~{fragments :: runwayAgeMoreOnly(${page})}"></th:block>
+    <th:block th:replace="~{fragments :: runwayStaleOnly(${page})}"></th:block>
+    <details th:if="${page.hasBasis() or page.hasGaps()}" class="details runway-basis">
+      <summary th:text="#{details.label}"></summary>
+      <th:block th:replace="~{fragments :: runwayBasisOnly(${page})}"></th:block>
+    </details>
   </div>
 
   <!-- The overview shows the age line open and folds the rest (#307): the age of a figure is never behind Details (hard rule 9). -->
@@ -664,6 +669,10 @@
     </div>
   </th:block>
   <th:block th:fragment="runwayAgeMoreOnly(page)">
+    <th:block th:replace="~{fragments :: runwayStaleOnly(${page})}"></th:block>
+    <th:block th:replace="~{fragments :: runwayBasisOnly(${page})}"></th:block>
+  </th:block>
+  <th:block th:fragment="runwayStaleOnly(page)">
     <details th:if="${page.hasStale()}" class="stale runway-stale">
       <summary th:text="#{stale.mark}"></summary>
       <div>
@@ -677,6 +686,8 @@
         </ul>
       </div>
     </details>
+  </th:block>
+  <th:block th:fragment="runwayBasisOnly(page)">
     <th:block th:if="${page.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${page.basis})}"></div></th:block>
     <div th:if="${page.hasGaps()}" class="runway-gaps">
       <p th:text="#{runway.gap.intro}"></p>

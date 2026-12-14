@@ -28,7 +28,7 @@ final class BusinessFixedCostsViews {
     }
 
     /** One cost of the tool: what it is, what it costs per charge, how often and when the next charge is due. */
-    record Row(String name, String amount, String rhythmKey, String nextDue, String counterparty, boolean overdue) {
+    record Row(String name, String amount, String rhythmKey, String nextDue, String counterparty, boolean overdue, String tileDay, String tileMonth) {
 
         public boolean hasCounterparty() {
             return counterparty != null && !counterparty.isBlank();
@@ -41,6 +41,15 @@ final class BusinessFixedCostsViews {
 
     /** The costs of the tool that are still to come this month, for the overview: their total, each one, and how old the list is. */
     record Coming(String total, List<Row> rows, PrivateExpensesViews.AgeView age, AccountViews.StaleView stale) {
+
+        /** The rows Today lists: the first {@link FixedCostViews#TODAY_ROWS}. */
+        public List<Row> visible() {
+            return rows.size() <= FixedCostViews.TODAY_ROWS ? rows : rows.subList(0, FixedCostViews.TODAY_ROWS);
+        }
+
+        public int hiddenCount() {
+            return Math.max(0, rows.size() - FixedCostViews.TODAY_ROWS);
+        }
     }
 
     /**
@@ -160,7 +169,7 @@ final class BusinessFixedCostsViews {
     private static Row row(BusinessFixedCostsSummary.Entry entry) {
         BusinessFixedCostsSummary.Cost cost = entry.cost();
         return new Row(cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.nextDue().toString(), cost.counterparty(),
-                entry.overdue());
+                entry.overdue(), DateText.tileDay(cost.nextDue()), DateText.tileMonth(cost.nextDue()));
     }
 
     /** Why what is stored is stale, as message keys; a failed fetch names its reason only when the code is one this application knows. */

@@ -158,7 +158,7 @@ class RowLayoutPagesTest {
         assertThat(post("/accounts/" + id + "/balances", Map.of("amount", "1.234,56", "date", LocalDate.now().minusDays(2).toString()))
                 .statusCode()).isEqualTo(302);
 
-        for (String path : List.of("/accounts", "/")) {
+        for (String path : List.of("/accounts")) {
             String row = row(get(path).body(), "Row Everyday");
             inOrder(row, "row-name", "row-amount", "row-detail");
             assertThat(row).startsWith("<li>");
@@ -166,6 +166,11 @@ class RowLayoutPagesTest {
             assertThat(cell(row, "row-amount")).contains("€1,234.56").contains("2 days ago");
             assertThat(cell(row, "row-detail")).doesNotContain("€1,234.56");
         }
+        // Issue #724: on Today the row is compact: the name as the link, the kind under it, then the figure with its age.
+        String today = row(get("/").body(), "Row Everyday");
+        inOrder(today, "row-main", "row-name", "row-amount");
+        assertThat(cell(today, "row-name")).contains("href=\"/accounts/" + id + "\">Row Everyday</a>");
+        assertThat(cell(today, "row-amount")).contains("€1,234.56").contains("2 days ago");
         assertThat(cell(row(get("/accounts").body(), "Row Everyday"), "row-detail")).contains("No transactions delivered yet");
         assertThat(get("/accounts").body()).contains("class=\"list rows\"");
     }
@@ -177,6 +182,10 @@ class RowLayoutPagesTest {
 
         for (String path : List.of("/accounts", "/")) {
             String row = row(get(path).body(), "Row Old Balance");
+            if (path.equals("/")) {
+                assertThat(cell(row, "row-amount")).contains("class=\"stale\"").contains("€250.00");
+                continue;
+            }
             assertThat(cell(row, "row-amount")).contains("class=\"stale\"").contains("€250.00");
             assertThat(cell(row, "row-detail")).doesNotContain("class=\"stale\"");
         }
@@ -238,7 +247,7 @@ class RowLayoutPagesTest {
         assertThat(cell(row, "row-detail")).contains("Reserved €200.00 of €2,400.00").contains("Due " + due).contains("per month");
         assertThat(cell(row, "actions")).contains("/edit").contains("/close");
         String overview = row(get("/").body(), "Example Gym year");
-        assertThat(cell(overview, "row-detail")).contains("Reserved €200.00 of €2,400.00").doesNotContain("per month");
+        assertThat(overview).as("Today: the bar's words").contains("Reserved €200.00 of €2,400.00").doesNotContain("per month");
     }
 
     @Test
@@ -248,9 +257,8 @@ class RowLayoutPagesTest {
         jdbc.sql("update reservation set due_date = ? where name = ?").params(LocalDate.now().minusDays(3).toString(), "Example Overdue premium")
                 .update();
 
-        for (String path : List.of("/reservations", "/")) {
-            assertThat(cell(row(get(path).body(), "Example Overdue premium"), "row-detail")).contains("Overdue");
-        }
+        assertThat(cell(row(get("/reservations").body(), "Example Overdue premium"), "row-detail")).contains("Overdue");
+        assertThat(row(get("/").body(), "Example Overdue premium")).as("on Today the word sits under the bar").contains("Overdue");
     }
 
     @Test
@@ -307,8 +315,8 @@ class RowLayoutPagesTest {
         assertThat(row).doesNotContain("class=\"balance\"");
         assertThat(page).contains("class=\"fixed-costs-table\"");
         String glance = row(get("/").body(), "Example Landlord rent");
-        assertThat(cell(glance, "row-amount")).contains("€1,234.56");
-        assertThat(cell(glance, "row-detail")).contains("expected " + charged);
+        assertThat(glance).as("Today: a date tile, the name and the amount").contains("class=\"date-tile\"").contains("class=\"amount\">€1,234.56<")
+                .contains("expected " + charged);
     }
 
     @Test

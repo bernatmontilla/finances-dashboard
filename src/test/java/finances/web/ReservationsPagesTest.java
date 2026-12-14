@@ -155,7 +155,7 @@ class ReservationsPagesTest {
     private static String headlineAmount(String page, String title) {
         int at = page.indexOf(">" + title + "<");
         assertThat(at).as("a headline titled " + title).isGreaterThanOrEqualTo(0);
-        Matcher amount = Pattern.compile("<p class=\"headline-amount[^\"]*\">.*?>(-?€[\\d,.]+)<", Pattern.DOTALL).matcher(page.substring(at));
+        Matcher amount = Pattern.compile("<p class=\"headline-(?:amount|number)[^\"]*\">\\s*(?:<a[^>]*>)?(-?€[\\d,.]+)<", Pattern.DOTALL).matcher(page.substring(at));
         assertThat(amount.find()).isTrue();
         return amount.group(1);
     }
@@ -291,7 +291,7 @@ class ReservationsPagesTest {
         assertThat(get("/reservations").body()).contains("Example Client BV retainer")
                 .contains("There is no business number to reduce");
         assertThat(get("/").body()).contains("There is no business number to reduce");
-        assertThat(get("/").body()).contains("Not shown: no after-tax source is configured");
+        assertThat(get("/?scope=business").body()).contains("Not shown: no after-tax source is configured");
     }
 
     @Test

@@ -168,18 +168,34 @@ class HeadlinePagesTest {
         account("Business current", Scope.BUSINESS, Kind.CURRENT, 987_654L);
     }
 
-    /** The part of the page that holds the headline with this title: up to the next headline or the end of the section. */
-    private static String headline(String page, String title) {
-        int at = page.indexOf(">" + title + "<");
-        assertThat(at).as("a headline titled " + title).isGreaterThanOrEqualTo(0);
-        int start = page.lastIndexOf("<div class=\"headline\">", at);
-        int next = page.indexOf("<div class=\"headline\">", at);
-        int end = page.indexOf("</section>", at);
-        return page.substring(start, next >= 0 && next < end ? next : end);
+    /**
+     * The part of the page that holds the headline with this title. On Today (issue #724) it is the main part of the headline block of that scope (the number,
+     * its sentence, age and links, not the small figures beside it); the Business number is on {@code /?scope=business}, so the page of the right scope is
+     * fetched when {@code page} is of another one. On a build-up page it is the old headline: up to the next headline or the end of the section.
+     */
+    private String headline(String page, String title) throws Exception {
+        if (!page.contains("class=\"headline-block")) {
+            int at = page.indexOf(">" + title + "<");
+            assertThat(at).as("a headline titled " + title).isGreaterThanOrEqualTo(0);
+            int start = page.lastIndexOf("<div class=\"headline\">", at);
+            int next = page.indexOf("<div class=\"headline\">", at);
+            int end = page.indexOf("</section>", at);
+            return page.substring(start, next >= 0 && next < end ? next : end);
+        }
+        String source = page.contains("id=\"headline-title\">" + title + "<") ? page : get(BUSINESS.equals(title) ? "/?scope=business" : "/");
+        return block(source, title);
+    }
+
+    private static String block(String page, String title) {
+        int start = page.indexOf("<section class=\"headline-block");
+        assertThat(start).as("the headline block").isGreaterThanOrEqualTo(0);
+        String main = page.substring(start, page.indexOf("<div class=\"headline-side\">", start));
+        assertThat(main).as("a headline titled " + title).contains("id=\"headline-title\">" + title + "<");
+        return main;
     }
 
     private static String amountOf(String headline) {
-        Matcher amount = Pattern.compile("<p class=\"headline-amount[^\"]*\">.*?>(-?€[\\d,.]+)<", Pattern.DOTALL).matcher(headline);
+        Matcher amount = Pattern.compile("<p class=\"headline-(?:amount|number)[^\"]*\">.*?(-?€[\\d,.]+)<", Pattern.DOTALL).matcher(headline);
         assertThat(amount.find()).as("an amount in " + headline).isTrue();
         return amount.group(1);
     }
@@ -190,11 +206,9 @@ class HeadlinePagesTest {
         return total.group(1);
     }
 
-    /** The part of the overview that is the fold *Yours in total* (issue #631); fails when there is none. */
-    private static String yoursInTotal(String page) {
-        int start = page.indexOf("<section class=\"yours-total\"");
-        assertThat(start).as("the Yours in total fold").isGreaterThanOrEqualTo(0);
-        return page.substring(start, page.indexOf("</section>", start));
+    /** The headline block of *Yours in total* (issue #631), the third state of the scope switch on Today (issue #724). */
+    private String yoursInTotal(String ignored) throws Exception {
+        return block(get("/?scope=total"), "Yours in total");
     }
 
     private static final String PRIVATE = "Private free to spend";
@@ -243,8 +257,10 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(amountOf(priv)).as("a stale account is still counted").isEqualTo("€1,334.56");
-        assertThat(priv).contains("⚠ out of date").contains("Bank Everyday").contains("sync failed: the bank limits fetches, wait about six hours")
-                .contains("Oldest part:");
+        assertThat(priv).as("only the mark, the cause is a need of its own").contains("⚠ out of date").contains("Oldest part:").doesNotContain("Bank Everyday");
+        String attention = page.substring(page.indexOf("id=\"attention\""));
+        assertThat(attention).contains("Bank Everyday").contains("href=\"/accounts/" + jdbc.sql("select id from account where name = 'Bank Everyday'").query(Long.class).single() + "\"");
+        assertThat(page).as("the reason is on the account's own row").contains("sync failed: the bank limits fetches, wait about six hours");
         assertThat(headline(page, BUSINESS)).doesNotContain("⚠ out of date");
         assertThat(get("/build-up/private")).contains("Bank Everyday").contains("⚠ out of date");
     }
@@ -260,8 +276,9 @@ class HeadlinePagesTest {
 
         String business = headline(page, BUSINESS);
         assertThat(amountOf(business)).isEqualTo("€12,345.00");
-        assertThat(business).contains("⚠ out of date").contains("After-tax available")
-                .contains("the source could not be used: the source answered with a status other than 200");
+        assertThat(business).as("only the mark: the cause is the need below").contains("⚠ out of date").doesNotContain("After-tax available");
+        String needs = get("/?scope=business");
+        assertThat(needs.substring(needs.indexOf("id=\"stale-after-tax\""))).contains("the source could not be used: the source answered with a status other than 200");
         assertThat(headline(page, PRIVATE)).doesNotContain("⚠ out of date");
     }
 
@@ -273,7 +290,7 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(priv).contains("Not shown: there is no private current account yet.").contains("href=\"/accounts/new\"")
-                .doesNotContain("headline-amount");
+                .doesNotContain("headline-number");
         assertThat(page).doesNotContain("€0.00");
         assertThat(amountOf(headline(page, BUSINESS))).as("the business side is still there").isEqualTo("€12,345.00");
         assertThat(get("/build-up/private")).contains("Not shown: there is no private current account yet.").doesNotContain("€0.00");
@@ -286,7 +303,7 @@ class HeadlinePagesTest {
         String business = headline(get("/"), BUSINESS);
 
         assertThat(business).contains("Not shown: the after-tax source has not given a valid value yet.").contains("href=\"/settings\"")
-                .doesNotContain("headline-amount").doesNotContain("€");
+                .doesNotContain("headline-number").doesNotContain("€");
     }
 
     // ----- unknown is never zero; every edge has a behaviour
@@ -300,7 +317,7 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(priv).contains("these accounts have no balance yet").contains("href=\"/accounts/" + id + "\"").contains("New account")
-                .doesNotContain("headline-amount").doesNotContain("€1,234.56");
+                .doesNotContain("headline-number").doesNotContain("€1,234.56");
         assertThat(page).doesNotContain("€0.00");
     }
 
@@ -349,7 +366,7 @@ class HeadlinePagesTest {
         HttpResponse<String> overview = response("/");
 
         assertThat(overview.statusCode()).isEqualTo(200);
-        assertThat(headline(overview.body(), PRIVATE)).contains("an amount is too large to add up exactly").doesNotContain("headline-amount");
+        assertThat(headline(overview.body(), PRIVATE)).contains("an amount is too large to add up exactly").doesNotContain("headline-number");
     }
 
     // ----- the build-up pages
@@ -569,14 +586,13 @@ class HeadlinePagesTest {
         String page = get("/");
 
         String fold = yoursInTotal(page);
-        assertThat(page.indexOf("class=\"yours-total\"")).as("below the two numbers").isGreaterThan(page.indexOf(BUSINESS));
-        assertThat(fold).contains("<details class=\"yours-total-fold\">").as("closed by default").doesNotContain(" open");
+        assertThat(page).as("the private state does not show the sum").doesNotContain("€13,679.56");
+        assertThat(page).containsOnlyOnce("aria-current=\"true\"").containsPattern("aria-current=\"true\"[^>]*>Private</a>");
         assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain("⚠ out of date")
                 .doesNotContain("Not shown");
-        assertThat(fold).contains("href=\"/build-up/private\"").contains("href=\"/build-up/business\"").contains("€1,334.56")
-                .contains("€12,345.00");
+        assertThat(fold).contains("href=\"/build-up/private\"").contains("href=\"/build-up/business\"");
         assertThat(fold).contains("as of ");
-        assertThat(headline(page, BUSINESS)).as("the headline numbers themselves are unchanged").doesNotContain("Yours in total");
+        assertThat(amountOf(headline(page, BUSINESS))).as("the headline numbers themselves are unchanged").isEqualTo("€12,345.00");
     }
 
     @Test
@@ -609,9 +625,9 @@ class HeadlinePagesTest {
 
         String fold = yoursInTotal(get("/"));
 
-        assertThat(fold).contains("€13,679.56").contains("⚠ out of date").contains("This total rests on a figure that may be out of date")
-                .contains("Business available").contains("After-tax available");
-        assertThat(fold).as("only the stale part is named").doesNotContain("Everyday");
+        assertThat(fold).contains("€13,679.56").contains("⚠ out of date").doesNotContain("This total rests on a figure that may be out of date");
+        assertThat(fold).as("no list of parts: the cause is the need of its own").doesNotContain("Everyday").doesNotContain("After-tax available");
+        assertThat(get("/?scope=total")).containsOnlyOnce("id=\"stale-after-tax\"");
     }
 
     @Test

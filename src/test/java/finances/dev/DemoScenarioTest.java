@@ -81,8 +81,10 @@ class DemoScenarioTest {
     @Test
     void theStaleScenarioMarksEverySourceAsOutOfDate() throws Exception {
         String overview = overviewOf("stale");
-        // The full set has a stale savings account but both headline numbers fresh; here both headline numbers carry the stale mark.
-        assertThat(overview).contains("may be out of date").containsSubsequence("headline-stale", "headline-stale");
+        // Issue #724: a stale figure on Today says "out of date" with the sign and nothing more; the cause is said once, as a need.
+        assertThat(overview).contains("may be out of date").contains("⚠ out of date").containsOnlyOnce("id=\"attention\"").doesNotContain("headline-stale");
+        String business = overviewOf("stale", "/?scope=business");
+        assertThat(business).contains("⚠ out of date").containsOnlyOnce("id=\"stale-after-tax\"").doesNotContain("headline-stale");
         assertThat(overviewOf("full")).doesNotContain("headline-stale").doesNotContain("Below zero");
     }
 
@@ -176,8 +178,12 @@ class DemoScenarioTest {
 
     /** Starts the demo in this scenario, waits until it says it is ready, and returns the overview page. */
     private static String overviewOf(String scenario) throws Exception {
+        return overviewOf(scenario, "/");
+    }
+
+    private static String overviewOf(String scenario, String path) throws Exception {
         return inDemo(scenario, address -> {
-            HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create(address + "/")).build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create(address + path)).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).doesNotContain("Something went wrong");
             return response.body();

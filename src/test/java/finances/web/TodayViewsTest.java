@@ -1,0 +1,79 @@
+package finances.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import finances.sync.Needs;
+import finances.sync.Needs.Kind;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** What Today makes of the needs (issue #724), on plain values: no web layer, no database. Fictional names only. */
+class TodayViewsTest {
+
+    @Test
+    void nothingNeedingTheOwnerIsEmptyAndHasNoCardAndNoLink() {
+        TodayViews.Today today = TodayViews.of(List.of(TodayViews.toCategorise(0), TodayViews.transfers(0), TodayViews.splits(-2)));
+
+        assertThat(today.isEmpty()).isTrue();
+        assertThat(today.total()).isZero();
+        assertThat(today.cards()).isEmpty();
+        assertThat(today.hasAlso()).isFalse();
+    }
+
+    @Test
+    void theFirstThreeAreCardsInTheOrderOfUrgencyAndTheRestAreLinksThatKeepTheirIds() {
+        TodayViews.Today today = TodayViews.of(List.of(TodayViews.splits(1), TodayViews.income(2), TodayViews.toCategorise(24),
+                TodayViews.consentExpired(5, "Example Bank"), TodayViews.transfers(3)));
+
+        assertThat(today.total()).isEqualTo(5);
+        assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("consent-expired-5", "review-inbox", "transfer-proposals");
+        assertThat(today.also()).extracting(TodayViews.Item::id).containsExactly("income-proposals", "split-review");
+        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/income#proposals", "/splits/review");
+    }
+
+    @Test
+    void aConsentHasTheRenewFormOnItsCardAndLeadsToItsPageInTheLineOfLinks() {
+        TodayViews.Item ended = TodayViews.consentExpired(7, "Example Bank").item();
+        TodayViews.Item ends = TodayViews.consentEnds(9, "Sample Savings Bank", "2027-01-05", 10).item();
+
+        assertThat(ended.renews()).isTrue();
+        assertThat(ended.renewConsent()).isEqualTo(7);
+        assertThat(ended.linkHref()).isEqualTo("/settings/bank/consents/7");
+        assertThat(ended.bigKey()).isEqualTo("today.word.ended");
+        assertThat(ends.renews()).isTrue();
+        assertThat(ends.linkHref()).isEqualTo("/settings/bank/consents/9");
+        assertThat(ends.count()).as("the days left").isEqualTo(10);
+        assertThat(ends.arg2()).isEqualTo(10L);
+    }
+
+    @Test
+    void theConsentThatEndsFirstComesFirstAndEveryConsentCountsOnce() {
+        TodayViews.Today today = TodayViews.of(List.of(TodayViews.consentEnds(2, "Sample Savings Bank", "2027-01-20", 12),
+                TodayViews.consentEnds(1, "Example Bank", "2027-01-11", 3)));
+
+        assertThat(today.total()).isEqualTo(2);
+        assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("consent-ends-1", "consent-ends-2");
+    }
+
+    @Test
+    void oneStaleAccountLeadsToItsPageSeveralToTheList() {
+        TodayViews.Item one = TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings"))).item();
+        TodayViews.Item two = TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings"), new TodayViews.AccountLink(5, "Loan"))).item();
+
+        assertThat(one.id()).isEqualTo("attention");
+        assertThat(one.href()).isEqualTo("/accounts/4");
+        assertThat(two.href()).isEqualTo("/accounts");
+        assertThat(two.bigText()).isEqualTo("2");
+        assertThat(two.hasAccounts()).isTrue();
+    }
+
+    @Test
+    void aChangedSourceKeepsItsOwnIdAndTheSourcesComeInTheirOrder() {
+        TodayViews.Today today = TodayViews.of(List.of(TodayViews.sourceChanged(Needs.BUSINESS_FIXED_COSTS), TodayViews.sourceChanged(Needs.AFTER_TAX),
+                TodayViews.sourceChanged(Needs.PRIVATE_EXPENSES)));
+
+        assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("after-tax-source-changed", "private-expenses-source-changed",
+                "business-fixed-costs-source-changed");
+        assertThat(today.cards()).allSatisfy(item -> assertThat(item.kind()).isEqualTo(Kind.SOURCE_CHANGED));
+    }
+}

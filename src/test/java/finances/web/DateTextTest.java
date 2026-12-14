@@ -27,6 +27,14 @@ class DateTextTest {
     }
 
     @Test
+    void aDateTileHasTheDayAndTheShortMonthApart() {
+        assertThat(DateText.tileDay(LocalDate.of(2026, 12, 22))).isEqualTo("22");
+        assertThat(DateText.tileMonth(LocalDate.of(2026, 12, 22))).isEqualTo("Dec");
+        assertThat(DateText.tileDay(LocalDate.of(2027, 1, 5))).isEqualTo("5");
+        assertThat(DateText.tileMonth(LocalDate.of(2027, 1, 5))).isEqualTo("Jan");
+    }
+
+    @Test
     void theLongFormIsForASentenceOrAField() {
         assertThat(DateText.longDate(LocalDate.of(2027, 1, 5))).isEqualTo("5 January 2027");
         assertThat(DateText.longDate(LocalDate.of(2028, 2, 29))).isEqualTo("29 February 2028");

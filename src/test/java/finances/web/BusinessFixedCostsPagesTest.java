@@ -237,7 +237,7 @@ class BusinessFixedCostsPagesTest {
         assertThat(settings).contains("fetched").contains("nothing stored").doesNotContain("⚠ out of date");
         assertThat(get("/fixed-costs").body()).doesNotContain("From the bookkeeping tool").doesNotContain("Office rent");
         String overview = get("/").body();
-        assertThat(overview).doesNotContain("bookkeeping tool)").contains("No fixed costs or reservations are open.");
+        assertThat(overview).doesNotContain("bookkeeping tool)").contains("No fixed costs are left for this month.");
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Integer.class).single()).as("the owner's own fixed costs were never touched").isZero();
     }
 }

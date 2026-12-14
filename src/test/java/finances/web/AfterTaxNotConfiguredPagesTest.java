@@ -71,7 +71,8 @@ class AfterTaxNotConfiguredPagesTest {
         assertThat(syncNow.statusCode()).isEqualTo(302);
         // Issue #19 puts the two headline numbers on the overview: Business available is there as a line that says why there is
         // no number (it used to be absent), and it shows no amount.
-        String overview = get("/").body();
+        // Issue #724: Business available is the second state of the scope switch on Today.
+        String overview = get("/?scope=business").body();
         assertThat(overview).doesNotContain("After-tax").contains("Business available")
                 .contains("Not shown: no after-tax source is configured.").doesNotContain("€");
 
@@ -83,13 +84,14 @@ class AfterTaxNotConfiguredPagesTest {
 
     @Test
     void withoutASourceTheBusinessNumberIsOneLineWithWhyAndWhereToSetItUpNeverAZero() throws Exception {
-        String overview = get("/").body();
+        String business = get("/?scope=business").body();
 
-        int at = overview.indexOf(">Business available<");
+        int at = business.indexOf("id=\"headline-title\">Business available<");
         assertThat(at).isGreaterThan(0);
-        String headline = overview.substring(overview.lastIndexOf("<div class=\"headline\">", at));
+        String headline = business.substring(at, business.indexOf("<div class=\"headline-side\">", at));
         assertThat(headline).contains("Not shown: no after-tax source is configured.").contains("finances.outbound.after-tax.url")
-                .contains("href=\"/settings\"").doesNotContain("headline-amount").doesNotContain("€");
+                .contains("href=\"/settings\"").doesNotContain("headline-number").doesNotContain("€");
+        String overview = get("/").body();
         assertThat(overview).as("no accounts: no private number either, and no zero").contains("there is no private current account yet")
                 .doesNotContain("€0.00");
 

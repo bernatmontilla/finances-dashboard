@@ -138,7 +138,7 @@ class FixedCostsPagesTest {
     private static String headlineAmount(String page, String title) {
         int at = page.indexOf(">" + title + "<");
         assertThat(at).as("a headline titled " + title).isGreaterThanOrEqualTo(0);
-        Matcher amount = Pattern.compile("<p class=\"headline-amount[^\"]*\">.*?>(-?€[\\d,.]+)<", Pattern.DOTALL).matcher(page.substring(at));
+        Matcher amount = Pattern.compile("<p class=\"headline-(?:amount|number)[^\"]*\">\\s*(?:<a[^>]*>)?(-?€[\\d,.]+)<", Pattern.DOTALL).matcher(page.substring(at));
         assertThat(amount.find()).isTrue();
         return amount.group(1);
     }

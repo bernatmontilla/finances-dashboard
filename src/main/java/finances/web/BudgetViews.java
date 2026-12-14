@@ -141,6 +141,22 @@ final class BudgetViews {
         return month.attention().stream().map(row -> row(row, true, -1)).toList();
     }
 
+    /** How many budgets Today lists (issue #724). */
+    static final int TODAY_ROWS = 3;
+
+    /**
+     * The budgets of the current month for Today: at most {@link #TODAY_ROWS}, the ones over their limit first, then the near ones, then the
+     * rest in the order of the budgets page. Nothing is worked out here: the state is {@code BudgetProgress}'s.
+     */
+    static List<RowView> today(BudgetService.BudgetMonth month) {
+        List<RowView> all = month.rows().stream().map(row -> row(row, true, -1)).toList();
+        List<RowView> ordered = new java.util.ArrayList<>();
+        all.stream().filter(RowView::over).forEach(ordered::add);
+        all.stream().filter(row -> !row.over() && row.near()).forEach(ordered::add);
+        all.stream().filter(row -> !row.over() && !row.near()).forEach(ordered::add);
+        return ordered.size() <= TODAY_ROWS ? ordered : List.copyOf(ordered.subList(0, TODAY_ROWS));
+    }
+
     static RowView row(BudgetService.BudgetRow row, boolean current, int monthMark) {
         BudgetProgress progress = row.progress();
         Category category = row.category();

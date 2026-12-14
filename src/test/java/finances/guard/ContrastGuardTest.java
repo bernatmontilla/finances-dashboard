@@ -25,7 +25,7 @@ class ContrastGuardTest {
     private static final double UI = 3.0;
 
     private static final List<String> TOKENS = List.of("bg", "surface", "text", "muted", "line", "control-line", "accent", "accent-fg", "soft", "headline",
-            "headline-fg", "in", "over", "over-bg", "over-fg", "attention", "planned", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8");
+            "headline-fg", "headline-over", "in", "over", "over-bg", "over-fg", "attention", "planned", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8");
 
     private record Pair(String foreground, String background, double minimum) {}
 
@@ -48,6 +48,7 @@ class ContrastGuardTest {
         pairs.add(new Pair("control-line", "soft", UI));
         pairs.add(new Pair("headline-fg", "headline", TEXT));
         pairs.add(new Pair("headline-fg", "headline", UI)); // the focus ring inside the headline block
+        pairs.add(new Pair("headline-over", "headline", TEXT)); // a negative number on Today (issue #724)
         pairs.add(new Pair("accent-fg", "accent", TEXT));
         pairs.add(new Pair("over-fg", "over", TEXT));
         pairs.add(new Pair("over", "over-bg", TEXT));

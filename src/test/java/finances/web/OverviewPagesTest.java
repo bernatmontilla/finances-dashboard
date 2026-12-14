@@ -627,6 +627,11 @@ class OverviewPagesTest {
     }
 
     private long expiredConsentWithAccount(String bank, int index) throws IOException {
+        return expiredConsentWithAccount(bank, index, null);
+    }
+
+    /** With a balance (cents, as of today) the private number can be worked out; without one it is hidden, and so is the forecast that starts from it. */
+    private long expiredConsentWithAccount(String bank, int index, Long balanceCents) throws IOException {
         Instant now = Instant.now(clock);
         jdbc.sql("""
                 insert into bank_consent (bank_name, bank_country, psu_type, required_psu_headers, created_at, valid_until, status, status_changed_at)
@@ -638,6 +643,11 @@ class OverviewPagesTest {
         var account = accounts.addFromBank(bank + " account", Scope.PRIVATE, Kind.CURRENT, null);
         jdbc.sql("insert into bank_account (consent_id, uid, iban, currency, account_id, linked_at) values (?, ?, ?, 'EUR', ?, ?)")
                 .params(id, "uid-" + index, "NL51XMPL000000000" + index, account.id(), now.toString()).update();
+        if (balanceCents != null) {
+            // Written directly: a bank-linked account refuses a balance entered by hand.
+            jdbc.sql("insert into balance (account_id, amount_cents, currency, balance_date, entered_at) values (?, ?, 'EUR', ?, ?)")
+                    .params(account.id(), balanceCents, today().toString(), now.toString()).update();
+        }
         return id;
     }
 
@@ -664,8 +674,9 @@ class OverviewPagesTest {
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
         fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
-        expiredConsentWithAccount("Example Bank", 1);
-        expiredConsentWithAccount("Sample Savings Bank", 2);
+        // Both bank accounts have a balance: with none, the private number and so the forecast are hidden and no forecast need exists.
+        expiredConsentWithAccount("Example Bank", 1, 0L);
+        expiredConsentWithAccount("Sample Savings Bank", 2, 0L);
         fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
 
         String needs = card(overview(), "needs-you");

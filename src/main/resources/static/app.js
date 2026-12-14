@@ -126,7 +126,7 @@
     });
   }
 
-  // Review inbox shortcuts (issue #403): they press the buttons the server already put on the row. Enter on the row itself accepts its suggestion,
+  // Review inbox shortcuts (issues #403, #725): they press the buttons the server already put on the row (a row of the table) or on the card. Enter on the row itself accepts its suggestion,
   // 1 to 9 choose the category the server listed in the row's data-digits (ids, in the order of the keys), s leaves it uncategorised, ? opens the help.
   // Nothing happens while a field or list has focus, and a row without a suggestion or without that digit ignores the key.
   function inbox(list) {
@@ -163,30 +163,51 @@
       return true;
     }
 
+    // The card of To do (issue #725): Enter accepts the suggestion (only with focus on the heading or the card itself, never on a control), 1 to 6 press
+    // the category buttons in the order of the card's data-digits (ids), s presses "Skip for now". The server wrote every button and every text.
+    function card(card, event) {
+      var handled = false;
+      if (event.key === "Enter" && (event.target === card || event.target.id === "current")) {
+        handled = press(card, "button[data-accept]");
+      } else if (event.key === "s") {
+        handled = press(card, "a[data-skip]");
+      } else if (/^[1-6]$/.test(event.key)) {
+        var ids = (card.getAttribute("data-digits") || "").split(",");
+        var id = ids[Number(event.key) - 1];
+        handled = id ? press(card, ".one-pills button[value=\"" + id + "\"]") : false;
+      }
+      return handled;
+    }
+
     document.addEventListener("keydown", function (event) {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) {
         return;
       }
       var handled = false;
+      var closest = event.target.closest ? function (selector) { return event.target.closest(selector); } : function () { return null; };
       if (event.key === "?") {
         // Only with focus on a row or on the help itself (single-character shortcuts are never global, WCAG 2.1.4).
         var help = document.querySelector("main details.help");
-        var inside = event.target.closest && (event.target.closest("ul.review > li") || event.target.closest("details.help"));
+        var inside = closest("table.inbox-table tbody > tr") || closest("details.help");
         if (help && inside) {
           help.open = !help.open;
           handled = true;
         }
       } else {
-        var row = event.target.closest ? event.target.closest("ul.review > li") : null;
-        if (!row) {
+        var row = closest("table.inbox-table tbody > tr");
+        var one = closest("section.one");
+        if (row) {
+          if (event.key === "Enter" && event.target === row) {
+            handled = press(row, "form.suggest button[type=submit]");
+          } else if (event.key === "s") {
+            handled = press(row, "form.skip button[type=submit]");
+          } else if (/^[1-9]$/.test(event.key)) {
+            handled = choose(row, Number(event.key));
+          }
+        } else if (one) {
+          handled = card(one, event);
+        } else {
           return;
-        }
-        if (event.key === "Enter" && event.target === row) {
-          handled = press(row, "form.suggest button[type=submit]");
-        } else if (event.key === "s") {
-          handled = press(row, "form.skip button[type=submit]");
-        } else if (/^[1-9]$/.test(event.key)) {
-          handled = choose(row, Number(event.key));
         }
       }
       if (handled) {
@@ -284,8 +305,20 @@
     }
   }
 
-  if (document.querySelector("ul.review")) {
+  if (document.querySelector("table.inbox-table") || document.querySelector("section.one")) {
     inbox();
+  }
+  // To do, the card (issue #725): after an answer the page comes back with the next transaction (its address has `at`); the heading takes the focus so a
+  // screen reader hears it, without scrolling. The line of keys is on the page hidden; with the script it is shown (a stylesheet hides it on a phone).
+  if (document.querySelector("section.one")) {
+    var keys = document.querySelector(".one-keys");
+    if (keys) {
+      keys.hidden = false;
+    }
+    var current = document.getElementById("current");
+    if (current && /[?&]at=/.test(window.location.search)) {
+      current.focus({ preventScroll: true });
+    }
   }
   Array.prototype.forEach.call(document.querySelectorAll(".tabs"), tabs);
   Array.prototype.forEach.call(document.querySelectorAll("form.filter-form"), filterForm);

@@ -75,4 +75,58 @@ class NavigationGuardTest {
         assertThat(problems("fixed-cost-form.html", "<main></main>")).isEmpty();
         assertThat(problems("income.html", "<!-- fragments :: groupTabs( in a comment --><div th:replace=\"~{fragments :: groupTabs('income')}\"></div>")).isEmpty();
     }
+
+    // ----- the tabs of To do (issue #725): the three templates of its pages include `todoTabs` once, no other template does
+
+    static final Set<String> TODO_PAGES = Set.of("review.html", "review-one.html", "review-tab.html");
+
+    private static final String TODO_TABS = "fragments :: todoTabs(";
+
+    static List<String> todoProblems(String name, String html) {
+        List<String> found = new ArrayList<>();
+        if (name.equals("fragments.html")) {
+            return found;
+        }
+        String code = html.replaceAll("(?s)<!--.*?-->", "");
+        int uses = code.split(java.util.regex.Pattern.quote(TODO_TABS), -1).length - 1;
+        if (TODO_PAGES.contains(name) && uses != 1) {
+            found.add(name + ": a page of To do must include " + TODO_TABS + " exactly once, has " + uses);
+        }
+        if (!TODO_PAGES.contains(name) && uses != 0) {
+            found.add(name + ": only the pages of To do have its tabs");
+        }
+        return found;
+    }
+
+    @Test
+    void thePagesOfToDoHaveTheirTabsOnceAndNoOtherPageDoes() throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.list(TEMPLATES)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).sorted().toList()) {
+                found.addAll(todoProblems(file.getFileName().toString(), Files.readString(file)));
+            }
+        }
+        for (String name : TODO_PAGES) {
+            assertThat(TEMPLATES.resolve(name)).as(name + " exists").exists();
+        }
+        assertThat(found).as("tabs of To do (issue #725)").isEmpty();
+    }
+
+    @Test
+    void theToDoTabsFragmentIsOneRoleNavigationWithItsOwnNameAndNotANavElement() throws IOException {
+        String html = Files.readString(TEMPLATES.resolve("fragments.html")).replaceAll("(?s)<!--.*?-->", "");
+        int at = html.indexOf("th:fragment=\"todoTabs(");
+        assertThat(at).as("fragments.html has the todoTabs fragment").isPositive();
+        String tag = html.substring(html.lastIndexOf('<', at), html.indexOf("</div>", at));
+        assertThat(tag).contains("role=\"navigation\"").contains("th:aria-label=");
+        assertThat(tag).doesNotStartWith("<nav");
+    }
+
+    @Test
+    void aMissingDoubledOrStrayUseOfTheToDoTabsIsFound() {
+        assertThat(todoProblems("review.html", "<div th:replace=\"~{fragments :: todoTabs('categorise', ${tabs})}\"></div>")).isEmpty();
+        assertThat(todoProblems("review-one.html", "<main></main>")).singleElement().asString().contains("exactly once");
+        assertThat(todoProblems("review-tab.html", "<div th:replace=\"~{fragments :: todoTabs('a', ${t})}\"></div><div th:replace=\"~{fragments :: todoTabs('a', ${t})}\"></div>")).hasSize(1);
+        assertThat(todoProblems("budgets.html", "<div th:replace=\"~{fragments :: todoTabs('a', ${t})}\"></div>")).singleElement().asString().contains("only the pages of To do");
+    }
 }

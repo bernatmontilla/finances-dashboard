@@ -596,6 +596,17 @@ public class TransactionService {
         return page(" where " + INBOX_LISTED_WHERE, List.of(), page);
     }
 
+    /**
+     * The inbox row at one position of the order the page lists them in (issue #725: the one-at-a-time view): the same {@code where} and order as
+     * {@link #reviewInbox}, one row. {@code position} counts from 0; a negative one is read as 0. Empty when the inbox is shorter than that.
+     */
+    public java.util.Optional<Transaction> reviewInboxAt(int position) {
+        return jdbc.sql(SELECT + " where " + INBOX_LISTED_WHERE + " order by t.booking_date desc, t.id desc limit 1 offset ?")
+                .param((long) Math.max(0, position))
+                .query((rs, row) -> transaction(rs))
+                .optional();
+    }
+
     /** How many transactions wait in the review inbox: the same {@code where} as the page, worked out by the database. */
     public long reviewInboxCount() {
         return jdbc.sql("select count(*) from transactions t where " + INBOX_LISTED_WHERE).query(Long.class).single();

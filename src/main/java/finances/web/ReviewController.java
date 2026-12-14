@@ -2,18 +2,26 @@ package finances.web;
 
 import finances.accounts.Account;
 import finances.accounts.AccountService;
+import finances.accounts.FixedCostProposalService;
+import finances.accounts.FixedCostService;
+import finances.accounts.IncomeProposalService;
 import finances.accounts.Scope;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
 import finances.accounts.TransactionPage;
 import finances.accounts.TransactionService;
+import finances.accounts.TransferService;
+import finances.categories.Assignment;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
 import finances.categories.MostUsed;
+import finances.categories.QueueGroup;
 import finances.categories.RuleOffer;
 import finances.categories.Suggestions;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -24,9 +32,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,9 +45,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The review inbox (issue #92): the booked transactions that have no category, a category for each from the list itself, "leave uncategorised",
- * and the rule offered after a correction. Everything is written by {@link CategoryService}; a GET never writes, and counting what an offered
- * rule would catch (a GET with an offer, or {@code action=check}) writes nothing either.
+ * The review inbox (issue #92), which is To do since issue #725: the booked transactions that have no category, a category for each from the list
+ * itself or one at a time on a card, "leave uncategorised", and the rule offered after a correction. Its other tabs (transfers, fixed costs, income)
+ * only count and lead to their own pages. Everything is written by {@link CategoryService}; a GET never writes, and counting what an offered
+ * rule would catch (a GET with an offer, or {@code action=check}) writes nothing either. The view last used is a cookie that holds no data.
  */
 @Controller
 class ReviewController {
@@ -44,69 +56,217 @@ class ReviewController {
     private static final String PATH = "/review";
     /** The value of the select's "No category" option, the same word as on a transaction's page. */
     private static final String NO_CATEGORY = "none";
+    /** The cookie that remembers which of the two views was used last (issue #725): "one" or "list". */
+    private static final String VIEW_COOKIE = "review-view";
+    private static final String ONE = "one";
+    private static final String LIST = "list";
 
     private final TransactionService transactions;
     private final CategoryService categories;
     private final AccountService accounts;
     private final InboxStartService inboxStart;
+    private final TransferService transfers;
+    private final FixedCostService fixedCosts;
+    private final FixedCostProposalService fixedCostProposals;
+    private final IncomeProposalService incomeProposals;
 
-    ReviewController(TransactionService transactions, CategoryService categories, AccountService accounts, InboxStartService inboxStart) {
+    ReviewController(TransactionService transactions, CategoryService categories, AccountService accounts, InboxStartService inboxStart,
+            TransferService transfers, FixedCostService fixedCosts, FixedCostProposalService fixedCostProposals, IncomeProposalService incomeProposals) {
         this.transactions = transactions;
         this.categories = categories;
         this.accounts = accounts;
         this.inboxStart = inboxStart;
+        this.transfers = transfers;
+        this.fixedCosts = fixedCosts;
+        this.fixedCostProposals = fixedCostProposals;
+        this.incomeProposals = incomeProposals;
     }
 
+    /**
+     * To do, the Categorise tab. Which view: {@code view=one|list} wins and is remembered; else any parameter of the list's own links and redirects
+     * (page, offer, caught, set, left) means the list, so every old address still works; else the remembered view; else one at a time.
+     */
     @GetMapping(PATH)
-    String inbox(@RequestParam(defaultValue = "0") String page, @RequestParam(required = false) String offer,
+    String inbox(@RequestParam(required = false) String page, @RequestParam(required = false) String offer,
             @RequestParam(required = false) String caught, @RequestParam(required = false) String set,
-            @RequestParam(required = false) String left, Model model) {
-        int number = TransactionViews.pageNumber(page);
-        CategoryViews.OfferView view = null;
+            @RequestParam(required = false) String left, @RequestParam(required = false) String view, @RequestParam(required = false) String at,
+            @RequestParam(required = false) String done, @CookieValue(name = VIEW_COOKIE, required = false) String remembered,
+            HttpServletResponse response, Model model) {
+        String chosen = ONE.equals(view) || LIST.equals(view) ? view : null;
+        if (chosen != null) {
+            ResponseCookie cookie = ResponseCookie.from(VIEW_COOKIE, chosen).path(PATH).httpOnly(true).sameSite("Strict").maxAge(Duration.ofDays(365)).build();
+            response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        }
+        boolean listParameters = page != null || offer != null || caught != null || set != null || left != null;
+        boolean oneAtATime = chosen != null ? ONE.equals(chosen) : !listParameters && !LIST.equals(remembered);
+        if (oneAtATime) {
+            return showOne(model, TransactionViews.pageNumber(at == null ? "0" : at), null, done == null ? null : number(done));
+        }
+        int number = TransactionViews.pageNumber(page == null ? "0" : page);
+        CategoryViews.OfferView offered = null;
         Long source = offer == null ? null : number(offer);
         if (source != null) {
-            Optional<RuleOffer> offered = categories.offer(source);
-            if (offered.isPresent()) {
-                view = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(offered.get()), number);
+            Optional<RuleOffer> found = categories.offer(source);
+            if (found.isPresent()) {
+                offered = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(found.get()), number);
             }
         }
         Long caughtCount = caught == null ? null : number(caught);
         Long setCount = set == null ? null : number(set);
         Long leftCount = left == null ? null : number(left);
-        return show(model, number, null, view, caughtCount, setCount, leftCount);
+        return show(model, number, null, offered, caughtCount, setCount, leftCount);
     }
 
-    /** Set the category of a row from the inbox: the same hand choice as on the transaction's page, then the rule is offered. */
+    @GetMapping(PATH + "/transfers")
+    String transfersTab(Model model) {
+        return tab(model, "transfers", "overview.transferProposals", "/transfers/proposals", "review.tab.open.transfers", "review.tab.empty.transfers");
+    }
+
+    @GetMapping(PATH + "/fixed-costs")
+    String fixedCostsTab(Model model) {
+        return tab(model, "fixedCosts", "overview.fixedCostsFlags", "/fixed-costs", "review.tab.open.fixedCosts", "review.tab.empty.fixedCosts");
+    }
+
+    @GetMapping(PATH + "/income")
+    String incomeTab(Model model) {
+        return tab(model, "income", "overview.incomeProposals", "/income#proposals", "review.tab.open.income", "review.tab.empty.income");
+    }
+
+    /** A tab that only says how many things wait and leads to the page that answers them: how they are found is not decided here. */
+    private String tab(Model model, String id, String sentenceKey, String href, String openKey, String emptyKey) {
+        List<CategoryViews.TabView> tabs = tabs(transactions.reviewInboxCount());
+        model.addAttribute("tabs", tabs);
+        model.addAttribute("tabCurrent", id);
+        model.addAttribute("tab", tabs.stream().filter(t -> t.id().equals(id)).findFirst().orElseThrow());
+        model.addAttribute("tabSentence", sentenceKey);
+        model.addAttribute("tabHref", href);
+        model.addAttribute("tabOpen", openKey);
+        model.addAttribute("tabEmpty", emptyKey);
+        return "review-tab";
+    }
+
+    /** The four tabs with what waits in each: the same counts as the overview's lines, read only on the To do pages. */
+    private List<CategoryViews.TabView> tabs(long inbox) {
+        return List.of(
+                new CategoryViews.TabView("categorise", "review.tab.categorise", PATH, inbox),
+                new CategoryViews.TabView("transfers", "review.tab.transfers", PATH + "/transfers", transfers.proposalCount()),
+                new CategoryViews.TabView("fixedCosts", "review.tab.fixedCosts", PATH + "/fixed-costs",
+                        fixedCosts.flags().size() + fixedCostProposals.proposals().size()),
+                new CategoryViews.TabView("income", "review.tab.income", PATH + "/income", incomeProposals.proposals().size()));
+    }
+
+    /**
+     * The card: the inbox row at position {@code at}, or the end state. A GET stores nothing; "Skip for now" is only the next position.
+     * {@code doneId}: the row answered just before, for the status line.
+     */
+    private String showOne(Model model, int at, String error, Long doneId) {
+        long total = transactions.reviewInboxCount();
+        model.addAttribute("tabs", tabs(total));
+        model.addAttribute("tabCurrent", "categorise");
+        model.addAttribute("total", total);
+        model.addAttribute("at", at);
+        addInboxFacts(model);
+        model.addAttribute("doneLine", doneLine(doneId));
+        if (error != null) {
+            model.addAttribute("error", error);
+        }
+        Optional<Transaction> current = total == 0 ? Optional.empty() : transactions.reviewInboxAt(at);
+        if (current.isEmpty()) {
+            model.addAttribute("one", null);
+            model.addAttribute("group", null);
+            return "review-one";
+        }
+        Transaction t = current.get();
+        Scope scope = accounts.everyAccount().stream().filter(a -> a.id() == t.accountId()).map(Account::scope).findFirst().orElse(Scope.PRIVATE);
+        boolean transfer = !categories.transfersAmong(List.of(t.id())).isEmpty();
+        Suggestions.Suggestion suggestion = transfer ? null : categories.suggestions(List.of(t.id())).get(t.id());
+        List<Category> every = categories.categories();
+        List<Category> buttons = transfer ? List.of()
+                : MostUsed.buttons(every, categories.rowsPerCategory(), scope, suggestion == null ? null : suggestion.categoryId());
+        model.addAttribute("one", CategoryViews.one(t, at, total, accounts.today(), every, scope, transfer, suggestion, buttons));
+        model.addAttribute("group", group());
+        return "review-one";
+    }
+
+    /** The one group offered above the card, from the newest page of the inbox; null when nothing looks like one thing. */
+    private CategoryViews.QueueGroupView group() {
+        List<Long> ids = transactions.reviewInbox(0).items().stream().map(Transaction::id).toList();
+        Optional<QueueGroup> picked = QueueGroup.pick(ids, transfers.inProposals(ids), categories.inboxCountsOfCounterparty(ids));
+        if (picked.isEmpty()) {
+            return null;
+        }
+        QueueGroup group = picked.get();
+        if (group.kind() == QueueGroup.Kind.TRANSFERS) {
+            return new CategoryViews.QueueGroupView(true, group.count(), null, "/transfers/proposals");
+        }
+        String name = transaction(group.rowId()).shownCounterparty();
+        return new CategoryViews.QueueGroupView(false, group.count(), name, PATH + "/counterparty/" + group.rowId());
+    }
+
+    /** What was done to the row answered just before, in the words of the card's status line; null when it is gone or nothing was stored for it. */
+    private CategoryViews.DoneLine doneLine(Long id) {
+        if (id == null) {
+            return null;
+        }
+        try {
+            Transaction t = transactions.get(id);
+            Assignment assignment = categories.assignment(id);
+            if (assignment.how() == Assignment.How.HAND && assignment.categoryName() != null) {
+                return new CategoryViews.DoneLine(t.shownCounterparty(), assignment.categoryName(), false, categories.offer(id).isPresent(), id);
+            }
+            if (assignment.how() == Assignment.How.NONE_BY_HAND) {
+                return new CategoryViews.DoneLine(t.shownCounterparty(), null, false, false, id);
+            }
+            if (categories.skipped(id)) {
+                return new CategoryViews.DoneLine(t.shownCounterparty(), null, true, false, id);
+            }
+        } catch (TransactionException | CategoryException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private static String again(int at, long id) {
+        return "redirect:" + PATH + "?view=one&at=" + at + "&done=" + id;
+    }
+
+    /**
+     * Set the category of a row from the inbox: the same hand choice as on the transaction's page. From the list the rule is offered next; from the
+     * card ({@code view=one}) it goes back to the card at the same position, where the row's place is taken by the next one.
+     */
     @PostMapping(PATH + "/{id}/category")
     String setCategory(@PathVariable long id, @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "0") String page,
-            Model model) {
+            @RequestParam(required = false) String view, @RequestParam(defaultValue = "0") String at, Model model) {
         int number = TransactionViews.pageNumber(page);
+        int position = TransactionViews.pageNumber(at);
+        boolean one = ONE.equals(view);
         try {
             if (NO_CATEGORY.equals(category.strip())) {
                 // "No category" chosen by hand (issues #144, #255): the row leaves the inbox and there is no category to offer a rule for.
                 categories.setNone(id);
-                return "redirect:" + PATH + "?page=" + number;
+                return one ? again(position, id) : "redirect:" + PATH + "?page=" + number;
             }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
-            return show(model, number, "error.rule.unknown_category", null, null, null);
+            return one ? showOne(model, position, "error.rule.unknown_category", null) : show(model, number, "error.rule.unknown_category", null, null, null);
         } catch (CategoryException e) {
             if (e.reason() == CategoryException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
-            return show(model, number, CategoryViews.errorKey(e), null, null, null);
+            return one ? showOne(model, position, CategoryViews.errorKey(e), null) : show(model, number, CategoryViews.errorKey(e), null, null, null);
         }
-        return "redirect:" + PATH + "?page=" + number + "&offer=" + id + "#offer";
+        return one ? again(position, id) : "redirect:" + PATH + "?page=" + number + "&offer=" + id + "#offer";
     }
 
     @PostMapping(PATH + "/{id}/skip")
-    String skip(@PathVariable long id, @RequestParam(defaultValue = "0") String page) {
+    String skip(@PathVariable long id, @RequestParam(defaultValue = "0") String page, @RequestParam(required = false) String view,
+            @RequestParam(defaultValue = "0") String at) {
         try {
             categories.skip(id);
         } catch (CategoryException e) {
             throw new ResponseStatusException(e.reason() == CategoryException.Reason.NOT_FOUND ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST);
         }
-        return "redirect:" + PATH + "?page=" + TransactionViews.pageNumber(page);
+        return ONE.equals(view) ? again(TransactionViews.pageNumber(at), id) : "redirect:" + PATH + "?page=" + TransactionViews.pageNumber(page);
     }
 
     /** Save the offered rule, or count again with the edited values ({@code action=check}), which stores nothing. */
@@ -365,13 +525,11 @@ class ReviewController {
         model.addAttribute("hasNext", found.hasNext());
         model.addAttribute("newerHref", PATH + "?page=" + (found.page() - 1));
         model.addAttribute("pageOlderHref", PATH + "?page=" + (found.page() + 1));
-        LocalDate start = inboxStart.start();
-        long older = transactions.olderUncategorisedCount();
-        model.addAttribute("inboxStartDate", start.toString());
-        model.addAttribute("olderCount", older);
-        if (older > 0) {
-            model.addAttribute("olderHref", "/history-cleanup");
-        }
+        long total = transactions.reviewInboxCount();
+        model.addAttribute("tabs", tabs(total));
+        model.addAttribute("tabCurrent", "categorise");
+        model.addAttribute("total", total);
+        addInboxFacts(model);
         model.addAttribute("offer", offer);
         model.addAttribute("caught", caught);
         model.addAttribute("handSet", set);
@@ -380,6 +538,17 @@ class ReviewController {
             model.addAttribute("error", error);
         }
         return "review";
+    }
+
+    /** The day the inbox starts and how many older rows are not in it: shown under the card and under the list. */
+    private void addInboxFacts(Model model) {
+        LocalDate start = inboxStart.start();
+        long older = transactions.olderUncategorisedCount();
+        model.addAttribute("inboxStartDate", start.toString());
+        model.addAttribute("olderCount", older);
+        if (older > 0) {
+            model.addAttribute("olderHref", "/history-cleanup");
+        }
     }
 
     private Transaction transaction(long id) {

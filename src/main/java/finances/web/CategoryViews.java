@@ -19,6 +19,7 @@ import finances.categories.Split;
 import finances.categories.SplitParts;
 import finances.categories.Suggestions;
 import finances.money.Money;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -378,6 +379,70 @@ final class CategoryViews {
         return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion),
                 digits.stream().map(c -> String.valueOf(c.id())).collect(Collectors.joining(",")), groupCount);
+    }
+
+    // ----- To do: the one-at-a-time view and its tabs (issue #725)
+
+    /** A category button of the card: its id, its name and its colour class (the dot is never the only sign, the name is text). */
+    record Pill(long id, String name, String colour) {
+    }
+
+    /**
+     * The inbox row the card shows. {@code at} is its 0-based position in the inbox order, {@code number} what the progress says ({@code at + 1} of
+     * {@code total}). {@code digits}: the ids of the category buttons in the order of the keys 1 to 6, comma separated; the script reads them, no text.
+     * A transfer between own accounts has no suggestion and no buttons.
+     */
+    record OneView(long id, int at, int number, long total, String date, String accountName, String counterparty, String description, String amount,
+            boolean incoming, boolean transfer, SuggestionView suggestion, List<Pill> pills, List<Option> options, String digits) {
+
+        public boolean hasSuggestion() {
+            return suggestion != null;
+        }
+
+        public boolean hasPills() {
+            return !pills.isEmpty();
+        }
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+
+        public boolean hasLongDescription() {
+            return LongText.isLong(description, LongText.DESCRIPTION);
+        }
+
+        public int next() {
+            return at + 1;
+        }
+    }
+
+    static OneView one(Transaction t, int at, long total, LocalDate today, List<Category> every, Scope accountScope, boolean transfer,
+            Suggestions.Suggestion suggestion, List<Category> buttons) {
+        List<Pill> pills = transfer ? List.of() : buttons.stream().map(c -> new Pill(c.id(), c.name(), CategoryColour.cssClass(c.id()))).toList();
+        return new OneView(t.id(), at, at + 1, total, DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(),
+                t.shownDescription(), AmountText.signed(t.amount()), TransactionViews.isIncoming(t.amount()), transfer,
+                transfer || suggestion == null ? null : suggestionView(suggestion), pills, optionsFor(every, accountScope, null),
+                pills.stream().map(p -> String.valueOf(p.id())).collect(Collectors.joining(",")));
+    }
+
+    /** The group offered above the card: rows that look like transfers between own accounts, or several rows of one counterparty. */
+    record QueueGroupView(boolean transfers, long count, String name, String href) {
+    }
+
+    /** One tab of To do: its id (the current one is compared by it), its name key, where it leads and how many things wait in it. */
+    record TabView(String id, String labelKey, String href, long count) {
+    }
+
+    /** The status line after an answer: what was done to which row, and whether a rule is offered for it (issue #725). */
+    record DoneLine(String counterparty, String what, boolean left, boolean offered, long id) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
     }
 
     // ----- keyboard shortcuts of the inbox (issue #403)

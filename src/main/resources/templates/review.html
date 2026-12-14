@@ -7,8 +7,9 @@
   <nav th:replace="~{fragments :: nav('inbox')}"></nav>
   <main id="content">
     <h1 th:text="#{review.title}"></h1>
+    <div th:replace="~{fragments :: todoTabs(${tabCurrent}, ${tabs})}"></div>
     <p class="muted" th:text="#{review.intro(${inboxStartDate})}"></p>
-    <p class="muted"><a th:href="@{/categories#inbox-start}" th:text="#{review.start.change}"></a></p>
+    <p class="view-switch"><a th:href="@{/review(view='one')}" th:text="#{review.view.one}"></a></p>
     <th:block th:unless="${rows.empty}">
       <div id="review-shortcuts" th:replace="~{fragments :: helpWith('review.help.name', 'review.help.text', ~{::#review-digits})}"></div>
       <th:block th:remove="all"><div id="review-digits">
@@ -23,9 +24,6 @@
         </ul>
       </div></th:block>
     </th:block>
-    <p th:if="${olderCount gt 0}" id="older" class="notice">
-      <a th:href="${olderHref}" th:text="#{review.older(${olderCount})}"></a>
-    </p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${caught != null}" id="caught" class="notice" role="status" th:text="#{review.caught(${caught})}"></p>
     <p th:if="${handSet != null}" id="set" class="notice" role="status" th:text="#{review.set.done(${handSet})}"></p>
@@ -36,52 +34,65 @@
     <p th:if="${rows.empty and hasPrevious}" th:text="#{transactions.noMore}"></p>
     <p th:if="${anySuggestion}" class="accept-all"><a th:href="${acceptAllHref}" th:text="#{review.acceptAll.link}"></a></p>
     <p th:unless="${rows.empty}" class="several-page"><a th:href="${severalHref}" th:text="#{review.many.link}"></a></p>
-    <ul th:unless="${rows.empty}" class="list rows transactions review">
-      <li th:each="row : ${rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'" tabindex="0" th:attr="data-digits=${row.digits}">
-        <span class="who row-name">
-          <a th:href="@{/transactions/{id}(id=${row.id})}">
-            <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
-            <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
-          </a>
-          <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
-          <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
-        </span>
-        <span class="amount row-amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></span>
-        <span class="meta row-detail">
-          <span th:text="${row.date}"></span>
-          <span th:text="${row.accountName}"></span>
-        </span>
-        <form th:if="${row.hasSuggestion()}" method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="suggest">
-          <input type="hidden" name="page" th:value="${page}">
-          <input type="hidden" name="category" th:value="${row.suggestion.categoryId}">
-          <button type="submit" class="suggestion secondary" th:classappend="${row.suggestion.colour}" th:attr="aria-label=#{review.suggestion.accept(${row.suggestion.name})}">
-            <span class="dot" aria-hidden="true"></span>
-            <span th:text="${row.suggestion.name}"></span>
-          </button>
-          <span th:if="${row.suggestion.hasAlso()}" class="muted" th:text="#{review.suggestion.also(${row.suggestion.alsoName})}"></span>
-        </form>
-        <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">
-          <input type="hidden" name="page" th:value="${page}">
-          <div class="field">
-            <select name="category" required th:aria-label="#{review.choose}">
-              <option value="" th:text="#{transaction.category.placeholder}"></option>
-              <option th:each="o : ${row.options}" th:value="${o.id}" th:text="${o.name}"></option>
-              <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
-            </select>
-          </div>
-          <button type="submit" th:text="#{review.set}"></button>
-        </form>
-        <form method="post" th:action="@{/review/{id}/skip(id=${row.id})}" class="skip">
-          <input type="hidden" name="page" th:value="${page}">
-          <button type="submit" class="secondary" th:text="#{review.skip}"></button>
-        </form>
-        <a th:if="${row.showSeveral()}" class="several" th:href="@{/review/counterparty/{id}(id=${row.id},page=${page})}"><span th:text="#{review.several.link}"></span> <span th:text="#{review.several.count(${row.groupCount})}"></span></a>
-      </li>
-    </ul>
+    <table th:unless="${rows.empty}" class="table inbox-table">
+      <thead>
+        <tr>
+          <th scope="col" th:text="#{review.col.date}"></th>
+          <th scope="col" th:text="#{review.col.what}"></th>
+          <th scope="col" class="col-amount" th:text="#{review.col.amount}"></th>
+          <th scope="col" th:text="#{review.col.answer}"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:each="row : ${rows}" th:id="${'review-' + row.id}" th:classappend="${row.incoming} ? 'incoming'" tabindex="0" th:attr="data-digits=${row.digits}">
+          <td class="col-meta meta row-detail">
+            <span th:text="${row.date}"></span>
+            <span th:text="${row.accountName}"></span>
+          </td>
+          <td class="col-name who row-name">
+            <a th:href="@{/transactions/{id}(id=${row.id})}">
+              <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
+              <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+            </a>
+            <span th:if="${row.hasDescription() and !row.hasLongDescription()}" class="muted" th:text="${row.description}"></span>
+            <details th:if="${row.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${row.description}"></span></summary></details>
+          </td>
+          <td class="col-amount amount row-amount" th:classappend="${row.incoming} ? 'incoming'" th:text="${row.amount}"></td>
+          <td class="col-answer">
+            <form th:if="${row.hasSuggestion()}" method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="suggest">
+              <input type="hidden" name="page" th:value="${page}">
+              <input type="hidden" name="category" th:value="${row.suggestion.categoryId}">
+              <button type="submit" class="suggestion secondary" th:classappend="${row.suggestion.colour}" th:attr="aria-label=#{review.suggestion.accept(${row.suggestion.name})}">
+                <span class="dot" aria-hidden="true"></span>
+                <span th:text="${row.suggestion.name}"></span>
+              </button>
+              <span th:if="${row.suggestion.hasAlso()}" class="muted" th:text="#{review.suggestion.also(${row.suggestion.alsoName})}"></span>
+            </form>
+            <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">
+              <input type="hidden" name="page" th:value="${page}">
+              <div class="field">
+                <select name="category" required th:aria-label="#{review.choose}">
+                  <option value="" th:text="#{transaction.category.placeholder}"></option>
+                  <option th:each="o : ${row.options}" th:value="${o.id}" th:text="${o.name}"></option>
+                  <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
+                </select>
+              </div>
+              <button type="submit" th:text="#{review.set}"></button>
+            </form>
+            <form method="post" th:action="@{/review/{id}/skip(id=${row.id})}" class="skip">
+              <input type="hidden" name="page" th:value="${page}">
+              <button type="submit" class="secondary" th:text="#{review.skip}"></button>
+            </form>
+            <a th:if="${row.showSeveral()}" class="several" th:href="@{/review/counterparty/{id}(id=${row.id},page=${page})}"><span th:text="#{review.several.link}"></span> <span th:text="#{review.several.count(${row.groupCount})}"></span></a>
+          </td>
+        </tr>
+      </tbody>
+    </table>
     <p th:if="${hasPrevious or hasNext}" class="pager">
       <a th:if="${hasPrevious}" th:href="${newerHref}" th:text="#{transactions.newer}"></a>
       <a th:if="${hasNext}" th:href="${pageOlderHref}" th:text="#{transactions.older}"></a>
     </p>
+    <th:block th:replace="~{fragments :: inboxFacts}"></th:block>
     <p><a th:href="@{/categories}" th:text="#{review.back}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

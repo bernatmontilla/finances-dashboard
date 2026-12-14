@@ -177,7 +177,7 @@ class PrivateExpensesPagesTest {
         assertThat(get("/transactions?scope=private&direction=in").body()).as("a refund is listed but is no income").contains("€5.00");
         assertThat(get("/").body()).doesNotContain("Private expenses (bookkeeping)");
         assertThat(get("/accounts").body()).doesNotContain("bookkeeping").doesNotContain("Private expenses (bookkeeping)");
-        assertThat(get("/review").body()).contains("Corner Grocery");
+        assertThat(get("/review?view=list").body()).contains("Corner Grocery");
     }
 
     @Test
@@ -221,7 +221,7 @@ class PrivateExpensesPagesTest {
         HttpResponse<String> transfer = post("/transactions/" + id + "/transfer");
         assertThat(transfer.statusCode()).isEqualTo(200);
         assertThat(transfer.body()).contains("never a transfer between your own accounts");
-        assertThat(get("/review").body()).as("a categorised expense leaves the inbox").doesNotContain("exp-1");
+        assertThat(get("/review?view=list").body()).as("a categorised expense leaves the inbox").doesNotContain("exp-1");
     }
 
     @Test
@@ -261,7 +261,7 @@ class PrivateExpensesPagesTest {
         String after = get("/transactions").body();
         assertThat(after).containsPattern("<tr [^>]*class=\"[^\"]*removed\"").contains("removed in the bookkeeping tool").contains("Out: €0.00").contains("Corner Grocery");
         assertThat(get("/transactions/" + transactionId("exp-1")).body()).contains("removed in the bookkeeping tool").contains("for the party");
-        assertThat(get("/review").body()).as("a removed expense is not in the inbox").doesNotContain("Example Gym");
+        assertThat(get("/review?view=list").body()).as("a removed expense is not in the inbox").doesNotContain("Example Gym");
 
         SOURCE.answerExpenses(Instant.now().minusSeconds(900), expense("exp-1", DAY_ONE, 1234, "Corner Grocery"));
         String restored = press("test");

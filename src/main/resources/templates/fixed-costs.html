@@ -6,30 +6,39 @@
 <body>
   <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
   <main id="content">
-    <h1 th:text="#{fixedcosts.title}"></h1>
-    <div th:replace="~{fragments :: groupTabs('fixedCosts')}"></div>
-    <div class="page-help">
-      <details class="help">
-        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{fixedcosts.intro.name})}"></span></summary>
-        <p th:text="#{fixedcosts.intro}"></p>
-        <p><span th:text="#{fixedcosts.hint}"></span> <a th:href="@{/reservations}" th:text="#{fixedcosts.toReservations}"></a></p>
-      </details>
+    <div class="page-head">
+      <h1 th:text="#{fixedcosts.title}"></h1>
+      <a class="button filled" th:href="@{/fixed-costs/new}" th:text="#{fixedcosts.add}"></a>
     </div>
+    <div th:replace="~{fragments :: groupTabs('fixedCosts')}"></div>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${categorised != null}" id="categorised" class="notice" role="status" th:text="#{fixedcosts.categories.done(${categorised})}"></p>
     <p th:if="${categoryProposalCount gt 0}" id="category-proposals" class="notice">
       <a th:href="@{/fixed-costs/categories}" th:text="#{fixedcosts.categories.link(${categoryProposalCount})}"></a>
     </p>
-    <p><a class="button" th:href="@{/fixed-costs/new}" th:text="#{fixedcosts.add}"></a></p>
     <p th:if="${groups.empty}" th:text="#{fixedcosts.none}"></p>
-    <section th:each="group : ${groups}" th:id="${'scope-' + group.slug}">
+    <section th:if="${!decisions.empty}" id="decisions" class="decisions">
+      <h2 th:text="#{fixedcosts.decisions(${decisions.size()})}"></h2>
+      <div class="decision-grid">
+        <th:block th:each="decision : ${decisions}"><div th:replace="~{fragments :: decisionCard(${decision.row}, ${decision.flag}, false)}"></div></th:block>
+      </div>
+    </section>
+    <section th:each="group : ${groups}" th:id="${'scope-' + group.slug}" class="plan-scope">
       <h2 th:text="#{${group.labelKey}}"></h2>
-      <p th:if="${group.hasRunning()}" class="scope-total">
-        <strong class="amount" th:text="#{fixedcosts.perMonth(${group.perMonth})}"></strong>
-        <span class="muted" th:text="#{fixedcosts.perYear(${group.perYear})}"></span>
-      </p>
+      <div th:if="${group.hasRunning()}" class="card summary-card">
+        <p class="muted summary-label" th:text="#{fixedcosts.stillIn(${monthName})}"></p>
+        <p class="summary-number amount" th:text="${group.stillToComeTotal}"></p>
+        <p class="muted summary-rhythm">
+          <span th:text="#{fixedcosts.perMonth(${group.perMonth})}"></span>
+          <span th:text="#{fixedcosts.perYear(${group.perYear})}"></span>
+        </p>
+        <div th:if="${group.hasPayable()}" class="progress">
+          <progress th:max="${group.payable()}" th:value="${group.paidCount()}" th:aria-label="#{fixedcosts.paidOf(${group.paidCount()}, ${group.payable()})}"></progress>
+          <span class="progress-words" th:text="#{fixedcosts.paidOf(${group.paidCount()}, ${group.payable()})}"></span>
+        </div>
+        <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
+      </div>
       <p th:if="${!group.hasRunning() and !group.isEmpty()}" class="muted" th:text="#{fixedcosts.noneRunning}"></p>
-      <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
       <p th:if="${group.hasRunning() and group.running.size() gt 1}" class="sorting">
         <span class="muted" th:text="#{fixedcosts.sort.label}"></span>
         <th:block th:each="h : ${fixedSort.headers()}">
@@ -37,22 +46,28 @@
           <span th:if="${h.current}" class="muted" th:text="#{${h.orderKey}}"></span>
         </th:block>
       </p>
-      <table th:if="${group.hasRunning()}" class="fixed-costs-table" role="table" th:attr="aria-label=#{${group.labelKey}}">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th role="columnheader" scope="col" class="col-name" th:attr="aria-sort=${fixedSort.name.ariaSort}" th:text="#{fixedcosts.column.name}"></th>
-            <th role="columnheader" scope="col" class="col-amount" th:attr="aria-sort=${fixedSort.amount.ariaSort}" th:text="#{fixedcosts.column.amount}"></th>
-            <th role="columnheader" scope="col" class="col-state" th:text="#{fixedcosts.column.state}"></th>
-            <th role="columnheader" scope="col" class="col-date" th:attr="aria-sort=${fixedSort.date.ariaSort}" th:text="#{fixedcosts.column.date}"></th>
-            <th role="columnheader" scope="col" class="col-actions" th:text="#{fixedcosts.column.actions}"></th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          <th:block th:each="row : ${group.running}"><tr th:replace="~{fragments :: fixedCostRow(${row})}"></tr></th:block>
-        </tbody>
-      </table>
+      <div class="plan-columns">
+      <div th:if="${!group.stillToComeRows().empty}" class="card plan-rows" th:id="${'still-to-come-' + group.slug}">
+        <h3 th:text="#{fixedcosts.stillToCome}"></h3>
+        <ul class="date-rows">
+          <th:block th:each="row : ${group.stillToComeRows()}"><li th:replace="~{fragments :: dateRow(${row})}"></li></th:block>
+        </ul>
+      </div>
+      <div th:if="${!group.paidRows().empty}" class="card plan-rows" th:id="${'paid-' + group.slug}">
+        <h3 th:text="#{fixedcosts.paidHeading}"></h3>
+        <ul class="date-rows">
+          <th:block th:each="row : ${group.paidRows()}"><li th:replace="~{fragments :: dateRow(${row})}"></li></th:block>
+        </ul>
+      </div>
+      </div>
+      <details th:if="${!group.notThisMonthRows().empty}" class="details fixed-costs-later">
+        <summary th:text="#{fixedcosts.notThisMonth(${group.notThisMonthRows().size()})}"></summary>
+        <ul class="date-rows">
+          <th:block th:each="row : ${group.notThisMonthRows()}"><li th:replace="~{fragments :: dateRow(${row})}"></li></th:block>
+        </ul>
+      </details>
       <th:block th:if="${group.slug == 'business'}"><th:block th:replace="~{fragments :: businessFixedCostsSourceChange(${businessSourceChange}, false)}"></th:block></th:block>
-      <div th:if="${fromTool != null and group.slug == 'business'}" id="business-fixed-costs" class="business-fixed-costs">
+      <div th:if="${fromTool != null and group.slug == 'business'}" id="business-fixed-costs" class="business-fixed-costs card">
         <h3 th:text="#{businessfixedcosts.heading}"></h3>
         <p class="scope-total">
           <strong class="amount" th:text="#{fixedcosts.perMonth(${fromTool.perMonth})}"></strong>
@@ -78,90 +93,24 @@
         </ul>
         <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
       </div>
-      <details th:if="${!group.paused.empty}" class="details fixed-costs-paused">
-        <summary th:text="#{fixedcosts.paused.summary(${group.paused.size()})}"></summary>
-        <p class="muted" th:text="#{fixedcosts.pausedNote}"></p>
-        <ul class="list fixed-costs rows">
-          <th:block th:each="row : ${group.paused}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
-        </ul>
-      </details>
-      <details th:if="${!group.ended.empty}" class="details fixed-costs-ended">
-        <summary th:text="#{fixedcosts.ended.summary(${group.ended.size()})}"></summary>
-        <ul class="list fixed-costs closed rows">
-          <th:block th:each="row : ${group.ended}"><li th:replace="~{fragments :: fixedCost(${row})}"></li></th:block>
+      <details th:if="${group.hasClosed()}" class="details fixed-costs-closed">
+        <summary th:text="#{fixedcosts.closed.summary(${group.closedRows().size()})}"></summary>
+        <p class="muted" th:if="${!group.paused.empty}" th:text="#{fixedcosts.pausedNote}"></p>
+        <ul class="date-rows">
+          <th:block th:each="row : ${group.closedRows()}"><li th:replace="~{fragments :: dateRow(${row})}"></li></th:block>
         </ul>
       </details>
     </section>
-    <details th:if="${!proposals.empty}" id="proposals" class="details">
-      <summary th:text="#{fixedcosts.proposals.summary(${proposals.size()})}"></summary>
-      <p class="muted" th:text="#{fixedcosts.proposals.note}"></p>
-      <ul class="list fixed-costs rows">
-        <li th:each="proposal : ${proposals}" class="fixed-cost-proposal">
-          <span class="row-name" th:text="${proposal.name}"></span>
-          <span class="row-amount">
-            <span class="amount" th:text="${proposal.amount}"></span>
-            <span class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
-          </span>
-          <span class="row-detail">
-            <span th:text="#{fixedcosts.proposal.seen(#{${proposal.scopeKey}}, ${proposal.charges})}"></span>
-            <span class="nowrap" th:text="#{fixedcosts.proposal.latest(${proposal.latestBooked})}"></span>
-            <span th:if="${proposal.hasCounterpartyIban()}" class="nowrap" th:text="#{fixedcosts.proposal.iban(${proposal.counterpartyIban})}"></span>
-            <span th:if="${proposal.hasProposedAccount()}" th:text="#{fixedcosts.proposal.account(${proposal.proposedAccount})}"></span>
-          </span>
-          <details th:if="${proposal.hasChargeList()}" class="proposal-charges">
-            <summary th:text="#{fixedcosts.proposal.charges}"></summary>
-            <ul>
-              <li th:each="charge : ${proposal.chargeList}">
-                <a class="nowrap" th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
-                <span class="amount" th:text="${charge.amount}"></span>
-                <span class="muted" th:text="${charge.account}"></span>
-                <form method="post" th:action="@{/fixed-costs/proposals/{id}/charges/{transaction}/exclude(id=${proposal.id},transaction=${charge.transactionId})}" class="inline">
-                  <button type="submit" class="link" th:text="#{fixedcosts.proposal.exclude}"></button>
-                </form>
-              </li>
-            </ul>
-          </details>
-          <div class="actions">
-            <a class="button" th:href="@{/fixed-costs/new(proposal=${proposal.id})}" th:text="#{fixedcosts.proposal.add}"></a>
-            <form method="post" th:action="@{/fixed-costs/proposals/{id}/reject(id=${proposal.id})}" class="inline">
-              <button type="submit" class="secondary" th:text="#{fixedcosts.proposal.reject}"></button>
-            </form>
-          </div>
-        </li>
-      </ul>
-    </details>
-    <details th:if="${!exclusions.empty}" id="exclusions">
-      <summary th:text="#{fixedcosts.exclusions.title(${exclusions.size()})}"></summary>
-      <p class="muted" th:text="#{fixedcosts.exclusions.note}"></p>
-      <ul class="list rows">
-        <li th:each="charge : ${exclusions}">
-          <span class="row-name"><a th:href="@{/transactions/{id}(id=${charge.transactionId})}" th:text="${charge.booked}"></a>
-            <span th:if="${charge.hasCounterparty()}" th:text="${charge.counterparty}"></span></span>
-          <span class="row-amount"><span class="amount" th:text="${charge.amount}"></span></span>
-          <span class="row-detail muted" th:text="${charge.account}"></span>
-          <div class="actions">
-            <form method="post" th:action="@{/fixed-costs/exclusions/{transaction}/undo(transaction=${charge.transactionId})}" class="inline">
-              <button type="submit" class="secondary" th:text="#{fixedcosts.exclusion.undo}"></button>
-            </form>
-          </div>
-        </li>
-      </ul>
-    </details>
-    <details th:if="${!rejections.empty}" id="rejections">
-      <summary th:text="#{fixedcosts.rejections.title(${rejections.size()})}"></summary>
-      <p class="muted" th:text="#{fixedcosts.rejections.note}"></p>
-      <ul class="list rows">
-        <li th:each="rejection : ${rejections}">
-          <span class="row-name" th:text="${rejection.name}"></span>
-          <span class="row-amount"><span class="amount" th:text="${rejection.amount}"></span></span>
-          <span class="row-detail" th:text="#{${rejection.scopeKey}}"></span>
-          <div class="actions">
-            <form method="post" th:action="@{/fixed-costs/rejections/{id}/undo(id=${rejection.id})}" class="inline">
-              <button type="submit" class="secondary" th:text="#{fixedcosts.rejection.undo}"></button>
-            </form>
-          </div>
-        </li>
-      </ul>
+    <p th:if="${proposalCount gt 0}" id="proposals" class="proposals-line">
+      <a th:href="@{/fixed-costs/proposals}" th:text="#{fixedcosts.proposals.summary(${proposalCount})}"></a>
+    </p>
+    <p th:if="${proposalCount == 0 and hiddenProposals}" id="proposals" class="proposals-line muted">
+      <a th:href="@{/fixed-costs/proposals}" th:text="#{fixedcosts.proposals.hidden}"></a>
+    </p>
+    <details class="details fixed-costs-help">
+      <summary th:text="#{fixedcosts.details}"></summary>
+      <p th:text="#{fixedcosts.intro}"></p>
+      <p><span th:text="#{fixedcosts.hint}"></span> <a th:href="@{/reservations}" th:text="#{fixedcosts.toReservations}"></a></p>
     </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

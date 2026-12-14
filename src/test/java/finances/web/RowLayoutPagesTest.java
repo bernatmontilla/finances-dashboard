@@ -22,7 +22,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -191,7 +190,7 @@ class RowLayoutPagesTest {
         }
         proposals.detect();
 
-        String page = get("/fixed-costs").body();
+        String page = get("/fixed-costs/proposals").body();
         // The charge list inside the row has list items of its own, so the row is cut at the end of the page, not at the first </li>.
         String section = page.substring(page.indexOf("id=\"proposals\""));
         String row = section.substring(section.indexOf("<li"), section.indexOf("<footer"));
@@ -206,7 +205,7 @@ class RowLayoutPagesTest {
         assertThat(reject.find()).isTrue();
         assertThat(post("/fixed-costs/proposals/" + reject.group(1) + "/reject", Map.of()).statusCode()).isEqualTo(302);
 
-        Matcher rejections = Pattern.compile("<details id=\"rejections\">.*?</details>", Pattern.DOTALL).matcher(get("/fixed-costs").body());
+        Matcher rejections = Pattern.compile("<details id=\"rejections\">.*?</details>", Pattern.DOTALL).matcher(get("/fixed-costs/proposals").body());
         assertThat(rejections.find()).isTrue();
         String rejected = row(rejections.group(), "Example Telecom");
         inOrder(rejected, "row-name", "row-amount", "row-detail", "actions");
@@ -294,18 +293,15 @@ class RowLayoutPagesTest {
         assertThat(post("/fixed-costs", fixedCost("Example Landlord rent", "1.234,56", "monthly", charged)).statusCode()).isEqualTo(302);
 
         String page = get("/fixed-costs").body();
-        // A running fixed cost is a row of the table of its scope (issue #313): name, amount with its rhythm, state, date, then the folded menu.
-        Matcher tableRow = Pattern.compile("<tr[^>]*id=\"fixed-cost-\\d+\"[^>]*>.*?</tr>", Pattern.DOTALL).matcher(page);
-        assertThat(tableRow.find()).as("a table row for the fixed cost").isTrue();
-        String row = tableRow.group();
+        // A running fixed cost is a row of the list (issue #727): one link with a date tile, the name, the amount with its rhythm and an arrow, and no form.
+        Matcher listRow = Pattern.compile("<li id=\"fixed-cost-\\d+\">.*?</li>", Pattern.DOTALL).matcher(page);
+        assertThat(listRow.find()).as("a row for the fixed cost").isTrue();
+        String row = listRow.group();
 
-        inOrder(row, "col-name", "col-amount", "col-state", "col-date", "col-actions");
-        assertThat(cell(row, "col-name")).contains("Example Landlord rent");
-        assertThat(cell(row, "col-amount")).contains("€1,234.56").contains("class=\"rhythm muted\">every month<");
-        assertThat(cell(row, "col-state")).contains("Still to come this month");
-        assertThat(cell(row, "col-date")).contains("expected " + charged);
-        assertThat(row).doesNotContain("class=\"balance\"");
-        assertThat(page).contains("class=\"fixed-costs-table\"");
+        inOrder(row, "date-tile", "row-name", "date-row-amount", "arrow");
+        assertThat(row).contains("Example Landlord rent").contains("€1,234.56").contains("class=\"rhythm muted\">every month<")
+                .contains("class=\"tile-day\">" + LocalDate.now().getDayOfMonth() + "<").doesNotContain("<form").doesNotContain("class=\"balance\"");
+        assertThat(page).contains("class=\"date-rows\"");
         String glance = row(get("/").body(), "Example Landlord rent");
         assertThat(cell(glance, "row-amount")).contains("€1,234.56");
         assertThat(cell(glance, "row-detail")).contains("expected " + charged);
@@ -323,15 +319,16 @@ class RowLayoutPagesTest {
         String after = get("/fixed-costs").body();
 
         for (String name : List.of("Example Gym paused", "Example Telecom ended")) {
-            String row = row(after, name);
-            inOrder(row, "row-name", "row-amount", "row-detail", "actions");
-            assertThat(cell(row, "row-amount")).contains("every month");
+            Matcher found = Pattern.compile("<li id=\"fixed-cost-\\d+\">(?:(?!</li>).)*?" + Pattern.quote(name) + ".*?</li>", Pattern.DOTALL).matcher(after);
+            assertThat(found.find()).as(name).isTrue();
+            inOrder(found.group(), "date-tile", "row-name", "date-row-amount", "arrow");
+            assertThat(found.group()).contains("every month").doesNotContain("<form");
         }
-        assertThat(after).contains("class=\"list fixed-costs closed rows\"");
+        assertThat(after).contains("class=\"details fixed-costs-closed\"");
     }
 
     private static String idOf(String page, String name) {
-        Matcher matcher = Pattern.compile("id=\"fixed-cost-(\\d+)\"[^>]*>\\s*(?:<span class=\"row-name\"[^>]*>|<td[^>]*>\\s*<strong class=\"fc-name\"[^>]*>)" + Pattern.quote(name)).matcher(page);
+        Matcher matcher = Pattern.compile("<li id=\"fixed-cost-(\\d+)\">(?:(?!</li>).)*?<span class=\"row-name\">" + Pattern.quote(name), Pattern.DOTALL).matcher(page);
         assertThat(matcher.find()).as(name).isTrue();
         return matcher.group(1);
     }
@@ -430,28 +427,14 @@ class RowLayoutPagesTest {
     }
 
     @Test
-    void theFixedCostsRowGridCapsItsSecondTrackSoTheNameColumnKeepsItsWidth() throws Exception {
+    void theDateRowOfAFixedCostKeepsTheNameColumnItsWidthAndTheAmountOnOneLine() throws Exception {
         String css = get("/app.css").body();
 
-        Matcher row = Pattern.compile("\\.fixed-costs-table tr \\{([^}]*)\\}").matcher(css);
+        Matcher row = Pattern.compile("\\.date-row \\{([^}]*)\\}").matcher(css);
         assertThat(row.find()).isTrue();
-        assertThat(row.group(1)).contains("grid-template-columns: minmax(0, 1fr) fit-content(50%)").doesNotContain("1fr) auto");
-    }
-
-    @Test
-    void theFixedCostsColumnsGiveActionsRoomForAnOpenPanel() throws Exception {
-        String css = get("/app.css").body();
-
-        Map<String, Integer> width = new HashMap<>();
-        Matcher widths = Pattern.compile("\\.fixed-costs-table th\\.col-(\\w+) \\{ width: (\\d+)%").matcher(css);
-        while (widths.find()) {
-            width.put(widths.group(1), Integer.parseInt(widths.group(2)));
-        }
-        assertThat(width).containsOnlyKeys("name", "amount", "state", "date", "actions");
-        assertThat(width.get("actions")).isGreaterThanOrEqualTo(30).isGreaterThan(width.get("state"));
-        assertThat(width.get("state")).isLessThanOrEqualTo(16);
-        assertThat(width.get("amount")).isEqualTo(14);
-        assertThat(width.get("date")).isEqualTo(20);
-        assertThat(width.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(100);
+        assertThat(row.group(1)).contains("grid-template-columns: auto minmax(0, 1fr) auto auto");
+        Matcher amount = Pattern.compile("\\.date-row-amount \\.amount \\{([^}]*)\\}").matcher(css);
+        assertThat(amount.find()).isTrue();
+        assertThat(amount.group(1)).contains("white-space: nowrap");
     }
 }

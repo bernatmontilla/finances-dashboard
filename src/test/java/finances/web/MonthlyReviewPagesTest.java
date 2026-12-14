@@ -461,7 +461,7 @@ class MonthlyReviewPagesTest {
 
         assertThat(page.indexOf("<section id=\"fixed-costs\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
         assertThat(section).contains("Paid: 1. Missing or not matched yet: 1. Paid at another price: 1.").contains("<summary>Details</summary>")
-                .contains("href=\"/fixed-costs#fixed-cost-" + energy.id() + "\"").contains("href=\"/fixed-costs#fixed-cost-" + gym.id() + "\"")
+                .contains("href=\"/fixed-costs/" + energy.id() + "\"").contains("href=\"/fixed-costs/" + gym.id() + "\"")
                 .contains("€130.00").contains("the fixed cost is set at €100.00").contains("Missing: no payment was found");
         assertThat(section).as("no amount invented for a tick").doesNotContain("no amount kept");
         assertThat(section.indexOf("Paid: 1.")).as("the figures come before the fold").isLessThan(section.indexOf("<summary>Details</summary>"));

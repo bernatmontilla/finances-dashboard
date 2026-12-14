@@ -133,7 +133,7 @@ class DebtFixedCostPagesTest {
         long costId = jdbc.sql("select fixed_cost_id from debt_fixed_cost where account_id = ?").param(loan).query(Long.class).single();
         String page = get("/accounts/" + loan).body();
         assertThat(page).contains("id=\"debt-fixed-cost\"").contains("Monthly payment as a fixed cost: Linked loan payment, €200.00 a month")
-                .contains("href=\"/fixed-costs#fixed-cost-" + costId + "\"").doesNotContain("id=\"debt-fixed-cost-offer\"").doesNotContain("The terms say");
+                .contains("href=\"/fixed-costs/" + costId + "\"").doesNotContain("id=\"debt-fixed-cost-offer\"").doesNotContain("The terms say");
         assertThat(get("/fixed-costs").body()).contains("id=\"fixed-cost-" + costId + "\"").contains("Linked loan payment");
 
         // A second offer is refused while one is linked (a stale tab, a second submit): no second fixed cost, the link stays.

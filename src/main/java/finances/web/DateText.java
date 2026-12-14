@@ -2,6 +2,7 @@ package finances.web;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -17,6 +18,9 @@ final class DateText {
     private static final DateTimeFormatter SHORT_WITH_YEAR = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", Locale.ENGLISH);
+
+    private static final DateTimeFormatter TILE_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH);
 
     private DateText() {
     }
@@ -34,5 +38,20 @@ final class DateText {
     /** {@code 5 January 2027, 07:10}: the wall time of {@code instant} in {@code zone}. */
     static String moment(Instant instant, ZoneId zone) {
         return instant.atZone(zone).format(MOMENT);
+    }
+
+    /** The day of the month on a date tile: {@code 5}, never padded (issue #727). */
+    static String tileDay(LocalDate date) {
+        return Integer.toString(date.getDayOfMonth());
+    }
+
+    /** The short month on a date tile: {@code Dec} (issue #727). */
+    static String tileMonth(LocalDate date) {
+        return date.format(TILE_MONTH);
+    }
+
+    /** The name of a month in a sentence or on a button: {@code December} (issue #727). */
+    static String monthName(YearMonth month) {
+        return month.format(MONTH_NAME);
     }
 }

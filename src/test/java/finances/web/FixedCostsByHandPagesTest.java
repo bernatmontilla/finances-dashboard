@@ -160,19 +160,19 @@ class FixedCostsByHandPagesTest {
         long half = deliver(account, today(), -5000, "Example Energy", "REF-HALF");
         long other = deliver(account, today().minusDays(1), -9000, "Example Gym", "REF-OTHER");
 
-        assertThat(get("/fixed-costs").body()).contains("href=\"/fixed-costs/" + id + "/match\"").contains("Choose the payment");
+        assertThat(get("/fixed-costs/" + id).body()).contains("href=\"/fixed-costs/" + id + "/match\"").contains("Choose the payment");
         String picker = get("/fixed-costs/" + id + "/match").body();
         assertThat(picker).contains("Choose the payment of Example Energy").contains("value=\"" + half + "\"").contains("value=\"" + other + "\"")
                 .contains("€50.00").contains("€90.00").contains("Likely match");
 
         assertThat(post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(half))).statusCode()).isEqualTo(302);
-        String page = get("/fixed-costs").body();
+        String page = get("/fixed-costs/" + id).body();
         assertThat(page).as("a different amount is a price change to answer, as for any linked charge").contains("Price changed")
                 .contains("paid by a transaction booked " + today() + ": €50.00").contains("Not paid after all");
         assertThat(get("/fixed-costs/" + id + "/match").body()).contains("Linked now").contains("checked");
 
         assertThat(post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(other))).statusCode()).isEqualTo(302);
-        assertThat(get("/fixed-costs").body()).contains("paid by a transaction booked " + today().minusDays(1) + ": €90.00");
+        assertThat(get("/fixed-costs/" + id).body()).contains("paid by a transaction booked " + today().minusDays(1) + ": €90.00");
     }
 
     @Test
@@ -206,18 +206,18 @@ class FixedCostsByHandPagesTest {
     void theOwnerTicksNextMonthEarlyAndTakesItBack() throws Exception {
         accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
         long id = addEnergy();
-        String row = tableRow(get("/fixed-costs").body(), id);
+        String row = get("/fixed-costs/" + id).body();
         assertThat(row).contains("action=\"/fixed-costs/" + id + "/tick-next\"").contains("Mark next month as paid")
                 .doesNotContain("marked as paid already");
 
         assertThat(post("/fixed-costs/" + id + "/tick-next", Map.of()).statusCode()).isEqualTo(302);
-        row = tableRow(get("/fixed-costs").body(), id);
+        row = get("/fixed-costs/" + id).body();
         assertThat(row).contains("next month marked as paid already").contains("action=\"/fixed-costs/" + id + "/untick-next\"")
                 .contains("Next month not paid after all").doesNotContain("/tick-next\"");
         assertThat(row).as("this month is untouched").contains("Still to come this month");
 
         assertThat(post("/fixed-costs/" + id + "/untick-next", Map.of()).statusCode()).isEqualTo(302);
-        assertThat(tableRow(get("/fixed-costs").body(), id)).doesNotContain("marked as paid already").contains("/tick-next\"");
+        assertThat(get("/fixed-costs/" + id).body()).doesNotContain("marked as paid already").contains("/tick-next\"");
     }
 
     @Test
@@ -228,42 +228,39 @@ class FixedCostsByHandPagesTest {
         long id = idOf("Example Insurance");
 
         assertThat(get("/fixed-costs").body()).doesNotContain("/tick-next");
+        assertThat(get("/fixed-costs/" + id).body()).doesNotContain("/tick-next");
         HttpResponse<String> refused = post("/fixed-costs/" + id + "/tick-next", Map.of());
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(refused.body()).contains("This fixed cost is not charged next month.");
         assertThat(jdbc.sql("select count(*) from fixed_cost_paid").query(Integer.class).single()).isZero();
     }
 
-    private static String tableRow(String page, long id) {
-        int start = page.indexOf("<tr role=\"row\" id=\"fixed-cost-" + id + "\"");
-        assertThat(start).as("a table row of fixed cost " + id).isGreaterThanOrEqualTo(0);
-        return page.substring(start, page.indexOf("</tr>", start));
-    }
-
     // ----- #183: payment history per fixed cost
 
     @Test
-    void thePastMonthsOfAFixedCostAreListedInItsMenuWithTheTransactionThatPaidThem() throws Exception {
+    void thePastMonthsOfAFixedCostAreListedOnItsPageWithTheTransactionThatPaidThem() throws Exception {
         long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         long paid = deliver(account, today().minusMonths(1), -10000, "Example Energy", "REF-PAST");
         long id = addEnergy(3);
         jdbc.sql("insert into fixed_cost_paid (fixed_cost_id, month, ticked_at) values (?, ?, '2026-01-01T00:00:00Z')")
                 .params(id, java.time.YearMonth.from(today().minusMonths(2)).toString()).update();
 
-        String row = tableRow(get("/fixed-costs").body(), id);
+        String row = get("/fixed-costs/" + id).body();
 
-        assertThat(row).contains("fixed-cost-history").contains("Past months (2)");
+        assertThat(row).contains("fixed-cost-history").contains("id=\"past-months\"");
         assertThat(row).contains("paid by a transaction").contains("href=\"/transactions/" + paid + "\"")
                 .contains("booked " + today().minusMonths(1) + ": €100.00").contains("marked as paid");
         assertThat(row.indexOf("paid by a transaction")).as("newest first").isLessThan(row.indexOf("marked as paid"));
     }
 
     @Test
-    void aFixedCostWithNoPastChargeHasNoHistoryFold() throws Exception {
+    void aFixedCostWithNoPastChargeHasNoHistoryList() throws Exception {
         accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
         assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
 
+        long id = idOf("Example Gym");
         assertThat(get("/fixed-costs").body()).doesNotContain("fixed-cost-history");
+        assertThat(get("/fixed-costs/" + id).body()).doesNotContain("fixed-cost-history").contains("Nothing was charged before this month yet.");
     }
 
     // ----- #387: a category for every uncategorised fixed cost in bulk
@@ -330,19 +327,21 @@ class FixedCostsByHandPagesTest {
         telecomCharge(today(), "REF-0");
         proposals.detect();
 
-        String page = get("/fixed-costs").body();
+        assertThat(get("/fixed-costs").body()).contains("Found in your transactions (1)").contains("href=\"/fixed-costs/proposals\"");
+        String page = get("/fixed-costs/proposals").body();
         assertThat(page).contains("Found in your transactions (1)").contains("/fixed-costs/proposals/")
                 .contains("/charges/" + extra + "/exclude").contains("Not part of it").contains("3 charges");
         long proposal = proposals.proposals().getFirst().id();
 
         HttpResponse<String> excluded = post("/fixed-costs/proposals/" + proposal + "/charges/" + extra + "/exclude", Map.of());
         assertThat(excluded.statusCode()).isEqualTo(302);
-        String after = get("/fixed-costs").body();
+        assertThat(excluded.headers().firstValue("Location").orElseThrow()).endsWith("/fixed-costs/proposals");
+        String after = get("/fixed-costs/proposals").body();
         assertThat(after).contains("4 charges").doesNotContain("/charges/" + extra + "/exclude").contains("Charges left out of proposals (1)")
                 .contains("action=\"/fixed-costs/exclusions/" + extra + "/undo\"").contains("Count it again");
 
         assertThat(post("/fixed-costs/exclusions/" + extra + "/undo", Map.of()).statusCode()).isEqualTo(302);
-        String back = get("/fixed-costs").body();
+        String back = get("/fixed-costs/proposals").body();
         assertThat(back).doesNotContain("Charges left out of proposals").contains("/charges/" + extra + "/exclude");
     }
 

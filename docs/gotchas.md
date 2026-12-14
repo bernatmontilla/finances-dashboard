@@ -121,6 +121,8 @@ mention the test here.
   `standing` only (#384): never store it as a link, and the owner's untick of such a month writes `fixed_cost_unpaid` so it stays to come
   (`docs/decisions/384-arrived-charge-counts-as-paid.md`).
 
+- Fixed costs page (#727): a row of `fixed-costs.html` is one link and holds no form; every action is on `fixed-cost.html` (`/fixed-costs/{id}`), whose forms post `from=page` so `FixedCostsController.act` comes back to that page. Proposals are on `/fixed-costs/proposals`. A new action of a fixed cost goes into `fixedCostActions` (`docs/decisions/727-plan-fixed-costs.md`).
+
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
   are a counterparty's is `windowCharges` only (a transaction is the cost's when its delivered or, once derived, its clean IBAN, else name, is the

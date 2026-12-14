@@ -171,8 +171,11 @@ class DemoDataTest {
                 .contains("Close against it");
         assertThat(page("/goals")).contains("New bike").contains("Holiday fund").contains("Pension top-up").contains("Winter tyres")
                 .contains("Past its target date").contains("Reached goals");
-        assertThat(page("/fixed-costs")).contains("Example Landlord").contains("Example Gym").contains("From the bookkeeping tool").contains("Office rent")
+        assertThat(page("/fixed-costs")).contains("Example Landlord").contains("From the bookkeeping tool").contains("Office rent")
                 .contains("Example Telecom").contains("Liability insurance");
+        // Issue #727: the fixed costs found in the transactions are on their own page, which the list links to.
+        assertThat(page("/fixed-costs")).contains("href=\"/fixed-costs/proposals\"");
+        assertThat(page("/fixed-costs/proposals")).contains("Example Gym");
         assertThat(page("/fixed-costs")).as("the cost marked by hand as a transfer (issue #664) shows the word").contains("Savings jar")
                 .contains("Transfer to your own account");
         assertThat(overview).contains("id=\"business-fixed-costs-coming\"").contains("(bookkeeping tool)").contains("Office rent");

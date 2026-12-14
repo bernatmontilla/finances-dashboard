@@ -39,4 +39,18 @@ class DateTextTest {
         assertThat(DateText.moment(Instant.parse("2027-03-27T12:00:00Z"), AMSTERDAM)).isEqualTo("27 March 2027, 13:00");
         assertThat(DateText.moment(Instant.parse("2027-03-28T12:00:00Z"), AMSTERDAM)).isEqualTo("28 March 2027, 14:00");
     }
+
+    @Test
+    void aDateTileHasTheDayWithoutPaddingAndTheShortMonth() {
+        assertThat(DateText.tileDay(LocalDate.of(2026, 12, 5))).isEqualTo("5");
+        assertThat(DateText.tileDay(LocalDate.of(2026, 12, 22))).isEqualTo("22");
+        assertThat(DateText.tileMonth(LocalDate.of(2026, 12, 5))).isEqualTo("Dec");
+        assertThat(DateText.tileMonth(LocalDate.of(2027, 1, 31))).isEqualTo("Jan");
+    }
+
+    @Test
+    void aMonthIsNamedInFull() {
+        assertThat(DateText.monthName(java.time.YearMonth.of(2026, 12))).isEqualTo("December");
+        assertThat(DateText.monthName(java.time.YearMonth.of(2027, 1))).isEqualTo("January");
+    }
 }

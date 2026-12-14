@@ -794,4 +794,78 @@ class IncomePagesTest {
         assertThat(post("/income/rejections/" + rejection + "/undo", Map.of()).statusCode()).isEqualTo(302);
         assertThat(get("/income").body()).contains("Found in your transactions (1)").contains("about €100.00 a month");
     }
+
+    // ----- the To do tab answers them (issue #743)
+
+    private static String location(HttpResponse<String> response) {
+        return response.headers().firstValue("Location").orElse("");
+    }
+
+    @Test
+    void theToDoTabShowsEachProposalAsACardWithTheAgeAndItsTwoAnswers() throws Exception {
+        long account = account();
+        clientPayments(account);
+        for (int back = 2; back >= 0; back--) {
+            long cents = new long[] {1234, 123456, 10000}[2 - back];
+            pay(account, today().minusMonths(back), cents, "Example Telecom", "NL80SHOP0000000102", "IRR-" + back);
+        }
+        proposals.detect();
+        assertThat(proposals.proposals()).hasSize(2);
+
+        String tab = get("/review/income").body();
+
+        assertThat(tab).contains("2 possible income sources to look at").contains("Example Client BV").contains("€1,000.00").contains("monthly")
+                .contains("Example Telecom").contains("about €100.00 a month").contains("irregular").contains("3 payments").contains("the latest booked " + today())
+                .contains("Not an income source").doesNotContain("Look at the possible income").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(tab.split("class=\"decision-card income-proposal\"").length - 1).isEqualTo(2);
+        assertThat(tab.split("href=\"/income/new\\?proposal=\\d+&amp;from=todo\"").length - 1).as("Add as income source leads to the form with from=todo").isEqualTo(2);
+        assertThat(tab.split("name=\"from\" value=\"todo\"").length - 1).isEqualTo(2);
+        assertThat(tab.split("class=\"button filled\"").length - 1).as("one filled action per card").isEqualTo(2);
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).as("a GET stores nothing").isZero();
+    }
+
+    @Test
+    void rejectingFromTheToDoTabComesBackToItAndTheProposalIsGone() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        HttpResponse<String> other = post("/income/proposals/" + id + "/reject", Map.of("from", "elsewhere"));
+        assertThat(location(other)).endsWith("/income");
+        post("/income/rejections/" + jdbc.sql("select id from income_rejection").query(Long.class).single() + "/undo", Map.of());
+
+        HttpResponse<String> rejected = post("/income/proposals/" + id + "/reject", Map.of("from", "todo"));
+
+        assertThat(location(rejected)).endsWith("/review/income");
+        assertThat(get("/review/income").body()).contains("No possible income source waits for you.").doesNotContain("decision-card");
+    }
+
+    @Test
+    void theFormOpenedFromTheToDoTabKeepsFromThroughARefusalAndSavingGoesBackToTheTab() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        String form = get("/income/new?proposal=" + id + "&from=todo").body();
+        assertThat(form).contains("name=\"from\" value=\"todo\"").contains("href=\"/review/income\"").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"");
+        assertThat(get("/income/new?proposal=" + id).body()).doesNotContain("name=\"from\"").doesNotContain("href=\"/review/income\"");
+
+        Map<String, String> refused = source("", "repeating", "1000.00", "monthly", today().toString());
+        refused.put("from", "todo");
+        HttpResponse<String> bad = post("/income", refused);
+        assertThat(bad.statusCode()).isEqualTo(400);
+        assertThat(bad.body()).contains("name=\"from\" value=\"todo\"").contains("href=\"/review/income\"");
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isZero();
+
+        Map<String, String> create = source("Example Client BV", "repeating", "1000.00", "monthly", today().toString());
+        create.put("payer", "Example Client BV");
+        create.put("iban", CLIENT_IBAN);
+        create.put("from", "todo");
+        HttpResponse<String> saved = post("/income", create);
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(location(saved)).endsWith("/review/income");
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
+        assertThat(get("/review/income").body()).contains("No possible income source waits for you.");
+    }
 }

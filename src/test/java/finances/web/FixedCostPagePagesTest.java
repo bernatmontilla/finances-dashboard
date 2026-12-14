@@ -362,4 +362,81 @@ class FixedCostPagePagesTest {
         assertThat(rowOf(get("/fixed-costs").body(), id)).contains("Transfer to your own account");
         assertThat(get("/fixed-costs/" + id).body()).contains("Transfer to your own account");
     }
+
+    // ----- the To do tab answers them (issue #743)
+
+    private static String location(HttpResponse<String> response) {
+        return response.headers().firstValue("Location").orElse("");
+    }
+
+    @Test
+    void theToDoTabShowsTheListsDecisionCardsAndEveryAnswerComesBackToIt() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        Map<String, String> gym = form("Example Gym", "private", "10.00", "monthly", today().minusDays(10).toString());
+        gym.put("counterparty", "Example Gym");
+        assertThat(post("/fixed-costs", gym).statusCode()).isEqualTo(302);
+        long gymId = idOf("Example Gym");
+        jdbc.sql("update fixed_cost set created_at = ? where id = ?").params(today().minusDays(60) + "T10:00:00Z", gymId).update();
+        addEnergy();
+        long energyId = idOf("Example Energy");
+        deliverEnergy(account, today(), -15000, "REF-1");
+
+        String tab = get("/review/fixed-costs").body();
+
+        assertThat(tab).contains("2 need a look").contains("Missing").contains("Price changed").contains("action=\"/fixed-costs/" + gymId + "/mark-paid\"")
+                .contains("action=\"/fixed-costs/" + gymId + "/skip\"").contains(">Mark as paid<").containsPattern("Skip [A-Z][a-z]+<")
+                .contains(">Use €150.00<").contains(">Keep €100.00<").contains("action=\"/fixed-costs/" + energyId + "/take-over-amount\"")
+                .contains("action=\"/fixed-costs/" + energyId + "/keep-amount\"").contains("href=\"/fixed-costs/" + gymId + "\"").contains(">More<")
+                .doesNotContain("/end\"").doesNotContain("Open the fixed costs").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(tab.split("name=\"from\" value=\"todo\"").length - 1).as("every form of every card posts from=todo").isEqualTo(4);
+        assertThat(tab.split("class=\"filled\"").length - 1).as("one filled button per card").isEqualTo(2);
+
+        String month = today().minusDays(10).toString().substring(0, 7);
+        HttpResponse<String> paid = post("/fixed-costs/" + gymId + "/mark-paid", Map.of("month", month, "from", "todo"));
+        HttpResponse<String> kept = post("/fixed-costs/" + energyId + "/keep-amount", Map.of("transaction", flagTransaction(tab), "from", "todo"));
+
+        assertThat(location(paid)).endsWith("/review/fixed-costs");
+        assertThat(location(kept)).endsWith("/review/fixed-costs");
+        assertThat(get("/review/fixed-costs").body()).contains("No fixed cost needs a look.").doesNotContain("decision-card");
+    }
+
+    @Test
+    void everyOtherAnswerOfAFixedCostKeepsItsRedirect() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        Map<String, String> gym = form("Example Gym", "private", "10.00", "monthly", today().minusDays(10).toString());
+        assertThat(post("/fixed-costs", gym).statusCode()).isEqualTo(302);
+        long id = idOf("Example Gym");
+        String month = today().minusDays(10).toString().substring(0, 7);
+
+        assertThat(location(post("/fixed-costs/" + id + "/skip", Map.of("month", month, "from", "page")))).endsWith("/fixed-costs/" + id);
+        assertThat(location(post("/fixed-costs/" + id + "/unskip", Map.of("month", month)))).endsWith("/fixed-costs");
+        assertThat(location(post("/fixed-costs/" + id + "/skip", Map.of("month", month, "from", "elsewhere")))).endsWith("/fixed-costs");
+    }
+
+    @Test
+    void aRefusedAnswerFromTheToDoTabIsShownOnTheListAsBefore() throws Exception {
+        accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
+        Map<String, String> gym = form("Example Gym", "private", "10.00", "monthly", today().minusDays(10).toString());
+        assertThat(post("/fixed-costs", gym).statusCode()).isEqualTo(302);
+        long id = idOf("Example Gym");
+
+        HttpResponse<String> refused = post("/fixed-costs/" + id + "/mark-paid", Map.of("month", "1999-01", "from", "todo"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("Fixed costs");
+    }
+
+    @Test
+    void theToDoTabWithOnlyProposalsShowsTheCountLineAndNoCard() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        for (int back = 2; back >= 0; back--) {
+            deliverEnergy(account, today().minusMonths(back), -10000, "REP-" + back);
+        }
+        proposals.detect();
+        assertThat(proposals.proposals()).hasSize(1);
+
+        String tab = get("/review/fixed-costs").body();
+
+        assertThat(tab).contains("1 needs a look").contains("href=\"/fixed-costs/proposals\"").contains("1 payment that repeats was found").doesNotContain("decision-card");
+    }
 }

@@ -123,6 +123,8 @@ mention the test here.
 
 - Fixed costs page (#727): a row of `fixed-costs.html` is one link and holds no form; every action is on `fixed-cost.html` (`/fixed-costs/{id}`), whose forms post `from=page` so `FixedCostsController.act` comes back to that page. Proposals are on `/fixed-costs/proposals`. A new action of a fixed cost goes into `fixedCostActions` (`docs/decisions/727-plan-fixed-costs.md`).
 
+- To do tabs (#743): a card of *Transfers*, *Fixed costs* or *Income* posts the route that already existed plus `from=todo`; only the success redirect differs (`/review/<tab>`), a refusal is shown on the source page as before. The fixed costs groups come from `FixedCostGroups` (list, cost page and tab), not from the controller. A hidden field with a literal `value=` fails the template text guard: write `th:value="'todo'"` (`docs/decisions/743-answer-in-to-do.md`).
+
 - Fixed cost flags (#22): a price change and a missing charge are worked out on read (`FixedCostService.flags`), never stored; what the owner
   answers (`fixed_cost_skipped`, `fixed_cost_price_kept`, ticks, unticks) is stored and never deleted by a sync or matching. Which transactions
   are a counterparty's is `windowCharges` only (a transaction is the cost's when its delivered or, once derived, its clean IBAN, else name, is the

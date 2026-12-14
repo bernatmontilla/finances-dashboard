@@ -400,4 +400,68 @@ class TransfersPagesTest {
         assertThat(jdbc.sql("select count(*) from own_iban").query(Integer.class).single()).isZero();
         jdbc.sql("update account set iban = null where id = ?").param(account).update();
     }
+
+    // ----- the To do tab answers them (issue #743)
+
+    private static String location(HttpResponse<String> response) {
+        return response.headers().firstValue("Location").orElse("");
+    }
+
+    @Test
+    void theToDoTabShowsEachProposalAsACardAndPairingFromItComesBackToTheTab() throws Exception {
+        deliver(current, -10000, "T-OUT", DAY);
+        deliver(savings, 10000, "T-IN", DAY.plusDays(1));
+        deliver(current, -2500, "T-OUT2", DAY);
+        deliver(savings, 2500, "T-IN2", DAY.plusDays(1));
+        long out = idOf("T-OUT");
+        long in = idOf("T-IN");
+
+        String tab = get("/review/transfers").body();
+
+        assertThat(tab).contains("2 possible transfers to confirm").contains("€100.00").contains("€25.00").contains("From Pair Current, 2026-10-10")
+                .contains("To Pair Savings, 2026-10-11").contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
+                .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains(">Pair<").contains(">Not a pair<")
+                .contains("name=\"from\" value=\"todo\"").doesNotContain("Look at the possible transfers").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(count(tab, "class=\"decision-card transfer-proposal\"")).isEqualTo(2);
+        assertThat(count(tab, "class=\"filled\"")).as("one filled button per card").isEqualTo(2);
+
+        HttpResponse<String> paired = post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", Long.toString(in), "from", "todo"));
+
+        assertThat(paired.statusCode()).isEqualTo(302);
+        assertThat(location(paired)).endsWith("/review/transfers");
+        assertThat(jdbc.sql("select transfer_with from transactions where id = ?").param(out).query(Long.class).single()).isEqualTo(in);
+        assertThat(get("/review/transfers").body()).contains("1 possible transfer to confirm");
+    }
+
+    @Test
+    void rejectingFromTheToDoTabComesBackToItAndAnAnswerWithoutFromKeepsItsOldRedirect() throws Exception {
+        deliver(current, -10000, "U-OUT", DAY);
+        deliver(savings, 10000, "U-IN", DAY.plusDays(1));
+        long out = idOf("U-OUT");
+        long in = idOf("U-IN");
+
+        HttpResponse<String> other = post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in), "from", "elsewhere"));
+        assertThat(other.statusCode()).isEqualTo(302);
+        assertThat(location(other)).endsWith("/transfers/proposals");
+        post("/transfers/rejections/undo", Map.of("out", Long.toString(out), "in", Long.toString(in)));
+
+        HttpResponse<String> rejected = post("/transfers/proposals/reject", Map.of("out", Long.toString(out), "in", Long.toString(in), "from", "todo"));
+
+        assertThat(location(rejected)).endsWith("/review/transfers");
+        assertThat(get("/review/transfers").body()).contains("No possible transfers wait for you.").doesNotContain("transfer-proposal\"");
+    }
+
+    @Test
+    void aRefusedAnswerFromTheToDoTabIsShownOnTheProposalsPageAndStoresNothing() throws Exception {
+        deliver(current, -10000, "V-OUT", DAY);
+        deliver(savings, 10000, "V-IN", DAY.plusDays(1));
+        long out = idOf("V-OUT");
+        long in = idOf("V-IN");
+
+        HttpResponse<String> reversed = post("/transfers/proposals/reject", Map.of("out", Long.toString(in), "in", Long.toString(out), "from", "todo"));
+
+        assertThat(reversed.statusCode()).isEqualTo(200);
+        assertThat(reversed.body()).contains("Nothing was saved.");
+        assertThat(jdbc.sql("select count(*) from transfer_rejection").query(Integer.class).single()).isZero();
+    }
 }

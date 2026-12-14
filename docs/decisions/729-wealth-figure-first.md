@@ -25,8 +25,13 @@ First slice of #729 (the Wealth group: Net worth, Savings goals, Runway). The tw
 - `WealthPagesTest.underWaterAndPastDateGoalsCarryTheirMarks`: *Under water* once, as the notice with its sign, no row mark.
 - `WealthPagesTest.twoGoalsWithSharesOnOneAccountAreBothListedWithTheirOwnProgress`: the short card no longer shows the percent,
   the monthly amount or "No target date".
-- `WealthPagesTest` (nine tests): a card's text is cut at its own `</section>` (`cardFrom`) instead of at the next card, because the cards changed order.
-- `RunwayPagesTest.theWealthPageShowsTheSameLineBetweenNetWorthAndHistory` and `...AndMarksItStale`: the runway card is after the chart.
+- `WealthPagesTest`: a card's text is cut at its own `</section>` (`cardFrom`, and in `section()`) instead of at the next card, because the cards changed order. This
+  touches `aStaleDebtBalanceShowsTheStaleMarkInTheSectionAndNamesTheAccount`, `theAgeOfTheDebtFiguresIsTheOldestDebtBalance`, `aDebtLeftOutOfLastYearsTotalIsNamedWithItsReasonUnderTheDetails`,
+  `aStaleCountedValueCarriesTheStaleMarkButAStaleLeftOutAccountDoesNot`, `theInterestStillToPayIsShown...`, `withoutAnyPayoffMonthTheInterestStillToPayHasNoFigureAndNotZero`,
+  `theTotalPutInSinceTheNewestValuesIsShownAndNotPartOfTheGain`, `withoutADepositAfterTheNewestValuesThePutInSinceIsZeroNotMissing`,
+  `theGainIsSplitPerScopeWhenBothScopesHaveAnInvestmentAccountAndOnlyThen` (two places) and `theInvestmentsHaveAChartOfTheirValueAndTheAmountPutIn...`. Only where a text is cut changed, no expected text.
+- `RunwayPagesTest.theWealthPageShowsTheSameLineBetweenNetWorthAndHistory` and `theWealthPageAlsoShowsTheRunwayWithInvestmentsAndMarksItStale`: the runway card is after the chart (`isLessThan` became `isGreaterThan`);
+  the helper `lineOf` ends at the card's own `</section>`. `aStaleAccountOfTheSpendingBasisAloneMarksTheFigureStale` gained an assertion (the basis stays out of a fold).
 - `RunwayPagesTest.withoutAPrivateSavingsAccountThePageSaysWhyAndTheOverviewHasNoLine` is unchanged: `runway.none` keeps its words.
 - `GoalsPagesTest.theUnderWaterMarkAndThePastDateMarkHaveTheirOwnClasses`: the notice, not the row mark, on `/goals`; the mark on the edit page.
 
@@ -38,3 +43,8 @@ card outside a *Details* and a *figure* on the `full` demo. A `notice` (the unde
 ## Not changed
 
 No figure, no URL, no calculation. `monthly-review.html` changed only in the `goalRow` call.
+
+## Runway page
+
+The runway chart card follows the figure cards, so the chart is in the first screen. The age and its stale causes, what the average rests on and the
+gap list stay open in the savings card (hard rule 9); only the page's own text is folded. `runway-savings` and `runway-investments` are `<section>`s now.

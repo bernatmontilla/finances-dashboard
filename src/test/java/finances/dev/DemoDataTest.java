@@ -406,7 +406,7 @@ class DemoDataTest {
         assertThat(wealth.indexOf("id=\"wealth-history\"")).isLessThan(wealth.indexOf("class=\"cards\""));
         for (String path : new String[] {"/wealth", "/runway", "/goals"}) {
             String page = page(path);
-            Matcher cards = Pattern.compile("(?s)<section\\b[^>]*class=\"(?:card|goal-block)\"[^>]*>.*?</section>|<div\\b[^>]*class=\"card\"[^>]*>.*?</div>").matcher(page);
+            Matcher cards = Pattern.compile("(?s)<section\\b[^>]*class=\"(?:card|goal-block)\"[^>]*>.*?</section>").matcher(page);
             int seen = 0;
             while (cards.find()) {
                 seen++;

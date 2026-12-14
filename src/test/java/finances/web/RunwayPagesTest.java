@@ -216,6 +216,8 @@ class RunwayPagesTest {
         String page = get("/runway").body();
 
         assertThat(page).contains("8.1 months").contains("Spending is read from transactions").contains("This figure may be out of date");
+        // Issue #729: what the average rests on keeps its age and mark open, not in a fold of its own (hard rule 9).
+        assertThat(page).doesNotContain("runway-basis");
         assertThat(get("/").body().substring(get("/").body().indexOf("id=\"runway-line\""))).contains("⚠ out of date");
     }
 

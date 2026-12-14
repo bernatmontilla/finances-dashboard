@@ -13,7 +13,7 @@
 
     <th:block th:if="${page.hasSavings}">
       <section id="runway-figures">
-        <div id="runway-savings" class="card">
+        <section id="runway-savings" class="card">
           <h2 th:text="#{runway.savings}"></h2>
           <p th:if="${page.savings.shown()}">
             <strong class="amount wealth-amount" th:text="#{runway.months(${page.savings.months})}"></strong>
@@ -33,9 +33,9 @@
             </p>
           </details>
           <div th:replace="~{fragments :: runwayAge(${page})}"></div>
-        </div>
+        </section>
 
-        <div id="runway-investments" class="card" th:if="${page.hasInvestments}">
+        <section id="runway-investments" class="card" th:if="${page.hasInvestments}">
           <h2 th:text="#{runway.withInvestments}"></h2>
           <p th:if="${page.withInvestments.shown()}">
             <strong class="amount wealth-amount" th:text="#{runway.months(${page.withInvestments.months})}"></strong>
@@ -50,7 +50,7 @@
             <summary th:text="#{details.label}"></summary>
             <p class="muted" th:text="#{runway.input.investments(${page.savingsAmount}, ${page.investmentsAmount})}"></p>
           </details>
-        </div>
+        </section>
       </section>
 
       <section id="runway-history" class="card">

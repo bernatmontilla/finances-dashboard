@@ -1169,7 +1169,7 @@ details#balance-history-older { margin: var(--space-2) 0; }
   /* Fixed column widths: the counterparty takes what is left and cuts its text to one line, so no long name or tag can push the table wider than the screen. */
   .table.transactions-table { table-layout: fixed; }
   .table.transactions-table th.col-pick { width: 4.5rem; }
-  .table.transactions-table th.col-date { width: 5.5rem; }
+  .table.transactions-table th.col-date { width: 5.75rem; }
   .table.transactions-table th.col-amount { width: 7.5rem; }
   .table.transactions-table th.col-category { width: 30%; }
   .table.transactions-table th.col-account { width: 20%; }

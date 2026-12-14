@@ -1086,6 +1086,14 @@ class AccountsPagesTest {
     }
 
     @Test
+    void theEditPageOfAnAccountHasNoSourceChoiceAndTheNewPageHasIt() throws Exception {
+        long id = createAccount("Source Check", "private", "current", "");
+
+        assertThat(get("/accounts/" + id + "/edit").body()).doesNotContain("name=\"source\"");
+        assertThat(get("/accounts/new").body()).contains("name=\"source\"").containsOnlyOnce("id=\"source\"");
+    }
+
+    @Test
     void theRefusalOffersClearTheseChoicesAConfirmationNamesTheCountsAndConfirmingClearsExactlyThoseAndTheChangeThenSaves() throws Exception {
         long id = createAccount("Clear Current", "private", "current", "");
         chooseGroceries(id, 3, "CL");

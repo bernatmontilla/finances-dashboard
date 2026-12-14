@@ -45,7 +45,7 @@
       </div>
       <th:block th:replace="~{fragments :: choices('scope', 'account.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
       <th:block th:replace="~{fragments :: choices('kind', 'account.field.kind', ${kinds}, ${kind}, 'kind.', 'account.debtHint')}"></th:block>
-      <th:block th:if="${account == null}" th:replace="~{fragments :: choices('source', 'account.field.source', ${sources}, ${source}, 'source.', 'account.sourceHint')}"></th:block>
+      <th:block th:if="${account == null}"><th:block th:replace="~{fragments :: choices('source', 'account.field.source', ${sources}, ${source}, 'source.', 'account.sourceHint')}"></th:block></th:block>
       <div class="field">
         <label for="iban" th:text="#{account.field.iban}"></label>
         <input id="iban" name="iban" type="text" maxlength="40" autocomplete="off" th:value="${iban}" th:attr="aria-invalid=${errorField == 'iban'} ? 'true', aria-describedby=${errorField == 'iban'} ? 'iban-error'">

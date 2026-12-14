@@ -303,7 +303,7 @@
 
   <div th:fragment="choices(name, legendKey, codes, current, prefix, hintKey)" class="field">
     <fieldset class="choices" th:id="${name}"
-              th:attr="aria-invalid=${errorField == name} ? 'true', aria-describedby=${(hintKey != null ? name + '-hint' : '') + (errorField == name ? ' ' + name + '-error' : '')}">
+              th:attr="aria-invalid=${errorField == name} ? 'true', aria-describedby=${(hintKey == null and errorField != name) ? null : ((hintKey != null ? name + '-hint' : '') + (errorField == name ? ' ' + name + '-error' : ''))}">
       <legend th:text="#{${legendKey}}"></legend>
       <label class="choice-box" th:each="code, state : ${codes}">
         <input type="radio" th:name="${name}" th:value="${code}" th:checked="${code == current or (state.first and !#lists.contains(codes, current))}">

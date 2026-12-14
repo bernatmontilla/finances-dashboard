@@ -118,9 +118,10 @@
           <form method="post" th:action="@{/budgets}" class="link-form">
             <div class="field">
               <label for="budget-category" th:text="#{budgets.add.category}"></label>
-              <select id="budget-category" name="category" th:attr="aria-invalid=${errorField == 'budget-category'} ? 'true', aria-describedby=${errorField == 'budget-category'} ? 'budget-category-error'">
+              <select id="budget-category" name="category" th:attr="aria-invalid=${errorField == 'budget-category'} ? 'true', aria-describedby=${errorField == 'budget-category'} ? 'budget-category-hint budget-category-error' : 'budget-category-hint'">
                 <option th:each="option : ${view.available}" th:value="${option.id}" th:selected="${typedCategory == '' + option.id}" th:text="${option.name}"></option>
               </select>
+              <p class="field-hint" id="budget-category-hint" th:text="#{budgets.add.hint}"></p>
               <p th:replace="~{fragments :: fieldError('budget-category')}"></p>
             </div>
             <div class="field">
@@ -137,8 +138,7 @@
               <p th:replace="~{fragments :: fieldError('budget-from')}"></p>
             </div>
             <p class="actions">
-              <button type="submit" th:text="#{budgets.add.save}"></button>
-              <span class="muted" th:text="#{budgets.add.hint}"></span>
+              <button type="submit" class="filled" th:text="#{budgets.add.save}"></button>
             </p>
           </form>
           </details>

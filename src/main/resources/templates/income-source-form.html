@@ -16,7 +16,7 @@
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
-      <th:block th:if="${source == null}" th:replace="~{fragments :: choices('kind', 'income.field.kind', ${kinds}, ${kind}, 'income.kind.', 'income.kindHint')}"></th:block>
+      <th:block th:if="${source == null}"><th:block th:replace="~{fragments :: choices('kind', 'income.field.kind', ${kinds}, ${kind}, 'income.kind.', 'income.kindHint')}"></th:block></th:block>
       <div class="field" th:if="${source != null}">
         <input type="hidden" name="kind" th:value="${kind}">
         <p><strong th:text="#{income.kindIs(#{'income.kind.' + ${kind}})}"></strong></p>

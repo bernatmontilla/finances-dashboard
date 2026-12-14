@@ -1226,6 +1226,9 @@ fieldset.choices label.choice-box:has(input:checked) { border-color: var(--accen
 /* The headline block: only on Today. The headline background with its own text colour; the focus ring inside it is the text colour, so it keeps 3:1. */
 .headline-block { background: var(--headline); color: var(--headline-fg); border-radius: var(--radius-card); padding: var(--card-padding); min-width: 0; overflow-wrap: anywhere; }
 .headline-block a, .headline-block .muted, .headline-block details.age { color: inherit; }
+/* The out-of-date mark inside the headline block reads in the block's own text colour (amber would not hold 4.5:1 on the dark headline background); the sign and the words carry it. */
+.headline-block details.stale > summary { color: inherit; }
+.headline-block details.stale > summary::before { border-color: currentColor; }
 .headline-block :focus-visible { outline: 3px solid var(--headline-fg); outline-offset: 2px; }
 .headline-block .headline-number { margin: var(--space-2) 0; font-size: var(--headline-size-phone); font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 @media (min-width: 64rem) { .headline-block .headline-number { font-size: var(--headline-size); } }

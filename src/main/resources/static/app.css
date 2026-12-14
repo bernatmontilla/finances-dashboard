@@ -1199,7 +1199,7 @@ details#balance-history-older { margin: var(--space-2) 0; }
 .up-next-row { display: flex; gap: var(--space-3); justify-content: space-between; align-items: baseline; min-height: var(--tap); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
 .up-next-row:hover .up-next-who strong, .up-next-row:focus-visible .up-next-who strong { text-decoration: underline; }
 .up-next-who { display: flex; flex-direction: column; min-width: 0; }
-.up-next-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.up-next-what { overflow-wrap: anywhere; }
 .up-next-row .amount { font-weight: 600; white-space: nowrap; }
 .done-today { font-size: 0.875rem; }
 

@@ -429,6 +429,23 @@ final class CategoryViews {
                 pills.stream().map(p -> String.valueOf(p.id())).collect(Collectors.joining(",")));
     }
 
+    /** One line of "Up next" (issue #742): an inbox row after the current one, a link to its place on the card. */
+    record UpNextRow(long id, int at, String counterparty, String description, String date, String amount, boolean incoming) {
+
+        public boolean hasCounterparty() {
+            return counterparty != null && !counterparty.isBlank();
+        }
+
+        public boolean hasDescription() {
+            return !description.isEmpty();
+        }
+    }
+
+    static UpNextRow upNext(Transaction t, int at, LocalDate today) {
+        return new UpNextRow(t.id(), at, t.shownCounterparty(), t.shownDescription(), DateText.shortDate(t.bookingDate(), today),
+                AmountText.signed(t.amount()), TransactionViews.isIncoming(t.amount()));
+    }
+
     /** The group offered above the card: rows that look like transfers between own accounts, or several rows of one counterparty. */
     record QueueGroupView(boolean transfers, long count, String name, String href) {
     }

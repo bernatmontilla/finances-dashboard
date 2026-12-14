@@ -34,26 +34,10 @@ final class FixedCostViews {
      * {@code expected} is this month's charge date and {@code nextDue} the first charge after this month (both null when none).
      * {@code paidOn} and {@code paidAmount} are the booking date and the amount of the transaction that marked it paid (both null
      * unless a match did, and not when the owner ticked it). {@code flags} are the things to look at (issue #22), usually none.
-     * {@code tileDay} and {@code tileMonth} are the day and the short month of {@code expected} for a date tile (issue #724), through
-     * {@link DateText}; both are null without an expected date.
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history, boolean transfer, String tileDay,
-            String tileMonth) {
-
-        /** A row without a date tile. */
-        Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
-                String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-                List<FlagRow> flags, String category, String nextState, List<HistoryRow> history, boolean transfer) {
-            this(id, name, amount, rhythmKey, firstDue, counterparty, account, status, expected, nextDue, endedOn, overdue, paidOn,
-                    paidAmount, flags, category, nextState, history, transfer, null, null);
-        }
-
-        /** There is a day and a month for a date tile (issue #724). */
-        public boolean hasTile() {
-            return tileDay != null;
-        }
+            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history, boolean transfer) {
 
         /** A row that is not marked as a transfer (issue #662 adds the mark). */
         Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
@@ -480,8 +464,7 @@ final class FixedCostViews {
                 flags.stream().map(FixedCostViews::flagRow).toList(),
                 cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()),
                 next == null ? null : next.state().name().toLowerCase(Locale.ROOT),
-                history.stream().map(FixedCostViews::historyRow).toList(), transfers.contains(cost.id()),
-                month.expected().map(DateText::tileDay).orElse(null), month.expected().map(DateText::tileMonth).orElse(null));
+                history.stream().map(FixedCostViews::historyRow).toList(), transfers.contains(cost.id()));
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {

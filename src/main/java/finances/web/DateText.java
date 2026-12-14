@@ -16,8 +16,6 @@ final class DateText {
 
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter SHORT_WITH_YEAR = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
-    private static final DateTimeFormatter TILE_DAY = DateTimeFormatter.ofPattern("d", Locale.ENGLISH);
-    private static final DateTimeFormatter TILE_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
     private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", Locale.ENGLISH);
 
@@ -30,16 +28,6 @@ final class DateText {
     /** {@code 22 Dec}, or {@code 22 Dec 2027} when {@code date} is not in the year of {@code today}. */
     static String shortDate(LocalDate date, LocalDate today) {
         return date.getYear() == today.getYear() ? date.format(SHORT) : date.format(SHORT_WITH_YEAR);
-    }
-
-    /** The day of the month for a date tile (issue #724): {@code 22}. */
-    static String tileDay(LocalDate date) {
-        return date.format(TILE_DAY);
-    }
-
-    /** The month for a date tile (issue #724): {@code Dec}. */
-    static String tileMonth(LocalDate date) {
-        return date.format(TILE_MONTH);
     }
 
     /** {@code 5 January 2027}. */

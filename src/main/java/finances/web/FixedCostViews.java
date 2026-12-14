@@ -190,9 +190,9 @@ final class FixedCostViews {
             return DateText.shortDate(paid, expected == null ? paid : LocalDate.parse(expected));
         }
 
-        /** The word needs saying in a row of the list: the state is not already the section the row is in. */
+        /** The word needs saying in a row of the list: the state is not already the section the row is in, and no decision card says it (one place per cause). */
         public boolean showWord() {
-            return hasFlags() || !(status.equals("paid") || status.equals("still_to_come"));
+            return !hasFlags() && !(status.equals("paid") || status.equals("still_to_come"));
         }
 
         public boolean ended() {

@@ -322,7 +322,8 @@ class FixedCostsPagesTest {
         fixedCosts.matchPayments();
 
         String row = tableRow(get("/fixed-costs").body(), id);
-        assertThat(row).as("the flag word asks about the price; the month is not still to come").contains(">Price changed<")
+        assertThat(get("/fixed-costs").body()).as("the decision card asks about the price; the month is not still to come").contains(">Price changed<");
+        assertThat(row).as("one place per cause: the row leaves the word to the card").doesNotContain(">Price changed<")
                 .doesNotContain("date passed, not marked as paid");
         assertThat(get("/fixed-costs").body()).as("the month is paid, not still to come").contains("id=\"paid-private\"").doesNotContain("id=\"still-to-come-private\"");
         String costPage = get("/fixed-costs/" + id).body();
@@ -1113,7 +1114,8 @@ class FixedCostsPagesTest {
         String row = tableRow(get("/fixed-costs").body(), id);
         String page = get("/fixed-costs/" + id).body();
 
-        assertThat(row).contains("class=\"fc-word attention\"").contains(">Missing<").doesNotContain("<form");
+        assertThat(row).as("one place per cause: the decision card says it").doesNotContain(">Missing<").doesNotContain("date passed").doesNotContain("<form");
+        assertThat(get("/fixed-costs").body()).contains("class=\"decision-card\"").contains(">Missing<");
         assertThat(page).contains("action=\"/fixed-costs/" + id + "/mark-paid\"").contains("action=\"/fixed-costs/" + id + "/skip\"")
                 .contains("action=\"/fixed-costs/" + id + "/end\"").containsPattern("name=\"month\" value=\"\\d{4}-\\d{2}\"");
     }
@@ -1128,7 +1130,8 @@ class FixedCostsPagesTest {
         String row = tableRow(get("/fixed-costs").body(), id);
         String page = get("/fixed-costs/" + id).body();
 
-        assertThat(row).contains("class=\"fc-word attention\"").contains(">Price changed<").doesNotContain("<form");
+        assertThat(row).doesNotContain(">Price changed<").doesNotContain("<form");
+        assertThat(get("/fixed-costs").body()).contains("class=\"decision-card\"").contains(">Price changed<");
         assertThat(page).contains("action=\"/fixed-costs/" + id + "/take-over-amount\"").contains("action=\"/fixed-costs/" + id + "/keep-amount\"")
                 .contains("name=\"transaction\"");
     }

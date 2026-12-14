@@ -1243,3 +1243,8 @@ li > a.date-row:hover .row-name, li > a.date-row:focus-visible .row-name { text-
 .fixed-costs-help { margin: var(--space-4) 0; }
 .summary-card .summary-rhythm { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .decision-card .decision-name .amount { display: block; font-weight: 600; }
+.plan-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-4); align-items: start; }
+@media (min-width: 48rem) { .plan-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.plan-columns > .card { margin: var(--space-3) 0; }
+details.fixed-costs-later > summary::after, details.fixed-costs-closed > summary::after, details.fixed-costs-help > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+main > section.card { margin: var(--space-4) 0; }

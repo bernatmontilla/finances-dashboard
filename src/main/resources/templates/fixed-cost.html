@@ -11,7 +11,7 @@
     <p th:replace="~{fragments :: error}"></p>
     <section id="this-month" class="card fixed-cost-month">
       <h2 th:text="#{fixedcost.page.thisMonth(${monthName})}"></h2>
-      <p>
+      <p th:if="${!row.hasFlags()}">
         <th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block>
         <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
       </p>

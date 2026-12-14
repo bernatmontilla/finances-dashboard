@@ -664,7 +664,7 @@
         <span class="muted">
           <span th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></span>
           <span class="fc-transfer" th:if="${row.transfer}" th:text="#{fixedcosts.transfer}"></span>
-          <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
+          <span class="pending" th:if="${row.overdue and !row.hasMissing()}" th:text="#{fixedcosts.overdue}"></span>
           <span th:if="${row.paid() and row.hasPayment()}" th:text="#{fixedcosts.paid.on(${row.paidShort})}"></span>
           <th:block th:if="${row.showWord()}"><th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block></th:block>
           <span class="nowrap" th:if="${row.hasNextDue() and !row.hasExpected()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>

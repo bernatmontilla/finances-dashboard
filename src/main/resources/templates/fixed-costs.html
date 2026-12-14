@@ -46,6 +46,7 @@
           <span th:if="${h.current}" class="muted" th:text="#{${h.orderKey}}"></span>
         </th:block>
       </p>
+      <div class="plan-columns">
       <div th:if="${!group.stillToComeRows().empty}" class="card plan-rows" th:id="${'still-to-come-' + group.slug}">
         <h3 th:text="#{fixedcosts.stillToCome}"></h3>
         <ul class="date-rows">
@@ -57,6 +58,7 @@
         <ul class="date-rows">
           <th:block th:each="row : ${group.paidRows()}"><li th:replace="~{fragments :: dateRow(${row})}"></li></th:block>
         </ul>
+      </div>
       </div>
       <details th:if="${!group.notThisMonthRows().empty}" class="details fixed-costs-later">
         <summary th:text="#{fixedcosts.notThisMonth(${group.notThisMonthRows().size()})}"></summary>

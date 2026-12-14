@@ -462,7 +462,6 @@ ul.rows > li > .actions, ul.rows > li > .notice, ul.rows > li > details, ul.rows
 ul.rows > li > .actions { margin-top: var(--space-1); }
 
 /* Fixed costs (issue #21): at phone width the name, the amount and the dates each sit on their own line, so the amount is easy to find. */
-.fixed-costs li > .fixed-cost-flag { margin: var(--space-2) 0; }
 .fixed-costs-glance details > summary { cursor: pointer; font-weight: 600; }
 .fixed-costs-glance details > summary::marker { color: var(--accent); }
 

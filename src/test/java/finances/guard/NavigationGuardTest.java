@@ -1,0 +1,78 @@
+package finances.guard;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The tabs of a group (issue #723): the twelve list pages of Plan, Wealth and Reports each include {@code fragments :: groupTabs(} once, and no other template
+ * does (a form or a detail page only marks its group in the menu). The tabs fragment is the second navigation landmark, so the page shell stays at one
+ * {@code <nav>}; the check reads the templates, so a new page of a group cannot be forgotten.
+ */
+class NavigationGuardTest {
+
+    private static final Path TEMPLATES = Path.of("src/main/resources/templates");
+
+    static final Set<String> GROUP_LIST_PAGES = Set.of("budgets.html", "fixed-costs.html", "reservations.html", "income.html", "advances.html", "forecast.html",
+            "wealth.html", "accounts.html", "goals.html", "runway.html", "monthly-review.html", "yearly-review.html");
+
+    private static final String TABS = "fragments :: groupTabs(";
+
+    /** What is wrong with the use of the tabs in one template, as readable lines. */
+    static List<String> problems(String name, String html) {
+        List<String> found = new ArrayList<>();
+        String code = html.replaceAll("(?s)<!--.*?-->", "");
+        int uses = code.split(java.util.regex.Pattern.quote(TABS), -1).length - 1;
+        if (name.equals("fragments.html")) {
+            return found;
+        }
+        if (GROUP_LIST_PAGES.contains(name) && uses != 1) {
+            found.add(name + ": a list page of a group must include " + TABS + " exactly once, has " + uses);
+        }
+        if (!GROUP_LIST_PAGES.contains(name) && uses != 0) {
+            found.add(name + ": only the list pages of a group have its tabs (a form or a detail page marks its group in the menu only)");
+        }
+        return found;
+    }
+
+    @Test
+    void everyListPageOfAGroupHasItsTabsAndNoOtherPageDoes() throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.list(TEMPLATES)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).sorted().toList()) {
+                found.addAll(problems(file.getFileName().toString(), Files.readString(file)));
+            }
+        }
+        for (String name : GROUP_LIST_PAGES) {
+            assertThat(TEMPLATES.resolve(name)).as(name + " exists").exists();
+        }
+        assertThat(found).as("tabs of a group (issue #723)").isEmpty();
+    }
+
+    @Test
+    void theTabsFragmentIsOneRoleNavigationWithItsOwnName() throws IOException {
+        String html = Files.readString(TEMPLATES.resolve("fragments.html")).replaceAll("(?s)<!--.*?-->", "");
+        int at = html.indexOf("th:fragment=\"groupTabs(");
+        assertThat(at).as("fragments.html has the groupTabs fragment").isPositive();
+        String tag = html.substring(html.lastIndexOf('<', at), html.indexOf("</th:block>", at));
+        assertThat(tag).contains("role=\"navigation\"").contains("th:aria-label=");
+        assertThat(tag).as("the tabs are not a <nav> (a page has exactly one)").doesNotStartWith("<nav");
+    }
+
+    @Test
+    void aMissingDoubledOrStrayUseIsFoundAndNamed() {
+        assertThat(problems("budgets.html", "<main><div th:replace=\"~{fragments :: groupTabs('budgets')}\"></div></main>")).isEmpty();
+        assertThat(problems("budgets.html", "<main></main>")).singleElement().asString().contains("budgets.html").contains("exactly once");
+        assertThat(problems("goals.html", "<div th:replace=\"~{fragments :: groupTabs('goals')}\"></div><div th:replace=\"~{fragments :: groupTabs('goals')}\"></div>")).hasSize(1);
+        assertThat(problems("fixed-cost-form.html", "<div th:replace=\"~{fragments :: groupTabs('fixedCosts')}\"></div>")).singleElement().asString().contains("only the list pages");
+        assertThat(problems("fixed-cost-form.html", "<main></main>")).isEmpty();
+        assertThat(problems("income.html", "<!-- fragments :: groupTabs( in a comment --><div th:replace=\"~{fragments :: groupTabs('income')}\"></div>")).isEmpty();
+    }
+}

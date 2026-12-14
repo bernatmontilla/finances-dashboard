@@ -88,12 +88,13 @@ class LayoutPagesTest {
 
     @Test
     void aFormAndTheBuildUpMarkTheSectionTheyBelongTo() throws Exception {
-        Matcher fixed = CURRENT.matcher(get("/fixed-costs/new").body());
-        assertThat(fixed.find()).isTrue();
-        assertThat(fixed.group(2)).isEqualTo("Fixed costs");
+        // A form has no tabs (issue #723): it marks its group in the menu with "true" and has no mark of "page" at all.
+        String fixed = get("/fixed-costs/new").body();
+        assertThat(count(fixed, "aria-current=\"page\"")).isZero();
+        assertThat(fixed).containsPattern("href=\"/budgets\" aria-current=\"true\">Plan</a>").doesNotContain("class=\"tabs\"");
         Matcher buildUp = CURRENT.matcher(get("/build-up/private").body());
         assertThat(buildUp.find()).isTrue();
-        assertThat(buildUp.group(2)).isEqualTo("Home");
+        assertThat(buildUp.group(2)).isEqualTo("Today");
     }
 
     @Test
@@ -166,10 +167,10 @@ class LayoutPagesTest {
             hrefs.add(found.group(1));
         }
 
-        assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "#menu-plan", "/budgets", "/reservations",
-                "/fixed-costs", "/income", "/advances", "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/accounts", "/goals", "/runway", "/settings",
-                "/categories", "/categories#inbox-start", "/history-cleanup", "/transfers/own-ibans", "/settings#bank", "/settings#after-tax", "/settings#notifications",
-                "/settings#backup", "#menu");
+        assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "/budgets", "/wealth", "/wealth", "/accounts", "/goals", "/runway",
+                "/monthly-review", "/monthly-review", "/yearly-review", "/settings", "/categories", "/categories#inbox-start", "/history-cleanup", "/transfers/own-ibans",
+                "/settings#bank", "/settings#after-tax", "/settings#notifications", "/settings#backup", "#menu");
+        assertThat(nav(get("/").body())).doesNotContain("menu-plan");
         assertThat(get("/").body()).contains("<main id=\"content\">").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
@@ -177,8 +178,8 @@ class LayoutPagesTest {
     void theSettingsSectionsAreAGroupOfTheMenuAndOnlyTheSettingsLinkIsMarkedOnTheSettingsPages() throws Exception {
         String menu = nav(get("/").body());
 
-        int group = menu.indexOf("class=\"menu-group menu-settings\"");
-        assertThat(group).as("Settings is a group, like Plan").isPositive();
+        int group = menu.indexOf("class=\"menu-sheet menu-group menu-settings\"");
+        assertThat(group).as("Settings is a group of the menu").isPositive();
         String settings = menu.substring(group);
         assertThat(settings).containsSubsequence(">Settings</a>", ">Categories and rules<", ">Inbox start date<", ">History clean-up<", ">Transfers and own IBANs<", ">Bank links<",
                 ">Sources<", ">Notifications<", ">Backup and export<");
@@ -196,22 +197,67 @@ class LayoutPagesTest {
     void thePageAndItsGroupAreMarked() throws Exception {
         String accounts = get("/accounts").body();
         assertThat(count(accounts, "aria-current=\"page\"")).isEqualTo(1);
-        assertThat(accounts).containsPattern("aria-current=\"true\"[^>]*>Wealth</span>").doesNotContainPattern("aria-current=\"true\"[^>]*>Reports<");
+        assertThat(accounts).containsPattern("href=\"/wealth\" aria-current=\"true\">Wealth</a>").doesNotContainPattern("aria-current=\"true\"[^>]*>Reports<");
         String fixed = get("/fixed-costs/new").body();
-        assertThat(fixed).containsPattern("aria-current=\"true\"[^>]*>Plan</span>").containsPattern("aria-current=\"page\">Fixed costs</a>");
+        assertThat(fixed).containsPattern("aria-current=\"true\">Plan</a>").doesNotContain("aria-current=\"page\"");
         String advances = get("/advances").body();
         assertThat(count(advances, "aria-current=\"page\"")).isEqualTo(1);
-        assertThat(advances).containsPattern("aria-current=\"true\"[^>]*>Plan</span>").containsPattern("aria-current=\"page\">Advances</a>");
+        assertThat(advances).containsPattern("aria-current=\"true\">Plan</a>").containsPattern("aria-current=\"page\">Advances</a>");
         String buildUp = get("/build-up/private").body();
         assertThat(buildUp).doesNotContain("aria-current=\"true\"");
         assertThat(get("/review").body()).containsPattern("href=\"/review\" aria-current=\"page\">");
-        assertThat(get("/runway").body()).containsPattern("aria-current=\"page\">Runway</a>").containsPattern("aria-current=\"true\"[^>]*>Wealth</span>");
-        for (String path : new String[] {"/categories", "/rules", "/history-cleanup", "/transfers/own-ibans", "/transfers/proposals"}) {
+        assertThat(get("/runway").body()).containsPattern("aria-current=\"page\">Runway</a>").containsPattern("aria-current=\"true\">Wealth</a>");
+        // Every page of Settings marks Settings (they all pass `settings`; the Settings page itself and its sections alike).
+        for (String path : new String[] {"/settings", "/categories", "/rules", "/history-cleanup", "/transfers/own-ibans", "/transfers/proposals"}) {
             Matcher current = CURRENT.matcher(get(path).body());
             assertThat(current.find()).as(path).isTrue();
             assertThat(current.group(2)).as(path).isEqualTo("Settings");
         }
         assertThat(get("/no-such-page").body()).doesNotContain("aria-current");
+    }
+
+    @Test
+    void everyListPageOfAGroupHasItsTabsWithItsOwnTabMarked() throws Exception {
+        Map<String, List<String>> groups = Map.of(
+                "Pages of Plan", List.of("/budgets", "/fixed-costs", "/reservations", "/income", "/advances", "/forecast"),
+                "Pages of Wealth", List.of("/wealth", "/accounts", "/goals", "/runway"),
+                "Pages of Reports", List.of("/monthly-review", "/yearly-review"));
+        Map<String, List<String>> tabNames = Map.of(
+                "Pages of Plan", List.of("Budgets", "Fixed costs", "Reserved", "Income", "Advances", "Forecast"),
+                "Pages of Wealth", List.of("Net worth", "Accounts", "Savings goals", "Runway"),
+                "Pages of Reports", List.of("Monthly review", "Yearly review"));
+        for (Map.Entry<String, List<String>> group : groups.entrySet()) {
+            for (String path : group.getValue()) {
+                String page = get(path).body();
+                assertThat(count(page, "class=\"tabs\"")).as(path).isEqualTo(1);
+                int start = page.indexOf("<div class=\"tabs\"");
+                String tabs = page.substring(start, page.indexOf("</div>", start));
+                assertThat(tabs).as(path).contains("role=\"navigation\"").contains("aria-label=\"" + group.getKey() + "\"");
+                List<String> hrefs = new ArrayList<>();
+                Matcher found = HREF.matcher(tabs);
+                while (found.find()) {
+                    hrefs.add(found.group(1));
+                }
+                assertThat(hrefs).as(path).containsExactlyElementsOf(group.getValue());
+                List<String> names = new ArrayList<>();
+                Matcher link = Pattern.compile("<a [^>]*>([^<]*)</a>").matcher(tabs);
+                while (link.find()) {
+                    names.add(link.group(1));
+                }
+                assertThat(names).as(path).containsExactlyElementsOf(tabNames.get(group.getKey()));
+                assertThat(count(tabs, "aria-current=\"page\"")).as(path).isEqualTo(1);
+                assertThat(tabs).as(path).containsPattern("href=\"" + Pattern.quote(path) + "\" aria-current=\"page\">");
+                assertThat(count(page, "aria-current=\"page\"")).as(path + " has one mark of page").isEqualTo(1);
+            }
+        }
+    }
+
+    @Test
+    void theMenuNamesTheOldPagesByTheirNewNames() throws Exception {
+        String menu = nav(get("/").body());
+        assertThat(menu).containsSubsequence(">Today<", ">To do<", ">Transactions<", ">Plan<", ">Wealth<", ">Reports<", ">Settings<", ">More<");
+        assertThat(menu).doesNotContain(">Home<").doesNotContain(">Inbox<");
+        assertThat(get("/reservations").body()).contains("<h1>Reserved</h1>").contains("<title>Reserved");
     }
 
     @Test

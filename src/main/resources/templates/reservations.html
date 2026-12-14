@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('reservations')}"></nav>
   <main id="content">
     <h1 th:text="#{reservations.title}"></h1>
+    <div th:replace="~{fragments :: groupTabs('reservations')}"></div>
     <div class="page-help">
       <details class="help">
         <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{reservations.intro.name})}"></span></summary>

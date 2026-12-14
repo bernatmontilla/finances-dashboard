@@ -273,8 +273,43 @@ Acceptance:
 
 Plan issue: #714.
 
+## M11: clear at a glance
+**Delivers**: the same dashboard, made easy to read and use: a new look with one big number and a
+clear order on every page, a menu of seven entries, one *To do* page for everything that needs me
+with categorising one transaction at a time, lists that read as tables, Plan pages that put
+decisions first, one pattern for every form, shorter Wealth, Reports and Settings pages in plain
+words, and an accessibility and reading check of every page. Nothing it can do is removed and no
+figure changes.
+
+After this I open the dashboard and know within seconds what I can spend, what needs me and where
+to tap; and I can do all of it by keyboard or with a screen reader.
+
+Planned in round 9; the choices are in `docs/decisions/plan-round-9.md`, the design in
+`docs/product/DESIGN.md` with pictures in `docs/product/design/`.
+
+Acceptance:
+- [ ] Every page has the new colours and type, in light and dark; no page looks like the old one.
+- [ ] The menu has seven entries; a group's pages are tabs; I reach every page in at most two taps
+      and always see where I am.
+- [ ] On my phone, *Today* shows free to spend and what needs me without scrolling; an out-of-date
+      figure says so once, with why and how to fix it.
+- [ ] In *To do* I categorise ten rows with one tap or one key each without scrolling, and I can
+      still do it as a list.
+- [ ] At 360 px a transaction reads in at most three lines; the account page opens on its balance.
+- [ ] On the fixed costs page I answer a missing charge and a changed price with one tap each; every
+      other action is on the fixed cost's own page.
+- [ ] Any two forms look like the same app; help is a sentence under the field.
+- [ ] Wealth, Runway and the reviews show their figure and chart in the first screen; no page has a
+      paragraph above its first figure.
+- [ ] No Settings page is longer than two screens on a laptop.
+- [ ] With the keyboard only, and with a screen reader, I can read *Today*, categorise a row and add
+      a fixed cost; text at 200% loses nothing; every page still works with the script switched off.
+- [ ] Everything I could do before M11 I can still do, and every figure is the same as before.
+
+Plan issue: #732 (starts when the owner adds its `plan` label).
+
 ## Later
-- What the acceptance checks of M3 to M10 turn up.
+- What the acceptance checks of M3 to M11 turn up.
 - Left open in rounds 6 and 7: the calculated debt balance in net worth and the payoff (#558, #559),
   debt payments linked without a confirm (#562), a fixed cost's schedule history (#483), an index
   for the sorts (#490), notes on the tool's business fixed costs (#495), a rule on the hint alone

@@ -253,10 +253,13 @@ class FixedCostsAfterRestorePagesTest {
 
     @Test
     void aRestoreProposesWhatTheRestoredDataRepeatsButNotWhatTheOwnerRejected() throws Exception {
+        // Charged on today's day of the month (28 at most), so the newest charge is one month old on any day this runs: a run whose next
+        // charge is more than MATCH_DAYS late is no longer proposed, and a fixed day 5 made this test fail from the 13th of every month.
         YearMonth thisMonth = YearMonth.from(accounts.today());
+        int day = Math.min(accounts.today().getDayOfMonth(), 28);
         for (int back = 1; back <= 6; back++) {
-            pay(thisMonth.minusMonths(back).atDay(5), "T" + back, -2000, "Example Telecom", "NL80SHOP0000000102");
-            pay(thisMonth.minusMonths(back).atDay(7), "G" + back, -3000, "Example Gym", "NL53SHOP0000000103");
+            pay(thisMonth.minusMonths(back).atDay(day), "T" + back, -2000, "Example Telecom", "NL80SHOP0000000102");
+            pay(thisMonth.minusMonths(back).atDay(day), "G" + back, -3000, "Example Gym", "NL53SHOP0000000103");
         }
         jdbc.sql("insert into fixed_cost_rejection (scope, counterparty_iban, name_key, name, amount_cents, rejected_at) "
                 + "values ('private', 'NL53SHOP0000000103', 'example gym', 'Example Gym', 3000, '2026-06-16T10:00:00Z')").update();

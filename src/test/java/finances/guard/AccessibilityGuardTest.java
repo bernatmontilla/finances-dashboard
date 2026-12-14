@@ -183,4 +183,43 @@ class AccessibilityGuardTest {
         assertThat(fragmentProblems("<header th:fragment=\"nav(c)\"><nav id=\"menu\"><ul class=\"menu-list\"></ul><a class=\"skip-link\" href=\"#content\"></a></nav></header>"))
                 .as("the skip link after the menu list").isNotEmpty();
     }
+
+    /** Pages whose chart has no name yet. The list only shrinks: a page that names its chart moves to {@code namedLineChart} (issue #729). */
+    private static final Set<String> UNNAMED_CHARTS = Set.of("account.html", "build-up.html", "forecast.html");
+
+    private static final Pattern PLAIN_LINE_CHART = Pattern.compile("fragments\\s*::\\s*lineChart\\(");
+    private static final Pattern NAMED_LINE_CHART = Pattern.compile("fragments\\s*::\\s*namedLineChart\\(([^)]*)\\)");
+
+    /** The templates that draw a line chart without a name, or name it with no key, as readable lines. */
+    static List<String> chartProblems(String name, String html) {
+        String text = html.replaceAll("(?s)<!--.*?-->", "");
+        List<String> found = new ArrayList<>();
+        if (!name.equals("fragments.html") && !UNNAMED_CHARTS.contains(name) && PLAIN_LINE_CHART.matcher(text).find()) {
+            found.add(name + ": a line chart with no name: use fragments :: namedLineChart(chart, 'message.key')");
+        }
+        Matcher m = NAMED_LINE_CHART.matcher(text);
+        while (m.find()) {
+            if (!name.equals("fragments.html") && m.group(1).matches("(?s).*,\\s*null\\s*")) {
+                found.add(name + ": a line chart named with null");
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void everyLineChartOutsideTheListedPagesHasAName() throws IOException {
+        List<String> found = new ArrayList<>();
+        for (Path file : templates()) {
+            found.addAll(chartProblems(file.getFileName().toString(), Files.readString(file)));
+        }
+        assertThat(found).as("charts a screen reader cannot name").isEmpty();
+    }
+
+    @Test
+    void theChartGuardRefusesWhatItIsMeantToRefuse() {
+        assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("an unnamed chart").hasSize(1);
+        assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: namedLineChart(${c}, null)}\"></th:block>")).as("a null name").hasSize(1);
+        assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: namedLineChart(${c}, 'wealth.history')}\"></th:block>")).isEmpty();
+        assertThat(chartProblems("account.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("listed").isEmpty();
+    }
 }

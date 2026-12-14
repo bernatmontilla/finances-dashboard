@@ -8,7 +8,6 @@
   <main id="content">
     <h1 th:text="#{goals.title}"></h1>
     <div th:replace="~{fragments :: groupTabs('goals')}"></div>
-    <div class="page-help"><th:block th:replace="~{fragments :: help('goals.title', 'goals.intro')}"></th:block></div>
 
     <details id="goal-add" class="details" th:open="${error != null}">
     <summary th:text="#{goals.new.title}"></summary>
@@ -62,6 +61,11 @@
     <th:block th:each="block : ${blocks}">
       <th:block th:replace="~{fragments :: goalBlock(${block}, true)}"></th:block>
     </th:block>
+
+    <details class="details goals-intro">
+      <summary th:text="#{details.label}"></summary>
+      <p class="muted" th:text="#{goals.intro}"></p>
+    </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

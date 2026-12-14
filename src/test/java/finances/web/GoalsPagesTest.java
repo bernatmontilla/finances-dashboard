@@ -164,7 +164,10 @@ class GoalsPagesTest {
 
         accounts.addBalance(savings.id(), Money.parse("100.00"), today());
         page = get("/goals").body();
-        assertThat(page).contains("class=\"goal-mark under-water\"").contains("class=\"goal-mark past-date\"");
+        // Issue #729: the account's notice says it once above the rows, with the sign; the row mark is only on the edit page.
+        assertThat(page).contains("⚠ Under water by").doesNotContain("goal-mark under-water").contains("class=\"goal-mark past-date\"");
+        assertThat(page.split("Under water", -1)).as("said once").hasSize(2);
+        assertThat(get("/goals/" + idOf("New bike") + "/edit").body()).contains("class=\"goal-mark under-water\"");
     }
 
     @Test

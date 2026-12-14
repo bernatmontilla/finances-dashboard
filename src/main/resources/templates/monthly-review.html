@@ -405,7 +405,7 @@
           <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
           <ul class="list">
             <li th:each="row : ${block.open}">
-              <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+              <th:block th:replace="~{fragments :: goalRow(${row}, ${!block.hasShortfall()})}"></th:block>
             </li>
           </ul>
         </th:block>

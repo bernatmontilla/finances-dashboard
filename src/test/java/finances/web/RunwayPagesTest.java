@@ -271,7 +271,8 @@ class RunwayPagesTest {
         assertThat(wealth).contains("id=\"wealth-runway\"").contains("Runway: 8.1 months (estimate)").contains("href=\"/runway\"")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(wealth.indexOf("id=\"wealth-runway\"")).isGreaterThan(wealth.indexOf("id=\"wealth-total\""));
-        assertThat(wealth.indexOf("id=\"wealth-runway\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        // Issue #729: the line is a card of the grid, after the chart.
+        assertThat(wealth.indexOf("id=\"wealth-runway\"")).isGreaterThan(wealth.indexOf("id=\"wealth-history\""));
     }
 
     @Test
@@ -340,7 +341,7 @@ class RunwayPagesTest {
 
     private static String lineOf(String wealth) {
         int start = wealth.indexOf("id=\"wealth-runway\"");
-        return wealth.substring(start, wealth.indexOf("id=\"wealth-history\"", start));
+        return wealth.substring(start, wealth.indexOf("</section>", start));
     }
 
     private static String totalOf(String wealth) {
@@ -398,7 +399,7 @@ class RunwayPagesTest {
         String wealth = get("/wealth").body();
 
         assertThat(wealth).contains("id=\"wealth-runway-investments\"").contains("Runway with investments: 12.1 months (estimate)");
-        assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isGreaterThan(wealth.indexOf("id=\"wealth-history\""));
         assertThat(lineOf(wealth)).doesNotContain("⚠ out of date");
 
         accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));

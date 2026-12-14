@@ -38,7 +38,7 @@
     </form>
     <form method="post" th:action="@{/settings/backup/restore/{token}/cancel(token=${plan.token})}">
       <p class="actions">
-        <button type="submit" th:text="#{restore.cancel}"></button>
+        <button type="submit" class="link" th:text="#{restore.cancel}"></button>
       </p>
     </form>
   </main>

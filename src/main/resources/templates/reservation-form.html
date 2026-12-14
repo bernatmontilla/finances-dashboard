@@ -18,7 +18,7 @@
       <th:block th:replace="~{fragments :: choices('scope', 'reservation.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
       <div class="field">
         <label for="amount" th:text="#{reservation.field.amount}"></label>
-        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-hint amount-error' : 'amount-hint'">
+        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? (${reservation != null} ? 'amount-hint amount-error' : 'amount-error') : (${reservation != null} ? 'amount-hint' : null)">
         <p th:if="${reservation != null}" class="field-hint" id="amount-hint" th:text="#{reservation.changeHint}"></p>
         <p th:replace="~{fragments :: fieldError('amount')}"></p>
       </div>

@@ -32,6 +32,8 @@ class FormStyleGuardTest {
 
     private static final Pattern TOKEN = Pattern.compile("(?is)<(/?)(div|form|label|input|select|textarea|button|span|p|fieldset)\\b([^>]*)>");
     private static final Pattern HELP_FRAGMENT = Pattern.compile("(?is)fragments\\s*::\\s*(help|helpWith)\\b");
+    /** A plain id or aria-describedby that holds an expression: Thymeleaf does not evaluate it, the page renders the text (needs th:id or th:attr). */
+    private static final Pattern UNEVALUATED = Pattern.compile("(?is)(?<![\\w:-])(id|aria-describedby)=\"[^\"]*(\\$\\{|')[^\"]*\"");
     private static final Pattern FORM_TAG = Pattern.compile("(?is)<(/?)form\\b");
 
     /** An open div: whether it is a field, whether a label for a control has been seen in it, the ids of its hints and the attributes of its controls. */
@@ -50,6 +52,11 @@ class FormStyleGuardTest {
     static List<String> problems(String name, String html) {
         String text = html.replaceAll("(?s)<!--.*?-->", "");
         List<String> found = new ArrayList<>();
+        Matcher unevaluated = UNEVALUATED.matcher(text);
+        while (unevaluated.find()) {
+            found.add(name + ": " + unevaluated.group(1) + " holds an expression that is not evaluated (use th:" + (unevaluated.group(1).equals("id") ? "id" : "attr") + "): "
+                    + unevaluated.group());
+        }
         // The open divs, innermost last: whether each is a field and whether a label for a control has been seen in it.
         List<Div> divs = new ArrayList<>();
         int primaries = 0;
@@ -208,6 +215,14 @@ class FormStyleGuardTest {
         assertThat(problems("bad", "<form><button type=\"submit\" class=\"danger\">Remove</button></form>")).as("a filled danger button").hasSize(1);
         assertThat(problems("bad", "<form><button type=\"submit\" class=\"filled\">Save</button><button type=\"submit\" class=\"filled\">Other</button></form>"))
                 .as("two filled buttons are two primary buttons").hasSize(1);
+    }
+
+    @Test
+    void anIdOrDescribedbyThatIsAnExpressionButNotEvaluatedIsRefused() {
+        assertThat(problems("bad", "<form><div class=\"field\"><label for=\"a\">A</label><select id=\"a\" aria-describedby=\"'a-' + ${r.id}-hint\"></select>"
+                + "<p class=\"field-hint\" id=\"'a-' + ${r.id}-hint\">x</p></div></form>")).as("both are written plain").hasSize(2);
+        assertThat(problems("good", "<form><div class=\"field\"><label for=\"a\">A</label><select id=\"a\" th:attr=\"aria-describedby=${'a-' + r.id + '-hint'}\"></select>"
+                + "<p class=\"field-hint\" th:id=\"${'a-' + r.id + '-hint'}\">x</p></div></form>")).isEmpty();
     }
 
     @Test

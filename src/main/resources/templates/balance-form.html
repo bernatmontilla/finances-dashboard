@@ -13,7 +13,7 @@
     <form class="card" method="post" th:action="@{/accounts/{id}/balances/{entry}(id=${account.id}, entry=${entry.id})}">
       <div class="field">
         <label for="amount" th:text="#{balances.field.amount}"></label>
-        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-hint amount-error' : 'amount-hint'">
+        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? (${debt} ? 'amount-hint amount-error' : 'amount-error') : (${debt} ? 'amount-hint' : null)">
         <p th:if="${debt}" class="field-hint" id="amount-hint" th:text="#{account.debtHint}"></p>
         <p th:replace="~{fragments :: fieldError('amount')}"></p>
       </div>

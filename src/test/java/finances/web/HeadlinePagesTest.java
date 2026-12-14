@@ -189,7 +189,7 @@ class HeadlinePagesTest {
     private static String block(String page, String title) {
         int start = page.indexOf("<section class=\"headline-block");
         assertThat(start).as("the headline block").isGreaterThanOrEqualTo(0);
-        String main = page.substring(start, page.indexOf("<div class=\"headline-side\">", start));
+        String main = page.substring(start, page.indexOf("</section>", start));
         assertThat(main).as("a headline titled " + title).contains("id=\"headline-title\">" + title + "<");
         return main;
     }

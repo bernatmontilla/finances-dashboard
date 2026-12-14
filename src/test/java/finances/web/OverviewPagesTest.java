@@ -106,13 +106,16 @@ class OverviewPagesTest {
     @Autowired
     Clock clock;
 
+    @Autowired
+    finances.accounts.IncomeProposalService incomeProposals;
+
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
                 "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept", "fixed_cost", "reservation", "budget",
                 "income_choice", "income_expected", "income_source", "transaction_split_part", "transaction_split", "transaction_category",
-                "transactions", "balance", "account"}) {
+                "income_proposal_charge", "income_proposal", "income_rejection", "sync_run", "bank_account", "bank_consent", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();
         }
     }
@@ -130,14 +133,14 @@ class OverviewPagesTest {
     private static String headlineMain(String page) {
         int from = page.indexOf("id=\"headlines\"");
         assertThat(from).as("the headline block").isPositive();
-        return page.substring(from, page.indexOf("<div class=\"headline-side\">", from));
+        return page.substring(from, page.indexOf("</section>", from));
     }
 
     /** The small figures beside the number: still to come, net worth and runway, each with its own age line. */
     private static String headlineSide(String page) {
-        int from = page.indexOf("<div class=\"headline-side\">");
+        int from = page.indexOf("class=\"headline-side\"");
         assertThat(from).as("the small figures").isPositive();
-        return page.substring(from, page.indexOf("</section>", from));
+        return page.substring(from, page.indexOf("class=\"today-grid\"", from));
     }
 
     private String page(String path) throws Exception {
@@ -249,10 +252,15 @@ class OverviewPagesTest {
         deliver(current, -10_000, "N-OUT", today().minusDays(3));
         deliver(savings, 10_000, "N-IN", today().minusDays(3));
         fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
+        for (int back = 2; back >= 0; back--) {
+            transactions.deliver(current, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(back), null, 100_000, "EUR", "Example Client BV",
+                    "NL53SHOP0000000103", "Fictional payment", TransactionStatus.BOOKED, "N-CLI-" + back, "raw N-CLI-" + back)));
+        }
+        incomeProposals.detect();
 
         String needs = card(overview(), "needs-you");
 
-        assertThat(needs).doesNotContain("Nothing needs you").contains("4 things need you");
+        assertThat(needs).doesNotContain("Nothing needs you").contains("5 things need you");
         assertThat(count(needs, "<article class=\"need-card")).as("at most three cards").isEqualTo(3);
         assertThat(needs.indexOf("id=\"attention\"")).isLessThan(needs.indexOf("id=\"forecast-warning\""));
         assertThat(needs.indexOf("id=\"forecast-warning\"")).isLessThan(needs.indexOf("id=\"review-inbox\""));
@@ -262,6 +270,10 @@ class OverviewPagesTest {
         String also = needs.substring(needs.indexOf("class=\"also-list\""));
         assertThat(needs).as("the fourth is a link in the line of links").containsOnlyOnce("id=\"transfer-proposals\"");
         assertThat(also).contains("<a id=\"transfer-proposals\" href=\"/transfers/proposals\">").contains("1 possible transfer to confirm");
+        assertThat(needs).as("the fifth is a link too").containsOnlyOnce("id=\"income-proposals\"");
+        assertThat(also).contains("<a id=\"income-proposals\" href=\"/income#proposals\">").contains("1 possible income source to look at");
+        assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
+        assertThat(count(also, "<a id=")).as("two links").isEqualTo(2);
         assertThat(needs).as("a sign beside the cards that warn, hidden from a screen reader").contains("<span class=\"need-sign\" aria-hidden=\"true\">!</span>");
         assertThat(needs).as("the first button is filled, the others outlined").containsPattern("class=\"button need-action filled\" href=\"/accounts/" + old + "\"")
                 .containsPattern("class=\"button need-action outlined\" href=\"/forecast\"");
@@ -366,8 +378,8 @@ class OverviewPagesTest {
 
         assertThat(budgets).contains("2 budgets are near or over the limit").contains("€416.00 of €400.00").contains("Over the limit").contains("€16.00 over")
                 .contains("€340.00 of €400.00").contains("Near the limit").contains("€60.00 left").doesNotContain("All budgets are on track.");
-        assertThat(budgets).contains("class=\"progress over\"").contains("<progress max=\"100\" value=\"100\"").contains("class=\"progress near\"")
-                .contains("<progress max=\"100\" value=\"85\"");
+        assertThat(budgets).contains("<li class=\"" + finances.categories.CategoryColour.cssClass(over) + " over\"").contains("<progress max=\"100\" value=\"100\"")
+                .contains("<li class=\"" + finances.categories.CategoryColour.cssClass(near) + " near\"").contains("<progress max=\"100\" value=\"85\"");
         assertThat(budgets.indexOf(names.get(0).name())).as("over before near").isLessThan(budgets.indexOf(names.get(1).name()));
         int basis = budgets.indexOf("Spending is read from transactions");
         assertThat(basis).isPositive();
@@ -413,14 +425,47 @@ class OverviewPagesTest {
 
         String budgets = card(overview(), "budgets-card");
 
-        assertThat(budgets).contains("class=\"progress near\"").contains("Near the limit");
+        assertThat(budgets).contains("<li class=\"" + finances.categories.CategoryColour.cssClass(category) + " near\"").contains("Near the limit");
+    }
+
+    // ----- issue #417 holds on Today: the budget rows are in the colour of their category, the state is told by the words
+
+    @Test
+    void theProgressRowsOfTheBudgetsCardCarryTheColourClassOfTheirOwnCategory() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        var names = categories.categories().stream().filter(c -> c.scope() == Scope.PRIVATE).toList();
+        long over = names.get(0).id();
+        long near = names.get(1).id();
+        budget(over);
+        budget(near);
+        spend(current, 41_600, over, "C-OVER");
+        spend(current, 34_000, near, "C-NEAR");
+
+        String budgets = card(overview(), "budgets-card");
+
+        assertThat(budgets).contains("<li class=\"" + finances.categories.CategoryColour.cssClass(over) + " over\"")
+                .contains("<li class=\"" + finances.categories.CategoryColour.cssClass(near) + " near\"")
+                .contains("<progress max=\"100\" value=\"100\"").contains("<progress max=\"100\" value=\"85\"").contains("Over the limit").contains("Near the limit");
+        assertThat(budgets).as("the state is the word, not a bar colour: no state class on the progress part").doesNotContain("class=\"progress near\"")
+                .doesNotContain("class=\"progress over\"");
     }
 
     @Test
     void noRuleOfTheStylesheetFillsABudgetsCardBarWithTheAttentionOrOverColour() throws Exception {
-        String css = Files.readString(Path.of("src/main/resources/static/app.css"));
+        String css = Files.readString(Path.of("src/main/resources/static/app.css")).replaceAll("(?s)/\\*.*?\\*/", "");
         assertThat(css).contains(".budget-rows .budget-bar .fill { fill: var(--cat); }")
                 .doesNotContain(".budget-rows > li.near .budget-bar .fill").doesNotContain(".budget-rows > li.over .budget-bar .fill");
+        // Issue #724: the same for the progress part of the Today budgets: it takes the category colour, and no rule paints a budget row amber or red.
+        assertThat(css).contains(".budget-rows .progress progress::-webkit-progress-value { background: var(--cat, var(--accent)); }")
+                .contains(".budget-rows .progress progress::-moz-progress-bar { background: var(--cat, var(--accent)); }")
+                .doesNotContain(".progress.near").doesNotContain(".progress.over");
+        java.util.regex.Matcher rule = java.util.regex.Pattern.compile("([^{}]+)\\{([^}]*)\\}").matcher(css);
+        while (rule.find()) {
+            String selector = rule.group(1);
+            if (selector.contains("budget-rows") || selector.contains("budgets-card") || selector.contains("budget-attention")) {
+                assertThat(rule.group(2)).as("the rule for " + selector.strip()).doesNotContain("var(--attention)").doesNotContain("var(--over)");
+            }
+        }
     }
 
     private void spend(long account, long cents, long category, String reference) {
@@ -573,6 +618,38 @@ class OverviewPagesTest {
         String main = headlineMain(overview());
 
         assertThat(main).contains("class=\"headline-number amount negative\">-€123.45<").contains("class=\"headline-negative\">Below zero<");
+    }
+
+    private long expiredConsentWithAccount(String bank, int index) throws IOException {
+        Instant now = Instant.now(clock);
+        jdbc.sql("""
+                insert into bank_consent (bank_name, bank_country, psu_type, required_psu_headers, created_at, valid_until, status, status_changed_at)
+                values (?, 'NL', 'personal', '', ?, ?, 'expired', ?)
+                """).params(bank, now.minus(120, java.time.temporal.ChronoUnit.DAYS).toString(), now.minus(30, java.time.temporal.ChronoUnit.DAYS).toString(),
+                now.toString()).update();
+        long id = jdbc.sql("select max(id) from bank_consent").query(Long.class).single();
+        Files.writeString(Files.createDirectories(DATA.resolve("secrets")).resolve("enable-banking-session-" + id), "fictional-session");
+        var account = accounts.addFromBank(bank + " account", Scope.PRIVATE, Kind.CURRENT, null);
+        jdbc.sql("insert into bank_account (consent_id, uid, iban, currency, account_id, linked_at) values (?, ?, ?, 'EUR', ?, ?)")
+                .params(id, "uid-" + index, "NL51XMPL000000000" + index, account.id(), now.toString()).update();
+        return id;
+    }
+
+    /** Hard rule 9 on Today: a source that is out of date and falls past the third need is a link, and its reason stays beside it. */
+    @Test
+    void aStaleSourceThatFallsPastTheThirdNeedIsALinkAndKeepsItsReason() throws Exception {
+        account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
+        expiredConsentWithAccount("Example Bank", 1);
+        expiredConsentWithAccount("Sample Savings Bank", 2);
+        fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
+
+        String needs = card(overview(), "needs-you");
+
+        assertThat(needs).contains("4 things need you");
+        assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
+        String also = needs.substring(needs.indexOf("class=\"also-list\""));
+        assertThat(also).contains("<a id=\"stale-after-tax\" href=\"/settings#after-tax\">").contains("The after-tax source is out of date.")
+                .contains("<summary>⚠ out of date</summary>").contains("the figure from the source is 30 days old");
     }
 
     private void fetchAfterTax(Instant asOf) throws Exception {

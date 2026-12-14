@@ -10,6 +10,7 @@
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
 
     <!-- Today (issue #724): one number first, then what needs you, then the rest. Nothing here adds amounts: every figure is a service's own. -->
+    <div class="today-top">
     <section th:replace="~{fragments :: headlineBlock(${block})}"></section>
 
     <section class="needs" id="needs-you" aria-labelledby="needs-you-title">
@@ -26,10 +27,15 @@
         <ul class="also-list">
           <li th:each="item : ${today.also}">
             <a th:id="${item.id}" th:href="@{${item.linkHref}}" th:text="#{${item.linkKey}(${item.arg0}, ${item.arg1}, ${item.arg2})}"></a>
+            <!-- Hard rule 9: the reason a source is out of date is not lost when its need is only a link. -->
+            <th:block th:if="${item.hasStale()}"><th:block th:replace="~{fragments :: stale(${item.stale})}"></th:block></th:block>
           </li>
         </ul>
       </th:block>
     </section>
+
+    <div th:replace="~{fragments :: headlineSide(${block})}"></div>
+    </div>
 
     <div class="today-grid">
       <section class="card" id="still-to-come" aria-labelledby="still-to-come-title">
@@ -97,12 +103,12 @@
             <p th:text="#{overview.budgets(${budgetAttention.size()})}"></p>
           </div>
           <ul class="list budget-rows" th:if="${!budgetRows.empty}">
-            <li th:each="row : ${budgetRows}">
+            <li th:each="row : ${budgetRows}" th:class="${row.colourClass}" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')">
               <div class="budget-line">
                 <strong class="row-name" th:text="${row.name}"></strong>
                 <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
               </div>
-              <div class="progress" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near')">
+              <div class="progress">
                 <progress max="100" th:value="${row.bar}" th:aria-label="${row.name}"></progress>
                 <span class="progress-words" th:text="#{today.budget.of(${row.spent}, ${row.limit})}"></span>
               </div>

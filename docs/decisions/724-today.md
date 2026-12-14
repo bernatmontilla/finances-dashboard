@@ -36,6 +36,33 @@ same calculations; no figure changes. The build-up pages, the accounts page and 
 - **Negative number**: `.negative`, the minus sign in the amount, `headline.negative`; the colour is the new token `--headline-over` (`#fca5a5`, 4.5:1
   on `--headline` in light and dark; the two dark blocks hold the same value). `ContrastGuardTest` gets the token and one pair; nothing is loosened.
 
+## After the first review (measured with Playwright, 360x740 and 1280x800)
+
+- **The small figures follow what needs you in the page.** The DOM order is: headline block (switch, number, sentence, age, build-up link), *N things need
+  you*, then the small figures (`headlineSide`, a `role="group"`), then the other cards. On a phone this puts the number, the heading and the first need card
+  in the first screen (the small figures between them took about 300 px); from 64rem the wrapper `.today-top` is a grid whose block spans both columns and
+  keeps 40% of its width free, and the figures sit in that column on the block, so the laptop looks as in the picture. The cost: on a laptop the keyboard
+  reaches the small figures after the need cards, not before. The spec's order inside the block (switch, number, sentence, age, link) is kept; only the
+  figures moved out of the block's markup.
+- **Phone fold, Private** (fold of 740 minus the 45 px bottom bar, so about 695): full: number 168-219, heading 356, first card 390-634; negative: heading 385,
+  card 419-663; stale: heading 392, card 426-670; empty has no card, the page is 1112 px. The scope switch is one row of 52 px.
+- **Laptop height at 1280x800**: full 2024 px (was 2931), negative 2240, stale 2123, empty 800 (it fits the screen). About 1200 is not reached: the page keeps
+  7 needs (3 cards of about 300 px and a line of links), two groups of fixed costs (own and the bookkeeping tool's) with up to five rows each, three budgets,
+  two scopes of reservations and six accounts. Three columns from 80rem (Still to come | Budgets and Reserved | Accounts) already put the lower cards side by side;
+  the tallest column is about 990 px. Going lower means dropping content the spec keeps.
+- **Budget rows keep the category colour (decision 417).** The `.progress` part of the Today budgets takes `--cat` from the `li` (`RowView.colourClass`, with
+  `near`/`over` on the `li`, as in #417); there is no amber or red fill, the state is the words. `OverviewPagesTest` has the colour-class test for the `.progress`
+  rows again and the stylesheet guard covers `.progress` in the budgets card as well. Reserved keeps `.progress.reserved` (planned).
+- **A stale source past the third need keeps its reason** (hard rule 9): the link in *Also waiting* is followed by the `stale` fragment of the need.
+- **Headline text colours** are the block's own: `.headline-title` was `--muted` (2.4:1 in light) and is now `--headline-fg`; `ContrastGuardTest` has a test that
+  every colour set inside `.headline-block`, `.headline-side` and `.scope-switch` is `inherit` or one of the block's tokens. All the text of the block and the
+  figures measured at 4.5:1 or more in light and dark.
+- **`TodayViews.of` keeps a list** sorted by `Needs.orderedBy`, so two equal needs never merge.
+- **Business has no *Still to come* figure on `full`, and that is right**: the figure is the selected scope's `FixedCostViews.Coming`, and the demo has no fixed cost
+  of its own for Business (the bookkeeping tool's costs are listed in the *Still to come* card and are never counted in a headline or a figure).
+- Unused after this change and removed: `overview.budgets.row`, `overview.stillToCome.none`, `overview.fixedCostsNote.name`, `overview.wealthCard`,
+  `overview.wealth.all` (no guard flags unused keys; `overview.title` was unused before and stays).
+
 ## Assumptions
 
 - The count sits twice on a count card (the large number and the existing sentence "24 transactions to categorise"). The spec says to reuse the
@@ -45,8 +72,6 @@ same calculations; no figure changes. The build-up pages, the accounts page and 
 - Net worth is not shown with no account in use (the headline and the Accounts card already say so and offer *Add an account*).
 - The forecast card shows the whole `forecastAge` fragment, as the spec says; its list of stale parts can repeat the stale accounts' names when both
   apply. Trimming it is a follow-up.
-- On a phone the three small figures sit between the number and *N things need you*. They are compact, but the 360x740 check (number, heading and the
-  first card without scrolling) is the `ui-checker`'s to measure; if it fails, the first thing to fold is the made-of sentence.
 
 ## Page tests changed on purpose (hard rule 3)
 

@@ -76,4 +76,29 @@ class TodayViewsTest {
                 "business-fixed-costs-source-changed");
         assertThat(today.cards()).allSatisfy(item -> assertThat(item.kind()).isEqualTo(Kind.SOURCE_CHANGED));
     }
+
+    @Test
+    void everyKindKeepsItsIdAndHasWhereItLeadsAsACardAndAsALink() {
+        NotificationViews.FailureView failure = new NotificationViews.FailureView("5 January 2027, 07:10", "notifications.reason.status", 500);
+        List<TodayViews.Entry> all = List.of(TodayViews.consentExpired(1, "Example Bank"), TodayViews.sourceChanged(Needs.AFTER_TAX),
+                TodayViews.sourceChanged(Needs.PRIVATE_EXPENSES), TodayViews.sourceChanged(Needs.BUSINESS_FIXED_COSTS),
+                TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings"))),
+                TodayViews.afterTaxStale(new AccountViews.StaleView("stale.reason.source_old.days", 30L, null)),
+                TodayViews.privateExpensesStale(new AccountViews.StaleView("stale.reason.source_old.days", 30L, null)),
+                TodayViews.consentEnds(2, "Sample Savings Bank", "2027-01-05", 10), TodayViews.notificationFailed(failure), TodayViews.toCategorise(2),
+                TodayViews.fixedCosts(3), TodayViews.transfers(1), TodayViews.income(1), TodayViews.splits(2));
+
+        assertThat(all).extracting(entry -> entry.item().id()).containsExactly("consent-expired-1", "after-tax-source-changed", "private-expenses-source-changed",
+                "business-fixed-costs-source-changed", "attention", "stale-after-tax", "stale-private-expenses", "consent-ends-2", "notification-channel",
+                "review-inbox", "fixed-cost-flags", "transfer-proposals", "income-proposals", "split-review");
+        for (TodayViews.Entry entry : all) {
+            TodayViews.Item item = entry.item();
+            assertThat(item.linkHref()).as(item.id()).isNotBlank();
+            assertThat(item.linkKey()).as(item.id()).isNotBlank();
+            assertThat(item.renews() ? item.renewConsent().toString() : item.href()).as(item.id()).isNotBlank();
+            assertThat(item.buttonKey()).as(item.id()).isNotBlank();
+        }
+        assertThat(all.stream().map(TodayViews.Entry::item).filter(TodayViews.Item::hasStale)).as("the reasons a link must keep").extracting(TodayViews.Item::id)
+                .containsExactly("stale-after-tax", "stale-private-expenses");
+    }
 }

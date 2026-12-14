@@ -37,6 +37,14 @@ or existing URL does. The account page in parts and the transaction page are lef
   account page). Description and counterparty sorts share the counterparty head. Below 43.75rem a row is
   a block: counterparty and amount; the description with ` · date · account` after it (phone-only span,
   the date and account cells are hidden); the tags. At 360 px a row with a category is three lines.
+- **Table layout is fixed from 700 px**: date, amount and (on the list) pick are rem widths, category and
+  account are shares, the counterparty takes the rest and cuts its text to one line. With the automatic
+  layout a long name or tag pushed the table past the screen between 700 and 1140 px (the `ui-checker`
+  swept 360 to 1920 px). Re-sweep that range when the columns change.
+- **Known and left**: the union of the account select and the boxes cannot narrow (choosing account 3
+  while 1 and 2 are ticked gives 1,2,3; untick the boxes first); the *Add a balance* link leads to a
+  closed `#balance-new` fold, to be settled with the account page in parts (#755); the list's age line has
+  no stale mark of a failed bank link (the accounts list has).
 - **No fold in a row**: the *as delivered* fold and the long-text folds (#109, #221) are gone; long text
   is cut to one line by CSS (`text-overflow`), the whole text is in the element's `title`, and the
   transaction page holds the description, the note and the delivered fields in full. `GuardTest` allowed a

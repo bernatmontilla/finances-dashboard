@@ -491,7 +491,6 @@ details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline
 .chip + .chip::before { content: ", "; }
 .list-line > span::before { content: "\00a0\00b7\00a0"; }
 .list-line .delivered { display: inline-flex; align-items: center; gap: var(--space-1); }
-.list-line .delivered::before { content: none; }
 .list-line strong { color: var(--text); }
 form.export-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
 .update-link { display: inline-flex; align-items: center; min-height: var(--tap); margin-left: var(--space-2); font-size: 0.875rem; }
@@ -1158,16 +1157,27 @@ details#balance-history-older { margin: var(--space-2) 0; }
   .transactions-table .tag, .transactions-table .possible-transfer { min-height: var(--tap); }
   .transactions-table .who-link strong { max-width: none; }
 }
+@media (min-width: 64rem) { .table.transactions-table th.col-date { white-space: nowrap; } }
 @media (min-width: 43.75rem) {
   .table.transactions-table th.sortable a { min-height: 0; padding: var(--space-1) 0; }
   .table.transactions-table td:first-child { border-left: 3px solid transparent; }
   .table.transactions-table tr.incoming td:first-child { border-left-color: var(--in); }
-  .table.transactions-table td.col-date { width: 1%; white-space: nowrap; color: var(--muted); }
+  .table.transactions-table td.col-date { white-space: nowrap; color: var(--muted); }
   .table.transactions-table td.col-amount, .table.transactions-table th.col-amount { white-space: nowrap; }
   .table.transactions-table td a:not(.tag) { display: inline-flex; min-height: 0; padding: var(--space-1) 0; }
   .table.transactions-table td.col-who a.who-link { display: flex; }
-  .table.transactions-table th.col-date { white-space: nowrap; }
-  .table.transactions-table td.col-category, .table.transactions-table th.col-category { min-width: 9rem; }
+  /* Fixed column widths: the counterparty takes what is left and cuts its text to one line, so no long name or tag can push the table wider than the screen. */
+  .table.transactions-table { table-layout: fixed; }
+  .table.transactions-table th.col-pick { width: 4.5rem; }
+  .table.transactions-table th.col-date { width: 5.5rem; }
+  .table.transactions-table th.col-amount { width: 7.5rem; }
+  .table.transactions-table th.col-category { width: 30%; }
+  .table.transactions-table th.col-account { width: 20%; }
+  .table.transactions-table.no-account th.col-category { width: 40%; }
+  .table.transactions-table td.col-category .tag { white-space: normal; min-width: 0; max-width: 100%; }
+  .transactions-table .who-link strong, .transactions-table .who-sub { max-width: none; }
+  /* The column head already says "Choose": the word beside the box is only for the phone block. */
+  .transactions-table td.col-pick label span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* A progress bar: 10 px, rounded; the words next to it carry the numbers. */

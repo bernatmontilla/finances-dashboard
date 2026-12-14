@@ -425,6 +425,8 @@ class RowLayoutPagesTest {
         // Issue #726: a block per row below 700 px (counterparty and amount, then what is under them); More filters folds at every width.
         assertThat(css).contains("@media (max-width: 43.74rem)").contains(".table.transactions-table td.col-who { grid-column: 1; grid-row: 1 / span 2;")
                 .contains(".table.transactions-table td.col-category { grid-column: 1 / -1; grid-row: 3;");
+        // Between 700 and 1140 px a long name or tag must not widen the table past the screen (found by the ui-checker): fixed column widths.
+        assertThat(css).contains(".table.transactions-table { table-layout: fixed; }");
         assertThat(css).doesNotContain("details.filters > summary { display: none; }").doesNotContain("@supports selector(::details-content)");
     }
 

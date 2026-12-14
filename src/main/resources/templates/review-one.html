@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{review.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('inbox')}"></nav>
+  <main id="content">
+    <h1 th:text="#{review.title}"></h1>
+    <div th:replace="~{fragments :: todoTabs(${tabCurrent}, ${tabs})}"></div>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${doneLine != null}" class="notice done-line" role="status"
+       th:with="who=${doneLine.hasCounterparty()} ? ${doneLine.counterparty} : #{transactions.noCounterparty}">
+      <span th:if="${doneLine.left}" th:text="#{review.one.doneLeft(${who})}"></span>
+      <span th:if="${!doneLine.left and doneLine.what == null}" th:text="#{review.one.doneNone(${who})}"></span>
+      <span th:if="${doneLine.what != null}" th:text="#{review.one.done(${who}, ${doneLine.what})}"></span>
+      <a th:if="${doneLine.offered}" th:href="@{/review(page=0,offer=${doneLine.id})}" th:text="#{review.one.rule}"></a>
+    </p>
+
+    <section th:if="${group != null}" class="card quick-win">
+      <p th:if="${group.transfers}" th:text="#{review.one.group.transfers(${group.count})}"></p>
+      <p th:unless="${group.transfers}" th:text="#{review.one.group.counterparty(${group.count}, ${group.name})}"></p>
+      <a class="button outlined" th:href="@{${group.href}}" th:text="#{review.one.group.open}"></a>
+    </section>
+
+    <p th:if="${total == 0}" th:text="#{review.empty(${inboxStartDate})}"></p>
+    <p th:if="${total == 0}"><a class="button outlined" th:href="@{/}" th:text="#{review.one.today}"></a></p>
+
+    <section th:if="${one == null and total gt 0}" id="current" class="card one" tabindex="-1" aria-labelledby="ended">
+      <h2 id="ended" th:text="#{review.one.ended(${total})}"></h2>
+      <a class="button filled" th:href="@{/review(view='one',at=0)}" th:text="#{review.one.again}"></a>
+    </section>
+
+    <section th:if="${one != null}" class="card one" th:attr="data-digits=${one.digits}">
+      <div class="progress">
+        <strong class="progress-words" th:text="#{review.one.progress(${one.number}, ${one.total})}"></strong>
+        <progress th:max="${one.total}" th:value="${one.at}" th:attr="aria-label=#{review.one.progress(${one.number}, ${one.total})}"></progress>
+      </div>
+      <p class="muted one-when" th:text="#{review.one.when(${one.date}, ${one.accountName})}"></p>
+      <h2 id="current" class="one-who" tabindex="-1">
+        <span th:if="${one.hasCounterparty()}" th:text="${one.counterparty}"></span>
+        <span th:unless="${one.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></span>
+      </h2>
+      <p th:if="${one.hasDescription() and !one.hasLongDescription()}" class="muted one-what" th:text="${one.description}"></p>
+      <details th:if="${one.hasLongDescription()}" class="clip muted"><summary><span class="clip-text" th:text="${one.description}"></span></summary></details>
+      <p class="one-amount amount" th:classappend="${one.incoming} ? 'incoming'" th:text="${one.amount}"></p>
+
+      <th:block th:if="${one.transfer}">
+        <p th:text="#{review.one.transfer}"></p>
+        <p><a th:href="@{/transactions/{id}(id=${one.id})}" th:text="#{review.one.transfer.open}"></a></p>
+      </th:block>
+
+      <th:block th:unless="${one.transfer}">
+        <th:block th:if="${one.hasSuggestion()}">
+          <p class="muted" th:text="#{review.one.suggestion(${one.suggestion.name})}"></p>
+          <form method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="one-accept">
+            <input type="hidden" name="view" th:value="${viewValue}">
+            <input type="hidden" name="at" th:value="${one.at}">
+            <input type="hidden" name="category" th:value="${one.suggestion.categoryId}">
+            <button type="submit" class="filled one-yes" data-accept>
+              <span class="dot" th:classappend="${one.suggestion.colour}" aria-hidden="true"></span>
+              <span th:text="#{review.one.yes(${one.suggestion.name})}"></span>
+            </button>
+          </form>
+        </th:block>
+        <form th:if="${one.hasPills()}" method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="one-pills">
+          <input type="hidden" name="view" th:value="${viewValue}">
+          <input type="hidden" name="at" th:value="${one.at}">
+          <fieldset>
+            <legend class="muted" th:text="#{review.one.other}"></legend>
+            <div class="pills">
+              <button th:each="p : ${one.pills}" type="submit" name="category" th:value="${p.id}" class="pill">
+                <span class="dot" th:classappend="${p.colour}" aria-hidden="true"></span>
+                <span th:text="${p.name}"></span>
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      </th:block>
+
+      <details class="one-all">
+        <summary th:text="#{review.one.all}"></summary>
+        <form method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="pick">
+          <input type="hidden" name="view" th:value="${viewValue}">
+          <input type="hidden" name="at" th:value="${one.at}">
+          <div class="field">
+            <select name="category" required th:aria-label="#{review.choose}">
+              <option value="" th:text="#{transaction.category.placeholder}"></option>
+              <option th:each="o : ${one.options}" th:value="${o.id}" th:text="${o.name}"></option>
+              <option th:value="${noCategoryValue}" th:text="#{transaction.category.noneOption}"></option>
+            </select>
+          </div>
+          <button type="submit" th:text="#{review.set}"></button>
+        </form>
+        <form method="post" th:action="@{/review/{id}/skip(id=${one.id})}" class="skip">
+          <input type="hidden" name="view" th:value="${viewValue}">
+          <input type="hidden" name="at" th:value="${one.at}">
+          <button type="submit" class="secondary" th:text="#{review.skip}"></button>
+        </form>
+      </details>
+
+      <p class="one-more">
+        <a th:unless="${one.transfer}" class="button" th:href="@{|/transactions/${one.id}#transfer|}" th:text="#{review.one.isTransfer}"></a>
+        <a th:unless="${one.transfer}" class="button" th:href="@{/transactions/{id}/split(id=${one.id})}" th:text="#{review.one.split}"></a>
+        <a class="button" th:href="@{/review(view='one',at=${one.next()})}" data-skip th:text="#{review.one.skip}"></a>
+      </p>
+      <p class="muted one-keys" hidden th:text="#{review.one.keys}"></p>
+    </section>
+
+    <p th:if="${total gt 0}" class="view-switch"><a th:href="@{/review(view='list')}" th:text="#{review.one.list(${total})}"></a></p>
+    <th:block th:replace="~{fragments :: inboxFacts}"></th:block>
+    <p><a th:href="@{/categories}" th:text="#{review.back}"></a></p>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

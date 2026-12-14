@@ -507,29 +507,58 @@ textarea { resize: vertical; }
 .rules .who, .categories .who { overflow-wrap: anywhere; }
 .categories .rename-details > summary { cursor: pointer; padding: var(--space-3) 0; }
 
-/* The review inbox (issue #92): a row is stacked, its category choice sits on one line with its button, and every control is at least 44 px tall. */
-.review li { row-gap: var(--space-1); }
-.review li:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* The list of To do (issues #92, #725): a table row; its category choice sits on one line with its button, and every control is at least 44 px tall. */
+.inbox-table tbody tr:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.inbox-table td.col-answer { min-width: 0; }
+@media (min-width: 43.75rem) { .inbox-table td.col-answer { min-width: 14rem; } .inbox-table td.col-name { width: 30%; } }
+.inbox-table tr.incoming td:first-child { border-left: 3px solid var(--in); }
 ul.digits, ul.digits ul { list-style: none; margin: 0; padding: 0; }
 ul.digits ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 ul.digits kbd { font-family: inherit; font-weight: 700; padding: 0 var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.review li form { grid-column: 1 / -1; margin: 0; }
-.review .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
-.review .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--tap); }
-.review .pick button, .review .skip button { min-height: var(--tap); }
-.review .pick button { flex: none; white-space: nowrap; }
-.review .skip { margin-top: var(--space-1); }
-.review .who a { display: inline-block; padding: var(--space-1) 0; }
+.inbox-table td.col-answer form { margin: 0; }
+.inbox-table .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
+.inbox-table .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--tap); }
+.inbox-table .pick button, .inbox-table .skip button { min-height: var(--tap); }
+.inbox-table .pick button { flex: none; white-space: nowrap; }
+.inbox-table .skip { margin-top: var(--space-1); }
+.inbox-table .who a { display: inline-block; padding: var(--space-1) 0; }
 /* Category suggestions in the inbox (issue #310): the colour dot is never the only sign, the name is text next to it; every control is at least 44 px tall. */
 .dot { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--cat, currentColor); box-shadow: 0 0 0 1px currentColor; }
-.review .suggest { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
-.review .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--tap); max-width: 100%; overflow-wrap: anywhere; }
+.inbox-table .suggest { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
+.inbox-table .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--tap); max-width: 100%; overflow-wrap: anywhere; }
+/* The card of To do (issue #725): one transaction, the answer first. Tokens only; the card is one column, so it holds at 360 px and is not wider than it needs on a laptop. */
+.card.one { max-width: 40rem; display: flex; flex-direction: column; gap: var(--space-3); overflow-wrap: anywhere; }
+.card.one > * { margin: 0; }
+/* The heading only takes focus from the script so a screen reader reads it; it is not a control, so no ring is drawn around it. */
+.card.one:focus-visible, .one-who:focus, .one-who:focus-visible, section#current:focus { outline: none; }
+.one-who { font-size: var(--section); line-height: 1.2; letter-spacing: -0.01em; }
+.one-amount { font-size: var(--section); font-weight: 700; }
+.one-accept button.one-yes { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; width: 100%; max-width: 100%; }
+.one-pills fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.one-pills legend { padding: 0; margin-bottom: var(--space-2); }
+.one-pills .pills { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.one-pills button.pill { display: inline-flex; gap: var(--space-2); align-items: center; max-width: 100%; }
+.one-all > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+.one-all > summary::after { content: "\25BE"; }
+.one-all[open] > summary::after { content: "\25B4"; }
+.one-all .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
+.one-all .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--tap); }
+.one-all .pick button, .one-all .skip button { min-height: var(--tap); }
+.one-all .pick button { flex: none; white-space: nowrap; }
+.one-all .skip { margin-top: var(--space-2); }
+.one-more { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.quick-win { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); max-width: 40rem; margin: 0 0 var(--space-3); background: var(--soft); border-color: transparent; }
+.quick-win p { margin: 0; flex: 1 1 14rem; }
+.done-line { max-width: 40rem; }
+.view-switch a { display: inline-flex; align-items: center; min-height: var(--tap); }
+@media (max-width: 63.99rem) { .one-keys { display: none; } }
+
 .accept-all a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .accept-rows .chosen { grid-column: 1 / -1; display: inline-flex; gap: var(--space-2); align-items: center; }
 .accept-form .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-3); }
 .accept-form .pick button, .accept-form .pick a.button { min-height: var(--tap); display: inline-flex; align-items: center; }
 /* Several rows of one counterparty on one page (issue #147): each row is one label with its box, so the whole row is the tap target; select and button share a line. */
-.review .several { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); justify-content: flex-start; min-height: var(--tap); }
+.inbox-table .several { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); justify-content: flex-start; min-height: var(--tap); }
 .several-rows li { padding: 0; }
 .group-tick { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
 .group-tick input { width: 1.5rem; height: 1.5rem; margin: 0; }
@@ -1156,7 +1185,7 @@ details#balance-history-older { margin: var(--space-2) 0; }
 }
 
 /* Tabs: pills of links in one row; the row scrolls sideways at phone width (its own overflow only, the page never does); the current pill is filled. */
-.tabs { display: flex; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); padding: 0 0 var(--space-1); overflow-x: auto; max-width: 100%; }
+.tabs { position: relative; display: flex; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); padding: 0 0 var(--space-1); overflow-x: auto; max-width: 100%; }
 .tabs a { display: inline-flex; align-items: center; flex: none; min-height: var(--tap); padding: 0 var(--space-4); border: 1px solid var(--control-line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .tabs .tab-count { margin-left: var(--space-2); font-variant-numeric: tabular-nums; }

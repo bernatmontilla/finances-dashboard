@@ -139,7 +139,7 @@ class ReviewPagesTest {
     }
 
     private static int listed(String page) {
-        Matcher matcher = Pattern.compile("<li id=\"review-\\d+\"").matcher(page);
+        Matcher matcher = Pattern.compile("<tr id=\"review-\\d+\"").matcher(page);
         int count = 0;
         while (matcher.find()) {
             count++;
@@ -159,7 +159,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, "NL80SHOP0000000102", -1000, "Example Gym", exactly, "CLIP-EXACT", DAY.minusDays(1)),
                 row(TransactionStatus.BOOKED, "NL53SHOP0000000103", -1000, "Example Energy", "", "CLIP-EMPTY", DAY.minusDays(2)));
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         assertThat(page).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
         assertThat(page.split(longText, -1).length - 1).isEqualTo(1);
@@ -169,10 +169,10 @@ class ReviewPagesTest {
 
     @Test
     void anEmptyInboxSaysSoAndTheOverviewShowsNoNotice() throws Exception {
-        HttpResponse<String> page = get("/review");
+        HttpResponse<String> page = get("/review?view=list");
 
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("Review inbox").contains("Nothing to review").doesNotContain("<li id=\"review-");
+        assertThat(page.body()).contains("To do").contains("Nothing to review").doesNotContain("<tr id=\"review-");
         assertThat(get("/").body()).doesNotContain("to categorise").doesNotContain("id=\"review-inbox\"").doesNotContain("menu-count");
     }
 
@@ -184,7 +184,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, null, -200, "Inbox Ancient", "before too", "S2", LocalDate.of(2026, 8, 1)),
                 row(TransactionStatus.BOOKED, null, -300, "Inbox Recent", "on the day", "S3", LocalDate.of(2026, 10, 1)));
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         assertThat(page).contains("Inbox Recent").doesNotContain("Inbox Ancient").contains("from 2026-10-01 on")
                 .contains("2 older rows are not categorised").contains("href=\"/history-cleanup\"")
@@ -195,7 +195,7 @@ class ReviewPagesTest {
 
         jdbc.sql("update review_inbox_start set start_date = '2026-08-01' where id = 1").update();
 
-        assertThat(get("/review").body()).contains("Inbox Ancient").doesNotContain("older rows are not categorised").doesNotContain("older row is not categorised");
+        assertThat(get("/review?view=list").body()).contains("Inbox Ancient").doesNotContain("older rows are not categorised").doesNotContain("older row is not categorised");
         assertThat(get("/").body()).contains("3 transactions to categorise");
     }
 
@@ -204,7 +204,7 @@ class ReviewPagesTest {
         jdbc.sql("update review_inbox_start set start_date = '2026-10-01' where id = 1").update();
         deliver(account, row(TransactionStatus.BOOKED, null, -100, "Inbox Ancient", "before", "S1", LocalDate.of(2026, 9, 30)));
 
-        assertThat(get("/review").body()).contains("1 older row is not categorised").contains("Nothing to review");
+        assertThat(get("/review?view=list").body()).contains("1 older row is not categorised").contains("Nothing to review");
     }
 
     @Test
@@ -221,7 +221,7 @@ class ReviewPagesTest {
         categories.setHand(idOf("V3"), categoryByName("Groceries"));
         categories.skip(idOf("V5"));
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         assertThat(page).contains("Inbox Older").contains("Inbox Newer").doesNotContain("Inbox ByHand").doesNotContain("Inbox ByRule")
                 .doesNotContain("Inbox Skipped").doesNotContain("Inbox Pending");
@@ -252,7 +252,7 @@ class ReviewPagesTest {
         categories.setSplit(split, List.of(new finances.categories.SplitParts.Row(String.valueOf(categoryByName("Groceries")), "60.00", ""),
                 new finances.categories.SplitParts.Row(String.valueOf(categoryByName("Shopping")), "", "")));
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
         assertThat(page).contains("plain row").doesNotContain("split row");
         assertThat(get("/").body()).contains("1 transaction to categorise");
 
@@ -278,7 +278,7 @@ class ReviewPagesTest {
         }
         deliver(account, rows.toArray(DeliveredTransaction[]::new));
 
-        String first = get("/review").body();
+        String first = get("/review?view=list").body();
         String second = get("/review?page=1").body();
 
         assertThat(listed(first)).isEqualTo(50);
@@ -318,7 +318,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, null, -1200, "Group Shop", "three", "GP3", DAY.minusDays(1)));
         long named = idOf("GP1");
 
-        String inbox = get("/review").body();
+        String inbox = get("/review?view=list").body();
 
         assertThat(inbox).contains("href=\"/review/counterparty/" + named + "?page=0\"").contains("Choose several of this counterparty");
         assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(2);
@@ -336,7 +336,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, null, -1200, "Example Telecom", "three", "CN3", DAY));
         deliver(business, row(TransactionStatus.BOOKED, null, -1300, "Example Gym", "four", "CN4", DAY));
 
-        String inbox = get("/review").body();
+        String inbox = get("/review?view=list").body();
 
         assertThat(inbox.split("\\(2 in the inbox\\)", -1).length - 1).isEqualTo(2);
         assertThat(inbox).doesNotContain("(3 in the inbox)");
@@ -443,7 +443,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, null, -1300, "Mixed Transfer", "move", "MX4", DAY));
         deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Mixed Client", "five", "MX5", DAY));
         jdbc.sql("update transactions set is_transfer = 1 where reference = 'MX4'").update();
-        assertThat(get("/review").body()).contains("href=\"/review/several?page=0\"").contains("Choose several on this page");
+        assertThat(get("/review?view=list").body()).contains("href=\"/review/several?page=0\"").contains("Choose several on this page");
 
         String page = get("/review/several?page=0").body();
 
@@ -466,7 +466,7 @@ class ReviewPagesTest {
 
         assertThat(empty.statusCode()).isEqualTo(302);
         assertThat(empty.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
-        assertThat(get("/review").body()).doesNotContain("Choose several on this page");
+        assertThat(get("/review?view=list").body()).doesNotContain("Choose several on this page");
     }
 
     @Test
@@ -653,7 +653,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, null, -500, "Nothing Shop", "two", "NC2", DAY.minusDays(1)));
         long first = idOf("NC1");
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
         assertThat(page).contains("<option value=\"none\">No category (rules leave it alone)</option>");
         assertThat(Pattern.compile("value=\"none\"").matcher(page).results().count()).isEqualTo(2);
 
@@ -662,7 +662,7 @@ class ReviewPagesTest {
         assertThat(set.statusCode()).isEqualTo(302);
         assertThat(set.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
         assertThat(categories.assignment(first).how()).isEqualTo(finances.categories.Assignment.How.NONE_BY_HAND);
-        assertThat(get("/review").body()).doesNotContain("id=\"review-" + first + "\"").contains("id=\"review-" + idOf("NC2") + "\"");
+        assertThat(get("/review?view=list").body()).doesNotContain("id=\"review-" + first + "\"").contains("id=\"review-" + idOf("NC2") + "\"");
         assertThat(get("/").body()).contains("1 transaction to categorise");
         assertThat(post("/review/999999/category", Map.of("category", "none")).statusCode()).isEqualTo(404);
     }
@@ -680,7 +680,7 @@ class ReviewPagesTest {
         categories.setHand(idOf("DG3"), energy);
         categories.setHand(idOf("DG4"), groceries);
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         assertThat(page).contains("About the keyboard shortcuts of the review inbox").contains("press Enter to accept its suggestion")
                 .contains("s to leave it uncategorised");
@@ -705,10 +705,10 @@ class ReviewPagesTest {
 
     @Test
     void theInboxHelpOnlyListsTheScopesOfTheRowsOnThePageAndAnEmptyInboxHasNoHelp() throws Exception {
-        assertThat(get("/review").body()).doesNotContain("keyboard shortcuts");
+        assertThat(get("/review?view=list").body()).doesNotContain("keyboard shortcuts");
         deliver(business, row(TransactionStatus.BOOKED, null, -1400, "Digit Company", "five", "DG5", DAY));
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         assertThat(page).contains("<strong>Business</strong>").doesNotContain("<strong>Private</strong>");
     }
@@ -726,7 +726,7 @@ class ReviewPagesTest {
 
         assertThat(skipped.statusCode()).isEqualTo(302);
         assertThat(skipped.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
-        assertThat(get("/review").body()).doesNotContain("Skipper Shop").contains("Skipper Other");
+        assertThat(get("/review?view=list").body()).doesNotContain("Skipper Shop").contains("Skipper Other");
         assertThat(get("/").body()).contains("1 transaction to categorise");
         assertThat(get("/transactions/" + id).body()).contains("Left out of the review inbox");
         assertThat(categories.assignment(id).has()).isFalse();
@@ -736,7 +736,7 @@ class ReviewPagesTest {
         assertThat(post("/review/999999/skip", Map.of()).statusCode()).isEqualTo(404);
 
         post("/transactions/" + id + "/skip/remove", Map.of());
-        assertThat(get("/review").body()).contains("Skipper Shop");
+        assertThat(get("/review?view=list").body()).contains("Skipper Shop");
         post("/review/" + id + "/skip", Map.of());
         post("/transactions/" + id + "/category", Map.of("category", String.valueOf(categoryByName("Groceries"))));
         assertThat(categories.skipped(id)).isFalse();
@@ -747,9 +747,9 @@ class ReviewPagesTest {
         assertThat(get("/categories").body()).contains("href=\"/review\"").contains("Review the transactions without a category");
         assertThat(get("/transactions?category=none").body()).contains("class=\"review-link\"").contains("href=\"/review\"");
         assertThat(get("/transactions").body()).doesNotContain("class=\"review-link\"");
-        assertThat(get("/review").body()).doesNotContain("aria-label=\"Category for this transaction\"");
+        assertThat(get("/review?view=list").body()).doesNotContain("aria-label=\"Category for this transaction\"");
         deliver(account, row(TransactionStatus.BOOKED, null, -100, "Labelled Shop", "x", "LB1", DAY));
-        assertThat(get("/review").body()).contains("aria-label=\"Category for this transaction\"");
+        assertThat(get("/review?view=list").body()).contains("aria-label=\"Category for this transaction\"");
     }
 
     @Test
@@ -768,9 +768,9 @@ class ReviewPagesTest {
 
     /** The {@code <li>} of one inbox row on a page of the inbox. */
     private static String li(String page, long id) {
-        int from = page.indexOf("<li id=\"review-" + id + "\"");
+        int from = page.indexOf("<tr id=\"review-" + id + "\"");
         assertThat(from).as("row " + id + " is on the page").isNotNegative();
-        return page.substring(from, page.indexOf("</li>", from));
+        return page.substring(from, page.indexOf("</tr>", from));
     }
 
     private long history(String counterparty, String reference, LocalDate date, String category) {
@@ -790,7 +790,7 @@ class ReviewPagesTest {
         jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(idOf("SG-C")).update();
         long groceries = categoryByName("Groceries");
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         String suggested = li(page, idOf("SG-A"));
         assertThat(suggested).contains("class=\"suggest\"").contains("action=\"/review/" + idOf("SG-A") + "/category\"")
@@ -812,7 +812,7 @@ class ReviewPagesTest {
                 row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "AL-A", DAY),
                 row(TransactionStatus.BOOKED, null, -500, "Example Gym", "monthly", "AL-B", DAY.minusDays(1)));
 
-        String page = get("/review").body();
+        String page = get("/review?view=list").body();
 
         assertThat(li(page, idOf("AL-A"))).contains("<span>Eating out</span>").contains("(also: Groceries)");
         assertThat(li(page, idOf("AL-B"))).contains("<span>Shopping</span>").doesNotContain("(also:");
@@ -974,9 +974,260 @@ class ReviewPagesTest {
     void theAcceptAllLinkIsHiddenAndThePageGoesBackWhenNoRowHasASuggestion() throws Exception {
         deliver(account, row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "NS-A", DAY));
 
-        assertThat(get("/review").body()).doesNotContain("Accept all suggestions").doesNotContain("class=\"suggest\"");
+        assertThat(get("/review?view=list").body()).doesNotContain("Accept all suggestions").doesNotContain("class=\"suggest\"");
         HttpResponse<String> none = get("/review/accept-all?page=0");
         assertThat(none.statusCode()).isEqualTo(302);
         assertThat(none.headers().firstValue("Location").orElse("")).endsWith("/review?page=0");
+    }
+
+    // ----- To do: the card, its answers, the view that is remembered and the tabs (issue #725)
+
+    private HttpResponse<String> getWithCookie(String path, String cookie) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Cookie", cookie).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String location(HttpResponse<String> response) {
+        return response.headers().firstValue("Location").orElse("");
+    }
+
+    private static String tabsOf(String page) {
+        int from = page.indexOf("class=\"tabs\"");
+        assertThat(from).as("the tabs of To do are on the page").isNotNegative();
+        return page.substring(from, page.indexOf("</div>", from));
+    }
+
+    private void threeRows() {
+        deliver(account,
+                row(TransactionStatus.BOOKED, null, -300, "Card Oldest", "third", "C-3", DAY.minusDays(2)),
+                row(TransactionStatus.BOOKED, null, -200, "Card Middle", "second", "C-2", DAY.minusDays(1)),
+                row(TransactionStatus.BOOKED, null, -100, "Card Newest", "first", "C-1", DAY));
+    }
+
+    @Test
+    void theCardShowsTheNewestInboxRowWithItsProgressAndOnlyThatRow() throws Exception {
+        threeRows();
+
+        String page = get("/review").body();
+
+        assertThat(page).contains("<h2 id=\"current\"").contains("Card Newest").contains("1 of 3").contains("<progress")
+                .doesNotContain("Card Middle").doesNotContain("Card Oldest").doesNotContain("<tr id=\"review-")
+                .contains("See all 3 as a list").contains("href=\"/review?view=list\"");
+        assertThat(get("/review?view=one&at=1").body()).contains("Card Middle").contains("2 of 3");
+        assertThat(get("/review?view=one&at=-3").body()).as("a negative position is read as the first").contains("Card Newest").contains("1 of 3");
+        assertThat(get("/review?view=one&at=x").body()).as("a position that is no number is read as the first").contains("Card Newest");
+    }
+
+    @Test
+    void theViewIsChosenByTheAddressThenByTheListsOwnParametersThenByTheRememberedCookie() throws Exception {
+        threeRows();
+
+        HttpResponse<String> list = get("/review?view=list");
+        assertThat(list.headers().allValues("Set-Cookie")).anyMatch(c -> c.startsWith("review-view=list") && c.contains("Path=/review") && c.contains("HttpOnly")
+                && c.contains("SameSite=Strict") && c.contains("Max-Age="));
+        assertThat(list.body()).contains("<tr id=\"review-");
+        assertThat(getWithCookie("/review", "review-view=list").body()).as("the remembered list").contains("<tr id=\"review-").doesNotContain("<h2 id=\"current\"");
+        assertThat(getWithCookie("/review", "review-view=one").body()).contains("<h2 id=\"current\"");
+        assertThat(get("/review").headers().allValues("Set-Cookie")).as("nothing is remembered until a view is chosen").noneMatch(c -> c.startsWith("review-view"));
+
+        HttpResponse<String> one = getWithCookie("/review?view=one", "review-view=list");
+        assertThat(one.headers().allValues("Set-Cookie")).anyMatch(c -> c.startsWith("review-view=one"));
+        assertThat(one.body()).as("the address wins over the cookie").contains("<h2 id=\"current\"");
+        for (String own : List.of("/review?page=0", "/review?set=1", "/review?left=1", "/review?caught=1")) {
+            assertThat(getWithCookie(own, "review-view=one").body()).as(own + " is a link of the list").contains("<tr id=\"review-").doesNotContain("<h2 id=\"current\"");
+        }
+        assertThat(getWithCookie("/review", "review-view=junk").body()).as("a cookie that is neither is ignored").contains("<h2 id=\"current\"");
+    }
+
+    @Test
+    void acceptingTheSuggestionFromTheCardStoresTheChoiceReturnsToTheSamePositionAndSaysWhatWasDone() throws Exception {
+        history("Corner Grocery", "CA-H1", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "CA-A", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "next", "CA-B", DAY.minusDays(1)));
+        long a = idOf("CA-A");
+        long groceries = categoryByName("Groceries");
+
+        String card = get("/review?view=one&at=0").body();
+        assertThat(card).contains("Yes, Groceries").contains("class=\"filled one-yes\"").contains("name=\"category\" value=\"" + groceries + "\"")
+                .contains("name=\"view\" value=\"one\"").contains("name=\"at\" value=\"0\"");
+        assertThat(categories.assignment(a).how()).as("a GET sets nothing").isNotEqualTo(finances.categories.Assignment.How.HAND);
+        assertThat(transactions.reviewInboxCount()).isEqualTo(2);
+
+        HttpResponse<String> answered = post("/review/" + a + "/category", Map.of("category", String.valueOf(groceries), "view", "one", "at", "0"));
+
+        assertThat(answered.statusCode()).isEqualTo(302);
+        assertThat(location(answered)).endsWith("/review?view=one&at=0&done=" + a);
+        assertThat(categories.assignment(a).how()).isEqualTo(finances.categories.Assignment.How.HAND);
+        String next = get("/review?view=one&at=0&done=" + a).body();
+        assertThat(next).contains("role=\"status\"").contains("Corner Grocery: Groceries").contains("Make it a rule").contains("href=\"/review?page=0&amp;offer=" + a + "\"")
+                .contains("Example Gym").contains("1 of 1");
+    }
+
+    @Test
+    void theStatusLineOffersNoRuleWhenNoneIsOfferedAndTheListPostsKeepTheirRedirects() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, null, "nameless", "CB-A", DAY), row(TransactionStatus.BOOKED, null, -200, "Example Gym", "x", "CB-B", DAY.minusDays(1)));
+        long a = idOf("CB-A");
+        post("/review/" + a + "/category", Map.of("category", String.valueOf(categoryByName("Groceries")), "view", "one", "at", "0"));
+
+        assertThat(get("/review?view=one&at=0&done=" + a).body()).contains("role=\"status\"").doesNotContain("Make it a rule");
+        long b = idOf("CB-B");
+        HttpResponse<String> fromList = post("/review/" + b + "/category", Map.of("category", String.valueOf(categoryByName("Groceries")), "page", "0"));
+        assertThat(location(fromList)).endsWith("/review?page=0&offer=" + b + "#offer");
+    }
+
+    @Test
+    void everyAnswerOfTheCardReturnsToTheSamePositionNoCategoryAndLeaveUncategorisedToo() throws Exception {
+        threeRows();
+        long newest = idOf("C-1");
+        long middle = idOf("C-2");
+
+        HttpResponse<String> none = post("/review/" + newest + "/category", Map.of("category", "none", "view", "one", "at", "0"));
+        assertThat(location(none)).endsWith("/review?view=one&at=0&done=" + newest);
+        assertThat(categories.assignment(newest).how()).isEqualTo(finances.categories.Assignment.How.NONE_BY_HAND);
+        assertThat(get("/review?view=one&at=0&done=" + newest).body()).contains("Card Newest: no category").contains("Card Middle");
+
+        HttpResponse<String> left = post("/review/" + middle + "/skip", Map.of("view", "one", "at", "0"));
+        assertThat(location(left)).endsWith("/review?view=one&at=0&done=" + middle);
+        assertThat(categories.skipped(middle)).isTrue();
+        assertThat(get("/review?view=one&at=0&done=" + middle).body()).contains("Card Middle: left uncategorised").contains("Card Oldest");
+
+        HttpResponse<String> plain = post("/review/" + idOf("C-3") + "/skip", Map.of("page", "0"));
+        assertThat(location(plain)).as("from the list nothing changes").endsWith("/review?page=0");
+    }
+
+    @Test
+    void anErrorOnTheCardShowsTheCardAgainWithTheErrorAndStoresNothing() throws Exception {
+        threeRows();
+        long id = idOf("C-1");
+
+        HttpResponse<String> refused = post("/review/" + id + "/category", Map.of("category", "abc", "view", "one", "at", "0"));
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("role=\"alert\"").contains("<h2 id=\"current\"").contains("Card Newest");
+        assertThat(transactions.reviewInboxCount()).isEqualTo(3);
+    }
+
+    @Test
+    void skipForNowIsALinkToTheNextPositionAndStoresNothing() throws Exception {
+        threeRows();
+        long before = jdbc.sql("select (select count(*) from transaction_category) + (select count(*) from transaction_review_skip) + (select count(*) from transaction_no_category)")
+                .query(Long.class).single();
+
+        String card = get("/review?view=one&at=0").body();
+        assertThat(card).contains("href=\"/review?view=one&amp;at=1\"").contains("Skip for now");
+        assertThat(get("/review?view=one&at=1").body()).contains("Card Middle");
+
+        long after = jdbc.sql("select (select count(*) from transaction_category) + (select count(*) from transaction_review_skip) + (select count(*) from transaction_no_category)")
+                .query(Long.class).single();
+        assertThat(after).isEqualTo(before);
+        assertThat(transactions.reviewInboxCount()).isEqualTo(3);
+    }
+
+    @Test
+    void theCardOffersAtMostSixCategoriesWithoutTheSuggestedOneAndNothingIsChosenAhead() throws Exception {
+        history("Corner Grocery", "PI-H1", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "PI-A", DAY));
+        long groceries = categoryByName("Groceries");
+
+        String card = get("/review?view=one&at=0").body();
+        int from = card.indexOf("class=\"one-pills\"");
+        String pills = card.substring(from, card.indexOf("</form>", from));
+
+        assertThat(pills).contains("Or choose another").doesNotContain("value=\"" + groceries + "\"");
+        assertThat(pills.split("class=\"pill\"", -1).length - 1).isBetween(1, 6);
+        assertThat(card).contains("All categories…").doesNotContain(" selected");
+    }
+
+    @Test
+    void aTransferRowOnTheCardHasNoCategoryButtonsAndNoSuggestionButKeepsSkipAndLeaveUncategorised() throws Exception {
+        history("Corner Grocery", "TR-H1", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -700, "Corner Grocery", "own transfer", "TR-A", DAY));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(idOf("TR-A")).update();
+
+        String card = get("/review?view=one&at=0").body();
+
+        assertThat(card).contains("transfer between your own accounts").contains("Skip for now").contains("Leave uncategorised")
+                .doesNotContain("class=\"one-pills\"").doesNotContain("Yes, ").doesNotContain("It is a transfer").doesNotContain("Split it");
+    }
+
+    @Test
+    void theEndStatesSayThereIsNothingOrThatEverythingWasGoneThrough() throws Exception {
+        String empty = get("/review?view=one").body();
+        assertThat(empty).contains("Nothing to review").doesNotContain("<h2 id=\"current\"").doesNotContain("class=\"progress\"").contains("Back to Today");
+
+        threeRows();
+        String past = get("/review?view=one&at=7").body();
+        assertThat(past).contains("You went through all of them. 3 transactions still wait.").contains("Start again").contains("href=\"/review?view=one&amp;at=0\"")
+                .doesNotContain("class=\"progress\"");
+    }
+
+    @Test
+    void theFourTabsShowTheirCountsAndExactlyOneIsCurrentOnEachRoute() throws Exception {
+        threeRows();
+        Map<String, String> routes = Map.of("/review", "Categorise", "/review?view=list", "Categorise", "/review/transfers", "Transfers",
+                "/review/fixed-costs", "Fixed costs", "/review/income", "Income");
+        for (Map.Entry<String, String> route : routes.entrySet()) {
+            HttpResponse<String> page = get(route.getKey());
+            assertThat(page.statusCode()).as(route.getKey()).isEqualTo(200);
+            String tabs = tabsOf(page.body());
+            assertThat(tabs).as(route.getKey()).contains("Categorise").contains("Transfers").contains("Fixed costs").contains("Income").contains("3 waiting");
+            assertThat(tabs.split("aria-current=\"page\"", -1).length - 1).as(route.getKey()).isEqualTo(1);
+            assertThat(tabs).as(route.getKey()).containsPattern("aria-current=\"page\"><span>" + route.getValue() + "</span>");
+            assertThat(page.body()).contains("<h1>To do</h1>").contains("<span class=\"menu-count\"><span>3</span>");
+        }
+        String nothing = get("/review/transfers").body();
+        assertThat(nothing).contains("No possible transfers wait for you.").doesNotContain("Look at the possible transfers");
+        assertThat(get("/review/fixed-costs").body()).contains("No fixed cost needs a look.");
+        assertThat(get("/review/income").body()).contains("No possible income source waits for you.");
+    }
+
+    @Test
+    void theInboxStartLineAndTheOlderRowsLinkAreOnBothViews() throws Exception {
+        jdbc.sql("update review_inbox_start set start_date = ? where id = 1").param(DAY.minusDays(5).toString()).update();
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, "Card Newest", "new", "OL-1", DAY),
+                row(TransactionStatus.BOOKED, null, -100, "Card Ancient", "old", "OL-2", DAY.minusDays(30)));
+
+        for (String path : List.of("/review?view=one", "/review?view=list")) {
+            assertThat(get(path).body()).as(path).contains("1 older row is not categorised").contains("href=\"/history-cleanup\"")
+                    .contains("Change the day the inbox starts").contains("Transactions booked from " + DAY.minusDays(5) + " on are in the inbox.");
+        }
+        jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update();
+        for (String path : List.of("/review?view=one", "/review?view=list")) {
+            assertThat(get(path).body()).as(path).doesNotContain("older row");
+        }
+    }
+
+    @Test
+    void aVeryLongDescriptionIsCutOffOnTheCardToo() throws Exception {
+        String longText = "x".repeat(200);
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, "Long Description Shop", longText, "LD-1", DAY));
+
+        String card = get("/review?view=one").body();
+
+        assertThat(card).contains("<details class=\"clip muted\"><summary><span class=\"clip-text\">" + longText + "</span></summary></details>");
+    }
+
+    @Test
+    void severalRowsOfOneCounterpartyAreOfferedOnceAboveTheCardAndTwoRowsAreNot() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, "Group Shop", "a", "GR-1", DAY), row(TransactionStatus.BOOKED, null, -100, "Group Shop", "b", "GR-2", DAY.minusDays(1)));
+        assertThat(get("/review?view=one").body()).doesNotContain("quick-win");
+
+        deliver(account, row(TransactionStatus.BOOKED, null, -100, "Group Shop", "c", "GR-3", DAY.minusDays(2)));
+        String card = get("/review?view=one").body();
+
+        assertThat(card).contains("3 rows from Group Shop.").contains("href=\"/review/counterparty/" + idOf("GR-1") + "\"");
+        assertThat(card.split("quick-win", -1).length - 1).isEqualTo(1);
+    }
+
+    @Test
+    void theInboxCanBeReadOneRowAtAPositionInTheOrderOfThePage() throws Exception {
+        threeRows();
+
+        assertThat(transactions.reviewInboxAt(0).orElseThrow().id()).isEqualTo(idOf("C-1"));
+        assertThat(transactions.reviewInboxAt(2).orElseThrow().id()).isEqualTo(idOf("C-3"));
+        assertThat(transactions.reviewInboxAt(-5).orElseThrow().id()).as("a negative position is the first").isEqualTo(idOf("C-1"));
+        assertThat(transactions.reviewInboxAt(3)).isEmpty();
+        categories.skip(idOf("C-1"));
+        assertThat(transactions.reviewInboxAt(0).orElseThrow().id()).as("a row that left the inbox is gone from it").isEqualTo(idOf("C-2"));
     }
 }

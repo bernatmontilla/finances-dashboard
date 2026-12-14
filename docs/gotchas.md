@@ -179,6 +179,7 @@ mention the test here.
   (`docs/decisions/88-categories-and-rules.md`). "No category" chosen by hand (#144) is `transaction_no_category`, written only by `CategoryService`; unlike a
   category choice it keeps the rule columns empty, so a new writer of `rule_category_id` must skip a marked row and a new place that deletes a transaction must keep it
   (`docs/decisions/144-no-category-by-hand.md`).
+- To do (#725): `/review` is the card (one row at the place `at`, `TransactionService.reviewInboxAt`) or the list; which one is `view=` in the address, then any list parameter (`page`, `offer`, `caught`, `set`, `left`), then the `review-view` cookie. A new redirect of a list post keeps its `page=` so it lands on the list; the card's answers carry `view=one&at=N&done=id`. The tabs are `fragments :: todoTabs` (not `groupTabs`), once in each of `review.html`, `review-one.html`, `review-tab.html` (`NavigationGuardTest`); a test that reads the table asks for `?view=list` (`docs/decisions/725-to-do-page.md`).
 - Several rows of one counterparty (#147): the group is the inbox rows with an equal `RuleMatcher.fold` of the shown counterparty on one scope, read in Java in batches (SQL cannot fold), and
   `CategoryService.setHandForCounterparty` writes each row only while `REVIEW_INBOX_WHERE` still holds, so a row the owner dealt with in between is neither changed nor counted
   (`docs/decisions/147-categorise-several.md`). A form that posts the same field twice (`ids`) is tested with a raw body, not the `Map` helper.

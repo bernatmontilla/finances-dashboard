@@ -101,6 +101,23 @@
   </div>
 
   <!--
+    The tabs of To do (issue #725): Categorise, Transfers, Fixed costs, Income, each with what waits in it. `current` is the id of the tab shown, `tabs` the list of
+    TabView (id, name key, address, count). Like groupTabs it is a div with role="navigation" and its own name, never a second nav element; the current tab carries
+    aria-current="page" and the count is also said in words for a screen reader. Only the pages of To do include it (NavigationGuardTest).
+  -->
+  <div th:fragment="todoTabs(current, tabs)" class="tabs" role="navigation" th:aria-label="#{review.tabs.label}">
+    <th:block th:each="tab : ${tabs}">
+      <a th:href="@{${tab.href}}" th:attr="aria-current=${tab.id == current} ? 'page'"><span th:text="#{${tab.labelKey}}"></span><span class="tab-count" aria-hidden="true" th:text="${tab.count}"></span><span class="visually-hidden" th:text="#{nav.inbox.waiting(${tab.count})}"></span></a>
+    </th:block>
+  </div>
+
+  <!-- The day the inbox starts and the older rows that are not in it (issues #309, #311): muted, under the card and under the list of To do (issue #725). -->
+  <th:block th:fragment="inboxFacts">
+    <p class="muted"><span th:text="#{review.start(${inboxStartDate})}"></span> <a th:href="@{/categories#inbox-start}" th:text="#{review.start.change}"></a></p>
+    <p th:if="${olderCount gt 0}" id="older" class="notice"><a th:href="${olderHref}" th:text="#{review.older(${olderCount})}"></a></p>
+  </th:block>
+
+  <!--
     The savings goals of one account (issue #126): the balance with its age and the stale mark, what is assigned and what is not (or by how much the
     goals are under water), then the open goals and the reached ones. `showName` adds the account's name as a link (the goals page).
   -->

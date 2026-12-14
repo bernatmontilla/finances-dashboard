@@ -297,7 +297,7 @@ class DebtLinksPagesTest {
         post("/accounts/" + loan + "/debt-links", Map.of("transaction", Long.toString(row)));
 
         String wealth = get("/wealth").body();
-        String details = wealth.substring(wealth.indexOf("class=\"wealth-debts-details\""));
+        String details = wealth.substring(wealth.indexOf("wealth-debts-details\""));
         assertThat(details).contains("wealth-debts-assumed").contains("No payment linked for ")
                 .contains(java.time.YearMonth.now().minusMonths(1).toString());
         assertThat(get("/accounts/" + loan).body()).contains(java.time.YearMonth.now().minusMonths(1).toString());

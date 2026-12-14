@@ -30,6 +30,7 @@ First slice of #729 (the Wealth group: Net worth, Savings goals, Runway). The tw
   `aStaleCountedValueCarriesTheStaleMarkButAStaleLeftOutAccountDoesNot`, `theInterestStillToPayIsShown...`, `withoutAnyPayoffMonthTheInterestStillToPayHasNoFigureAndNotZero`,
   `theTotalPutInSinceTheNewestValuesIsShownAndNotPartOfTheGain`, `withoutADepositAfterTheNewestValuesThePutInSinceIsZeroNotMissing`,
   `theGainIsSplitPerScopeWhenBothScopesHaveAnInvestmentAccountAndOnlyThen` (two places) and `theInvestmentsHaveAChartOfTheirValueAndTheAmountPutIn...`. Only where a text is cut changed, no expected text.
+- `DebtLinksPagesTest.theWealthPageNamesTheAssumedMonthsOfADebtInItsDetails`: finds the debts Details by `wealth-debts-details"` because the fold now also has the class `details` (for its chevron); the expected text is the same.
 - `RunwayPagesTest.theWealthPageShowsTheSameLineBetweenNetWorthAndHistory` and `theWealthPageAlsoShowsTheRunwayWithInvestmentsAndMarksItStale`: the runway card is after the chart (`isLessThan` became `isGreaterThan`);
   the helper `lineOf` ends at the card's own `</section>`. `aStaleAccountOfTheSpendingBasisAloneMarksTheFigureStale` gained an assertion (the basis stays out of a fold).
 - `RunwayPagesTest.withoutAPrivateSavingsAccountThePageSaysWhyAndTheOverviewHasNoLine` is unchanged: `runway.none` keeps its words.

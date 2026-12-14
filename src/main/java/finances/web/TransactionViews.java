@@ -347,7 +347,7 @@ final class TransactionViews {
             if (text == null) {
                 return "";
             }
-            return java.util.Arrays.stream(text.split(",", -1)).map(String::strip).filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(","));
+            return java.util.Arrays.stream(text.split(",", -1)).map(String::strip).filter(part -> !part.isEmpty()).distinct().collect(java.util.stream.Collectors.joining(","));
         }
     }
 

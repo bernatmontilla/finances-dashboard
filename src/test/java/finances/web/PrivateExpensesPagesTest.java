@@ -172,7 +172,7 @@ class PrivateExpensesPagesTest {
         assertThat(transactions).contains("Private expenses from the bookkeeping tool:").contains("Corner Grocery").contains("Example Gym")
                 .contains("Private expenses (bookkeeping)").contains("\u2212 \u20ac12.34").contains("€5.00").contains("Out: -€16.34").contains("In: €0.00")
                 .doesNotContain("⚠ out of date");
-        assertThat(get("/transactions?q=gym").body()).contains("Example Gym").doesNotContain("-€12.34");
+        assertThat(get("/transactions?q=gym").body()).contains("Example Gym").doesNotContain("\u2212 \u20ac12.34");
         assertThat(get("/transactions?account=" + bookkeepingAccountId()).body()).contains("Corner Grocery").contains("Example Gym");
         assertThat(get("/transactions?scope=private&direction=in").body()).as("a refund is listed but is no income").contains("€5.00");
         assertThat(get("/").body()).doesNotContain("Private expenses (bookkeeping)");

@@ -362,6 +362,8 @@ class TransactionViewsTest {
         assertThat(new TransactionViews.FilterForm("", ",1,2", "", "", "", "", "", "").account()).isEqualTo("1,2");
         assertThat(new TransactionViews.FilterForm("", " 1 , , 2,", "", "", "", "", "", "").account()).isEqualTo("1,2");
         assertThat(new TransactionViews.FilterForm("", ",", "", "", "", "", "", "").account()).isEmpty();
+        // The select and a box of the same account post it twice: still one account.
+        assertThat(new TransactionViews.FilterForm("", "3,3", "", "", "", "", "", "").account()).isEqualTo("3");
     }
 
     private static finances.accounts.Account account(long id, Scope scope, boolean archived) {

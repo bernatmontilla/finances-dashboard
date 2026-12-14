@@ -208,6 +208,28 @@ class RunwayPagesTest {
     }
 
     @Test
+    void aStaleInvestmentIsMarkedOnTheInvestmentsFigureAndItsAgeAndNameStayOnThePageNotInTheSavingsCard() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+        long fund = accounts.addManual("Example fund", Scope.PRIVATE, Kind.INVESTMENT, null).id();
+        accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));
+
+        String page = get("/runway").body();
+
+        // Issue #729 review: the age and the mark belong to the figures they come from, never under the wrong one (hard rule 9).
+        int savingsCard = page.indexOf("id=\"runway-savings\"");
+        int investmentsCard = page.indexOf("id=\"runway-investments\"");
+        int age = page.indexOf("id=\"runway-age\"");
+        assertThat(savingsCard).isPositive();
+        assertThat(investmentsCard).isGreaterThan(savingsCard);
+        assertThat(age).as("the age block sits after both cards").isGreaterThan(investmentsCard);
+        assertThat(page.substring(savingsCard, investmentsCard)).doesNotContain("may be out of date").doesNotContain("400 days ago").doesNotContain("Example fund");
+        assertThat(page.substring(investmentsCard, age)).contains("may be out of date");
+        assertThat(page.substring(age, page.indexOf("id=\"runway-history\""))).contains("Example fund").contains("400 days ago");
+    }
+
+    @Test
     void aStaleAccountOfTheSpendingBasisAloneMarksTheFigureStale() throws Exception {
         long everyday = everyday(100_000, today().minusDays(400));
         savings(1_000_000, today());

@@ -77,7 +77,7 @@ public final class DemoApplication {
         source.answer(FakeAfterTaxSource.valid(java.time.Instant.now()));
         ConfigurableApplicationContext context;
         try {
-            context = SpringApplication.run(FinancesApplication.class,
+            context = SpringApplication.run(new Class<?>[] {FinancesApplication.class, DemoPartsPage.class},
                     arguments(folder, args[1], bank.baseUrl(), source.url(), ntfy.url(), costs.url(), expenses.url()).toArray(String[]::new));
         } catch (RuntimeException e) {
             source.close();

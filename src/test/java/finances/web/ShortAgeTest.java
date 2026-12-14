@@ -27,16 +27,16 @@ class ShortAgeTest {
 
     @Test
     void aFewDaysAreDays() {
-        assertThat(shown(2)).isEqualTo("2 d");
-        assertThat(shown(13)).isEqualTo("13 d");
+        assertThat(shown(2)).isEqualTo("2 days ago");
+        assertThat(shown(13)).isEqualTo("13 days ago");
     }
 
     @Test
     void twoWeeksAndMoreAreWholeWeeksRoundedDown() {
-        assertThat(shown(14)).isEqualTo("2 w");
-        assertThat(shown(20)).isEqualTo("2 w");
-        assertThat(shown(21)).isEqualTo("3 w");
-        assertThat(shown(400)).isEqualTo("57 w");
+        assertThat(shown(14)).isEqualTo("2 weeks ago");
+        assertThat(shown(20)).isEqualTo("2 weeks ago");
+        assertThat(shown(21)).isEqualTo("3 weeks ago");
+        assertThat(shown(400)).isEqualTo("57 weeks ago");
     }
 
     @Test

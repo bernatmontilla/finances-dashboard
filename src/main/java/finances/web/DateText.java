@@ -1,0 +1,38 @@
+package finances.web;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+
+/**
+ * The one place that turns a date into the words a page shows (issue #722, docs/product/DESIGN.md): {@code 22 Dec}, {@code 22 Dec 2027} when it is
+ * not this year, {@code 5 January 2027} in a sentence or a field. Pure: it has no clock, the caller passes today. Only what is shown changes;
+ * booking dates stay plain dates and times stay UTC in storage.
+ */
+final class DateText {
+
+    private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter SHORT_WITH_YEAR = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", Locale.ENGLISH);
+
+    private DateText() {
+    }
+
+    /** {@code 22 Dec}, or {@code 22 Dec 2027} when {@code date} is not in the year of {@code today}. */
+    static String shortDate(LocalDate date, LocalDate today) {
+        return date.getYear() == today.getYear() ? date.format(SHORT) : date.format(SHORT_WITH_YEAR);
+    }
+
+    /** {@code 5 January 2027}. */
+    static String longDate(LocalDate date) {
+        return date.format(LONG);
+    }
+
+    /** {@code 5 January 2027, 07:10}: the wall time of {@code instant} in {@code zone}. */
+    static String moment(Instant instant, ZoneId zone) {
+        return instant.atZone(zone).format(MOMENT);
+    }
+}

@@ -218,10 +218,10 @@
   </span>
 
   <!--
-    The age of a figure as a small badge (issue #304, hard rule 9): "today", "3 d", "2 w". The date, the long phrase ("3 days ago", "today 07:10"),
+    The age line of a figure (issues #304 and #722, hard rule 9): quiet text, "today", "3 days ago", "2 weeks ago". The date, the long phrase ("3 days ago", "today 07:10"),
     an optional sentence saying what the age is of and the note about where it comes from (the bank gave none) open on tap and show on hover.
     `view` is a BalanceView, a DeliveryView or an AgeView; `dateKey` takes the date; `explainKey` and `extraClass` may be null. A stale figure
-    has its own red badge beside this one (fragment `stale`), so a stale figure shows both its age and the word.
+    has its own amber mark beside this one (fragment `stale`, "out of date"), so a stale figure shows both its age and the words.
   -->
   <details th:fragment="ageBadge(view, dateKey, explainKey, extraClass)" data-badge="age"
            th:class="'age muted' + (${extraClass} != null ? ' ' + ${extraClass} : '') + (${view.hasAgeNote()} ? ' fetched' : '')"
@@ -254,7 +254,7 @@
     <p th:text="#{${textKey}}"></p>
   </details>
 
-  <!-- A stale figure is marked by a word and a sign, never by colour alone; the reason opens on tap or hover. -->
+  <!-- A stale figure is marked by words and a sign ("out of date"), never by colour alone; the reason opens on tap or hover. -->
   <details th:fragment="stale(view)" th:if="${view != null}" class="stale"
            th:title="${view.hasDetail()} ? #{${view.key}(#{${view.detailKey}})} : #{${view.key}(${view.arg})}">
     <summary th:text="#{stale.mark}"></summary>

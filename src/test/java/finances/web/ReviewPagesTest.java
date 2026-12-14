@@ -1230,4 +1230,15 @@ class ReviewPagesTest {
         categories.skip(idOf("C-1"));
         assertThat(transactions.reviewInboxAt(0).orElseThrow().id()).as("a row that left the inbox is gone from it").isEqualTo(idOf("C-2"));
     }
+
+    @Test
+    void theGroupOfProposedTransfersAboveTheCardLeadsToTheTransfersTabOfToDo() throws Exception {
+        long savings = accounts.addManual("Review Savings", Scope.PRIVATE, Kind.SAVINGS, "").id();
+        deliver(account, row(TransactionStatus.BOOKED, null, -10000, "Sam Voorbeeld", "move", "GT-OUT", DAY));
+        deliver(savings, row(TransactionStatus.BOOKED, null, 10000, "Sam Voorbeeld", "move", "GT-IN", DAY.plusDays(1)));
+
+        String card = get("/review?view=one").body();
+
+        assertThat(card).contains("quick-win").contains("href=\"/review/transfers\"").doesNotContain("href=\"/transfers/proposals\"");
+    }
 }

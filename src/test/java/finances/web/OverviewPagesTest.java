@@ -266,6 +266,12 @@ class OverviewPagesTest {
         assertThat(needs.indexOf("id=\"forecast-warning\"")).isLessThan(needs.indexOf("id=\"review-inbox\""));
         assertThat(needs).containsOnlyOnce("id=\"attention\"").contains("href=\"/accounts/" + old + "\"").contains(">Old Manual Account</a>");
         assertThat(needs).containsOnlyOnce("id=\"forecast-warning\"").contains("href=\"/forecast\"");
+        String forecastCard = needs.substring(needs.indexOf("id=\"forecast-warning\""));
+        forecastCard = forecastCard.substring(0, forecastCard.indexOf("</article>"));
+        String largeText = forecastCard.substring(forecastCard.indexOf("class=\"need-count\""));
+        largeText = largeText.substring(0, largeText.indexOf("</p>"));
+        assertThat(largeText).as("the card's large text is the amount (hard rule 9: its age is beside it)").contains("€");
+        assertThat(forecastCard).contains("forecast-age");
         assertThat(needs).containsOnlyOnce("id=\"review-inbox\"").contains("href=\"/review\"").contains("to categorise");
         String also = needs.substring(needs.indexOf("class=\"also-list\""));
         assertThat(needs).as("the fourth is a link in the line of links").containsOnlyOnce("id=\"transfer-proposals\"");

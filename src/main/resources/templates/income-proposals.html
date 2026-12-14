@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{income.proposals.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('income')}"></nav>
+  <main id="content">
+    <p><a class="back-link" th:href="@{/income}" th:text="#{income.proposals.back}"></a></p>
+    <h1 th:text="#{income.proposals.title}"></h1>
+    <p th:replace="~{fragments :: error}"></p>
+    <p class="muted" th:if="${proposals.empty and rejections.empty}" th:text="#{income.proposals.empty}"></p>
+    <details th:if="${!proposals.empty}" id="proposals" class="details" open>
+      <summary th:text="#{income.proposals.summary(${proposals.size()})}"></summary>
+      <p class="muted" th:text="#{income.proposals.note}"></p>
+      <ul class="list rows">
+        <li th:each="proposal : ${proposals}" class="income-proposal">
+          <span class="row-name" th:text="${proposal.name}"></span>
+          <span class="row-amount">
+            <span th:if="${!proposal.irregular}" class="amount" th:text="${proposal.amount}"></span>
+            <span th:if="${proposal.irregular}" class="amount wraps" th:text="#{income.proposal.about(${proposal.amount})}"></span>
+            <span th:if="${!proposal.irregular}" class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
+            <span th:if="${proposal.irregular}" class="rhythm muted" th:text="#{income.proposal.irregular}"></span>
+          </span>
+          <span class="row-detail">
+            <span th:if="${proposal.irregular}" th:text="#{income.proposal.months(${proposal.months})}"></span>
+            <span th:text="#{income.proposal.seen(${proposal.charges})}"></span>
+            <span class="nowrap" th:text="#{income.proposal.latest(${proposal.latestBooked})}"></span>
+          </span>
+          <details th:if="${proposal.hasChargeList()}" class="proposal-charges">
+            <summary th:text="#{income.proposal.charges}"></summary>
+            <ul>
+              <li th:each="charge : ${proposal.chargeList}">
+                <span class="nowrap" th:text="${charge.booked}"></span>
+                <span class="amount" th:text="${charge.amount}"></span>
+                <span class="muted" th:text="${charge.account}"></span>
+              </li>
+            </ul>
+          </details>
+          <div class="actions">
+            <a class="button filled" th:href="@{/income/new(proposal=${proposal.id})}" th:text="#{income.proposal.add}"></a>
+            <form method="post" th:action="@{/income/proposals/{id}/reject(id=${proposal.id})}" class="inline">
+              <button type="submit" class="secondary" th:text="#{income.proposal.reject}"></button>
+            </form>
+          </div>
+        </li>
+      </ul>
+    </details>
+    <details th:if="${!rejections.empty}" id="rejections">
+      <summary th:text="#{income.rejections.title(${rejections.size()})}"></summary>
+      <p class="muted" th:text="#{income.rejections.note}"></p>
+      <ul class="list rows">
+        <li th:each="rejection : ${rejections}">
+          <span class="row-name" th:text="${rejection.name}"></span>
+          <span class="row-amount"><span class="amount" th:text="${rejection.amount}"></span></span>
+          <div class="actions">
+            <form method="post" th:action="@{/income/rejections/{id}/undo(id=${rejection.id})}" class="inline">
+              <button type="submit" class="secondary" th:text="#{income.rejection.undo}"></button>
+            </form>
+          </div>
+        </li>
+      </ul>
+    </details>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

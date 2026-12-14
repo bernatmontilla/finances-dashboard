@@ -183,7 +183,7 @@ final class TodayViews {
     }
 
     static Entry income(long count) {
-        return queue(Kind.INCOME, "income-proposals", "overview.incomeProposals", count, "/income#proposals", "today.button.income");
+        return queue(Kind.INCOME, "income-proposals", "overview.incomeProposals", count, "/income/proposals", "today.button.income");
     }
 
     static Entry splits(long count) {

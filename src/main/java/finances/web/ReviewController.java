@@ -145,6 +145,8 @@ class ReviewController {
         Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = incomeProposals.charges();
         model.addAttribute("incomeCards", incomeProposals.proposals().stream()
                 .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+        // The page of the proposals also holds the hidden ones, so the link is there for them too (issue #748).
+        model.addAttribute("incomeProposalsLink", !incomeProposals.proposals().isEmpty() || !incomeProposals.rejections().isEmpty());
         return tab(model, "income", "overview.incomeProposals", "review.tab.empty.income");
     }
 

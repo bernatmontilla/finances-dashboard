@@ -28,6 +28,9 @@
         </div>
         <p th:if="${tabCurrent == 'transfers'}" class="muted"><a th:href="@{/transfers/proposals}" th:text="#{review.tab.transfers.rejected}"></a></p>
       </th:block>
+      <th:block th:if="${tabCurrent == 'income'}">
+        <p th:if="${incomeProposalsLink}" class="muted"><a th:href="@{/income/proposals}" th:text="#{review.tab.income.proposals}"></a></p>
+      </th:block>
     </section>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

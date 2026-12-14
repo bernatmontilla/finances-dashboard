@@ -608,14 +608,50 @@ class IncomePagesTest {
 
         proposals.detect();
 
-        String page = get("/income").body();
+        String month = get("/income").body();
+        assertThat(month).contains("id=\"proposals\"").contains("href=\"/income/proposals\"").contains("Found in your transactions (1)")
+                .doesNotContain("Add as income source").doesNotContain("Not an income source").doesNotContain("proposal-charges")
+                .doesNotContain("id=\"rejections\"");
+        String page = get("/income/proposals").body();
         assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("€1,000.00").contains("every month")
                 .contains("3 payments").contains("the latest booked " + today()).contains("Add as income source").contains("Not an income source")
-                .contains("id=\"proposals\"").doesNotContain("<details id=\"proposals\" class=\"details\" open");
+                .contains("id=\"proposals\"");
+        assertThat(page.split("class=\"button filled\"").length - 1).as("one filled action per proposal").isEqualTo(1);
         assertThat(before).doesNotContain("Found in your transactions");
-        assertThat(totals(page)).as("a proposal changes no figure").isEqualTo(totals(withPayments));
+        assertThat(totals(month)).as("a proposal changes no figure").isEqualTo(totals(withPayments));
         assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
-        assertThat(page).doesNotContain("style=");
+        assertThat(page).doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(month).doesNotContain("style=");
+    }
+
+    @Test
+    void theMonthPageHasNoProposalLineWithNothingProposedAndAQuietOneWithOnlyHiddenOnes() throws Exception {
+        assertThat(get("/income").body()).doesNotContain("id=\"proposals\"");
+        assertThat(get("/review/income").body()).doesNotContain("href=\"/income/proposals\"");
+        HttpResponse<String> empty = get("/income/proposals");
+        assertThat(empty.statusCode()).isEqualTo(200);
+        assertThat(empty.body()).contains("Nothing is proposed right now").doesNotContain("id=\"proposals\"").doesNotContain("id=\"rejections\"");
+
+        clientPayments(account());
+        proposals.detect();
+        assertThat(post("/income/proposals/" + proposalId() + "/reject", Map.of()).statusCode()).isEqualTo(302);
+
+        assertThat(get("/income").body()).contains("class=\"proposals-line muted\"").contains("Hidden proposals").doesNotContain("Found in your transactions");
+        assertThat(get("/income/proposals").body()).doesNotContain("Nothing is proposed right now").contains("id=\"rejections\"");
+        assertThat(get("/review/income").body()).contains("No possible income source waits for you.").contains("href=\"/income/proposals\"");
+    }
+
+    @Test
+    void theProposalsPageStoresNothing() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        int sources = jdbc.sql("select count(*) from income_source").query(Integer.class).single();
+        int rejections = jdbc.sql("select count(*) from income_rejection").query(Integer.class).single();
+
+        get("/income/proposals");
+
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(sources);
+        assertThat(jdbc.sql("select count(*) from income_rejection").query(Integer.class).single()).isEqualTo(rejections);
     }
 
     @Test
@@ -627,7 +663,7 @@ class IncomePagesTest {
         proposals.detect();
 
         String page = get("/").body();
-        assertThat(page).contains("id=\"income-proposals\"").contains("1 possible income source to look at").contains("href=\"/income#proposals\"");
+        assertThat(page).contains("id=\"income-proposals\"").contains("1 possible income source to look at").contains("href=\"/income/proposals\"");
         assertThat(page).as("a count of rows has no figure and no age").doesNotContain("Nothing needs you");
 
         assertThat(post("/income/proposals/" + proposalId() + "/reject", Map.of()).statusCode()).isEqualTo(302);
@@ -644,7 +680,7 @@ class IncomePagesTest {
         clientPayments(account());
         proposals.detect();
 
-        String page = get("/income").body();
+        String page = get("/income/proposals").body();
 
         assertThat(page).contains("<details class=\"proposal-charges\">").contains("The payments").contains(today().toString())
                 .contains(today().minusMonths(2).toString()).contains("Everyday");
@@ -686,15 +722,19 @@ class IncomePagesTest {
         proposals.detect();
         long id = proposalId();
 
-        assertThat(post("/income/proposals/" + id + "/reject", Map.of()).statusCode()).isEqualTo(302);
+        HttpResponse<String> rejectedNow = post("/income/proposals/" + id + "/reject", Map.of());
+        assertThat(rejectedNow.statusCode()).isEqualTo(302);
+        assertThat(location(rejectedNow)).endsWith("/income/proposals");
 
-        String page = get("/income").body();
-        assertThat(page).doesNotContain("Found in your transactions").contains("Not income sources (1)").contains("Example Client BV")
-                .doesNotContain("<details id=\"rejections\" class=\"details\" open");
+        String page = get("/income/proposals").body();
+        assertThat(page).doesNotContain("Found in your transactions (").contains("Not income sources (1)").contains("Example Client BV")
+                .contains("<details id=\"rejections\">");
         long rejection = jdbc.sql("select id from income_rejection").query(Long.class).single();
-        assertThat(post("/income/rejections/" + rejection + "/undo", Map.of()).statusCode()).isEqualTo(302);
+        HttpResponse<String> undone = post("/income/rejections/" + rejection + "/undo", Map.of());
+        assertThat(undone.statusCode()).isEqualTo(302);
+        assertThat(location(undone)).endsWith("/income/proposals");
 
-        String back = get("/income").body();
+        String back = get("/income/proposals").body();
         assertThat(back).contains("Found in your transactions (1)").doesNotContain("Not income sources");
         assertThat(jdbc.sql("select count(*) from income_rejection").query(Integer.class).single()).isZero();
     }
@@ -705,9 +745,9 @@ class IncomePagesTest {
         HttpResponse<String> reject = post("/income/proposals/999/reject", Map.of());
 
         assertThat(undo.statusCode()).isEqualTo(400);
-        assertThat(undo.body()).contains("This rejection does not exist any more");
+        assertThat(undo.body()).contains("This rejection does not exist any more").contains("<h1>Found in your transactions</h1>");
         assertThat(reject.statusCode()).isEqualTo(400);
-        assertThat(reject.body()).contains("This proposal is no longer open");
+        assertThat(reject.body()).contains("This proposal is no longer open").contains("<h1>Found in your transactions</h1>");
     }
 
     // ----- irregular proposals (issue #530)
@@ -725,7 +765,7 @@ class IncomePagesTest {
 
         proposals.detect();
 
-        String page = get("/income").body();
+        String page = get("/income/proposals").body();
         assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("about €100.00 a month")
                 .contains("irregular").contains("Paid in 3 of the last 12 months").contains("3 payments")
                 .contains("the latest booked " + today()).contains("Add as income source").contains("Not an income source")
@@ -787,12 +827,12 @@ class IncomePagesTest {
         assertThat(get("/").body()).contains("1 possible income source to look at");
 
         assertThat(post("/income/proposals/" + id + "/reject", Map.of()).statusCode()).isEqualTo(302);
-        assertThat(get("/income").body()).doesNotContain("Found in your transactions").contains("Not income sources (1)");
+        assertThat(get("/income/proposals").body()).doesNotContain("Found in your transactions (").contains("Not income sources (1)");
         assertThat(get("/").body()).doesNotContain("id=\"income-proposals\"");
 
         long rejection = jdbc.sql("select id from income_rejection").query(Long.class).single();
         assertThat(post("/income/rejections/" + rejection + "/undo", Map.of()).statusCode()).isEqualTo(302);
-        assertThat(get("/income").body()).contains("Found in your transactions (1)").contains("about €100.00 a month");
+        assertThat(get("/income/proposals").body()).contains("Found in your transactions (1)").contains("about €100.00 a month");
     }
 
     // ----- the To do tab answers them (issue #743)
@@ -821,6 +861,7 @@ class IncomePagesTest {
         assertThat(tab.split("href=\"/income/new\\?proposal=\\d+&amp;from=todo\"").length - 1).as("Add as income source leads to the form with from=todo").isEqualTo(2);
         assertThat(tab.split("name=\"from\" value=\"todo\"").length - 1).isEqualTo(2);
         assertThat(tab.split("class=\"button filled\"").length - 1).as("one filled action per card").isEqualTo(2);
+        assertThat(tab).contains("href=\"/income/proposals\"");
         assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).as("a GET stores nothing").isZero();
     }
 
@@ -831,7 +872,7 @@ class IncomePagesTest {
         long id = proposalId();
 
         HttpResponse<String> other = post("/income/proposals/" + id + "/reject", Map.of("from", "elsewhere"));
-        assertThat(location(other)).endsWith("/income");
+        assertThat(location(other)).endsWith("/income/proposals");
         post("/income/rejections/" + jdbc.sql("select id from income_rejection").query(Long.class).single() + "/undo", Map.of());
 
         HttpResponse<String> rejected = post("/income/proposals/" + id + "/reject", Map.of("from", "todo"));

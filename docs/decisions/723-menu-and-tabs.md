@@ -20,6 +20,10 @@ Issue #723 (M11). The left menu and its full-screen sheet are replaced by the se
 - **Names.** Only message values: *Today*, *To do*, *Reserved* (menu and the page's title). Keys, `current` values, classes and Java names keep
   home/inbox/reservations (*Words* in PRODUCT.md). The overview's and the review page's own titles wait for their issues.
 
+- **More is marked** (`aria-current="true"`) on the pages that sit behind it on a phone (Wealth, Reports, Settings), so the bottom bar always shows where
+  you are. The one local script brings the current tab to the middle of the tabs row (the row scrolls inside itself at 360 px); without the script the row
+  opens at its start.
+
 ## Differences from the spec (assumptions)
 
 - **Settings is `aria-current="page"` on every page of Settings**, not `"true"` on its sub-pages. All 18 Settings templates pass `nav('settings')`, so

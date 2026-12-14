@@ -17,7 +17,7 @@
     the bar at the top (Settings at the right); below that it is the bar at the bottom (Today, To do, Transactions, Plan, More) and More opens a sheet with
     Wealth, Reports and Settings and their pages through :target. The pages of Plan, Wealth and Reports are tabs at the top of their list pages (the
     groupTabs fragment). Today, To do and Transactions carry aria-current="page" when it is that page (or a form or detail page of it); a group entry carries
-    aria-current="true" on every page of its group, and Settings "page" on all its pages (they all pass `settings`). The tab of the current page carries
+    aria-current="true" on every page of its group (More too, when the page is in the sheet), and Settings "page" on all its pages (they all pass `settings`). The tab of the current page carries
     "page", so a page has one mark of "page" at most; every mark also changes shape, never colour alone.
     `current` is overview, inbox, transactions, budgets, reservations, fixedCosts, income, advances, forecast, monthlyReview, yearlyReview, wealth, accounts, goals,
     runway, settings or null. The inbox count comes from the menu bean, so it is read only when a page with the menu is rendered.
@@ -65,7 +65,7 @@
           <li><a th:href="@{/settings#backup}" th:text="#{nav.settings.backup}"></a></li>
         </ul>
       </li>
-      <li class="menu-more"><a href="#menu" th:text="#{nav.more}"></a></li>
+      <li class="menu-more"><a href="#menu" th:attr="aria-current=${wealthGroup or reports or current == 'settings'} ? 'true'" th:text="#{nav.more}"></a></li>
     </ul>
   </nav>
   </header>

@@ -198,6 +198,10 @@ class LayoutPagesTest {
         String accounts = get("/accounts").body();
         assertThat(count(accounts, "aria-current=\"page\"")).isEqualTo(1);
         assertThat(accounts).containsPattern("href=\"/wealth\" aria-current=\"true\">Wealth</a>").doesNotContainPattern("aria-current=\"true\"[^>]*>Reports<");
+        // On a phone the pages of Wealth, Reports and Settings sit behind More, so More is marked too.
+        assertThat(accounts).containsPattern("href=\"#menu\" aria-current=\"true\">More</a>");
+        assertThat(get("/settings").body()).containsPattern("href=\"#menu\" aria-current=\"true\">More</a>");
+        assertThat(get("/budgets").body()).containsPattern("href=\"#menu\">More</a>");
         String fixed = get("/fixed-costs/new").body();
         assertThat(fixed).containsPattern("aria-current=\"true\">Plan</a>").doesNotContain("aria-current=\"page\"");
         String advances = get("/advances").body();

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<!-- Test scope only (issue #722): every shared part of the new look once, with fictional data. The demo serves it at /demo/parts (DemoPartsPage); it is not in the jar.
+     It writes no link with @{...} and no bean reference so that the plain template engine can render it in a test; the demo passes the theme. -->
+<html lang="en" th:data-theme="${theme}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="#{parts.title}"></title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav id="menu" class="menu" th:aria-label="#{parts.nav.label}">
+      <a class="skip-link" href="#content" th:text="#{parts.skip}"></a>
+      <ul class="menu-list">
+        <li class="menu-bar"><a href="#content" aria-current="page" th:text="#{parts.nav.label}"></a></li>
+      </ul>
+    </nav>
+  </header>
+  <main id="content">
+    <h1 th:text="#{parts.title}"></h1>
+    <p class="purpose" th:text="#{parts.intro}"></p>
+
+    <section>
+      <h2 th:text="#{parts.headline.title}"></h2>
+      <div class="headline-block">
+        <p class="headline-sentence" th:text="#{parts.headline.label}"></p>
+        <p class="headline-number amount" th:text="#{parts.headline.number}"></p>
+        <p class="headline-sentence" th:text="#{parts.headline.sentence}"></p>
+        <th:block th:replace="~{fragments :: ageBadge(${balance}, 'balance.asOf', 'parts.age.explain', null)}"></th:block>
+      </div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.buttons.title}"></h2>
+      <p class="actions">
+        <button type="button" class="filled" th:text="#{parts.button.filled}"></button>
+        <button type="button" class="outlined" th:text="#{parts.button.outlined}"></button>
+        <button type="button" th:text="#{parts.button.quiet}"></button>
+        <button type="button" class="destructive" th:text="#{parts.button.destructive}"></button>
+      </p>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.card.title}"></h2>
+      <div class="card"><p th:text="#{parts.card.text}"></p></div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.tabs.title}"></h2>
+      <div class="tabs" role="group" th:aria-label="#{parts.tabs.label}">
+        <a href="#content" aria-current="page"><span th:text="#{parts.tabs.first}"></span><span class="tab-count" th:text="#{parts.need.count}"></span></a>
+        <a href="#content" th:text="#{parts.tabs.second}"></a>
+        <a href="#content" th:text="#{parts.tabs.third}"></a>
+      </div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.decision.title}"></h2>
+      <div class="decision-card">
+        <p class="decision-label" th:text="#{parts.decision.label}"></p>
+        <h3 class="decision-name" th:text="#{parts.decision.name}"></h3>
+        <p class="decision-sentence" th:text="#{parts.decision.sentence}"></p>
+        <p class="actions">
+          <button type="button" class="filled" th:text="#{parts.decision.yes}"></button>
+          <button type="button" class="outlined" th:text="#{parts.decision.no}"></button>
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.need.title}"></h2>
+      <div class="need-card">
+        <span class="need-count" th:text="#{parts.need.count}"></span>
+        <p class="need-what" th:text="#{parts.need.what}"></p>
+        <a class="button filled" href="#content" th:text="#{parts.need.button}"></a>
+      </div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.dates.title}"></h2>
+      <ul class="date-rows">
+        <li class="date-row">
+          <span class="date-tile"><span class="tile-day" th:text="#{parts.dates.day.one}"></span><span class="tile-month" th:text="#{parts.dates.month.one}"></span></span>
+          <span class="date-row-body"><a class="row-name" href="#content" th:text="#{parts.dates.name.one}"></a><span class="muted" th:text="#{parts.dates.line.one}"></span></span>
+          <span class="amount" th:text="#{parts.dates.amount.one}"></span>
+          <span class="arrow" aria-hidden="true" th:text="#{parts.arrow}"></span>
+        </li>
+        <li class="date-row">
+          <span class="date-paid"><span aria-hidden="true">&#10003;</span><span class="paid-word" th:text="#{parts.dates.paid}"></span></span>
+          <span class="date-row-body"><a class="row-name" href="#content" th:text="#{parts.dates.name.two}"></a><span class="muted" th:text="#{parts.dates.line.two}"></span></span>
+          <span class="amount" th:text="#{parts.dates.amount.two}"></span>
+          <span class="arrow" aria-hidden="true" th:text="#{parts.arrow}"></span>
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.table.title}"></h2>
+      <table class="table">
+        <thead><tr><th class="col-name" scope="col" th:text="#{parts.table.head.name}"></th><th scope="col" th:text="#{parts.table.head.date}"></th><th class="col-amount" scope="col" th:text="#{parts.table.head.amount}"></th></tr></thead>
+        <tbody>
+          <tr><td class="col-name"><a href="#content" th:text="#{parts.table.name.one}"></a></td><td th:text="#{parts.table.date.one}"></td><td class="col-amount amount" th:text="#{parts.table.amount.one}"></td></tr>
+          <tr><td class="col-name"><a href="#content" th:text="#{parts.table.name.two}"></a></td><td th:text="#{parts.table.date.two}"></td><td class="col-amount amount in" th:text="#{parts.table.amount.two}"></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.tags.title}"></h2>
+      <p class="actions"><span class="tag" th:text="#{parts.tag.plain}"></span><span class="tag warn" th:text="#{parts.tag.warn}"></span></p>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.progress.title}"></h2>
+      <div class="progress"><progress max="41600" value="37418" th:aria-label="#{parts.progress.title}"></progress><span class="progress-words" th:text="#{parts.progress.words}"></span></div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.field.title}"></h2>
+      <div class="card">
+        <div class="field">
+          <label for="parts-amount" th:text="#{parts.field.label}"></label>
+          <input id="parts-amount" type="text" inputmode="decimal" aria-describedby="parts-amount-hint parts-amount-error" aria-invalid="true">
+          <p class="field-hint" id="parts-amount-hint" th:text="#{parts.field.hint}"></p>
+          <p class="field-error" id="parts-amount-error"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span> <span th:text="#{parts.field.error}"></span></p>
+        </div>
+        <fieldset class="choices">
+          <legend th:text="#{parts.choices.legend}"></legend>
+          <label class="choice-box"><input type="radio" name="parts-direction" value="in" checked><span th:text="#{parts.choices.in}"></span></label>
+          <label class="choice-box"><input type="radio" name="parts-direction" value="out"><span th:text="#{parts.choices.out}"></span></label>
+        </fieldset>
+      </div>
+    </section>
+
+    <section>
+      <h2 th:text="#{parts.age.title}"></h2>
+      <p><span class="amount" th:text="#{parts.headline.number}"></span> <th:block th:replace="~{fragments :: ageBadge(${balance}, 'balance.asOf', null, null)}"></th:block></p>
+      <h3 th:text="#{parts.stale.title}"></h3>
+      <p><span class="amount" th:text="#{parts.headline.number}"></span> <th:block th:replace="~{fragments :: ageBadge(${staleBalance}, 'balance.asOf', null, null)}"></th:block>
+        <th:block th:replace="~{fragments :: stale(${stale})}"></th:block></p>
+    </section>
+  </main>
+  <footer class="footer"></footer>
+</body>
+</html>

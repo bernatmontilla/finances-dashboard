@@ -1,18 +1,22 @@
-/* Colour tokens (issue #302). One meaning per colour, in light and dark: green = money in / on track, red = over, below zero, stale or an error,
-   amber = needs attention, slate = reserved or planned, teal = the one accent (actions, links, the current menu item). Colour never carries a
-   meaning alone: every coloured place also has a word or a sign. Every colour is #rrggbb and lives only in the light block and the two identical dark blocks (device dark, and the chosen Dark of issue #305); the pairs that carry
-   text or UI parts are checked for WCAG 2.2 AA by ContrastGuardTest, so a change here that drops below it fails the build. */
+/* Colour tokens (issues #302 and #722). One meaning per colour, in light and dark: green = money in / on track, red = over, below zero or an error,
+   amber = needs attention or out of date, slate = reserved or planned, indigo = the one accent (actions, links, the current menu item). Colour never
+   carries a meaning alone: every coloured place also has a word or a sign. Every colour is #rrggbb and lives only in the light block and the two identical
+   dark blocks (device dark, and the chosen Dark of issue #305); the pairs that carry text or UI parts are checked for WCAG 2.2 AA by ContrastGuardTest,
+   so a change here that drops below it fails the build. The values follow docs/product/DESIGN.md (M11); the type, shape and space tokens are in the light block. */
 :root {
   color-scheme: light dark;
-  --bg: #f4f6f8;
+  --bg: #f1f2f7;
   --surface: #ffffff;
-  --text: #1b2430;
-  --muted: #566170;
-  --line: #d9dee4;
-  --control-line: #7b8794;
-  --accent: #0f766e;
+  --text: #14162e;
+  --muted: #565a75;
+  --line: #dfe1ec;
+  --control-line: #7d819c;
+  --accent: #4338ca;
   --accent-fg: #ffffff;
-  --in: #15803d;
+  --soft: #e8e9f6;
+  --headline: #191b45;
+  --headline-fg: #ffffff;
+  --in: #147a38;
   --over: #b42318;
   --over-bg: #fdecea;
   --over-fg: #ffffff;
@@ -37,22 +41,38 @@
   --radius-md: 0.375rem;
   --radius: 0.5rem;
   --radius-lg: 0.75rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1.25rem;
   --tap: 2.75rem;
+  --button-height: 3rem;
   --menu-width: 15rem;
   --menu-clearance: 5.5rem;
-  --card-padding: var(--space-3);
+  --card-padding: var(--space-5);
+  /* Type (issue #722, DESIGN.md): the base is 17 px, 15 px inside a table; a page title 34 px (28 px on a phone), a section title 21 px, the headline number
+     68 px (48 px on a phone) and the key number of a card 40 px. SizeTokenGuardTest refuses these values as a literal font-size outside this block. */
+  --text-base: 1.0625rem;
+  --text-table: 0.9375rem;
+  --title: 2.125rem;
+  --title-phone: 1.75rem;
+  --section: 1.3125rem;
+  --headline-size: 4.25rem;
+  --headline-size-phone: 3rem;
+  --key-size: 2.5rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f172a;
-    --surface: #1e293b;
-    --text: #e2e8f0;
-    --muted: #a3b0c2;
-    --line: #334155;
-    --control-line: #7c8aa0;
-    --accent: #5eead4;
+    --bg: #0c0e1d;
+    --surface: #181b33;
+    --text: #e8e9f6;
+    --muted: #a9adc9;
+    --line: #2e3256;
+    --control-line: #7f84a8;
+    --accent: #a5b4fc;
     --accent-fg: #0b1220;
+    --soft: #23274a;
+    --headline: #262a63;
+    --headline-fg: #ffffff;
     --in: #4ade80;
     --over: #fca5a5;
     --over-bg: #3b1d1d;
@@ -73,15 +93,17 @@
 /* The owner's choice in Settings (issue #305): the server writes data-theme on <html>. System follows the device (the media query above); Dark
    repeats the same dark tokens, and ContrastGuardTest fails when the two dark blocks differ. */
 :root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --text: #e2e8f0;
-  --muted: #a3b0c2;
-  --line: #334155;
-  --control-line: #7c8aa0;
-  --accent: #5eead4;
+  --bg: #0c0e1d;
+  --surface: #181b33;
+  --text: #e8e9f6;
+  --muted: #a9adc9;
+  --line: #2e3256;
+  --control-line: #7f84a8;
+  --accent: #a5b4fc;
   --accent-fg: #0b1220;
+  --soft: #23274a;
+  --headline: #262a63;
+  --headline-fg: #ffffff;
   --in: #4ade80;
   --over: #fca5a5;
   --over-bg: #3b1d1d;
@@ -103,7 +125,7 @@
 }
 
 /* A card, and the colour of a category (CategoryColour picks the class from the category's id): a chart uses fill: var(--cat) or color: var(--cat). */
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--card-padding); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--card-padding); }
 .cat-1 { --cat: var(--cat-1); }
 .cat-2 { --cat: var(--cat-2); }
 .cat-3 { --cat: var(--cat-3); }
@@ -119,7 +141,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.5 system-ui, sans-serif;
+  font: var(--text-base)/1.5 system-ui, sans-serif;
 }
 
 main {
@@ -201,8 +223,9 @@ html { scroll-padding-bottom: var(--menu-clearance); }
 .hub { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
 .hub a { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 
-h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 var(--space-4); }
-h2 { font-size: 1.125rem; margin: var(--space-5) 0 var(--space-2); }
+h1 { font-size: var(--title); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 var(--space-4); }
+h2 { font-size: var(--section); line-height: 1.25; letter-spacing: -0.01em; margin: var(--space-5) 0 var(--space-2); }
+@media (max-width: 63.999rem) { h1 { font-size: var(--title-phone); } :root { --card-padding: 1.125rem; } }
 h3 { font-size: 1rem; margin: var(--space-4) 0 var(--space-1); color: var(--muted); }
 .section-title { border-bottom: 1px solid var(--line); padding-bottom: var(--space-1); }
 /* The footer is the contentinfo landmark, after <main> (issue #317); below 64rem it leaves room for the fixed bar. */
@@ -218,14 +241,17 @@ main.narrow + .footer { width: calc(100% - 2 * var(--space-4)); max-width: calc(
 /* A refused row of an import is a box: it keeps the error's padding and border, and its detail has the box's colour (#475). */
 .list li.error { padding: var(--space-2) var(--space-3); border: 1px solid var(--over); }
 
-.amount { font-variant-numeric: tabular-nums; }
+.amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Money in (issue #722): the sign carries it and green helps; money out keeps the text colour. */
+.amount.in { color: var(--in); }
 .amount.owed { color: var(--attention); }
 /* Money coming in is shown in its own colour; the figure itself has no extra sign, outgoing money keeps its minus (issue #78). */
 .amount.incoming { color: var(--in); }
 .transactions li { border-left: 3px solid transparent; padding-left: var(--space-2); }
 .transactions li.incoming { border-left-color: var(--in); }
-/* The age of a figure (issue #304): a small badge ("today", "3 d", "2 w"); the date and the notes open on tap and show on hover. The summary is
-   the 44 px tap target, the pill is drawn inside it. Explanations that reuse the class (monthly review) keep the plain look below. */
+/* The age line of a figure (issues #304 and #722, hard rule 9): quiet muted text ("5 days ago"), no pill. It is still a <details>: the exact date and the notes
+   open on tap or with the keyboard and show as the title on hover. The summary is the 44 px tap target. Explanations that reuse the class (monthly
+   review) keep the plain look below. */
 details.age { display: inline-block; vertical-align: top; max-width: 100%; }
 details.age summary { cursor: pointer; display: inline-block; list-style: none; text-decoration: underline dotted; }
 details.age summary::-webkit-details-marker { display: none; }
@@ -237,12 +263,14 @@ details[data-badge] > summary, details.stale > summary, details.help > summary {
   position: relative; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
   min-height: var(--tap); min-width: var(--tap); margin: calc(-1 * var(--space-2)) 0; padding: 0 var(--space-3); text-decoration: none; font-size: 0.8125rem; line-height: 1.2; white-space: nowrap;
 }
-details[data-badge] > summary::before, details.stale > summary::before, details.help > summary::before {
+/* The age line has no box; the stale mark and the ? keep a pill, which is the sign that they open. */
+details.stale > summary::before, details.help > summary::before {
   content: ""; position: absolute; inset: var(--space-2) var(--space-1); border: 1px solid var(--line); border-radius: 999px; pointer-events: none;
 }
-details[data-badge] > summary:focus-visible, details.stale > summary:focus-visible, details.help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 999px; }
+details[data-badge] > summary { padding: 0 var(--space-1); text-decoration: underline dotted; text-underline-offset: 0.2em; }
+details[data-badge] > summary:focus-visible, details.stale > summary:focus-visible, details.help > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 999px; }
 details[data-badge] > summary::after { content: ""; }
-/* An age the bank did not give (it is the fetch time): marked by a star on the badge, the note itself opens on tap or hover. */
+/* An age the bank did not give (it is the fetch time): marked by a star on the age line, the note itself opens on tap or hover. */
 details[data-badge].fetched > summary::after { content: "\00A0*"; }
 details[data-badge][open] { display: block; }
 details[data-badge][open] > span { display: block; padding: 0 var(--space-1); }
@@ -252,28 +280,34 @@ details[data-badge][open] > span { display: block; padding: 0 var(--space-1); }
 
 label { display: block; font-weight: 600; margin-top: var(--space-3); }
 label.check { margin-top: var(--space-2); }
-input, select, textarea { width: 100%; font: inherit; padding: var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-sm); }
+input, select, textarea { width: 100%; font: inherit; padding: var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-control); }
 
+/* Buttons (issues #302 and #722): the plain button is quiet (surface with a control line); .filled is the one main action of a page or card, .outlined an
+   other answer to the same question, .destructive an outlined red answer with its word. All at least 48 px high. .secondary is the older name of .outlined. */
 button, .button {
-  display: inline-block;
-  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--button-height);
   font: inherit;
   font-weight: 600;
   padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--accent-fg);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
   text-decoration: none;
   cursor: pointer;
 }
-button.secondary, a.button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-/* A destructive action: filled red, never mistaken for the primary teal or the outlined secondary. */
+button.filled, a.button.filled { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button.outlined, a.button.outlined, button.secondary, a.button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.destructive, a.button.destructive { background: transparent; color: var(--over); border: 1px solid var(--over); }
+/* A destructive action that is filled (the older look, still used by some pages): red with its own text colour. */
 button.danger { background: var(--over); color: var(--over-fg); border: 1px solid var(--over); font-weight: 600; }
-button.link { background: none; color: var(--accent); padding: 0; min-height: 0; font-weight: 400; text-decoration: underline; }
+button.link { background: none; color: var(--accent); border: 0; padding: 0; min-height: 0; font-weight: 400; text-decoration: underline; }
 /* A link-looking button that is also a destructive action (Remove budget): red text, no box. */
 button.link.danger { border: 0; color: var(--over); }
-button:focus-visible, .button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, .button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 form.inline { display: inline; }
 .actions { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
@@ -282,7 +316,7 @@ form.inline { display: inline; }
 .error, .notice { border: 1px solid var(--line); background: var(--surface); padding: var(--space-2) var(--space-3); border-radius: var(--radius); margin: var(--space-3) 0; }
 .error { border-color: var(--over); background: var(--over-bg); color: var(--over); font-weight: 600; }
 .notice.warning { border-color: var(--attention); border-left-width: 4px; font-weight: 600; }
-input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 
 .transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline; }
 .transactions li > .meta { grid-column: 1 / -1; font-size: 0.875rem; }
@@ -330,10 +364,10 @@ label.check input { width: auto; }
 .goal-mark.under-water { border-color: var(--over); color: var(--over); }
 .goal-mark.past-date { border-color: var(--attention); color: var(--attention); }
 
-/* A stale figure: a word and a sign (never colour alone); the reason opens on tap, with the keyboard or on hover. */
+/* A stale figure reads "out of date" (issue #722): a word and a sign (never colour alone), amber; the reason opens on tap, with the keyboard or on hover. */
 details.stale { display: inline-block; vertical-align: middle; max-width: 100%; }
-details.stale > summary { cursor: pointer; color: var(--over); font-weight: 600; }
-details.stale > summary::before { border-color: var(--over); background: var(--over-bg); z-index: -1; }
+details.stale > summary { cursor: pointer; color: var(--attention); font-weight: 600; }
+details.stale > summary::before { border-color: var(--attention); background: transparent; z-index: -1; }
 details.stale > summary { z-index: 0; isolation: isolate; }
 details.stale[open] > span { display: block; margin-top: var(--space-1); }
 
@@ -367,7 +401,7 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .yours-total-title { font-weight: 600; color: var(--muted); }
 .yours-total-amount { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .yours-total-amount.negative { color: var(--over); }
-.yours-total-stale { font-size: 0.875rem; font-weight: 600; color: var(--over); }
+.yours-total-stale { font-size: 0.875rem; font-weight: 600; color: var(--attention); }
 .yours-total-body { padding: 0 var(--card-padding) var(--card-padding); min-width: 0; }
 .yours-total-body > p { margin: 0 0 var(--space-2); }
 .yours-total-parts { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
@@ -474,7 +508,7 @@ textarea { resize: vertical; }
 
 /* The review inbox (issue #92): a row is stacked, its category choice sits on one line with its button, and every control is at least 44 px tall. */
 .review li { row-gap: var(--space-1); }
-.review li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.review li:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 ul.digits, ul.digits ul { list-style: none; margin: 0; padding: 0; }
 ul.digits ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 ul.digits kbd { font-family: inherit; font-weight: 700; padding: 0 var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-sm); }
@@ -636,7 +670,7 @@ ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; marg
 /* Folded text (issue #304): Details and the ? help share one look. The summary is a 44 px tap target. */
 details.details { margin: var(--space-2) 0; }
 details.details > summary { cursor: pointer; display: flex; align-items: center; min-height: var(--tap); font-weight: 600; }
-details.details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.details > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 details.details > summary::marker { color: var(--accent); }
 details.help { display: inline-block; vertical-align: middle; max-width: 100%; }
 details.help > summary { cursor: pointer; list-style: none; color: var(--muted); font-weight: 700; }
@@ -648,7 +682,7 @@ details.help > p { margin: 0 0 var(--space-2); font-size: 0.875rem; color: var(-
 /* Values on hover and focus (issue #306): the readout is text the server wrote, shown by the one local script; without the script the
    Details table under the chart has the same values. */
 .chart-readout { margin: var(--space-1) 0; padding: var(--space-1) var(--space-2); border-left: 3px solid var(--accent); background: var(--surface); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.line-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+.line-chart:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
 table.chart-details { border-collapse: collapse; font-size: 0.875rem; width: 100%; }
 table.chart-details th, table.chart-details td { border-bottom: 1px solid var(--line); padding: var(--space-1) var(--space-2); text-align: left; }
 table.chart-details td.amount { text-align: right; font-variant-numeric: tabular-nums; }
@@ -763,12 +797,14 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
   .transactions-table tr { display: table-row; padding: 0; border: 0; }
   .transactions-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
   .transactions-table th.col-amount { text-align: right; }
-  .transactions-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .transactions-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: var(--text-table); }
   .transactions-table td:first-child { border-left: 3px solid transparent; }
   .transactions-table tr.incoming td:first-child { border-left-color: var(--in); }
-  .transactions-table td.col-who, .transactions-table td.col-amount { font-size: 0.9375rem; }
+  .transactions-table td.col-who, .transactions-table td.col-amount { font-size: var(--text-table); }
   .transactions-table td.col-date { color: inherit; white-space: nowrap; }
   .transactions-table td.col-account { color: inherit; }
+  .transactions-table th.col-category, .transactions-table td.col-category, .transactions-table th.col-account, .transactions-table td.col-account { min-width: 9rem; }
+  .transactions-table td.col-date { width: 1%; }
   .transactions-table td.col-description:empty, .transactions-table td.col-description:not(:has(*)) { display: table-cell; }
   .transactions-table td a { display: inline-block; min-height: 0; padding: var(--space-1) 0; }
   .transactions-table td.col-amount { white-space: nowrap; }
@@ -776,7 +812,7 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 }
 
 /* The transaction page (issue #308): the amount first, large. */
-.transaction-amount { font-size: 1.75rem; font-weight: 600; margin: var(--space-1) 0; }
+.transaction-amount { font-size: var(--key-size); font-weight: 600; margin: var(--space-1) 0; }
 
 /* The history clean-up (issue #311): a group is a card on a phone, a row of columns on a wide screen; every control is at least 44 px tall. */
 .progress-line { font-size: 1.125rem; margin: var(--space-2) 0 var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: baseline; }
@@ -862,12 +898,12 @@ details.reservations-closed > summary, details.fixed-costs-paused > summary, det
   .fixed-costs-table tr { display: table-row; padding: 0; border: 0; }
   .fixed-costs-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
   .fixed-costs-table th.col-amount { text-align: right; }
-  .fixed-costs-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .fixed-costs-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: var(--text-table); }
   .fixed-costs-table td:first-child { border-left: 3px solid transparent; }
   .fixed-costs-table tr.paid td:first-child { border-left-color: var(--in); }
   .fixed-costs-table tr.planned td:first-child { border-left-color: var(--planned); }
   .fixed-costs-table tr.attention td:first-child { border-left-color: var(--attention); }
-  .fixed-costs-table td.col-name, .fixed-costs-table td.col-amount { font-size: 0.9375rem; }
+  .fixed-costs-table td.col-name, .fixed-costs-table td.col-amount { font-size: var(--text-table); }
   .fixed-costs-table td.col-date { text-align: left; color: inherit; }
   .fixed-costs-table td.col-amount { text-align: right; }
   .fixed-costs-table details.fixed-cost-menu { margin: 0; }
@@ -907,7 +943,9 @@ ul.review-bars > li > details.details { grid-column: 1 / -1; }
 .month-chart > li > svg.bars { display: block; width: 100%; height: 6rem; border-bottom: 1px solid var(--line); }
 .month-chart > li > a, .month-chart > li > span { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); margin-top: auto; }
 @media (min-width: 40rem) { .month-chart { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
-table.month-figures th[scope="row"] { font-weight: 400; }
+table.month-figures th[scope="row"] { font-weight: 400; white-space: nowrap; }
+/* The figures of a table may wrap at a space ("Out €1,303.68" under "Out"), so a folded table never makes the page scroll sideways (issue #722: .amount is nowrap). */
+table.month-figures .amount, table.chart-details .amount, table.balance-history .amount { white-space: normal; }
 
 /* The categories of the yearly review as a table, as the transactions page (issue #308): below 64rem each row is a small grid (name and amount, the
    small columns of the months, the year before), from 64rem it is a real table. The roles in the markup keep the table semantics. */
@@ -932,12 +970,12 @@ table.month-figures th[scope="row"] { font-weight: 400; }
   .review-table tr { display: table-row; padding: 0; }
   .review-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
   .review-table th.col-spent { text-align: right; }
-  .review-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: middle; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .review-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: middle; border-bottom: 1px solid var(--line); font-size: var(--text-table); }
   .review-table td.col-name { display: table-cell; font-weight: 400; }
   .review-table td.col-name > * { display: inline-flex; vertical-align: middle; }
   .review-table td.col-months:empty, .review-table td.col-before:not(:has(*)) { display: table-cell; }
   .review-table td.col-months { width: 14rem; }
-  .review-table td.col-before { font-size: 0.9375rem; color: inherit; }
+  .review-table td.col-before { font-size: var(--text-table); color: inherit; }
   .review-table td a { display: inline-block; min-height: 0; padding: var(--space-1) 0; }
   .review-table svg.month-bars { margin: 0; }
 }
@@ -1041,7 +1079,7 @@ details.advances-repaid[open] > summary::after { content: "\25B4"; }
   .advances-table tr { display: table-row; padding: 0; border: 0; }
   .advances-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
   .advances-table th.col-open { text-align: right; }
-  .advances-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+  .advances-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); font-size: var(--text-table); }
   .advances-table td:first-child { border-left: 3px solid transparent; }
   .advances-table tr.partly td:first-child { border-left-color: var(--planned); }
   .advances-table td.col-since { text-align: left; color: inherit; }
@@ -1113,3 +1151,89 @@ details#balance-history-older { margin: var(--space-2) 0; }
 
 /* The on-track sentence of the budgets card carries its own stale mark when what it rests on is stale (issue #408): one rule for stale everywhere. */
 .on-track-line { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; margin: var(--space-3) 0; }
+
+/* The parts of the new look (issue #722, docs/product/DESIGN.md Parts). Each exists once, as a class; a page uses it instead of its own markup. The parts
+   page of the demo (test scope) shows every one. Buttons, the card, the age line and the field are above and in the field rules. */
+
+/* Reduced motion: nothing moves when the system says reduce; new motion is only ever written under no-preference. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Tabs: pills of links in one row; the row scrolls sideways at phone width (its own overflow only, the page never does); the current pill is filled. */
+.tabs { display: flex; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); padding: 0 0 var(--space-1); overflow-x: auto; max-width: 100%; }
+.tabs a { display: inline-flex; align-items: center; flex: none; min-height: var(--tap); padding: 0 var(--space-4); border: 1px solid var(--control-line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.tabs .tab-count { margin-left: var(--space-2); font-variant-numeric: tabular-nums; }
+
+/* A decision card: an amber border, a small label with a sign, the name, one sentence, two or three buttons that answer it. */
+.decision-card { background: var(--surface); border: 2px solid var(--attention); border-radius: var(--radius-card); padding: var(--card-padding); margin: var(--space-3) 0; min-width: 0; overflow-wrap: anywhere; }
+.decision-card .decision-label { display: inline-block; margin: 0 0 var(--space-2); color: var(--attention); font-weight: 700; }
+.decision-card .decision-name { margin: 0 0 var(--space-1); font-size: var(--section); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.decision-card .decision-sentence { margin: 0 0 var(--space-3); }
+.decision-card .actions { margin-top: var(--space-3); }
+
+/* A need card: a large count or duration, what it is, one button. */
+.need-card { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--card-padding); min-width: 0; overflow-wrap: anywhere; }
+.need-card .need-count { font-size: var(--key-size); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.need-card .need-what { margin: 0; color: var(--muted); }
+
+/* A row with a date tile: for things that happen on a day. A paid row shows a check and the word paid in place of the tile. */
+.date-rows { list-style: none; margin: 0; padding: 0; }
+.date-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.date-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 3.5rem; min-height: 3.5rem; border-radius: var(--radius-control); background: var(--soft); color: var(--text); line-height: 1.1; }
+.date-tile .tile-day { font-size: var(--section); font-weight: 700; font-variant-numeric: tabular-nums; }
+.date-tile .tile-month { font-size: 0.8125rem; color: var(--muted); text-transform: uppercase; }
+.date-paid { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 3.5rem; min-height: 3.5rem; color: var(--in); font-weight: 700; line-height: 1.1; }
+.date-paid .paid-word { font-size: 0.8125rem; }
+.date-row-body { display: flex; flex-direction: column; min-width: 0; }
+.date-row-body > .row-name { font-weight: 600; }
+.date-row .arrow { color: var(--muted); }
+
+/* A table for long lists: muted small heads, rows at 15 px, the amount right-aligned, the name as the link. Below 700 px (43.75rem) each row becomes a block:
+   name and amount on the first line, the rest under it; never a horizontal scroll. */
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-table); }
+.table th { padding: var(--space-2) var(--space-3); text-align: left; color: var(--muted); font-size: 0.8125rem; font-weight: 600; border-bottom: 2px solid var(--line); }
+.table td { padding: var(--space-3); vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.table .col-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.table td.col-name a { font-weight: 600; }
+@media (max-width: 43.74rem) {
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+  .table td { display: block; min-width: 0; padding: 0; border: 0; }
+  .table td.col-name { grid-column: 1; grid-row: 1; font-size: var(--text-base); }
+  .table td.col-amount { grid-column: 2; grid-row: 1; font-size: var(--text-base); font-weight: 600; }
+  .table td:not(.col-name):not(.col-amount) { grid-column: 1 / -1; color: var(--muted); }
+}
+
+/* A tag: a pill with a border for a category or a state; with a sign when it warns. */
+.tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-3); border: 1px solid var(--control-line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.875rem; line-height: 1.75rem; white-space: nowrap; }
+.tag.warn { border-color: var(--attention); color: var(--attention); font-weight: 600; }
+
+/* A progress bar: 10 px, rounded; the words next to it carry the numbers. */
+.progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.progress progress { appearance: none; flex: 1 1 10rem; height: 0.625rem; border: 0; border-radius: 999px; background: var(--line); overflow: hidden; }
+.progress progress::-webkit-progress-bar { background: var(--line); border-radius: 999px; }
+.progress progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+.progress progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+.progress .progress-words { font-variant-numeric: tabular-nums; }
+
+/* A field: the label above, the control at least 44 px, a hint sentence under it, the error under that. Two to four choices are radio buttons drawn as boxes. */
+.field .field-hint { margin: var(--space-1) 0 0; color: var(--muted); font-size: 0.875rem; }
+fieldset.choices { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; padding: 0; border: 0; min-width: 0; }
+fieldset.choices legend { padding: 0; margin-bottom: var(--space-2); font-weight: 600; }
+fieldset.choices label.choice-box { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; padding: 0 var(--space-4); min-height: var(--button-height); border: 1px solid var(--control-line); border-radius: var(--radius-control); background: var(--surface); font-weight: 600; cursor: pointer; }
+fieldset.choices label.choice-box input { width: 1.25rem; height: 1.25rem; margin: 0; }
+fieldset.choices label.choice-box:has(input:checked) { border-color: var(--accent); background: var(--soft); box-shadow: 0 0 0 1px var(--accent); }
+
+/* The headline block: only on Today. The headline background with its own text colour; the focus ring inside it is the text colour, so it keeps 3:1. */
+.headline-block { background: var(--headline); color: var(--headline-fg); border-radius: var(--radius-card); padding: var(--card-padding); min-width: 0; overflow-wrap: anywhere; }
+.headline-block a, .headline-block .muted, .headline-block details.age { color: inherit; }
+/* The out-of-date mark inside the headline block reads in the block's own text colour (amber would not hold 4.5:1 on the dark headline background); the sign and the words carry it. */
+.headline-block details.stale > summary { color: inherit; }
+.headline-block details.stale > summary::before { border-color: currentColor; }
+.headline-block :focus-visible { outline: 3px solid var(--headline-fg); outline-offset: 2px; }
+.headline-block .headline-number { margin: var(--space-2) 0; font-size: var(--headline-size-phone); font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+@media (min-width: 64rem) { .headline-block .headline-number { font-size: var(--headline-size); } }
+.headline-block .headline-sentence { margin: 0 0 var(--space-2); }

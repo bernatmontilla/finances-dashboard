@@ -579,7 +579,7 @@ class MonthlyReviewPagesTest {
 
         String page = get("/monthly-review").body();
 
-        assertThat(page).contains("id=\"incomplete\"").contains("The data of this month may be incomplete").contains("Everyday: its figures are stale")
+        assertThat(page).contains("id=\"incomplete\"").contains("The data of this month may be incomplete").contains("Everyday: its figures are out of date")
                 .contains("not updated for 90 days");
     }
 

@@ -135,7 +135,7 @@ class BusinessFixedCostsPagesTest {
         String empty = get("/settings").body();
         assertThat(empty).contains("Business-fixed-costs source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing stored yet.").contains("Not fetched yet.")
-                .contains("Test the source").doesNotContain("Stale");
+                .contains("Test the source").doesNotContain("⚠ out of date");
         assertNoSecretsIn(empty);
         assertThat(SOURCE.requests()).as("a page never calls the source").isEmpty();
         assertThat(get("/fixed-costs").body()).doesNotContain("From the bookkeeping tool");
@@ -151,7 +151,7 @@ class BusinessFixedCostsPagesTest {
         String settings = test();
 
         assertThat(settings).contains("The source answered and the list was applied.").contains("fetched").contains("3 fixed costs stored")
-                .containsPattern("The list is as of</span>\\s*<details[^>]*>\\s*<summary>(today|yesterday)</summary>").doesNotContain("Stale");
+                .containsPattern("The list is as of</span>\\s*<details[^>]*>\\s*<summary>(today|yesterday)</summary>").doesNotContain("⚠ out of date");
         assertNoSecretsIn(settings);
         assertThat(SOURCE.requests()).hasSize(1);
         assertThat(SOURCE.requests().getFirst().header("Authorization")).isEqualTo("Bearer " + TOKEN);
@@ -163,7 +163,7 @@ class BusinessFixedCostsPagesTest {
                 .contains("€1,000.00").contains("€1,234.56").contains("€25.00").contains("every month").contains("every year").contains("every quarter")
                 .contains("next due " + THIS_MONTH).contains("next due " + NEXT_MONTH)
                 .contains("Per month: " + Money.eur(Math.ceilDiv(perYear, 12L)).format()).contains("Per year: " + Money.eur(perYear).format())
-                .contains("already counted in Business available").containsPattern("The list is as of").doesNotContain("Stale");
+                .contains("already counted in Business available").containsPattern("The list is as of").doesNotContain("⚠ out of date");
         assertThat(page).as("only the overdue one is marked").containsOnlyOnce("date passed, not marked as paid");
         assertNoSecretsIn(page);
         assertThat(page).as("the owner has no fixed cost, so the empty-state text of the page is not shown").doesNotContain("No fixed costs yet.");
@@ -190,7 +190,7 @@ class BusinessFixedCostsPagesTest {
         assertThat(settings).contains("The answer could not be applied.").contains("failed: the source answered with a status other than 200");
         for (String path : new String[] {"/fixed-costs", "/"}) {
             String page = get(path).body();
-            assertThat(page).as(path).contains("Stale").contains("the source could not be used: the source answered with a status other than 200")
+            assertThat(page).as(path).contains("⚠ out of date").contains("the source could not be used: the source answered with a status other than 200")
                     .contains("Office rent");
         }
     }
@@ -199,8 +199,8 @@ class BusinessFixedCostsPagesTest {
     @Order(5)
     void aGoodAnswerClearsTheMarkAndAnOlderOneChangesNothing() throws Exception {
         SOURCE.answerCosts(Instant.now().minusSeconds(1800), rent(), insurance(), phone());
-        assertThat(test()).doesNotContain("Stale");
-        assertThat(get("/fixed-costs").body()).doesNotContain("Stale");
+        assertThat(test()).doesNotContain("⚠ out of date");
+        assertThat(get("/fixed-costs").body()).doesNotContain("⚠ out of date");
 
         SOURCE.answerCosts(Instant.now().minusSeconds(7200), FakeBusinessFixedCostsSource.cost("fc-9", "Other cost", 1, "monthly", THIS_MONTH));
 
@@ -234,7 +234,7 @@ class BusinessFixedCostsPagesTest {
 
         String settings = test();
 
-        assertThat(settings).contains("fetched").contains("nothing stored").doesNotContain("Stale");
+        assertThat(settings).contains("fetched").contains("nothing stored").doesNotContain("⚠ out of date");
         assertThat(get("/fixed-costs").body()).doesNotContain("From the bookkeeping tool").doesNotContain("Office rent");
         String overview = get("/").body();
         assertThat(overview).doesNotContain("bookkeeping tool)").contains("No fixed costs or reservations are open.");

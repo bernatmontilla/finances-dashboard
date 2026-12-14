@@ -169,9 +169,9 @@ final class PrivateExpensesViews {
         LocalDateTime moment = LocalDateTime.ofInstant(asOf, zone);
         long days = Math.max(0, ChronoUnit.DAYS.between(moment.toLocalDate(), today));
         if (days > 1) {
-            return new AgeView(moment.toLocalDate().toString(), "age.days", days, days);
+            return new AgeView(DateText.longDate(moment.toLocalDate()), "age.days", days, days);
         }
-        return new AgeView(moment.toLocalDate().toString(), days == 0 ? "age.todayAt" : "age.yesterdayAt", days, BankViews.time(asOf, zone));
+        return new AgeView(DateText.longDate(moment.toLocalDate()), days == 0 ? "age.todayAt" : "age.yesterdayAt", days, BankViews.time(asOf, zone));
     }
 
     private static FetchRow fetch(PrivateExpensesFetchRow row, ZoneId zone) {

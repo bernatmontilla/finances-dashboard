@@ -153,7 +153,7 @@ final class AccountViews {
     static BalanceView balance(BalanceEntry entry, LocalDate today) {
         long days = Math.max(0, ChronoUnit.DAYS.between(entry.date(), today));
         String ageKey = days == 0 ? "age.today" : days == 1 ? "age.yesterday" : "age.days";
-        return new BalanceView(entry.amount().format(), entry.date().toString(), ageKey, days, null, null);
+        return new BalanceView(entry.amount().format(), DateText.longDate(entry.date()), ageKey, days, null, null);
     }
 
     static DeliveryView delivery(Instant deliveredAt, ZoneId zone, LocalDate today) {
@@ -161,7 +161,7 @@ final class AccountViews {
         long days = Math.max(0, ChronoUnit.DAYS.between(day, today));
         // Today and yesterday carry the time of day (issue #160), as a balance with a bank timestamp does ("today 07:10").
         String ageKey = days == 0 ? "age.todayAt" : days == 1 ? "age.yesterdayAt" : "age.days";
-        return new DeliveryView(day.toString(), ageKey, days, days <= 1 ? BankViews.time(deliveredAt, zone) : null);
+        return new DeliveryView(DateText.longDate(day), ageKey, days, days <= 1 ? BankViews.time(deliveredAt, zone) : null);
     }
 
     /**
@@ -191,10 +191,10 @@ final class AccountViews {
         java.time.LocalDateTime moment = java.time.LocalDateTime.ofInstant(asOf, zone);
         long days = Math.max(0, ChronoUnit.DAYS.between(moment.toLocalDate(), today));
         if (days > 1) {
-            return new BalanceView(plain.amount(), moment.toLocalDate().toString(), "age.days", days, null, null, days);
+            return new BalanceView(plain.amount(), DateText.longDate(moment.toLocalDate()), "age.days", days, null, null, days);
         }
         String time = BankViews.time(asOf, zone);
-        return new BalanceView(plain.amount(), moment.toLocalDate().toString(), days == 0 ? "age.todayAt" : "age.yesterdayAt", days,
+        return new BalanceView(plain.amount(), DateText.longDate(moment.toLocalDate()), days == 0 ? "age.todayAt" : "age.yesterdayAt", days,
                 null, null, time);
     }
 

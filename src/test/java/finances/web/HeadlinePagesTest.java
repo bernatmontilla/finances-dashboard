@@ -211,10 +211,10 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(amountOf(priv)).isEqualTo("€1,334.56");
-        assertThat(priv).contains("as of ").contains("(today)").doesNotContain("Stale").contains("href=\"/build-up/private\"");
+        assertThat(priv).contains("as of ").contains("(today)").doesNotContain("⚠ out of date").contains("href=\"/build-up/private\"");
         String business = headline(page, BUSINESS);
         assertThat(amountOf(business)).isEqualTo("€12,345.00");
-        assertThat(business).containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("Stale")
+        assertThat(business).containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("⚠ out of date")
                 .contains("href=\"/build-up/business\"");
         assertThat(page.indexOf(PRIVATE)).as("the numbers come first").isLessThan(page.indexOf("Everyday"));
         assertThat(yoursInTotal(page)).contains(">" + "€" + SUM_OF_BOTH + "<");
@@ -243,10 +243,10 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(amountOf(priv)).as("a stale account is still counted").isEqualTo("€1,334.56");
-        assertThat(priv).contains("Stale").contains("Bank Everyday").contains("sync failed: the bank limits fetches, wait about six hours")
+        assertThat(priv).contains("⚠ out of date").contains("Bank Everyday").contains("sync failed: the bank limits fetches, wait about six hours")
                 .contains("Oldest part:");
-        assertThat(headline(page, BUSINESS)).doesNotContain("Stale");
-        assertThat(get("/build-up/private")).contains("Bank Everyday").contains("Stale");
+        assertThat(headline(page, BUSINESS)).doesNotContain("⚠ out of date");
+        assertThat(get("/build-up/private")).contains("Bank Everyday").contains("⚠ out of date");
     }
 
     @Test
@@ -260,9 +260,9 @@ class HeadlinePagesTest {
 
         String business = headline(page, BUSINESS);
         assertThat(amountOf(business)).isEqualTo("€12,345.00");
-        assertThat(business).contains("Stale").contains("After-tax available")
+        assertThat(business).contains("⚠ out of date").contains("After-tax available")
                 .contains("the source could not be used: the source answered with a status other than 200");
-        assertThat(headline(page, PRIVATE)).doesNotContain("Stale");
+        assertThat(headline(page, PRIVATE)).doesNotContain("⚠ out of date");
     }
 
     @Test
@@ -432,7 +432,7 @@ class HeadlinePagesTest {
 
         String today = LocalDate.now(clock).toString();
         assertThat(fresh).contains("to " + today + ":");
-        assertThat(failed).contains("Stale").doesNotContain("to " + today + ":").contains("A break in the line");
+        assertThat(failed).contains("⚠ out of date").doesNotContain("to " + today + ":").contains("A break in the line");
     }
 
     @Test
@@ -536,9 +536,9 @@ class HeadlinePagesTest {
 
         String buildUp = get("/build-up/business");
 
-        assertThat(headline(get("/"), BUSINESS)).doesNotContain("Stale");
-        assertThat(buildUp.substring(buildUp.indexOf("Not counted"))).contains("Stale").contains("not updated for 60 days");
-        assertThat(headline(buildUp, BUSINESS)).doesNotContain("Stale");
+        assertThat(headline(get("/"), BUSINESS)).doesNotContain("⚠ out of date");
+        assertThat(buildUp.substring(buildUp.indexOf("Not counted"))).contains("⚠ out of date").contains("not updated for 60 days");
+        assertThat(headline(buildUp, BUSINESS)).doesNotContain("⚠ out of date");
     }
 
     @Test
@@ -571,7 +571,7 @@ class HeadlinePagesTest {
         String fold = yoursInTotal(page);
         assertThat(page.indexOf("class=\"yours-total\"")).as("below the two numbers").isGreaterThan(page.indexOf(BUSINESS));
         assertThat(fold).contains("<details class=\"yours-total-fold\">").as("closed by default").doesNotContain(" open");
-        assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain("Stale")
+        assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain("⚠ out of date")
                 .doesNotContain("Not shown");
         assertThat(fold).contains("href=\"/build-up/private\"").contains("href=\"/build-up/business\"").contains("€1,334.56")
                 .contains("€12,345.00");
@@ -609,7 +609,7 @@ class HeadlinePagesTest {
 
         String fold = yoursInTotal(get("/"));
 
-        assertThat(fold).contains("€13,679.56").contains("Stale").contains("This total rests on a figure that may be out of date")
+        assertThat(fold).contains("€13,679.56").contains("⚠ out of date").contains("This total rests on a figure that may be out of date")
                 .contains("Business available").contains("After-tax available");
         assertThat(fold).as("only the stale part is named").doesNotContain("Everyday");
     }

@@ -142,8 +142,9 @@ class LayoutPagesTest {
         post("/accounts/" + id.group(1) + "/balances", Map.of("amount", "250.00", "date", today));
 
         String page = get("/").body();
-        Pattern age = Pattern.compile("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of " + today + "\">\\s*<summary>today</summary>\\s*<span>\\(today\\)</span>\\s*<span>as of "
-                + today + "</span>");
+        String longToday = DateText.longDate(LocalDate.now());
+        Pattern age = Pattern.compile("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of " + longToday + "\">\\s*<summary>today</summary>\\s*<span>\\(today\\)</span>\\s*<span>as of "
+                + longToday + "</span>");
 
         assertThat(page).as("the age as a badge with the long phrase and the date inside").containsPattern(age);
     }

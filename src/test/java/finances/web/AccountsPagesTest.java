@@ -101,6 +101,11 @@ class AccountsPagesTest {
         return Long.parseLong(id.group(1));
     }
 
+    /** The date as the age line shows it: "5 January 2027". */
+    private static String longDays(int ago) {
+        return DateText.longDate(LocalDate.now().minusDays(ago));
+    }
+
     private static String days(int ago) {
         return LocalDate.now().minusDays(ago).toString();
     }
@@ -188,8 +193,8 @@ class AccountsPagesTest {
         assertThat(overview).doesNotContain("No accounts yet");
         assertThat(overview).contains("Private").contains("Business").contains("Everyday").contains("Corner Shop Account");
         assertThat(overview.indexOf("Private")).isLessThan(overview.indexOf("Business"));
-        assertThat(overview).contains("€250.00").contains("as of " + days(0)).contains("(today)");
-        assertThat(overview).contains("Owes €5,000.00").contains("(yesterday)");
+        assertThat(overview).contains("€250.00").contains("as of " + longDays(0)).contains("(today)");
+        assertThat(overview).contains("owes €5,000.00").contains("(yesterday)");
         assertThat(overview).contains("No balance yet"); // the business account has none
         assertThat(overview).doesNotContain("€1,300.00"); // only the latest balance of an account is shown
         assertThat(get("/accounts/" + shop).statusCode()).isEqualTo(200);
@@ -202,8 +207,8 @@ class AccountsPagesTest {
 
         String body = get("/accounts/" + loan).body();
 
-        assertThat(body).contains("Owes €777.00");
-        assertThat(body.replace("Owes €777.00", "")).doesNotContain("€777.00");
+        assertThat(body).contains("owes €777.00");
+        assertThat(body.replace("owes €777.00", "").replace("Owes €777.00", "")).doesNotContain("€777.00");
     }
 
     @Test
@@ -762,7 +767,7 @@ class AccountsPagesTest {
         assertThat(privateScope.indexOf("<h3>Current</h3>")).isNotNegative().isLessThan(privateScope.indexOf("<h3>Debt</h3>"));
         assertThat(privateScope.indexOf("Kinds Current")).isGreaterThan(privateScope.indexOf("<h3>Current</h3>"));
         assertThat(privateScope.indexOf("Kinds Debt")).isGreaterThan(privateScope.indexOf("<h3>Debt</h3>"));
-        assertThat(privateScope).contains("Owes €777.00");
+        assertThat(privateScope).contains("owes €777.00");
         assertThat(page.indexOf("Kinds Shop")).isGreaterThan(businessAt);
 
         // The archived account is only in the fold, which is closed and counts what is inside.
@@ -833,7 +838,7 @@ class AccountsPagesTest {
         int figure = stale.indexOf("id=\"account-balance\"");
         assertThat(stale.substring(figure, stale.indexOf("<h2", figure))).contains("class=\"stale\"");
         assertThat(owed.substring(owed.indexOf("id=\"account-balance\""))).startsWith("id=\"account-balance\"");
-        assertThat(owed.substring(owed.indexOf("id=\"account-balance\""), owed.indexOf("id=\"account-debt\""))).contains("Owes €777.00");
+        assertThat(owed.substring(owed.indexOf("id=\"account-balance\""), owed.indexOf("id=\"account-debt\""))).contains("owes €777.00");
     }
 
     @Test

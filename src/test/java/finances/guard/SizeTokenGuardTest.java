@@ -23,6 +23,9 @@ class SizeTokenGuardTest {
 
     private static final Pattern RADIUS_LITERAL = Pattern.compile("border(?:-[a-z]+){0,2}-radius\\s*:[^;}]*?(?<![\\w.])[0-9.]+rem");
     private static final Pattern SIZE_LITERAL = Pattern.compile("(?<![\\w.-])(?:2\\.75|15|5\\.5)rem(?![\\w.])");
+    /** The type tokens of issue #722 (17, 15, 34, 28, 21, 68, 48 and 40 px): a font-size that writes one of these values is written as the token instead. */
+    private static final Pattern FONT_SIZE = Pattern.compile("(?<![\\w-])font-size\\s*:([^;}]*)");
+    private static final Pattern TYPE_LITERAL = Pattern.compile("(?<![\\w.-])(?:1\\.0625|0\\.9375|2\\.125|1\\.75|1\\.3125|4\\.25|3|2\\.5)rem(?![\\w.])|(?<![\\w.-])(?:17|15|34|28|21|68|48|40)px(?![\\w.])");
     private static final Pattern TOKEN_DEFINITION = Pattern.compile("^\\s*--[a-z-]+\\s*:");
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
 
@@ -39,6 +42,14 @@ class SizeTokenGuardTest {
             Matcher radius = RADIUS_LITERAL.matcher(line);
             while (radius.find()) {
                 found.add("line " + (i + 1) + ": a radius literal, use a --radius token: " + radius.group().strip());
+            }
+            Matcher fontSize = FONT_SIZE.matcher(line);
+            while (fontSize.find()) {
+                Matcher type = TYPE_LITERAL.matcher(fontSize.group(1));
+                while (type.find()) {
+                    found.add("line " + (i + 1) + ": a font-size of " + type.group() + " is a type token (--text-base, --text-table, --title, --title-phone, --section, "
+                            + "--headline-size, --headline-size-phone or --key-size)");
+                }
             }
             Matcher size = SIZE_LITERAL.matcher(line);
             while (size.find()) {
@@ -66,7 +77,9 @@ class SizeTokenGuardTest {
     @Test
     void theTokensAreDefinedOnce() throws IOException {
         String css = Files.readString(CSS);
-        for (String token : List.of("--radius-sm", "--radius-md", "--radius", "--radius-lg", "--tap", "--menu-width", "--menu-clearance")) {
+        for (String token : List.of("--radius-sm", "--radius-md", "--radius", "--radius-lg", "--radius-control", "--radius-card", "--tap", "--button-height",
+                "--menu-width", "--menu-clearance", "--text-base", "--text-table", "--title", "--title-phone", "--section", "--headline-size", "--headline-size-phone",
+                "--key-size")) {
             assertThat(Pattern.compile("(?m)^\\s*" + token + "\\s*:").matcher(css).results().count()).as(token + " is defined once").isEqualTo(1);
         }
     }
@@ -78,6 +91,20 @@ class SizeTokenGuardTest {
         assertThat(violations("a {\n  min-height: 2.75rem;\n}")).singleElement().asString().contains("line 2").contains("2.75rem");
         assertThat(violations("a { width: 15rem; padding-bottom: 5.5rem; }")).hasSize(2);
         assertThat(violations("a { min-height: calc(6rem + 2.75rem + 1px); }")).hasSize(1);
+    }
+
+    @Test
+    void aTypeSizeWrittenAsALiteralIsFoundAndNamed() {
+        assertThat(violations("h1 { font-size: 2.125rem; }")).singleElement().asString().contains("line 1").contains("2.125rem");
+        assertThat(violations("a {\n  font-size: 0.9375rem;\n}")).singleElement().asString().contains("line 2");
+        assertThat(violations("a { font-size: 17px; }")).hasSize(1);
+        assertThat(violations("a { font: 17px/1.5 system-ui; font-size: clamp(1rem, 4.8vw, 2.5rem); }")).hasSize(1);
+    }
+
+    @Test
+    void aSizeOutsideTheTypeTokensAndTheTokensThemselvesPass() {
+        assertThat(violations(":root { --title: 2.125rem; }\nh1 { font-size: var(--title); }\na { font-size: 0.875rem; }\nb { font-size: 1.125rem; }")).isEmpty();
+        assertThat(violations("a { width: 3rem; height: 2.5rem; line-height: 1.75rem; }")).isEmpty();
     }
 
     @Test

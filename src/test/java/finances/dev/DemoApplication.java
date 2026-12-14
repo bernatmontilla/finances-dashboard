@@ -229,6 +229,8 @@ public final class DemoApplication {
                 "--server.port=" + port,
                 "--server.address=127.0.0.1",
                 "--finances.sync.enabled=false",
+                // The parts page of the new look (issue #722): only the demo turns it on.
+                "--finances.demo.parts=true",
                 // The folder is new and empty, so there is nothing to catch up; the thread would race DemoData.fill (issue #573).
                 "--finances.start-up-catch-up.enabled=false",
                 "--finances.outbound.enable-banking.base-url=" + enableBankingUrl,

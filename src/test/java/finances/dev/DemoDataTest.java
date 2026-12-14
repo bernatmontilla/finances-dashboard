@@ -155,7 +155,7 @@ class DemoDataTest {
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
 
         String overview = page("/");
-        assertThat(overview).contains("Business available").contains("€12,195.00").contains("may be out of date").contains("Stale")
+        assertThat(overview).contains("Business available").contains("€12,195.00").contains("may be out of date").contains("⚠ out of date")
                 .containsPattern("\\d+ transactions to categorise");
         // Issue #657: the ended consent of the business account (#617) is a Needs you item with Renew, next to the one that ends soon.
         assertThat(overview).contains("The consent for Example Bank has expired").containsPattern("/settings/bank/consents/\\d+/renew");

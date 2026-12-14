@@ -148,7 +148,7 @@ class BusinessRunwayPagesTest {
 
         assertThat(card).contains("12.3 months").contains("Business available: €12,345.00.")
                 .contains("Average monthly payment from the business to you: €1,000.00, over 12 months.").contains("Business available:")
-                .doesNotContain("Stale");
+                .doesNotContain("⚠ out of date");
     }
 
     @Test
@@ -160,7 +160,7 @@ class BusinessRunwayPagesTest {
 
         String card = businessCard(get("/runway"));
 
-        assertThat(card).contains("12.3 months").contains("Stale").contains("After-tax available")
+        assertThat(card).contains("12.3 months").contains("⚠ out of date").contains("After-tax available")
                 .contains("the source could not be used: the source answered with a status other than 200").contains("class=\"age muted\"");
     }
 

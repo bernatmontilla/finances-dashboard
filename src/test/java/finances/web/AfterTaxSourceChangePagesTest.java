@@ -156,7 +156,7 @@ class AfterTaxSourceChangePagesTest {
         }
         assertThat(settings).contains("No value received yet.").contains("Remove the old history").contains("/settings/after-tax/old-history/remove");
         assertThat(buildUp).contains("Not shown: the after-tax source has not given a valid value yet.").contains("Remove the old history in Settings")
-                .doesNotContain("/settings/after-tax/old-history/remove").doesNotContain("Stale");
+                .doesNotContain("/settings/after-tax/old-history/remove").doesNotContain("⚠ out of date");
     }
 
     @Test

@@ -347,11 +347,11 @@ class OverviewPagesTest {
         String wealth = card(overview(), "wealth-card");
 
         assertThat(wealth).contains("-€400.00").contains("amount wealth-amount negative")
-                .contains("Below zero: you owe more than you have.").contains("href=\"/wealth\"").doesNotContain("Stale");
+                .contains("Below zero: you owe more than you have.").contains("href=\"/wealth\"").doesNotContain("⚠ out of date");
 
         account("Old Manual Account", Scope.PRIVATE, Kind.CURRENT, 1_000, today().minusDays(400));
 
-        assertThat(card(overview(), "wealth-card")).contains("Stale").contains("href=\"/wealth\"");
+        assertThat(card(overview(), "wealth-card")).contains("⚠ out of date").contains("href=\"/wealth\"");
     }
 
     @Test
@@ -385,7 +385,7 @@ class OverviewPagesTest {
 
         String budgets = card(overview(), "budgets-card");
 
-        assertThat(budgets).contains("All budgets are on track.").contains("Read from transactions").contains("href=\"/budgets\"").doesNotContain("Stale")
+        assertThat(budgets).contains("All budgets are on track.").contains("Read from transactions").contains("href=\"/budgets\"").doesNotContain("⚠ out of date")
                 .doesNotContain("id=\"budget-attention\"");
     }
 
@@ -397,7 +397,7 @@ class OverviewPagesTest {
 
         String budgets = card(overview(), "budgets-card");
 
-        assertThat(budgets).contains("All budgets are on track.").contains("Stale").contains("Spending is read from transactions")
+        assertThat(budgets).contains("All budgets are on track.").contains("⚠ out of date").contains("Spending is read from transactions")
                 .doesNotContain("<details class=\"details\"");
     }
 
@@ -413,7 +413,7 @@ class OverviewPagesTest {
         assertThat(line).isPositive();
         String sentence = stale.substring(line, stale.indexOf("</div>", stale.indexOf("class=\"stale\"", line)));
         assertThat(sentence).as("the mark is inside the sentence's own line").contains("All budgets are on track.").contains("class=\"stale\"")
-                .containsPattern("<summary>[^<]*Stale</summary>");
+                .containsPattern("<summary>[^<]*out of date</summary>");
         assertThat(stale).as("the age line and its own mark are unchanged").contains("Spending is read from transactions");
 
         deliver(current, -1_000, "B-FRESH-2", today());
@@ -456,7 +456,7 @@ class OverviewPagesTest {
         String group = still.substring(still.indexOf("id=\"fixed-costs-private\""));
         int fold = group.indexOf("</details>", group.indexOf("All fixed costs")); // the fold closes right after its last link
         String after = group.substring(fold);
-        assertThat(after).as("the age and the stale mark come after the fold").contains("Matched against transactions").contains("Stale");
+        assertThat(after).as("the age and the stale mark come after the fold").contains("Matched against transactions").contains("⚠ out of date");
         assertThat(group.substring(0, fold)).doesNotContain("Matched against transactions");
     }
 
@@ -475,7 +475,7 @@ class OverviewPagesTest {
         String needs = card(overview(), "needs-you");
         assertThat(needs).contains("id=\"stale-after-tax\"").contains("The after-tax source is out of date.").contains("the figure from the source is 30 days old")
                 .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you").doesNotContain("id=\"stale-private-expenses\"");
-        assertThat(needs).containsPattern("<summary>[^<]*Stale</summary>");
+        assertThat(needs).containsPattern("<summary>[^<]*out of date</summary>");
 
         fetchAfterTax(Instant.now(clock).minusSeconds(600));
 

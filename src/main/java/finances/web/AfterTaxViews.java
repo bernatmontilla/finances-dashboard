@@ -128,9 +128,9 @@ final class AfterTaxViews {
         long days = Math.max(0, ChronoUnit.DAYS.between(moment.toLocalDate(), today));
         String amount = value.available().format();
         if (days > 1) {
-            return new AccountViews.BalanceView(amount, moment.toLocalDate().toString(), "age.days", days, null, null, days);
+            return new AccountViews.BalanceView(amount, DateText.longDate(moment.toLocalDate()), "age.days", days, null, null, days);
         }
-        return new AccountViews.BalanceView(amount, moment.toLocalDate().toString(), days == 0 ? "age.todayAt" : "age.yesterdayAt",
+        return new AccountViews.BalanceView(amount, DateText.longDate(moment.toLocalDate()), days == 0 ? "age.todayAt" : "age.yesterdayAt",
                 days, null, null, BankViews.time(value.asOf(), zone));
     }
 

@@ -24,8 +24,8 @@ class ContrastGuardTest {
     private static final double TEXT = 4.5;
     private static final double UI = 3.0;
 
-    private static final List<String> TOKENS = List.of("bg", "surface", "text", "muted", "line", "control-line", "accent", "accent-fg", "in", "over",
-            "over-bg", "over-fg", "attention", "planned", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8");
+    private static final List<String> TOKENS = List.of("bg", "surface", "text", "muted", "line", "control-line", "accent", "accent-fg", "soft", "headline",
+            "headline-fg", "in", "over", "over-bg", "over-fg", "attention", "planned", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8");
 
     private record Pair(String foreground, String background, double minimum) {}
 
@@ -40,6 +40,14 @@ class ContrastGuardTest {
             pairs.add(new Pair("control-line", on, UI)); // the border of a field
             pairs.add(new Pair("accent", on, UI)); // the focus outline
         }
+        // The soft background of the current menu item, a date tile and a hint (issue #722), and the headline block with its own text colour.
+        for (String text : List.of("text", "muted", "accent")) {
+            pairs.add(new Pair(text, "soft", TEXT));
+        }
+        pairs.add(new Pair("accent", "soft", UI)); // the focus ring on the current item or a date tile
+        pairs.add(new Pair("control-line", "soft", UI));
+        pairs.add(new Pair("headline-fg", "headline", TEXT));
+        pairs.add(new Pair("headline-fg", "headline", UI)); // the focus ring inside the headline block
         pairs.add(new Pair("accent-fg", "accent", TEXT));
         pairs.add(new Pair("over-fg", "over", TEXT));
         pairs.add(new Pair("over", "over-bg", TEXT));
@@ -170,10 +178,33 @@ class ContrastGuardTest {
     void theTwoDarkBlocksMustHoldTheSameTokensAndValues() throws IOException {
         String css = Files.readString(CSS);
         int chosen = css.indexOf(":root[data-theme=\"dark\"]");
-        String changedValue = css.substring(0, chosen) + css.substring(chosen).replaceFirst("--bg:\\s*#0f172a;", "--bg: #0f172b;");
+        // The changed value follows the real dark background (issue #722), so the check does not depend on one colour; it is not a loosened check.
+        String dark = tokens(css, CHOSEN_DARK_BLOCK, "dark (chosen)").get("bg");
+        String other = dark.substring(0, 6) + (dark.charAt(6) == 'f' ? '0' : 'f');
+        String changedValue = css.substring(0, chosen) + css.substring(chosen).replaceFirst("--bg:\\s*" + Pattern.quote(dark) + ";", "--bg: " + other + ";");
+        assertThat(changedValue).isNotEqualTo(css);
         assertThat(failures(changedValue)).anyMatch(f -> f.startsWith("dark: the dark block of the device"));
         String missingToken = css.substring(0, chosen) + css.substring(chosen).replaceFirst("--cat-8:[^;]*;", "");
         assertThat(failures(missingToken)).anyMatch(f -> f.startsWith("dark: the dark block of the device"));
         assertThat(failures(css)).isEmpty();
+    }
+
+    @Test
+    void theHeadlineBlockAndTheSoftBackgroundAreChecked() throws IOException {
+        String css = Files.readString(CSS);
+        // Text as dark as its background in the headline block fails, in light, and names the pair.
+        String sameAsHeadline = css.replaceFirst("--headline-fg:\\s*#[0-9a-fA-F]{6};", "--headline-fg: #191b45;");
+        assertThat(failures(sameAsHeadline)).anyMatch(f -> f.startsWith("light: --headline-fg on --headline is"));
+        // A soft background that the text cannot be read on fails too.
+        String darkSoft = css.replaceFirst("--soft:\\s*#[0-9a-fA-F]{6};", "--soft: #3b3f66;");
+        assertThat(failures(darkSoft)).anyMatch(f -> f.startsWith("light: --text on --soft is"));
+        assertThat(failures(css)).isEmpty();
+    }
+
+    @Test
+    void theDesignValuesAreTheOnesInTheStylesheet() throws IOException {
+        String css = Files.readString(CSS);
+        assertThat(tokens(css, LIGHT_BLOCK, "light")).containsEntry("bg", "#f1f2f7").containsEntry("accent", "#4338ca");
+        assertThat(tokens(css, DEVICE_DARK_BLOCK, "dark (device)")).containsEntry("bg", "#0c0e1d").containsEntry("accent", "#a5b4fc");
     }
 }

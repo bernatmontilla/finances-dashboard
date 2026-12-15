@@ -1011,11 +1011,77 @@ class ReviewPagesTest {
         String page = get("/review").body();
 
         assertThat(page).contains("<h2 id=\"current\"").contains("Card Newest").contains("1 of 3").contains("<progress")
-                .doesNotContain("Card Middle").doesNotContain("Card Oldest").doesNotContain("<tr id=\"review-")
+                .doesNotContain("<tr id=\"review-")
                 .contains("See all 3 as a list").contains("href=\"/review?view=list\"");
+        // The other rows are only in "Up next" (issue #742), never on the card itself.
+        assertThat(cardOf(page)).contains("Card Newest").doesNotContain("Card Middle").doesNotContain("Card Oldest");
         assertThat(get("/review?view=one&at=1").body()).contains("Card Middle").contains("2 of 3");
         assertThat(get("/review?view=one&at=-3").body()).as("a negative position is read as the first").contains("Card Newest").contains("1 of 3");
         assertThat(get("/review?view=one&at=x").body()).as("a position that is no number is read as the first").contains("Card Newest");
+    }
+
+    private static String cardOf(String page) {
+        int from = page.indexOf("class=\"card one\"");
+        assertThat(from).as("the card is on the page").isNotNegative();
+        return page.substring(from, page.indexOf("</section>", from));
+    }
+
+    private static String upNextOf(String page) {
+        int from = page.indexOf("class=\"card up-next\"");
+        assertThat(from).as("Up next is on the page").isNotNegative();
+        return page.substring(from, page.indexOf("</section>", from));
+    }
+
+    @Test
+    void upNextListsTheRowsAfterTheCurrentOneAsLinksAndIsAbsentAtTheLastPosition() throws Exception {
+        threeRows();
+
+        String first = upNextOf(get("/review?view=one&at=0").body());
+        assertThat(first).contains("<h2 id=\"up-next\"").contains("Up next").contains("Card Middle").contains("Card Oldest")
+                .doesNotContain("Card Newest").contains("href=\"/review?view=one&amp;at=1\"").contains("href=\"/review?view=one&amp;at=2\"");
+        assertThat(get("/review?view=one&at=2").body()).as("nothing follows the last row").doesNotContain("up-next").contains("Card Oldest");
+        assertThat(get("/review?view=one&at=9").body()).as("past the end").doesNotContain("up-next");
+        assertThat(transactions.reviewInboxCount()).as("a GET stores nothing").isEqualTo(3);
+    }
+
+    @Test
+    void upNextHoldsAtMostFourRows() throws Exception {
+        for (int i = 0; i < 6; i++) {
+            deliver(account, row(TransactionStatus.BOOKED, null, -100, "Up " + i, "d" + i, "U-" + i, DAY.minusDays(i)));
+        }
+
+        String page = get("/review?view=one&at=0").body();
+
+        assertThat(upNextOf(page).split("up-next-row\"", -1).length - 1).isEqualTo(4);
+        assertThat(upNextOf(page)).contains("Up 1").contains("Up 4").doesNotContain("Up 5");
+    }
+
+    @Test
+    void doneTodayCountsTheAnswersOfTodayAndIsAbsentAtZero() throws Exception {
+        threeRows();
+        assertThat(get("/review?view=one&at=0").body()).doesNotContain("done today");
+
+        post("/review/" + idOf("C-1") + "/category", Map.of("category", "none", "view", "one", "at", "0"));
+        assertThat(cardOf(get("/review?view=one&at=0").body())).contains("1 done today");
+
+        get("/review?view=one&at=1");
+        assertThat(get("/review?view=one&at=0").body()).as("Skip for now stores nothing").contains("1 done today");
+
+        post("/review/" + idOf("C-2") + "/skip", Map.of("view", "one", "at", "0"));
+        post("/review/" + idOf("C-3") + "/skip", Map.of("view", "one", "at", "0"));
+        String ended = get("/review?view=one&at=0").body();
+        assertThat(ended).as("the empty inbox shows the count").contains("3 done today");
+    }
+
+    @Test
+    void doneTodayAlsoShowsInTheEndedStateAndOnlyAnswersOfTodayCount() throws Exception {
+        threeRows();
+        post("/review/" + idOf("C-1") + "/skip", Map.of("view", "one", "at", "0"));
+        jdbc.sql("update transaction_review_skip set set_at = '2000-01-01T10:00:00Z'").update();
+        assertThat(get("/review?view=one&at=0").body()).as("an answer of another day").doesNotContain("done today");
+
+        post("/review/" + idOf("C-2") + "/skip", Map.of("view", "one", "at", "0"));
+        assertThat(get("/review?view=one&at=5").body()).as("ended state: past the last row").contains("You went through all of them").contains("1 done today");
     }
 
     @Test

@@ -60,6 +60,8 @@ class ReviewController {
     private static final String VIEW_COOKIE = "review-view";
     private static final String ONE = "one";
     private static final String LIST = "list";
+    /** How many rows "Up next" lists after the current one (issue #742). */
+    private static final int UP_NEXT = 4;
 
     private final TransactionService transactions;
     private final CategoryService categories;
@@ -185,6 +187,9 @@ class ReviewController {
         model.addAttribute("noCategoryValue", NO_CATEGORY);
         addInboxFacts(model);
         model.addAttribute("doneLine", doneLine(doneId));
+        LocalDate today = accounts.today();
+        model.addAttribute("doneToday", transactions.reviewAnsweredOn(today));
+        model.addAttribute("upNext", List.<CategoryViews.UpNextRow>of());
         if (error != null) {
             model.addAttribute("error", error);
         }
@@ -203,6 +208,12 @@ class ReviewController {
                 : MostUsed.buttons(every, categories.rowsPerCategory(), scope, suggestion == null ? null : suggestion.categoryId());
         model.addAttribute("one", CategoryViews.one(t, at, total, accounts.today(), every, scope, transfer, suggestion, buttons));
         model.addAttribute("group", group());
+        List<Transaction> next = transactions.reviewInboxFrom(at + 1, UP_NEXT);
+        List<CategoryViews.UpNextRow> upNext = new ArrayList<>();
+        for (int i = 0; i < next.size(); i++) {
+            upNext.add(CategoryViews.upNext(next.get(i), at + 1 + i, today));
+        }
+        model.addAttribute("upNext", upNext);
         return "review-one";
     }
 

@@ -24,16 +24,20 @@
     </section>
 
     <p th:if="${total == 0}" th:text="#{review.empty(${inboxStartDate})}"></p>
+    <p th:if="${total == 0 and doneToday gt 0}" class="muted done-today" th:text="#{review.one.doneToday(${doneToday})}"></p>
     <p th:if="${total == 0}"><a class="button outlined" th:href="@{/}" th:text="#{review.one.today}"></a></p>
 
     <section th:if="${one == null and total gt 0}" id="current" class="card one" tabindex="-1" aria-labelledby="ended">
       <h2 id="ended" th:text="#{review.one.ended(${total})}"></h2>
+      <p th:if="${doneToday gt 0}" class="muted done-today" th:text="#{review.one.doneToday(${doneToday})}"></p>
       <a class="button filled" th:href="@{/review(view='one',at=0)}" th:text="#{review.one.again}"></a>
     </section>
 
-    <section th:if="${one != null}" class="card one" th:attr="data-digits=${one.digits}">
+    <div th:if="${one != null}" class="todo-grid">
+    <section class="card one" th:attr="data-digits=${one.digits}">
       <div class="progress">
         <strong class="progress-words" th:text="#{review.one.progress(${one.number}, ${one.total})}"></strong>
+        <span th:if="${doneToday gt 0}" class="muted done-today" th:text="#{review.one.doneToday(${doneToday})}"></span>
         <progress th:max="${one.total}" th:value="${one.at}" th:attr="aria-label=#{review.one.progress(${one.number}, ${one.total})}"></progress>
       </div>
       <p class="muted one-when" th:text="#{review.one.when(${one.date}, ${one.accountName})}"></p>
@@ -106,6 +110,23 @@
       </p>
       <p class="muted one-keys" hidden th:text="#{review.one.keys}"></p>
     </section>
+    <section th:if="${!upNext.isEmpty()}" class="card up-next" aria-labelledby="up-next">
+      <h2 id="up-next" th:text="#{review.one.upNext}"></h2>
+      <ul class="up-next-rows">
+        <li th:each="u : ${upNext}">
+          <a class="up-next-row" th:href="@{/review(view='one',at=${u.at})}">
+            <span class="up-next-who">
+              <strong th:if="${u.hasCounterparty()}" th:text="${u.counterparty}"></strong>
+              <strong th:unless="${u.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
+              <span th:if="${u.hasDescription()}" class="muted up-next-what" th:text="${u.description}"></span>
+              <span class="muted" th:text="${u.date}"></span>
+            </span>
+            <span class="amount" th:classappend="${u.incoming} ? 'incoming'" th:text="${u.amount}"></span>
+          </a>
+        </li>
+      </ul>
+    </section>
+    </div>
 
     <p th:if="${total gt 0}" class="view-switch"><a th:href="@{/review(view='list')}" th:text="#{review.one.list(${total})}"></a></p>
     <th:block th:replace="~{fragments :: inboxFacts}"></th:block>

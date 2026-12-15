@@ -607,6 +607,43 @@ public class TransactionService {
                 .optional();
     }
 
+    /**
+     * Up to {@code limit} inbox rows from {@code position} on (issue #742: the "Up next" list of the card): the same {@code where} and order as
+     * {@link #reviewInboxAt}. {@code position} counts from 0; a negative one is read as 0. Empty when the inbox is shorter than that.
+     */
+    public List<Transaction> reviewInboxFrom(int position, int limit) {
+        return jdbc.sql(SELECT + " where " + INBOX_LISTED_WHERE + " order by t.booking_date desc, t.id desc limit ? offset ?")
+                .param((long) Math.max(0, limit))
+                .param((long) Math.max(0, position))
+                .query((rs, row) -> transaction(rs))
+                .list();
+    }
+
+    /**
+     * How many transactions the owner answered on {@code day} (issue #742, "done today"): rows booked on or after the inbox start date with a hand
+     * category, a hand "no category", a "leave uncategorised" mark or a split whose {@code set_at} falls on that day in the clock's zone. A row
+     * counts once however many of those it has; a rule's category has no {@code set_at} and does not count. {@code set_at} is an {@code Instant}
+     * text with a varying number of fraction digits, so the database only narrows it by a date prefix one day early and the day itself is decided
+     * here, after parsing.
+     */
+    public long reviewAnsweredOn(LocalDate day) {
+        String from = day.minusDays(1).toString();
+        Set<Long> answered = new HashSet<>();
+        for (String table : List.of("transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_split")) {
+            jdbc.sql("select a.transaction_id, a.set_at from " + table + " a join transactions t on t.id = a.transaction_id"
+                    + " where a.set_at >= ? and t.booking_date >= (select start_date from review_inbox_start where id = 1)")
+                    .param(from)
+                    .query((rs, row) -> new Object[] {rs.getLong(1), rs.getString(2)})
+                    .list()
+                    .forEach(r -> {
+                        if (Instant.parse((String) r[1]).atZone(zone()).toLocalDate().equals(day)) {
+                            answered.add((Long) r[0]);
+                        }
+                    });
+        }
+        return answered.size();
+    }
+
     /** How many transactions wait in the review inbox: the same {@code where} as the page, worked out by the database. */
     public long reviewInboxCount() {
         return jdbc.sql("select count(*) from transactions t where " + INBOX_LISTED_WHERE).query(Long.class).single();

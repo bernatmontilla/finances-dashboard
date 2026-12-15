@@ -264,8 +264,8 @@ class DemoDataTest {
     }
 
     /**
-     * Issue #736: a date is read as {@code 22 Dec} or {@code 5 January 2027}, never as {@code 2026-12-22}. No page of the full demo has an ISO date in its
-     * text; the ISO form stays in attributes (a {@code datetime}, a form value, a link) where a program reads it.
+     * Issues #736 and #826: a date is read as {@code 22 Dec} or {@code 5 January 2027}, never as {@code 2026-12-22}, and a month as
+     * {@code December 2026}, never as {@code 2026-12}. No page of the full demo has an ISO date or month in its text; the ISO form stays in attributes (a {@code datetime}, a form value, a link) where a program reads it.
      */
     @Test
     void noPageOfTheDemoShowsADateInTheIsoForm() throws Exception {
@@ -275,7 +275,13 @@ class DemoDataTest {
         paths.addAll(List.of("/settings/sources?tab=bank", "/review?view=list", "/review/transfers", "/review/fixed-costs", "/review/income", "/fixed-costs/proposals",
                 "/income/proposals", "/forecast", "/history-cleanup", "/splits/review", "/fixed-costs/" + fixedCost, "/fixed-costs/" + fixedCost + "/match",
                 "/reservations/" + reservation + "/close"));
-        Pattern iso = Pattern.compile("\\b\\d{4}-\\d{2}-\\d{2}\\b");
+        // Issue #826: the pages of a month and of a year that is not the current one, and a transaction that a fixed cost is matched to
+        java.time.YearMonth lastMonth = java.time.YearMonth.now(clock).minusMonths(1);
+        paths.addAll(List.of("/budgets?month=" + lastMonth, "/income?month=" + lastMonth, "/monthly-review?month=" + lastMonth,
+                "/yearly-review?year=" + lastMonth.getYear()));
+        jdbc.sql("select transaction_id from fixed_cost_match order by matched_at limit 1").query(Long.class).optional()
+                .ifPresent(transaction -> paths.add("/transactions/" + transaction));
+        Pattern iso = Pattern.compile("\\b\\d{4}-\\d{2}(-\\d{2})?\\b");
         List<String> found = new ArrayList<>();
         for (String path : paths) {
             HttpResponse<String> response;
@@ -291,7 +297,7 @@ class DemoDataTest {
                 found.add(path + " shows " + match.group() + " in: " + text.substring(Math.max(0, match.start() - 40), Math.min(text.length(), match.end() + 20)).replaceAll("\\s+", " "));
             }
         }
-        assertThat(found).as("pages that show a date as yyyy-mm-dd").isEmpty();
+        assertThat(found).as("pages that show a date as yyyy-mm-dd or a month as yyyy-mm").isEmpty();
     }
 
     /** Issue #187: the demo has a fake Enable Banking: one consent that ends soon, an account linked, one offered and one not supported. */

@@ -95,8 +95,8 @@
             <tbody>
               <tr th:each="month : ${view.months}">
                 <th scope="row">
-                  <a th:if="${month.counted}" th:href="${month.href}" th:text="${month.month}"></a>
-                  <span th:unless="${month.counted}" th:text="${month.month}"></span>
+                  <a th:if="${month.counted}" th:href="${month.href}" th:text="${month.shortMonth}"></a>
+                  <span th:unless="${month.counted}" th:text="${month.shortMonth}"></span>
                 </th>
                 <td class="amount incoming" th:if="${month.counted}" th:text="#{yearlyReview.month.income(${month.income})}"></td>
                 <td class="amount" th:if="${month.counted}" th:text="#{yearlyReview.month.spent(${month.spent})}"></td>

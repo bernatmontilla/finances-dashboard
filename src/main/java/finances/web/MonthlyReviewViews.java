@@ -32,6 +32,23 @@ final class MonthlyReviewViews {
         public boolean hasNext() {
             return next != null;
         }
+
+        /** {@code December 2026} for the heading; {@code month} stays the URL and form value (issue #826). */
+        public String monthText() {
+            return DateText.monthAndYear(YearMonth.parse(month));
+        }
+
+        public String previousText() {
+            return DateText.monthAndYear(YearMonth.parse(previous));
+        }
+
+        public String nextText() {
+            return next == null ? null : DateText.monthAndYear(YearMonth.parse(next));
+        }
+
+        public String lastText() {
+            return DateText.monthAndYear(YearMonth.parse(last));
+        }
     }
 
     /** One transaction listed under a figure, with the link to it. {@code counterparty} is null when it has none. */

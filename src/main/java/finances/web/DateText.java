@@ -23,6 +23,7 @@ final class DateText {
     private static final DateTimeFormatter TILE_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
     private static final DateTimeFormatter MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH);
     private static final DateTimeFormatter MONTH_AND_YEAR = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter SHORT_MONTH_AND_YEAR = DateTimeFormatter.ofPattern("MMM uuuu", Locale.ENGLISH);
 
     private DateText() {
     }
@@ -65,5 +66,10 @@ final class DateText {
     /** A month with its year, as a choice in a list: {@code December 2026} (issue #726). */
     static String monthAndYear(YearMonth month) {
         return month.format(MONTH_AND_YEAR);
+    }
+
+    /** A month with its year where a cell has no room for the long form: {@code Dec 2026} (issue #826). */
+    static String shortMonthAndYear(YearMonth month) {
+        return month.format(SHORT_MONTH_AND_YEAR);
     }
 }

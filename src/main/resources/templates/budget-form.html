@@ -30,7 +30,7 @@
           <label for="budget-from" th:text="#{budgets.change.from}"></label>
           <select id="budget-from" name="from" th:attr="aria-invalid=${errorField == 'budget-from'} ? 'true', aria-describedby=${errorField == 'budget-from'} ? 'budget-from-error'">
             <option value="" th:text="#{budgets.change.fromNow}"></option>
-            <option th:each="m : ${view.fromMonths}" th:value="${m}" th:selected="${typedFrom == m}" th:text="${m}"></option>
+            <option th:each="m : ${view.fromChoices}" th:value="${m.value}" th:selected="${typedFrom == m.value}" th:text="${m.text}"></option>
           </select>
           <p th:replace="~{fragments :: fieldError('budget-from')}"></p>
         </div>

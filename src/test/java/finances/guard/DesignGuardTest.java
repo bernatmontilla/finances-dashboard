@@ -109,13 +109,16 @@ class DesignGuardTest {
         assertThat(found).as("files in src/main that refer to the demo's parts page").isEmpty();
     }
 
-    /** The files of the web layer, by path, that write a date format of their own: only {@code DateText} may (issue #736). */
+    /**
+     * The files of the web layer, by path, that write a date or month format of their own: only {@code DateText} may (issues #736, #826). A month
+     * or day name made by hand ({@code getDisplayName(}) or an ISO formatter counts as one.
+     */
     static List<String> dateFormatsOutsideDateText(Path web) throws IOException {
         List<String> found = new ArrayList<>();
         try (Stream<Path> files = Files.walk(web)) {
             for (Path file : files.filter(f -> f.toString().endsWith(".java")).filter(f -> !f.getFileName().toString().equals("DateText.java")).toList()) {
                 String text = Files.readString(file);
-                for (String formatter : List.of("DateTimeFormatter.ofPattern(", "ISO_LOCAL_DATE")) {
+                for (String formatter : List.of("DateTimeFormatter.ofPattern(", "ISO_LOCAL_DATE", "ISO_DATE", "getDisplayName(")) {
                     if (text.contains(formatter)) {
                         found.add(file + " uses " + formatter);
                     }
@@ -135,8 +138,39 @@ class DesignGuardTest {
         Files.writeString(web.resolve("DateText.java"), "DateTimeFormatter.ofPattern(\"d MMM\")");
         Files.writeString(web.resolve("SomeViews.java"), "class SomeViews { static final var F = DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm\"); }");
         Files.writeString(web.resolve("OtherViews.java"), "class OtherViews { var f = DateTimeFormatter.ISO_LOCAL_DATE; }");
-        Files.writeString(web.resolve("FineViews.java"), "class FineViews { String s = DateText.longDate(day); }");
-        assertThat(dateFormatsOutsideDateText(web)).hasSize(2).anyMatch(m -> m.contains("SomeViews")).anyMatch(m -> m.contains("OtherViews"));
+        Files.writeString(web.resolve("MonthViews.java"), "class MonthViews { String s = month.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH); }");
+        Files.writeString(web.resolve("YearMonthViews.java"), "class YearMonthViews { var f = DateTimeFormatter.ofPattern(\"yyyy-MM\"); }");
+        Files.writeString(web.resolve("FineViews.java"), "class FineViews { String s = DateText.longDate(day) + DateText.monthAndYear(month); }");
+        assertThat(dateFormatsOutsideDateText(web)).hasSize(4).anyMatch(m -> m.contains("SomeViews")).anyMatch(m -> m.contains("OtherViews"))
+                .anyMatch(m -> m.contains("MonthViews") && m.contains("getDisplayName(")).anyMatch(m -> m.contains("YearMonthViews"));
+    }
+
+    /** The templates that format a date or a month themselves (issue #826): the page reads a text that {@code DateText} made, never formats in the template. */
+    static List<String> dateFormatsInTemplates(Path templates) throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(templates)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).toList()) {
+                String text = Files.readString(file);
+                for (String formatter : List.of("#temporals", "#dates.format")) {
+                    if (text.contains(formatter)) {
+                        found.add(file + " uses " + formatter);
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void noTemplateFormatsADateOrAMonthItself() throws IOException {
+        assertThat(dateFormatsInTemplates(Path.of("src/main/resources/templates"))).as("a template shows the text DateText made").isEmpty();
+    }
+
+    @Test
+    void aTemplateThatFormatsAMonthItselfIsFound(@org.junit.jupiter.api.io.TempDir Path templates) throws IOException {
+        Files.writeString(templates.resolve("bad.html"), "<p th:text=\"${#temporals.format(month, 'MMMM yyyy')}\"></p>");
+        Files.writeString(templates.resolve("fine.html"), "<p th:text=\"${view.monthText}\"></p>");
+        assertThat(dateFormatsInTemplates(templates)).hasSize(1).anyMatch(m -> m.contains("bad.html"));
     }
 
     /** A sign (plus, U+2212 or hyphen), maybe a space and a euro sign, then a Thymeleaf expression, inside a {@code |...|} literal or a quoted literal joined with {@code +}. */

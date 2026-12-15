@@ -153,7 +153,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
         Projection projection = DebtSchedule.project(newest, plainTerms, today);
         switch (projection.outcome()) {
             case PAID_OFF -> {
-                lines.add(Line.of("debt.payoff", YearMonth.from(projection.payoff()).toString(), on));
+                lines.add(Line.of("debt.payoff", DateText.monthAndYear(YearMonth.from(projection.payoff())), on));
                 lines.add(Line.of("debt.toPay", Money.eur(projection.interestToPay()).format(), on));
             }
             case ALREADY_PAID -> lines.add(Line.of("debt.payoff.paid", on));
@@ -182,7 +182,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
         List<YearMonth> assumed = DebtSchedule.assumedMonths(balances, terms, paid, today);
         if (!assumed.isEmpty()) {
             int earlier = Math.max(0, assumed.size() - SHOWN_ASSUMED);
-            String named = String.join(", ", assumed.subList(earlier, assumed.size()).stream().map(YearMonth::toString).toList());
+            String named = String.join(", ", assumed.subList(earlier, assumed.size()).stream().map(DateText::monthAndYear).toList());
             lines.add(earlier == 0 ? Line.plain("debt.assumed", named) : Line.plain("debt.assumedMore", named, Integer.toString(earlier)));
         }
     }

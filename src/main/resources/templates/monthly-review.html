@@ -12,14 +12,14 @@
 
     <th:block th:if="${notOver != null}">
       <p class="notice" th:text="#{monthlyReview.notOver}"></p>
-      <p><a th:href="@{/monthly-review(month=${notOver.last})}" th:text="#{monthlyReview.lastLink(${notOver.last})}"></a></p>
+      <p><a th:href="@{/monthly-review(month=${notOver.last})}" th:text="#{monthlyReview.lastLink(${notOver.lastText})}"></a></p>
     </th:block>
 
     <th:block th:if="${view != null}">
       <p class="month-nav actions">
-        <a th:href="@{/monthly-review(month=${view.nav.previous})}" rel="prev" th:text="#{monthlyReview.previous(${view.nav.previous})}"></a>
-        <strong th:text="#{monthlyReview.month(${view.nav.month})}"></strong>
-        <a th:if="${view.nav.hasNext()}" th:href="@{/monthly-review(month=${view.nav.next})}" rel="next" th:text="#{monthlyReview.next(${view.nav.next})}"></a>
+        <a th:href="@{/monthly-review(month=${view.nav.previous})}" rel="prev" th:text="#{monthlyReview.previous(${view.nav.previousText})}"></a>
+        <strong th:text="#{monthlyReview.month(${view.nav.monthText})}"></strong>
+        <a th:if="${view.nav.hasNext()}" th:href="@{/monthly-review(month=${view.nav.next})}" rel="next" th:text="#{monthlyReview.next(${view.nav.nextText})}"></a>
         <a th:if="${view.nav.showsLast}" th:href="@{/monthly-review}" th:text="#{monthlyReview.last}"></a>
         <a th:href="@{/yearly-review(year=${view.nav.year})}" th:text="#{monthlyReview.yearLink(${view.nav.year})}"></a>
       </p>

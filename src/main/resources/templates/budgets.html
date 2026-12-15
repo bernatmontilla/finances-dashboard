@@ -14,9 +14,9 @@
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${view != null}">
       <p class="month-nav actions">
-        <a th:href="@{/budgets(month=${view.previous})}" rel="prev" th:text="#{budgets.previous(${view.previous})}"></a>
-        <strong th:text="#{budgets.month(${view.month})}"></strong>
-        <a th:if="${view.hasNext()}" th:href="@{/budgets(month=${view.next})}" rel="next" th:text="#{budgets.next(${view.next})}"></a>
+        <a th:href="@{/budgets(month=${view.previous})}" rel="prev" th:text="#{budgets.previous(${view.previousText})}"></a>
+        <strong th:text="#{budgets.month(${view.monthText})}"></strong>
+        <a th:if="${view.hasNext()}" th:href="@{/budgets(month=${view.next})}" rel="next" th:text="#{budgets.next(${view.nextText})}"></a>
         <a th:if="${view.showsCurrent()}" th:href="@{/budgets}" th:text="#{budgets.thisMonth}"></a>
       </p>
       <p th:if="${view.future}" class="notice" th:text="#{budgets.future}"></p>
@@ -75,7 +75,7 @@
                       <select th:id="${'from-' + row.id}" name="from"
                               th:attr="aria-invalid=${errorField == 'from-' + row.id} ? 'true', aria-describedby=${errorField == 'from-' + row.id} ? ${'from-' + row.id + '-error'}">
                         <option value="" th:text="#{budgets.change.fromNow}"></option>
-                        <option th:each="m : ${view.fromMonths}" th:value="${m}" th:text="${m}"></option>
+                        <option th:each="m : ${view.fromChoices}" th:value="${m.value}" th:text="${m.text}"></option>
                       </select>
                       <p th:replace="~{fragments :: fieldError('from-' + ${row.id})}"></p>
                     </div>
@@ -98,7 +98,7 @@
               <span class="row-name" th:text="${p.name}"></span>
               <span class="row-amount"><span class="amount" th:text="${p.removal} ? #{budgets.planned.removal} : ${p.limit}"></span></span>
               <span class="row-detail">
-                <span class="nowrap" th:text="#{budgets.planned.from(${p.from})}"></span>
+                <span class="nowrap" th:text="#{budgets.planned.from(${p.fromText})}"></span>
                 <form method="post" th:action="@{/budgets/{id}/planned/remove(id=${p.id})}" class="inline">
                   <input type="hidden" name="from" th:value="${p.from}">
                   <button type="submit" class="link danger" th:text="#{budgets.planned.cancel}"></button>

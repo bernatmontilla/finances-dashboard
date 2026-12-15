@@ -80,6 +80,11 @@ final class BudgetViews {
     /** A limit planned for a month that has not begun (issue #199): {@code limit} is null when the budget ends then. */
     record PlannedView(long id, String name, String from, String limit) {
 
+        /** The month the limit starts in, as the page shows it (issue #826); {@code from} stays the form value. */
+        public String fromText() {
+            return DateText.monthAndYear(YearMonth.parse(from));
+        }
+
         public boolean isRemoval() {
             return limit == null;
         }
@@ -113,6 +118,24 @@ final class BudgetViews {
         /** The month after this one can be looked at when it is not after the current one. */
         public boolean hasNext() {
             return YearMonth.parse(month).isBefore(YearMonth.parse(current));
+        }
+
+        /** {@code December 2026} for the heading; {@code month} stays the URL and form value (issue #826). */
+        public String monthText() {
+            return DateText.monthAndYear(YearMonth.parse(month));
+        }
+
+        public String previousText() {
+            return DateText.monthAndYear(YearMonth.parse(previous));
+        }
+
+        public String nextText() {
+            return DateText.monthAndYear(YearMonth.parse(next));
+        }
+
+        /** The months a limit may be planned from, each with its value and the words the page shows (issue #826). */
+        public List<MonthChoice> fromChoices() {
+            return fromMonths.stream().map(MonthChoice::of).toList();
         }
     }
 

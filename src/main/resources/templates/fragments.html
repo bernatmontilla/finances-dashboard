@@ -130,6 +130,7 @@
   <th:block th:fragment="inboxFacts">
     <p class="muted"><span th:text="#{review.start(${inboxStartDate})}"></span> <a th:href="@{/categories#inbox-start}" th:text="#{review.start.change}"></a></p>
     <p th:if="${olderCount gt 0}" id="older" class="notice"><a th:href="${olderHref}" th:text="#{review.older(${olderCount})}"></a></p>
+    <p th:if="${splitReviewCount gt 0}" id="split-review" class="notice"><a th:href="@{/splits/review}" th:text="#{overview.splitReview(${splitReviewCount})}"></a></p>
   </th:block>
 
   <!--

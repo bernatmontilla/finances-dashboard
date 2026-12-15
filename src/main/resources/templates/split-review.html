@@ -4,8 +4,9 @@
   <title th:text="#{splitReview.title}"></title>
 </head>
 <body>
-  <nav th:replace="~{fragments :: nav('transactions')}"></nav>
+  <nav th:replace="~{fragments :: nav('inbox')}"></nav>
   <main id="content">
+    <p th:replace="~{fragments :: backLink(@{/review})}"></p>
     <h1 th:text="#{splitReview.title}"></h1>
     <p class="purpose" th:text="#{splitReview.purpose}"></p>
     <p th:if="${rows.empty}" id="split-review-none" th:text="#{splitReview.none}"></p>

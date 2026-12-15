@@ -107,15 +107,15 @@ final class TodayViews {
         if (ref == Needs.AFTER_TAX) {
             key = "overview.sourceChanged.afterTax";
             id = "after-tax-source-changed";
-            href = "/settings#after-tax";
+            href = "/settings/sources#after-tax";
         } else if (ref == Needs.PRIVATE_EXPENSES) {
             key = "overview.sourceChanged.privateExpenses";
             id = "private-expenses-source-changed";
-            href = "/settings#private-expenses";
+            href = "/settings/sources#private-expenses";
         } else {
             key = "overview.sourceChanged.businessFixedCosts";
             id = "business-fixed-costs-source-changed";
-            href = "/settings#business-fixed-costs";
+            href = "/settings/sources#business-fixed-costs";
         }
         return new Entry(new Need(Kind.SOURCE_CHANGED, 0, ref), new Item(id, Kind.SOURCE_CHANGED, true, key, null, null, null, null, key, null,
                 "today.word.changed", 0, href, "overview.staleSource.link", null, href, null, null, null));
@@ -134,13 +134,13 @@ final class TodayViews {
     static Entry afterTaxStale(AccountViews.StaleView stale) {
         return new Entry(new Need(Kind.AFTER_TAX_STALE, 0, null), new Item("stale-after-tax", Kind.AFTER_TAX_STALE, true,
                 "overview.staleSource.afterTax", null, null, null, null, "overview.staleSource.afterTax", null, "today.word.outOfDate", 0,
-                "/settings#after-tax", "overview.staleSource.link", null, "/settings#after-tax", null, stale, null));
+                "/settings/sources#after-tax", "overview.staleSource.link", null, "/settings/sources#after-tax", null, stale, null));
     }
 
     static Entry privateExpensesStale(AccountViews.StaleView stale) {
         return new Entry(new Need(Kind.PRIVATE_EXPENSES_STALE, 0, null), new Item("stale-private-expenses", Kind.PRIVATE_EXPENSES_STALE, true,
                 "overview.staleSource.privateExpenses", null, null, null, null, "overview.staleSource.privateExpenses", null, "today.word.outOfDate",
-                0, "/settings#private-expenses", "overview.staleSource.link", null, "/settings#private-expenses", null, stale, null));
+                0, "/settings/sources#private-expenses", "overview.staleSource.link", null, "/settings/sources#private-expenses", null, stale, null));
     }
 
     /**
@@ -165,7 +165,7 @@ final class TodayViews {
     static Entry notificationFailed(NotificationViews.FailureView failure) {
         return new Entry(new Need(Kind.NOTIFICATION_FAILED, 0, null), new Item("notification-channel", Kind.NOTIFICATION_FAILED, true,
                 "overview.notificationChannel", null, failure.when(), null, failure.reasonKey(), "today.also.notificationFailed", null,
-                "today.word.failed", 0, "/settings#notifications", "overview.notificationChannel.link", null, "/settings#notifications", null, null,
+                "today.word.failed", 0, "/settings/notifications", "overview.notificationChannel.link", null, "/settings/notifications", null, null,
                 null));
     }
 

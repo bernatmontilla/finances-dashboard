@@ -17,7 +17,7 @@
     the bar at the top (Settings at the right); below that it is the bar at the bottom (Today, To do, Transactions, Plan, More) and More opens a sheet with
     Wealth, Reports and Settings and their pages through :target. The pages of Plan, Wealth and Reports are tabs at the top of their list pages (the
     groupTabs fragment). Today, To do and Transactions carry aria-current="page" when it is that page (or a form or detail page of it); a group entry carries
-    aria-current="true" on every page of its group (More too, when the page is in the sheet), and Settings "page" on all its pages (they all pass `settings`). The tab of the current page carries
+    aria-current="true" on every page of its group (More too, when the page is in the sheet), and so does Settings (every page of it passes `settings`, issue #730). The tab of the current page carries
     "page", so a page has one mark of "page" at most; every mark also changes shape, never colour alone.
     `current` is overview, inbox, transactions, budgets, reservations, fixedCosts, income, advances, forecast, monthlyReview, yearlyReview, wealth, accounts, goals,
     runway, settings or null. The inbox count comes from the menu bean, so it is read only when a page with the menu is rendered.
@@ -53,16 +53,14 @@
         </ul>
       </li>
       <li class="menu-sheet menu-group menu-settings">
-        <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'page'" th:text="#{nav.settings}"></a>
+        <a th:href="@{/settings}" th:attr="aria-current=${current == 'settings'} ? 'true'" th:text="#{nav.settings}"></a>
         <ul>
           <li><a th:href="@{/categories}" th:text="#{nav.settings.categories}"></a></li>
-          <li><a th:href="@{/categories#inbox-start}" th:text="#{nav.settings.inboxStart}"></a></li>
-          <li><a th:href="@{/history-cleanup}" th:text="#{nav.settings.historyCleanup}"></a></li>
           <li><a th:href="@{/transfers/own-ibans}" th:text="#{nav.settings.transfers}"></a></li>
-          <li><a th:href="@{/settings#bank}" th:text="#{nav.settings.bank}"></a></li>
-          <li><a th:href="@{/settings#after-tax}" th:text="#{nav.settings.sources}"></a></li>
-          <li><a th:href="@{/settings#notifications}" th:text="#{nav.settings.notifications}"></a></li>
-          <li><a th:href="@{/settings#backup}" th:text="#{nav.settings.backup}"></a></li>
+          <li><a th:href="@{/settings/sources}" th:text="#{nav.settings.sources}"></a></li>
+          <li><a th:href="@{/settings/notifications}" th:text="#{nav.settings.notifications}"></a></li>
+          <li><a th:href="@{/settings/backup}" th:text="#{nav.settings.backup}"></a></li>
+          <li><a th:href="@{/settings/appearance}" th:text="#{nav.settings.appearance}"></a></li>
         </ul>
       </li>
       <li class="menu-more"><a href="#menu" th:attr="aria-current=${wealthGroup or reports or current == 'settings'} ? 'true'" th:text="#{nav.more}"></a></li>
@@ -98,6 +96,23 @@
       <a th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a>
       <a th:href="@{/runway}" th:attr="aria-current=${current == 'runway'} ? 'page'" th:text="#{nav.runway}"></a>
     </th:block>
+  </div>
+
+  <!--
+    The tabs of Settings (issue #730): Categories and rules, Transfers and own IBANs, Bank and sources, Notifications, Backup and export, Appearance, one row of links
+    right after the h1 of the eight pages that are a tab (NavigationGuardTest); a form or a confirm page only marks Settings in the menu. `current` is categories, transfers,
+    sources, notifications, backup or appearance. Like groupTabs it is a div with role="navigation" and its own name, never a second nav element, and the tab of the
+    current page carries aria-current="page". The data-moved-* attributes tell the one local script where an old link to a section of /settings now lives (the browser keeps
+    the fragment across the redirect of /settings); without the script the owner lands on the first page, one tap from the right tab.
+  -->
+  <div th:fragment="settingsTabs(current)" class="tabs" role="navigation" th:aria-label="#{nav.tabs.settings}"
+       th:attr="data-moved-bank=@{/settings/sources#bank},data-moved-after-tax=@{/settings/sources#after-tax},data-moved-private-expenses=@{/settings/sources#private-expenses},data-moved-business-fixed-costs=@{/settings/sources#business-fixed-costs},data-moved-forecast=@{/settings/sources#forecast},data-moved-notifications=@{/settings/notifications},data-moved-backup=@{/settings/backup},data-moved-theme=@{/settings/appearance}">
+    <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.settings.categories}"></a>
+    <a th:href="@{/transfers/own-ibans}" th:attr="aria-current=${current == 'transfers'} ? 'page'" th:text="#{nav.settings.transfers}"></a>
+    <a th:href="@{/settings/sources}" th:attr="aria-current=${current == 'sources'} ? 'page'" th:text="#{nav.settings.sources}"></a>
+    <a th:href="@{/settings/notifications}" th:attr="aria-current=${current == 'notifications'} ? 'page'" th:text="#{nav.settings.notifications}"></a>
+    <a th:href="@{/settings/backup}" th:attr="aria-current=${current == 'backup'} ? 'page'" th:text="#{nav.settings.backup}"></a>
+    <a th:href="@{/settings/appearance}" th:attr="aria-current=${current == 'appearance'} ? 'page'" th:text="#{nav.settings.appearance}"></a>
   </div>
 
   <!--
@@ -516,7 +531,7 @@
       <p class="actions">
         <button type="submit" class="secondary" th:text="#{aftertax.sourceChanged.keep}"></button>
         <a th:if="${onSettings}" th:href="@{/settings/after-tax/old-history/remove}" th:text="#{aftertax.sourceChanged.remove}"></a>
-        <a th:unless="${onSettings}" th:href="@{/settings#after-tax}" th:text="#{aftertax.sourceChanged.removeInSettings}"></a>
+        <a th:unless="${onSettings}" th:href="@{/settings/sources#after-tax}" th:text="#{aftertax.sourceChanged.removeInSettings}"></a>
       </p>
     </form>
   </div>
@@ -533,7 +548,7 @@
         <button type="submit" class="secondary" th:text="#{businessfixedcosts.sourceChanged.keep}"></button>
       </p>
     </form>
-    <p th:unless="${onSettings}"><a th:href="@{/settings#business-fixed-costs}" th:text="#{businessfixedcosts.sourceChanged.inSettings}"></a></p>
+    <p th:unless="${onSettings}"><a th:href="@{/settings/sources#business-fixed-costs}" th:text="#{businessfixedcosts.sourceChanged.inSettings}"></a></p>
   </div>
 
   <!--
@@ -553,7 +568,7 @@
         <a class="button secondary" th:href="@{/settings/private-expenses/old-source/another}" th:text="#{privateexpenses.sourceChanged.another}"></a>
       </p>
     </th:block>
-    <p th:unless="${onSettings}"><a th:href="@{/settings#private-expenses}" th:text="#{privateexpenses.sourceChanged.inSettings}"></a></p>
+    <p th:unless="${onSettings}"><a th:href="@{/settings/sources#private-expenses}" th:text="#{privateexpenses.sourceChanged.inSettings}"></a></p>
   </div>
 
   <!-- How old the list of the private-expenses source is (issue #117, hard rule 9): one short phrase, the day on tap or hover. -->

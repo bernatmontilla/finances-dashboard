@@ -302,7 +302,7 @@ class HeadlinePagesTest {
 
         String business = headline(get("/"), BUSINESS);
 
-        assertThat(business).contains("Not shown: the after-tax source has not given a valid value yet.").contains("href=\"/settings\"")
+        assertThat(business).contains("Not shown: the after-tax source has not given a valid value yet.").contains("href=\"/settings/sources\"")
                 .doesNotContain("headline-number").doesNotContain("€");
     }
 
@@ -571,7 +571,7 @@ class HeadlinePagesTest {
         theUsualAccounts();
         fetchAfterTax();
 
-        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings")) {
+        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings/sources")) {
             assertThat(get(path)).as(path).doesNotContain(SUM_OF_BOTH).doesNotContain("13679.56").doesNotContain("1367956");
         }
     }
@@ -603,7 +603,7 @@ class HeadlinePagesTest {
 
         assertThat(fold).contains("Yours in total").contains("Not shown: it needs both numbers")
                 .contains("Not shown: the after-tax source has not given a valid value yet.").doesNotContain("yours-total-amount")
-                .doesNotContain("€13,679.56").doesNotContain("€1,334.56").contains("href=\"/settings\"");
+                .doesNotContain("€13,679.56").doesNotContain("€1,334.56").contains("href=\"/settings/sources\"");
     }
 
     @Test
@@ -646,7 +646,7 @@ class HeadlinePagesTest {
         theUsualAccounts();
         fetchAfterTax();
 
-        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings", "/forecast", "/wealth")) {
+        for (String path : List.of("/build-up/private", "/build-up/business", "/accounts", "/settings/sources", "/forecast", "/wealth")) {
             assertThat(get(path)).as(path).doesNotContain("Yours in total");
         }
     }
@@ -659,7 +659,7 @@ class HeadlinePagesTest {
         get("/");
         get("/build-up/private");
         get("/build-up/business");
-        get("/settings");
+        get("/settings/sources");
 
         assertThat(SOURCE.requests()).hasSize(before);
     }

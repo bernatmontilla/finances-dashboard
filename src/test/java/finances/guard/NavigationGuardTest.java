@@ -129,4 +129,75 @@ class NavigationGuardTest {
         assertThat(todoProblems("review-tab.html", "<div th:replace=\"~{fragments :: todoTabs('a', ${t})}\"></div><div th:replace=\"~{fragments :: todoTabs('a', ${t})}\"></div>")).hasSize(1);
         assertThat(todoProblems("budgets.html", "<div th:replace=\"~{fragments :: todoTabs('a', ${t})}\"></div>")).singleElement().asString().contains("only the pages of To do");
     }
+
+    // ----- the tabs of Settings (issue #730): the eight pages that are a tab include `settingsTabs` once, no other template does
+
+    static final Set<String> SETTINGS_PAGES = Set.of("categories.html", "rules.html", "history-cleanup.html", "own-ibans.html",
+            "settings-sources.html", "settings-notifications.html", "settings-backup.html", "settings-appearance.html");
+
+    private static final String SETTINGS_TABS = "fragments :: settingsTabs(";
+
+    static List<String> settingsProblems(String name, String html) {
+        List<String> found = new ArrayList<>();
+        if (name.equals("fragments.html")) {
+            return found;
+        }
+        String code = html.replaceAll("(?s)<!--.*?-->", "");
+        int uses = code.split(java.util.regex.Pattern.quote(SETTINGS_TABS), -1).length - 1;
+        if (SETTINGS_PAGES.contains(name) && uses != 1) {
+            found.add(name + ": a page of Settings must include " + SETTINGS_TABS + " exactly once, has " + uses);
+        }
+        if (!SETTINGS_PAGES.contains(name) && uses != 0) {
+            found.add(name + ": only the pages of Settings have its tabs");
+        }
+        return found;
+    }
+
+    @Test
+    void thePagesOfSettingsHaveTheirTabsOnceAndNoOtherPageDoes() throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.list(TEMPLATES)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).sorted().toList()) {
+                found.addAll(settingsProblems(file.getFileName().toString(), Files.readString(file)));
+            }
+        }
+        for (String name : SETTINGS_PAGES) {
+            assertThat(TEMPLATES.resolve(name)).as(name + " exists").exists();
+        }
+        assertThat(found).as("tabs of Settings (issue #730)").isEmpty();
+    }
+
+    @Test
+    void theSettingsTabsFragmentIsOneRoleNavigationWithItsOwnNameAndNotANavElement() throws IOException {
+        String html = Files.readString(TEMPLATES.resolve("fragments.html")).replaceAll("(?s)<!--.*?-->", "");
+        int at = html.indexOf("th:fragment=\"settingsTabs(");
+        assertThat(at).as("fragments.html has the settingsTabs fragment").isPositive();
+        String tag = html.substring(html.lastIndexOf('<', at), html.indexOf("</div>", at));
+        assertThat(tag).contains("role=\"navigation\"").contains("th:aria-label=");
+        assertThat(tag).doesNotStartWith("<nav");
+    }
+
+    @Test
+    void aMissingDoubledOrStrayUseOfTheSettingsTabsIsFound() {
+        assertThat(settingsProblems("categories.html", "<div th:replace=\"~{fragments :: settingsTabs('categories')}\"></div>")).isEmpty();
+        assertThat(settingsProblems("settings-backup.html", "<main></main>")).singleElement().asString().contains("exactly once");
+        assertThat(settingsProblems("rules.html", "<div th:replace=\"~{fragments :: settingsTabs('categories')}\"></div><div th:replace=\"~{fragments :: settingsTabs('categories')}\"></div>")).hasSize(1);
+        assertThat(settingsProblems("rule-form.html", "<div th:replace=\"~{fragments :: settingsTabs('categories')}\"></div>")).singleElement().asString().contains("only the pages of Settings");
+    }
+
+    /** Settings is no page of its own any more (issue #730): a link or a click path to {@code /settings#section} would land on the first tab, so none is written in the code. */
+    @Test
+    void noCodeOrTemplateLinksToASectionOfTheOldSettingsPage() throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(Path.of("src/main"))) {
+            for (Path file : files.filter(Files::isRegularFile).filter(f -> !f.toString().endsWith(".png") && !f.toString().endsWith(".ico")).toList()) {
+                String text = Files.readString(file);
+                int at = text.indexOf("/settings#");
+                if (at >= 0) {
+                    found.add(file + ": " + text.substring(Math.max(0, at - 20), Math.min(text.length(), at + 30)).replace('\n', ' '));
+                }
+            }
+        }
+        assertThat(found).as("links to /settings#section; name the page that holds it (/settings/sources#bank, /settings/notifications, ...)").isEmpty();
+    }
 }

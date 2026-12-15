@@ -115,7 +115,7 @@ class AfterTaxPagesTest {
     @Test
     void theSectionShowsEveryStateAndTheTokenTheAddressAndTheRequestStayOutOfEveryPage() throws Exception {
         // Configured, nothing fetched yet: the section says so, shows no figure, and loading the page asks the source nothing.
-        String empty = get("/settings").body();
+        String empty = get("/settings/sources").body();
         assertThat(empty).contains("After-tax source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("No value received yet.").contains("Not fetched yet.")
                 .contains("Test the source").doesNotContain("⚠ out of date");
@@ -154,7 +154,7 @@ class AfterTaxPagesTest {
         // Old: a value whose own moment is older than the limit is stale although the last request worked (the moments stored
         // so far are moved back, as time itself would do).
         jdbc.sql("update after_tax_value set as_of = ?").param(Instant.now().minus(Duration.ofDays(5)).toString()).update();
-        String old = get("/settings").body();
+        String old = get("/settings/sources").body();
         assertThat(old).contains("(5 days ago)").contains("⚠ out of date").contains("the figure from the source is 5 days old");
 
         // Fresh again, with a gross that does not add up: the available amount as sent, with the warning.
@@ -164,8 +164,8 @@ class AfterTaxPagesTest {
                 .doesNotContain("⚠ out of date");
 
         // The address of a notice is not a message of its own.
-        assertThat(get("/settings?afterTax=busy").body()).contains("A fetch is already running.");
-        assertThat(get("/settings?afterTax=%3Cscript%3E").body()).doesNotContain("<script>");
+        assertThat(get("/settings/sources?afterTax=busy").body()).contains("A fetch is already running.");
+        assertThat(get("/settings/sources?afterTax=%3Cscript%3E").body()).doesNotContain("<script>");
 
         // The backup holds the values and the owner's other data but never the token.
         Path zipFile = DATA.resolveSibling(DATA.getFileName() + "-backup.zip");
@@ -187,7 +187,7 @@ class AfterTaxPagesTest {
 
         // A failure that is not the source's: the error page quotes neither the token, the address nor an amount.
         jdbc.sql("drop table after_tax_reserved").update();
-        HttpResponse<String> broken = get("/settings");
+        HttpResponse<String> broken = get("/settings/sources");
         assertThat(broken.statusCode()).isEqualTo(500);
         assertNoSecretsIn(broken.body());
         assertThat(broken.body()).doesNotContain("1234500").doesNotContain("12,345").doesNotContain("Income tax").doesNotContain("after_tax");

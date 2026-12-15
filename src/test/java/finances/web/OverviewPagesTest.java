@@ -664,7 +664,7 @@ class OverviewPagesTest {
         assertThat(needs).contains("4 things need you");
         assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
         String also = needs.substring(needs.indexOf("class=\"also-list\""));
-        assertThat(also).contains("<a id=\"stale-after-tax\" href=\"/settings#after-tax\">").contains("The after-tax source is out of date.")
+        assertThat(also).contains("<a id=\"stale-after-tax\" href=\"/settings/sources#after-tax\">").contains("The after-tax source is out of date.")
                 .contains("<summary>⚠ out of date</summary>").contains("the figure from the source is 30 days old");
     }
 
@@ -700,7 +700,7 @@ class OverviewPagesTest {
 
         String needs = card(overview(), "needs-you");
         assertThat(needs).contains("id=\"stale-after-tax\"").contains("The after-tax source is out of date.").contains("the figure from the source is 30 days old")
-                .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you").doesNotContain("id=\"stale-private-expenses\"");
+                .contains("href=\"/settings/sources#after-tax\"").doesNotContain("Nothing needs you").doesNotContain("id=\"stale-private-expenses\"");
         assertThat(needs).containsPattern("<summary>[^<]*out of date</summary>");
 
         fetchAfterTax(Instant.now(clock).minusSeconds(600));
@@ -720,7 +720,7 @@ class OverviewPagesTest {
         String needs = card(overview(), "needs-you");
 
         assertThat(needs).contains("id=\"after-tax-source-changed\"").contains("The after-tax source changed: older values are set apart.")
-                .contains("href=\"/settings#after-tax\"").doesNotContain("Nothing needs you");
+                .contains("href=\"/settings/sources#after-tax\"").doesNotContain("Nothing needs you");
         long fetches = jdbc.sql("select count(*) from after_tax_fetch").query(Long.class).single();
         SOURCE.answer(FakeAfterTaxSource.available(Instant.parse(recent), 123_456)); // the same value: the fetch the answer starts (issue #685) adds none
         HttpResponse<String> kept = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/after-tax/old-history/keep"))

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{notifications.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="sections">
+    <h1 th:text="#{notifications.title}"></h1>
+    <div th:replace="~{fragments :: settingsTabs('notifications')}"></div>
+    <p class="purpose" th:text="#{notifications.purpose}"></p>
+    <details th:replace="~{fragments :: help('notifications.title', 'notifications.intro')}"></details>
+    <p th:replace="~{fragments :: error}"></p>
+
+    <section id="notifications">
+      <p th:if="${notification.hasNotice()}" class="notice" role="status" th:text="#{${notification.noticeKey}}"></p>
+      <p th:unless="${notification.configured}" class="muted" th:text="#{notifications.notConfigured}"></p>
+      <th:block th:if="${notification.configured}">
+        <p th:text="${notification.https} ? #{notifications.configured.https} : #{notifications.configured.http}"></p>
+        <p th:text="${notification.tokenPresent} ? #{notifications.token.present} : #{notifications.token.absent}"></p>
+        <p th:if="${notification.tokenOverPlainHttp}" class="notice" th:text="#{notifications.token.plainHttp}"></p>
+
+        <h2 th:text="#{notifications.state}"></h2>
+        <p th:if="${notification.nothingYet()}" class="muted" th:text="#{notifications.nothingSent}"></p>
+        <p th:if="${notification.hasLastSent()}">
+          <span class="muted" th:text="#{notifications.lastSent}"></span>
+          <th:block th:replace="~{fragments :: ageBadge(${notification.lastSentAge}, 'balance.asOf', null, null)}"></th:block>
+        </p>
+        <p th:if="${notification.hasFailure()}">
+          <span class="muted" th:text="${notification.failure.when}"></span>
+          <strong class="error source-status" th:text="#{notifications.attempt.failed(#{${notification.failure.reasonKey}})}"></strong>
+          <span th:if="${notification.failure.hasStatus()}" class="muted" th:text="#{notifications.attempt.status(${notification.failure.status})}"></span>
+          <th:block th:replace="~{fragments :: stale(${notification.stale})}"></th:block>
+        </p>
+
+        <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
+        <form method="post" th:action="@{/settings/notifications/test}">
+          <p class="actions">
+            <button type="submit" class="outlined" th:text="#{notifications.test}"></button>
+          </p>
+        </form>
+
+        <details class="details" th:open="${formOpen}">
+          <summary th:text="#{settings.change}"></summary>
+          <form method="post" th:action="@{/settings/notifications}">
+            <div class="field">
+              <label class="check">
+                <input type="checkbox" name="include" aria-describedby="include-hint" th:checked="${notification.include}">
+                <span th:text="#{notifications.include}"></span>
+              </label>
+              <p class="field-hint" id="include-hint" th:text="#{notifications.include.help}"></p>
+            </div>
+            <p class="muted" th:text="#{notifications.labels.note}"></p>
+            <div class="field">
+              <label for="free-to-spend-below" th:text="#{notifications.threshold.label}"></label>
+              <input id="free-to-spend-below" name="freeToSpendBelow" type="text" inputmode="decimal" autocomplete="off"
+                     th:value="${thresholdError} ? ${typedThreshold} : ${notification.thresholdPlain}"
+                     th:attr="autofocus=${thresholdError} ? 'autofocus',aria-invalid=${thresholdError} ? 'true',aria-describedby=${thresholdError} ? 'free-to-spend-below-hint free-to-spend-below-error' : 'free-to-spend-below-hint'">
+              <p class="field-hint" id="free-to-spend-below-hint" th:text="#{notifications.threshold.help}"></p>
+              <p th:if="${thresholdError}" id="free-to-spend-below-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+                <span th:text="#{notifications.threshold.invalid}"></span></p>
+            </div>
+            <div class="field">
+              <label for="business-available-below" th:text="#{notifications.businessThreshold.label}"></label>
+              <input id="business-available-below" name="businessAvailableBelow" type="text" inputmode="decimal" autocomplete="off"
+                     th:value="${businessThresholdError} ? ${typedBusinessThreshold} : ${notification.businessThresholdPlain}"
+                     th:attr="autofocus=${businessThresholdError} ? 'autofocus',aria-invalid=${businessThresholdError} ? 'true',aria-describedby=${businessThresholdError} ? 'business-available-below-hint business-available-below-error' : 'business-available-below-hint'">
+              <p class="field-hint" id="business-available-below-hint" th:text="#{notifications.businessThreshold.help}"></p>
+              <p th:if="${businessThresholdError}" id="business-available-below-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+                <span th:text="#{notifications.threshold.invalid}"></span></p>
+            </div>
+            <div class="field">
+              <label for="digest-day" th:text="#{notifications.digest.day}"></label>
+              <select id="digest-day" name="digestDay"
+                      th:attr="autofocus=${digestDayError} ? 'autofocus',aria-invalid=${digestDayError} ? 'true',aria-describedby=${digestDayError} ? 'digest-day-hint digest-day-error' : 'digest-day-hint'">
+                <option th:each="d : ${#numbers.sequence(1, 7)}" th:value="${d}" th:text="#{'notifications.digest.day.' + ${d}}"
+                        th:selected="${digestDayError} ? false : ${d == notification.digestDay}"></option>
+              </select>
+              <p class="field-hint" id="digest-day-hint" th:text="#{notifications.digest.help}"></p>
+              <p th:if="${digestDayError}" id="digest-day-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+                <span th:text="#{notifications.digest.day.invalid}"></span></p>
+            </div>
+            <div class="field">
+              <label for="digest-time" th:text="#{notifications.digest.time}"></label>
+              <input id="digest-time" name="digestTime" type="time"
+                     th:value="${digestTimeError} ? ${typedDigestTime} : ${notification.digestTime}"
+                     th:attr="autofocus=${digestTimeError} ? 'autofocus',aria-invalid=${digestTimeError} ? 'true',aria-describedby=${digestTimeError} ? 'digest-time-error'">
+              <p th:if="${digestTimeError}" id="digest-time-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+                <span th:text="#{notifications.digest.time.invalid}"></span></p>
+            </div>
+            <fieldset th:if="${notification.hasSwitches()}">
+              <legend th:text="#{notifications.kinds}"></legend>
+              <p th:each="row : ${notification.switches}">
+                <label class="check">
+                  <input type="hidden" name="shown" th:value="${row.code}">
+                  <input type="checkbox" name="kind" th:value="${row.code}" th:checked="${row.enabled}">
+                  <span th:text="#{${row.labelKey}}"></span>
+                </label>
+              </p>
+            </fieldset>
+            <p class="actions">
+              <button type="submit" class="filled" th:text="#{notifications.save}"></button>
+            </p>
+          </form>
+        </details>
+
+        <h2 th:text="#{notifications.sent}"></h2>
+        <p th:unless="${notification.hasSent()}" class="muted" th:text="#{notifications.noneSent}"></p>
+        <details class="details fold-marker" th:if="${notification.hasSent()}">
+          <summary th:text="#{settings.history.show(${#lists.size(notification.sent)})}"></summary>
+          <table class="table runs-table">
+            <thead>
+              <tr>
+                <th scope="col" th:text="#{settings.col.when}"></th>
+                <th scope="col" th:text="#{settings.col.kind}"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="row : ${notification.sent}">
+                <td class="col-when" th:text="${row.when}"></td>
+                <td class="col-name" th:text="#{${row.kindKey}}"></td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+      </th:block>
+    </section>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

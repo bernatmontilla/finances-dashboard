@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="#{transfers.ownIbans.title}"></h1>
+    <div th:replace="~{fragments :: settingsTabs('transfers')}"></div>
     <p class="purpose" th:text="#{transfers.ownIbans.purpose}"></p>
     <details th:replace="~{fragments :: help('transfers.ownIbans.title', 'transfers.ownIbans.intro')}"></details>
     <p th:replace="~{fragments :: error}"></p>
@@ -63,6 +64,7 @@
       </form>
     </section>
 
+    <p><a th:href="@{/transfers/proposals}" th:text="#{settings.proposals}"></a></p>
     <p><a th:href="@{/accounts}" th:text="#{transfers.ownIbans.back}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

@@ -7,6 +7,7 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="#{history.title}"></h1>
+    <div th:replace="~{fragments :: settingsTabs('categories')}"></div>
     <p class="muted" th:text="#{history.intro(${inboxStartDate})}"></p>
     <p th:if="${progress.total gt 0}" id="progress" class="progress-line">
       <strong th:text="#{history.progress(${progress.categorised}, ${progress.total})}"></strong>

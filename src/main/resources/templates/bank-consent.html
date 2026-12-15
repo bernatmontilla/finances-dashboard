@@ -6,6 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
+    <p th:replace="~{fragments :: backLink(@{/settings/sources#bank})}"></p>
     <h1 th:text="${consent.bankName}"></h1>
     <p class="purpose" th:text="#{bank.consent.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
@@ -85,7 +86,6 @@
     <form method="post" th:action="@{/settings/bank/consents/{id}/unlink(id=${consent.id})}">
       <p class="actions"><button type="submit" class="destructive" th:text="#{bank.unlink}"></button></p>
     </form>
-    <p><a th:href="@{/settings}" th:text="#{bank.back}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

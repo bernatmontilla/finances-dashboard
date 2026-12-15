@@ -23,13 +23,13 @@ public final class NotificationMessages {
 
     /** The message of {@link NotificationKind#TEST}: no facts, so nothing to leave out. */
     public static NotificationMessage test() {
-        return message(NotificationKind.TEST, text("notification.test.title"), text("notification.test.text"), 3, "/settings#notifications");
+        return message(NotificationKind.TEST, text("notification.test.title"), text("notification.test.text"), 3, "/settings/notifications");
     }
 
     /** The sources whose failure is announced (issue #319). */
     public enum Source {
-        BANK("bank", "/settings#bank"), AFTER_TAX("afterTax", "/settings#after-tax"), PRIVATE_EXPENSES("privateExpenses", "/settings#private-expenses"),
-        BUSINESS_FIXED_COSTS("businessFixedCosts", "/settings#business-fixed-costs");
+        BANK("bank", "/settings/sources#bank"), AFTER_TAX("afterTax", "/settings/sources#after-tax"), PRIVATE_EXPENSES("privateExpenses", "/settings/sources#private-expenses"),
+        BUSINESS_FIXED_COSTS("businessFixedCosts", "/settings/sources#business-fixed-costs");
 
         private final String key;
         private final String pagePath;
@@ -51,7 +51,7 @@ public final class NotificationMessages {
         if (include && !accountNames.isEmpty()) {
             body = body + " " + format("notification.consentEnding.accounts", String.join(", ", accountNames));
         }
-        return message(NotificationKind.CONSENT_ENDING, text("notification.consentEnding.title"), body, 4, "/settings#bank");
+        return message(NotificationKind.CONSENT_ENDING, text("notification.consentEnding.title"), body, 4, "/settings/sources#bank");
     }
 
     /**

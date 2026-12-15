@@ -130,7 +130,7 @@ class BusinessFixedCostsSourceChangePagesTest {
     void thePagesSayTheListWasSetApartAndShowNoneOfItAndNeverTheAddress() throws Exception {
         earlierList();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
         String fixedCosts = get("/fixed-costs").body();
         String overview = get("/").body();
 
@@ -150,7 +150,7 @@ class BusinessFixedCostsSourceChangePagesTest {
     void anEmptySetApartListHasItsOwnWording() throws Exception {
         jdbc.sql("insert into business_fixed_costs_state (id, applied_as_of, source_fingerprint) values (1, '2026-11-26T12:00:00Z', ?)").param(EARLIER).update();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
 
         assertThat(settings).contains("The business-fixed-costs source changed; the list from the previous source, dated 2026-11-26, was empty and is set apart.");
         assertThat(get("/fixed-costs").body()).contains("was empty and is set apart.");
@@ -158,7 +158,7 @@ class BusinessFixedCostsSourceChangePagesTest {
 
     @Test
     void withNothingSetApartThereIsNoNoticeAndNoButton() throws Exception {
-        assertThat(get("/settings").body()).doesNotContain("are set apart").doesNotContain("Same source, keep the list");
+        assertThat(get("/settings/sources").body()).doesNotContain("are set apart").doesNotContain("Same source, keep the list");
         assertThat(get("/fixed-costs").body()).doesNotContain("are set apart");
         assertThat(get("/").body()).doesNotContain("the older list is set apart");
     }
@@ -183,7 +183,7 @@ class BusinessFixedCostsSourceChangePagesTest {
         jdbc.sql("insert into business_fixed_costs_fetch (started_at, finished_at, trigger, outcome, as_of, stored) values "
                 + "('2026-11-27T12:00:00Z', '2026-11-27T12:00:01Z', 'scheduled', 'ok', '2026-11-27T12:00:00Z', 0)").update();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
 
         assertThat(settings.split("from the previous source", -1).length - 1)
                 .as("the notice says it once and the one stamped fetch is marked once").isEqualTo(2);
@@ -202,8 +202,8 @@ class BusinessFixedCostsSourceChangePagesTest {
         HttpResponse<String> kept = post("/settings/business-fixed-costs/old-list/keep");
 
         assertThat(kept.statusCode()).isEqualTo(302);
-        assertThat(location(kept)).isEqualTo("/settings?businessFixedCosts=kept#business-fixed-costs");
-        String settings = get("/settings?businessFixedCosts=kept").body();
+        assertThat(location(kept)).isEqualTo("/settings/sources?businessFixedCosts=kept#business-fixed-costs");
+        String settings = get("/settings/sources?businessFixedCosts=kept").body();
         assertThat(settings).contains("The list is part of this source again.").doesNotContain("are set apart").doesNotContain("from the previous source");
         assertThat(get("/fixed-costs").body()).contains("Office rent").contains("Liability insurance").doesNotContain("are set apart");
         assertThat(get("/").body()).doesNotContain("the older list is set apart");
@@ -232,6 +232,6 @@ class BusinessFixedCostsSourceChangePagesTest {
 
     @Test
     void anUnknownNoticeCodeInTheAddressIsIgnored() throws Exception {
-        assertThat(get("/settings?businessFixedCosts=%3Cscript%3E").body()).doesNotContain("<script>");
+        assertThat(get("/settings/sources?businessFixedCosts=%3Cscript%3E").body()).doesNotContain("<script>");
     }
 }

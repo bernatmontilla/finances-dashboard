@@ -60,13 +60,12 @@ class NotificationNotConfiguredPagesTest {
 
     @Test
     void theSectionSaysThereIsNoChannelAndHasNeitherATestButtonNorAForm() throws Exception {
-        String page = get("/settings").body();
+        String page = get("/settings/notifications").body();
         int from = page.indexOf("<section id=\"notifications\">");
         String section = page.substring(from, page.indexOf("</section>", from));
 
-        assertThat(page).contains("href=\"#notifications\"");
         assertThat(section).contains("No notification channel is configured.").contains("docs/install.md")
-                .doesNotContain("Send a test").doesNotContain("/settings/notifications").doesNotContain("Include amounts and names")
+                .doesNotContain("Send a test").doesNotContain("action=\"/settings/notifications").doesNotContain("Include amounts and names")
                 .doesNotContain("⚠ out of date");
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
@@ -76,7 +75,7 @@ class NotificationNotConfiguredPagesTest {
         HttpResponse<String> response = post("/settings/notifications/test");
 
         assertThat(response.statusCode()).isEqualTo(302);
-        assertThat(URI.create(response.headers().firstValue("Location").orElseThrow()).getRawPath()).isEqualTo("/settings");
-        assertThat(get("/settings").statusCode()).isEqualTo(200);
+        assertThat(URI.create(response.headers().firstValue("Location").orElseThrow()).getRawPath()).isEqualTo("/settings/notifications");
+        assertThat(get("/settings/notifications").statusCode()).isEqualTo(200);
     }
 }

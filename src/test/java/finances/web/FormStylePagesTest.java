@@ -101,20 +101,23 @@ class FormStylePagesTest {
             HttpResponse<String> page = get(path);
 
             assertThat(page.statusCode()).as(path).isEqualTo(200);
-            assertThat(page.body()).as(path).containsPattern(Pattern.compile("</h1>\\s*<p class=\"purpose\">[^<]+</p>"));
+            assertThat(page.body()).as(path).containsPattern(Pattern.compile("(?s)</h1>\\s*(?:<div class=\"tabs\"[^>]*>.*?</div>\\s*)?<p class=\"purpose\">[^<]+</p>"));
         }
     }
 
     @Test
-    void everySectionOfTheSettingsPageStartsWithOneLineOnWhatItIsForAndKeepsItsIntroBehindAQuestionMark() throws Exception {
-        String page = get("/settings").body();
-
-        assertThat(page).containsPattern(Pattern.compile("</h1>\\s*<p class=\"purpose\">"));
-        for (String section : new String[] {"theme", "bank", "after-tax", "private-expenses", "notifications", "backup"}) {
+    void everyPageOfSettingsStartsWithItsTabsAndOneLineOnWhatItIsForAndEverySourceSectionToo() throws Exception {
+        Pattern tabsThenPurpose = Pattern.compile("(?s)</h1>\\s*<div class=\"tabs\"[^>]*>.*?</div>\\s*<p class=\"purpose\">[^<]+</p>");
+        for (String path : new String[] {"/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance"}) {
+            assertThat(get(path).body()).as(path).containsPattern(tabsThenPurpose);
+        }
+        String page = get("/settings/sources").body();
+        for (String section : new String[] {"bank", "after-tax", "private-expenses", "forecast"}) {
             String start = page.substring(page.indexOf("<section id=\"" + section + "\">"));
             assertThat(start).as(section).containsPattern(Pattern.compile("^<section id=\"" + section + "\">\\s*<h2>[^<]+</h2>\\s*<p class=\"purpose\">[^<]+</p>"));
         }
-        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"help\">(?:(?!</details>).)*How the pages look\\."));
+        assertThat(get("/settings/appearance").body()).containsPattern(Pattern.compile("(?s)<p class=\"field-hint\" id=\"theme-hint\">How the pages look\\."));
+        assertThat(get("/settings/backup").body()).containsPattern(Pattern.compile("(?s)<details class=\"help\">(?:(?!</details>).)*The data folder is the only copy"));
         assertThat(get("/rules").body()).containsPattern(Pattern.compile("(?s)<details class=\"help\">(?:(?!</details>).)*The first rule that matches"));
     }
 
@@ -216,15 +219,15 @@ class FormStylePagesTest {
     void aHistoryIsFoldedWithItsCountInTheSummaryAndAnEmptyOneIsNot() throws Exception {
         long account = accounts.addManual("Run Current", Scope.PRIVATE, Kind.CURRENT, "").id();
         jdbc.sql("delete from sync_run").update();
-        assertThat(get("/settings").body()).contains("No sync has run yet").doesNotContain("Show 3 entries");
+        assertThat(get("/settings/sources").body()).contains("No sync has run yet").doesNotContain("Show 3 entries");
 
         for (int i = 0; i < 3; i++) {
             jdbc.sql("insert into sync_run (account_id, started_at, finished_at, trigger, outcome) values (?, ?, ?, 'user', 'ok')")
                     .params(account, "2026-10-0" + (i + 1) + "T10:00:00Z", "2026-10-0" + (i + 1) + "T10:00:05Z").update();
         }
-        String page = get("/settings").body();
+        String page = get("/settings/sources").body();
 
-        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"details fold-marker\">\\s*<summary>Show 3 entries</summary>\\s*<ul class=\"list runs\">"));
+        assertThat(page).containsPattern(Pattern.compile("(?s)<details class=\"details fold-marker\">\\s*<summary>Show 3 entries</summary>\\s*<table class=\"table runs-table\">"));
         jdbc.sql("delete from sync_run").update();
     }
 }

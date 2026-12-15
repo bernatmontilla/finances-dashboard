@@ -7,10 +7,14 @@
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
     <h1 th:text="#{categories.title}"></h1>
+    <div th:replace="~{fragments :: settingsTabs('categories')}"></div>
     <p class="purpose" th:text="#{categories.purpose}"></p>
     <details th:replace="~{fragments :: help('categories.title', 'categories.intro')}"></details>
     <p>
       <a th:href="@{/rules}" th:text="#{categories.rules(${ruleCount})}"></a>
+    </p>
+    <p>
+      <a th:href="@{/history-cleanup}" th:text="#{nav.settings.historyCleanup}"></a>
     </p>
     <p>
       <a th:href="@{/review}" th:text="#{review.link}"></a>

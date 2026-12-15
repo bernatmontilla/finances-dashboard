@@ -200,7 +200,7 @@ class DemoDataTest {
         assertThat(overview).contains("id=\"runway-line\"");
         assertThat(page("/wealth")).contains("Net worth today").contains("class=\"line-chart\"").contains("id=\"wealth-investments\"").contains("id=\"wealth-debts\"")
                 .contains("id=\"wealth-runway\"").contains("New bike").contains("Holiday fund").contains("Pension top-up").doesNotContain("Winter tyres");
-        page("/settings");
+        page("/settings/sources");
     }
 
     /**
@@ -237,7 +237,7 @@ class DemoDataTest {
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets",
                 "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
-                "/transfers/proposals", "/transfers/own-ibans", "/settings", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
+                "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
                 "/settings/bank/consents/" + linked.business().consentId());
         List<String> found = new ArrayList<>();
         for (String path : paths) {
@@ -371,7 +371,7 @@ class DemoDataTest {
         assertThat(jdbc.sql("select kind from notification_attempts order by id").query(String.class).list()).containsExactly("test", "fixed_cost_price_changed", "fixed_cost_missing", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date", "weekly_digest");
         assertThat(jdbc.sql("select count(*) from notification_sent where kind = 'weekly_digest'").query(Long.class).single()).isEqualTo(1);
         assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(ntfy.requests().size()).hasSize(8);
-        String settings = page("/settings");
+        String settings = page("/settings/notifications");
         assertThat(settings).contains("A notification channel is configured (plain http).").contains("Last message sent").contains("Last ten sent")
                 .contains(">Test<").doesNotContain("No message has been sent yet.").doesNotContain("Last try failed");
     }
@@ -510,7 +510,7 @@ class DemoDataTest {
         assertThat(privateExpenses.appliedAsOf()).isPresent();
         assertThat(privateExpenses.lastFailure()).isNull();
         assertThat(jdbc.sql("select count(*) from private_expenses_fetch where outcome = 'ok'").query(Long.class).single()).isGreaterThanOrEqualTo(1);
-        assertThat(page("/settings")).contains("A source is configured (plain http).").contains("The list is as of").contains("Last fetch")
+        assertThat(page("/settings/sources")).contains("A source is configured (plain http).").contains("The list is as of").contains("Last fetch")
                 .doesNotContain("No private-expenses source is configured").doesNotContain("Nothing stored yet.");
     }
 

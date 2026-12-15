@@ -128,7 +128,7 @@ class NotificationServiceTest {
                 .isEqualTo("Test from the finances dashboard");
         assertThat(request.header("Priority")).isEqualTo("3");
         assertThat(request.body()).isEqualTo("Notifications reach this device.");
-        assertThat(request.header("Click")).isEqualTo(ntfy.base() + "/settings#notifications");
+        assertThat(request.header("Click")).isEqualTo(ntfy.base() + "/settings/notifications");
     }
 
     @Test

@@ -137,7 +137,7 @@ final class AccountViews {
             case MANUAL -> new String[] {"/accounts/" + account.id() + "#balance-new", "accounts.update.manual"};
             case CSV -> new String[] {"/accounts/" + account.id() + "/import", "accounts.update.csv"};
             case BANK -> new String[] {"/accounts/" + account.id() + "#account-bank", "accounts.update.bank"};
-            case BOOKKEEPING -> new String[] {"/settings#private-expenses", "accounts.update.bookkeeping"};
+            case BOOKKEEPING -> new String[] {"/settings/sources#private-expenses", "accounts.update.bookkeeping"};
         };
     }
 

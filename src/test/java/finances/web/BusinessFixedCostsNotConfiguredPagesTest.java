@@ -36,7 +36,7 @@ class BusinessFixedCostsNotConfiguredPagesTest {
 
     @Test
     void theSettingsSaysNotConfiguredAndTheOtherPagesShowNothingAndTheButtonDoesNothing() throws Exception {
-        String settings = send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings"))).body();
+        String settings = send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/sources"))).body();
         assertThat(settings).contains("id=\"business-fixed-costs\"").contains("No business-fixed-costs source is configured.")
                 .doesNotContain("Test the source").doesNotContain("Stored fixed costs");
         assertThat(send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/fixed-costs"))).body()).doesNotContain("From the bookkeeping tool");
@@ -45,6 +45,6 @@ class BusinessFixedCostsNotConfiguredPagesTest {
         HttpResponse<String> test = send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/business-fixed-costs/test"))
                 .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString("")));
         assertThat(test.statusCode()).isEqualTo(302);
-        assertThat(test.headers().firstValue("Location").orElseThrow()).endsWith("/settings");
+        assertThat(test.headers().firstValue("Location").orElseThrow()).endsWith("/settings/sources#business-fixed-costs");
     }
 }

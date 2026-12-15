@@ -90,14 +90,14 @@ class ThemePagesTest {
 
     @Test
     void aFreshInstallationFollowsTheSystemOnEveryPageAndTheSettingsPageHasThreeLabelledChoices() throws Exception {
-        for (String path : new String[] {"/", "/settings", "/accounts/99999"}) {
+        for (String path : new String[] {"/", "/settings/appearance", "/accounts/99999"}) {
             assertThat(htmlTag(get(path).body())).as(path).contains("data-theme=\"system\"");
         }
         assertThat(get("/").body()).contains("<meta name=\"color-scheme\" content=\"light dark\">");
 
-        String page = get("/settings").body();
-        assertThat(page).contains("<fieldset>").contains("<legend>Theme</legend>").contains("href=\"#theme\"")
-                .containsPattern("(?s)<label class=\"check\">\\s*<input type=\"radio\" name=\"theme\" value=\"system\" checked=\"checked\">\\s*<span>System</span>")
+        String page = get("/settings/appearance").body();
+        assertThat(page).contains("<legend>Theme</legend>").contains("id=\"theme-hint\"")
+                .containsPattern("(?s)<label class=\"choice-box\">\\s*<input type=\"radio\" name=\"theme\" value=\"system\" checked=\"checked\">\\s*<span>System</span>")
                 .containsPattern("(?s)<input type=\"radio\" name=\"theme\" value=\"light\">\\s*<span>Light</span>")
                 .containsPattern("(?s)<input type=\"radio\" name=\"theme\" value=\"dark\">\\s*<span>Dark</span>");
     }
@@ -107,23 +107,23 @@ class ThemePagesTest {
         HttpResponse<String> saved = save("light");
 
         assertThat(saved.statusCode()).isEqualTo(302);
-        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/settings?theme=saved#theme");
-        for (String path : new String[] {"/", "/settings", "/accounts/99999"}) {
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/settings/appearance?theme=saved");
+        for (String path : new String[] {"/", "/settings/appearance", "/accounts/99999"}) {
             assertThat(htmlTag(get(path).body())).as(path).contains("data-theme=\"light\"");
         }
         assertThat(get("/").body()).contains("<meta name=\"color-scheme\" content=\"light\">");
-        assertThat(get("/settings?theme=saved").body()).contains("Theme saved.").containsPattern("value=\"light\" checked=\"checked\"");
+        assertThat(get("/settings/appearance?theme=saved").body()).contains("Theme saved.").containsPattern("value=\"light\" checked=\"checked\"");
     }
 
     @Test
     void savingDarkChangesEveryPageAndAskForTheDarkColourScheme() throws Exception {
         assertThat(save("dark").statusCode()).isEqualTo(302);
 
-        for (String path : new String[] {"/", "/settings", "/accounts/99999"}) {
+        for (String path : new String[] {"/", "/settings/appearance", "/accounts/99999"}) {
             assertThat(htmlTag(get(path).body())).as(path).contains("data-theme=\"dark\"");
         }
         assertThat(get("/").body()).contains("<meta name=\"color-scheme\" content=\"dark\">");
-        assertThat(get("/settings").body()).containsPattern("value=\"dark\" checked=\"checked\"");
+        assertThat(get("/settings/appearance").body()).containsPattern("value=\"dark\" checked=\"checked\"");
     }
 
     @Test
@@ -157,6 +157,6 @@ class ThemePagesTest {
 
     @Test
     void theSettingsPageWorksWithoutScript() throws Exception {
-        assertThat(get("/settings").body()).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(get("/settings/appearance").body()).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 }

@@ -130,11 +130,11 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(1)
     void beforeAnythingIsSentTheSectionSaysSoAndOffersTheTestAndTheSwitch() throws Exception {
-        String page = get("/settings").body();
+        String page = get("/settings/notifications").body();
         String section = section(page);
 
-        assertThat(page).contains("href=\"#notifications\"");
-        assertThat(section).contains("Notifications").contains("A notification channel is configured (plain http).")
+        assertThat(page).contains("<h1>Notifications</h1>");
+        assertThat(section).contains("A notification channel is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing sent yet.").contains("No message has been sent yet.")
                 .contains("Send a test").contains("Include amounts and names").contains("sent as you typed them").contains("Save notification settings")
                 .doesNotContain("⚠ out of date").doesNotContain("Last try failed").doesNotContain("not on your private network")
@@ -151,7 +151,7 @@ class NotificationSettingsPagesTest {
     void theTestButtonSendsOneMessageAndThePageShowsItWasSentAndWhen() throws Exception {
         HttpResponse<String> response = post("/settings/notifications/test", "");
         assertThat(response.statusCode()).isEqualTo(302);
-        assertThat(location(response)).isEqualTo("/settings?notification=sent");
+        assertThat(location(response)).isEqualTo("/settings/notifications?notification=sent");
         String page = get(location(response)).body();
         String section = section(page);
 
@@ -160,7 +160,7 @@ class NotificationSettingsPagesTest {
         assertThat(request.method()).isEqualTo("POST");
         assertThat(request.header("Priority")).isEqualTo("3");
         assertThat(request.header("Authorization")).isEqualTo("Bearer " + TOKEN);
-        assertThat(request.header("Click")).isEqualTo(NTFY.base() + "/settings#notifications");
+        assertThat(request.header("Click")).isEqualTo(NTFY.base() + "/settings/notifications");
         assertThat(request.body()).isEqualTo("Notifications reach this device.");
         assertThat(section).contains("The test message was sent.").contains("Last message sent").contains("class=\"age muted")
                 .contains("Test").doesNotContain("Nothing sent yet.").doesNotContain("No message has been sent yet.").doesNotContain("⚠ out of date");
@@ -195,7 +195,7 @@ class NotificationSettingsPagesTest {
     void theSwitchIsSavedAndShownCheckedAndAPrivateHostGivesNoWarning() throws Exception {
         HttpResponse<String> response = post("/settings/notifications", "include=yes");
         assertThat(response.statusCode()).isEqualTo(302);
-        assertThat(location(response)).isEqualTo("/settings?notification=saved");
+        assertThat(location(response)).isEqualTo("/settings/notifications?notification=saved");
         String section = section(get(location(response)).body());
 
         assertThat(section).contains("Notification settings saved.").contains("checked").doesNotContain("not on your private network");
@@ -231,7 +231,7 @@ class NotificationSettingsPagesTest {
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
         assertThat(jdbc.sql("select include_amounts_and_names from notification_settings").query(Integer.class).single()).isZero();
-        assertThat(section(get("/settings").body())).doesNotContain("checked");
+        assertThat(section(get("/settings/notifications").body())).doesNotContain("checked");
     }
 
     @Test
@@ -263,13 +263,13 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(8)
     void theThresholdIsShownSavedInCentsAndAnEmptyFieldIsZero() throws Exception {
-        assertThat(section(get("/settings").body())).contains("name=\"freeToSpendBelow\"").contains("value=\"0.00\"")
+        assertThat(section(get("/settings/notifications").body())).contains("name=\"freeToSpendBelow\"").contains("value=\"0.00\"")
                 .contains("Warn when Private free to spend is below (in euro)").contains("0 means only below zero");
 
         HttpResponse<String> saved = post("/settings/notifications", "freeToSpendBelow=25.00");
         assertThat(saved.statusCode()).isEqualTo(302);
         assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(2500L);
-        assertThat(section(get("/settings").body())).contains("value=\"25.00\"");
+        assertThat(section(get("/settings/notifications").body())).contains("value=\"25.00\"");
 
         assertThat(post("/settings/notifications", "freeToSpendBelow=").statusCode()).isEqualTo(302);
         assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isZero();
@@ -293,7 +293,7 @@ class NotificationSettingsPagesTest {
 
             assertThat(response.statusCode()).as(bad).isEqualTo(400);
             assertThat(section(response.body())).as(bad).contains("The threshold must be an amount in euro from 0 to 1,000,000.00.")
-                    .contains("aria-invalid=\"true\"").contains("autofocus");
+                    .contains("aria-invalid=\"true\"").contains("autofocus").contains("<details class=\"details\" open=\"open\">");
         }
 
         assertThat(jdbc.sql("select free_to_spend_below_cents from notification_settings").query(Long.class).single()).isEqualTo(2500L);
@@ -308,12 +308,12 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(8)
     void theBusinessThresholdIsShownSavedInCentsKeptByAFormWithoutItAndRefusedWhenNotAnAmount() throws Exception {
-        assertThat(section(get("/settings").body())).contains("name=\"businessAvailableBelow\"").contains("Warn when Business available is below (in euro)");
+        assertThat(section(get("/settings/notifications").body())).contains("name=\"businessAvailableBelow\"").contains("Warn when Business available is below (in euro)");
 
         assertThat(post("/settings/notifications", "freeToSpendBelow=10.00&businessAvailableBelow=75.50").statusCode()).isEqualTo(302);
         assertThat(jdbc.sql("select business_available_below_cents, free_to_spend_below_cents from notification_settings").query((rs, i) -> rs.getLong(1) + "/" + rs.getLong(2))
                 .single()).isEqualTo("7550/1000");
-        assertThat(section(get("/settings").body())).contains("value=\"75.50\"");
+        assertThat(section(get("/settings/notifications").body())).contains("value=\"75.50\"");
         post("/settings/notifications", "freeToSpendBelow=11.00");
         assertThat(jdbc.sql("select business_available_below_cents from notification_settings").query(Long.class).single()).as("a form without the field keeps it").isEqualTo(7550L);
         assertThat(post("/settings/notifications", "businessAvailableBelow=").statusCode()).isEqualTo(302);
@@ -396,7 +396,7 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(12)
     void theSettingsPageHasOneHiddenShownInputPerSwitchRow() throws Exception {
-        String section = section(get("/settings").body());
+        String section = section(get("/settings/notifications").body());
 
         assertThat(section).containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"consent_ending\"")
                 .containsPattern("<input[^>]*type=\"hidden\"[^>]*name=\"shown\"[^>]*value=\"source_failed\"");
@@ -408,11 +408,11 @@ class NotificationSettingsPagesTest {
     void aMessageRefusedForLookingLikeAnIbanIsShownAsAFailedTryWithItsReasonAndSentNothing() throws Exception {
         long requests = NTFY.requests().size();
         long sent = jdbc.sql("select count(*) from notification_sent").query(Long.class).single();
-        NotificationMessage held = new NotificationMessage(NotificationKind.SOURCE_FAILED, "Source NL51XMPL0000000001", "Text", 3, "/settings");
+        NotificationMessage held = new NotificationMessage(NotificationKind.SOURCE_FAILED, "Source NL51XMPL0000000001", "Text", 3, "/settings/notifications");
 
         assertThat(notifications.send(NotificationKind.SOURCE_FAILED, "source:iban-guard", held)).isEqualTo(NotificationService.Outcome.FAILED);
 
-        String page = get("/settings").body();
+        String page = get("/settings/notifications").body();
         assertThat(section(page)).contains("Last try failed: the message looked like it held an IBAN, so it was not sent").contains("⚠ out of date");
         assertThat(page).doesNotContain("NL51XMPL0000000001");
         assertThat(NTFY.requests()).hasSize((int) requests);
@@ -428,7 +428,7 @@ class NotificationSettingsPagesTest {
     @Test
     @Order(14)
     void theFormShowsTheDigestDayAndTimeAndSavingStoresThem() throws Exception {
-        String section = section(get("/settings").body());
+        String section = section(get("/settings/notifications").body());
         assertThat(section).contains("Weekly to-do: day").contains("Weekly to-do: time").contains("The weekly to-do digest")
                 .containsPattern("<option[^>]*value=\"7\"[^>]*selected").contains("Wednesday").containsPattern("<input[^>]*name=\"digestTime\"[^>]*type=\"time\"")
                 .contains("value=\"19:00\"");
@@ -436,7 +436,7 @@ class NotificationSettingsPagesTest {
         assertThat(post("/settings/notifications", "digestDay=3&digestTime=08%3A00").statusCode()).isEqualTo(302);
 
         assertThat(digestRow()).containsEntry("digest_day", 3).containsEntry("digest_time", "08:00");
-        String saved = section(get("/settings").body());
+        String saved = section(get("/settings/notifications").body());
         assertThat(saved).containsPattern("<option[^>]*value=\"3\"[^>]*selected").contains("value=\"08:00\"");
     }
 

@@ -47,7 +47,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * The settings page, for now the Backup section. The rules live in {@code finances.backup}; this
+ * The Settings pages after the first tab (issue #730): Bank and sources, Notifications, Backup and export and Appearance; {@code /settings} opens the first tab. The rules live in {@code finances.backup}; this
  * class streams the file out, takes the upload in and shows what was refused as a message key.
  * Every action is a POST, so the same-origin filter covers it. Nothing here logs.
  */
@@ -88,32 +88,54 @@ class SettingsController {
         this.forecast = forecast;
     }
 
+    /** Settings has no page of its own: it opens its first tab (issue #730). Old query parameters are ignored, every internal redirect names the page. */
     @GetMapping("/settings")
-    String settings(@RequestParam(required = false) String done, @RequestParam(required = false) String failed,
-            @RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
-            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses, @RequestParam(required = false) String businessFixedCosts,
-            @RequestParam(required = false) String notification,
-            @RequestParam(required = false) String theme, @RequestParam(name = "forecast", required = false) String forecastResult, Model model) {
-        model.addAttribute("themeSaved", "saved".equals(theme));
+    String settings() {
+        return "redirect:/categories";
+    }
+
+    /** Bank and sources: the bank links, the three sources and the forecast warning. */
+    @GetMapping("/settings/sources")
+    String sources(@RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
+            @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses,
+            @RequestParam(required = false) String businessFixedCosts, @RequestParam(name = "forecast", required = false) String forecastResult, Model model) {
         model.addAttribute("forecastSaved", "saved".equals(forecastResult));
-        String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
+        String notice = null;
         if (bank != null) {
             notice = switch (bank) {
                 case "empty" -> "bank.notice.empty";
                 case "unlinked" -> "bank.notice.unlinked";
-                default -> notice;
+                default -> null;
             };
         }
+        return sourcesPage(model, notice, bankError(bankFailed, null), AfterTaxViews.testNotice(afterTax), PrivateExpensesViews.notice(privateExpenses),
+                BusinessFixedCostsViews.notice(businessFixedCosts));
+    }
+
+    /** Notifications: the channel's state, the test button, the settings and what was sent. */
+    @GetMapping("/settings/notifications")
+    String notificationsGet(@RequestParam(required = false) String notification, Model model) {
+        return notificationsPage(model, NotificationViews.notice(notification), null);
+    }
+
+    /** Backup and export: download, CSV export, restore and its undo. */
+    @GetMapping("/settings/backup")
+    String backupGet(@RequestParam(required = false) String done, @RequestParam(required = false) String failed, Model model) {
+        String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
         String error = null;
         for (BackupException.Reason reason : BackupException.Reason.values()) {
             if (reason.name().equalsIgnoreCase(failed)) {
                 error = reason.messageKey();
             }
         }
-        error = bankError(bankFailed, error);
-        String testNotice = AfterTaxViews.testNotice(afterTax);
-        return settingsPage(model, notice, error, testNotice, PrivateExpensesViews.notice(privateExpenses), BusinessFixedCostsViews.notice(businessFixedCosts),
-                NotificationViews.notice(notification));
+        return backupPage(model, notice, error);
+    }
+
+    /** Appearance: the theme. */
+    @GetMapping("/settings/appearance")
+    String appearance(@RequestParam(required = false) String theme, Model model) {
+        model.addAttribute("themeSaved", "saved".equals(theme));
+        return appearancePage(model, null);
     }
 
     /** Only a reason this application names becomes a message: whatever else is in the address is ignored. */
@@ -134,26 +156,44 @@ class SettingsController {
         return otherwise;
     }
 
-    private String settingsPage(Model model, String notice, String error) {
-        return settingsPage(model, notice, error, null, null, null, null);
+    private String sourcesPage(Model model, String notice, String error) {
+        return sourcesPage(model, notice, error, null, null, null);
     }
 
-    private String settingsPage(Model model, String notice, String error, String afterTaxNotice, String privateExpensesNotice,
-            String businessFixedCostsNotice, String notificationNotice) {
+    private String sourcesPage(Model model, String notice, String error, String afterTaxNotice, String privateExpensesNotice, String businessFixedCostsNotice) {
         model.addAttribute("bank", BankViews.settings(bank, clock.getZone()));
         model.addAttribute("afterTax", AfterTaxViews.section(afterTax, clock, afterTaxNotice));
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
         model.addAttribute("businessFixedCosts", BusinessFixedCostsViews.section(businessFixedCosts, clock, businessFixedCostsNotice));
-        model.addAttribute("notification", NotificationViews.section(notifications, clock, notificationNotice));
         model.addAttribute("forecastWarning", ForecastViews.warning(forecast));
-        model.addAttribute("themeChoice", themes.current().value());
-        model.addAttribute("themeOptions", Theme.values());
+        model.addAttribute("notice", notice);
+        model.addAttribute("error", error);
+        return "settings-sources";
+    }
+
+    private String notificationsPage(Model model, String notificationNotice, String error) {
+        model.addAttribute("notification", NotificationViews.section(notifications, clock, notificationNotice));
+        // The Change fold opens when one of its fields was refused, so the error is not hidden.
+        model.addAttribute("formOpen", model.containsAttribute("thresholdError") || model.containsAttribute("businessThresholdError")
+                || model.containsAttribute("digestDayError") || model.containsAttribute("digestTimeError"));
+        model.addAttribute("error", error);
+        return "settings-notifications";
+    }
+
+    private String backupPage(Model model, String notice, String error) {
         model.addAttribute("hasPrevious", backups.hasPrevious());
         model.addAttribute("previousFrom", backups.previousFrom().map(this::moment).orElse(""));
         model.addAttribute("undoWord", BackupService.UNDO_WORD);
         model.addAttribute("notice", notice);
         model.addAttribute("error", error);
-        return "settings";
+        return "settings-backup";
+    }
+
+    private String appearancePage(Model model, String error) {
+        model.addAttribute("themeChoice", themes.current().value());
+        model.addAttribute("themeCodes", java.util.Arrays.stream(Theme.values()).map(Theme::value).toList());
+        model.addAttribute("error", error);
+        return "settings-appearance";
     }
 
     // ----- theme (issue #305)
@@ -164,10 +204,10 @@ class SettingsController {
         java.util.Optional<Theme> chosen = Theme.of(theme);
         if (chosen.isEmpty()) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
-            return settingsPage(model, null, "settings.theme.invalid");
+            return appearancePage(model, "settings.theme.invalid");
         }
         themes.set(chosen.get());
-        return "redirect:/settings?theme=saved#theme";
+        return "redirect:/settings/appearance?theme=saved";
     }
 
     // ----- after-tax source
@@ -176,11 +216,11 @@ class SettingsController {
     @PostMapping("/settings/after-tax/test")
     String testAfterTax() {
         AfterTaxService.TestResult result = afterTax.test();
-        return "redirect:/settings" + switch (result) {
-            case OK -> "?afterTax=ok";
-            case FAILED -> "?afterTax=failed";
-            case BUSY -> "?afterTax=busy";
-            case NOT_CONFIGURED -> "";
+        return "redirect:/settings/sources" + switch (result) {
+            case OK -> "?afterTax=ok#after-tax";
+            case FAILED -> "?afterTax=failed#after-tax";
+            case BUSY -> "?afterTax=busy#after-tax";
+            case NOT_CONFIGURED -> "#after-tax";
         };
     }
 
@@ -192,7 +232,7 @@ class SettingsController {
         if (wasSetApart) {
             businessFixedCosts.start(BusinessFixedCostsService.Trigger.USER); // the answer starts one fetch (issue #685); a failure is recorded like any
         }
-        return "redirect:/settings?businessFixedCosts=kept#business-fixed-costs";
+        return "redirect:/settings/sources?businessFixedCosts=kept#business-fixed-costs";
     }
 
     /**
@@ -205,7 +245,7 @@ class SettingsController {
         if (kept > 0) {
             afterTax.start(AfterTaxService.Trigger.USER); // the answer starts one fetch (issue #685); a failure is recorded like any
         }
-        return "build-up".equals(from) ? "redirect:/build-up/business" : "redirect:/settings?afterTax=kept#after-tax";
+        return "build-up".equals(from) ? "redirect:/build-up/business" : "redirect:/settings/sources?afterTax=kept#after-tax";
     }
 
     /** The confirm page of "Remove the old history": what is set apart right now, and a button that does nothing else. */
@@ -222,7 +262,7 @@ class SettingsController {
         if (removed > 0) {
             afterTax.start(AfterTaxService.Trigger.USER); // the answer starts one fetch (issue #685)
         }
-        return "redirect:/settings?afterTax=" + (removed > 0 ? "removed" : "none") + "#after-tax";
+        return "redirect:/settings/sources?afterTax=" + (removed > 0 ? "removed" : "none") + "#after-tax";
     }
 
     // ----- private-expenses source
@@ -246,12 +286,12 @@ class SettingsController {
     }
 
     private static String privateExpensesDone(PrivateExpensesService.Result result) {
-        return "redirect:/settings" + switch (result) {
+        return "redirect:/settings/sources" + switch (result) {
             case OK -> "?privateExpenses=ok#private-expenses";
             case FAILED -> "?privateExpenses=failed#private-expenses";
             case BUSY -> "?privateExpenses=busy#private-expenses";
             case SOURCE_CHANGED -> "?privateExpenses=sourcechanged#private-expenses";
-            case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "";
+            case NOT_CONFIGURED, NOTHING_TO_CONFIRM -> "#private-expenses";
         };
     }
 
@@ -262,7 +302,7 @@ class SettingsController {
         if (wasHeld) {
             privateExpenses.start(PrivateExpensesService.Trigger.USER); // the answer starts one fetch (issue #685); a failure is recorded like any
         }
-        return "redirect:/settings?privateExpenses=" + (wasHeld ? "kept" : "none") + "#private-expenses";
+        return "redirect:/settings/sources?privateExpenses=" + (wasHeld ? "kept" : "none") + "#private-expenses";
     }
 
     /** The confirm page of "Another source": what is held right now, and a button that does nothing else. It changes nothing itself. */
@@ -279,7 +319,7 @@ class SettingsController {
         if (marked >= 0) {
             privateExpenses.start(PrivateExpensesService.Trigger.USER); // the answer starts one fetch (issue #685), from the start of last year
         }
-        return "redirect:/settings?privateExpenses=" + (marked >= 0 ? "another" : "none") + "#private-expenses";
+        return "redirect:/settings/sources?privateExpenses=" + (marked >= 0 ? "another" : "none") + "#private-expenses";
     }
 
     // ----- business-fixed-costs source (issue #175)
@@ -287,11 +327,11 @@ class SettingsController {
     /** Fetches the source once and waits for the answer (the exchange has a hard cap); a valid answer is stored like any other. */
     @PostMapping("/settings/business-fixed-costs/test")
     String testBusinessFixedCosts() {
-        return "redirect:/settings" + switch (businessFixedCosts.test()) {
+        return "redirect:/settings/sources" + switch (businessFixedCosts.test()) {
             case OK -> "?businessFixedCosts=ok#business-fixed-costs";
             case FAILED -> "?businessFixedCosts=failed#business-fixed-costs";
             case BUSY -> "?businessFixedCosts=busy#business-fixed-costs";
-            case NOT_CONFIGURED -> "";
+            case NOT_CONFIGURED -> "#business-fixed-costs";
         };
     }
 
@@ -300,10 +340,10 @@ class SettingsController {
     /** Sends the test message and waits for the answer (the exchange has a hard cap). */
     @PostMapping("/settings/notifications/test")
     String testNotification() {
-        return "redirect:/settings" + switch (notifications.sendTest()) {
-            case SENT -> "?notification=sent#notifications";
-            case FAILED -> "?notification=failed#notifications";
-            case BUSY -> "?notification=busy#notifications";
+        return "redirect:/settings/notifications" + switch (notifications.sendTest()) {
+            case SENT -> "?notification=sent";
+            case FAILED -> "?notification=failed";
+            case BUSY -> "?notification=busy";
             case NOT_CONFIGURED -> "";
         };
     }
@@ -352,14 +392,14 @@ class SettingsController {
         }
         if (model.containsAttribute("thresholdError") || model.containsAttribute("businessThresholdError") || model.containsAttribute("digestDayError") || model.containsAttribute("digestTimeError")) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
-            return settingsPage(model, null, null);
+            return notificationsPage(model, null, null);
         }
         Set<NotificationKind> shownKinds = new LinkedHashSet<>();
         for (String code : shown == null ? List.<String>of() : shown) {
             Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable);
             if (kind.isEmpty()) {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
-                return settingsPage(model, null, "notifications.kind.invalid");
+                return notificationsPage(model, null, "notifications.kind.invalid");
             }
             shownKinds.add(kind.get());
         }
@@ -368,7 +408,7 @@ class SettingsController {
             Optional<NotificationKind> kind = NotificationKind.ofCode(code).filter(NotificationKind::switchable).filter(shownKinds::contains);
             if (kind.isEmpty()) {
                 response.setStatus(HttpStatus.BAD_REQUEST.value());
-                return settingsPage(model, null, "notifications.kind.invalid");
+                return notificationsPage(model, null, "notifications.kind.invalid");
             }
             on.add(kind.get());
         }
@@ -379,7 +419,7 @@ class SettingsController {
         if (!before.equals(notifications.digestSchedule())) {
             digestScheduler.reschedule();
         }
-        return "redirect:/settings?notification=saved#notifications";
+        return "redirect:/settings/notifications?notification=saved";
     }
 
     /** A threshold as typed: empty is zero, an amount in euro is its cents, anything else is -1 (refused by the caller). */
@@ -406,10 +446,10 @@ class SettingsController {
             model.addAttribute("forecastThresholdError", true);
             model.addAttribute("typedForecastThreshold", typed);
             response.setStatus(HttpStatus.BAD_REQUEST.value());
-            return settingsPage(model, null, null);
+            return sourcesPage(model, null, null);
         }
         notifications.saveForecastWarnBelow(cents);
-        return "redirect:/settings?forecast=saved#forecast";
+        return "redirect:/settings/sources?forecast=saved#forecast";
     }
 
     // ----- download
@@ -424,7 +464,7 @@ class SettingsController {
             response.flushBuffer();
         } catch (BackupException e) {
             if (!response.isCommitted()) {
-                response.sendRedirect("/settings?failed=" + e.reason().name().toLowerCase(Locale.ROOT));
+                response.sendRedirect("/settings/backup?failed=" + e.reason().name().toLowerCase(Locale.ROOT));
             }
         }
     }
@@ -479,7 +519,7 @@ class SettingsController {
             businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
-            return "redirect:/settings?done=restored";
+            return "redirect:/settings/backup?done=restored";
         } catch (BackupException e) {
             if (e.reason() == BackupException.Reason.NOT_CONFIRMED) {
                 try {
@@ -496,7 +536,7 @@ class SettingsController {
     @PostMapping("/settings/backup/restore/{token}/cancel")
     String cancel(@PathVariable String token) {
         backups.discardStaged(token);
-        return "redirect:/settings";
+        return "redirect:/settings/backup";
     }
 
     private String confirmPage(Model model, RestorePlan plan, String error) {
@@ -520,7 +560,7 @@ class SettingsController {
             businessFixedCosts.claimUnmarked();
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
-            return "redirect:/settings?done=undone";
+            return "redirect:/settings/backup?done=undone";
         } catch (BackupException e) {
             return refused(model, response, e, e.reason() == BackupException.Reason.NOT_CONFIRMED ? "undo-confirm" : null);
         }
@@ -535,7 +575,7 @@ class SettingsController {
         model.addAttribute("errorField", field);
         response.setStatus(e.reason() == BackupException.Reason.BUSY || e.reason() == BackupException.Reason.FAILED
                 ? HttpStatus.SERVICE_UNAVAILABLE.value() : HttpStatus.BAD_REQUEST.value());
-        return settingsPage(model, null, e.reason().messageKey());
+        return backupPage(model, null, e.reason().messageKey());
     }
 
     private String moment(Instant instant) {

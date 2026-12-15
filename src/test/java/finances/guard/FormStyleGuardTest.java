@@ -27,9 +27,6 @@ class FormStyleGuardTest {
         }
     }
 
-    /** The one template the "?" and the filled danger button are still allowed in: Settings is redone in #730, which removes this exemption. */
-    static final String EXEMPT_UNTIL_730 = "settings";
-
     private static final Pattern TOKEN = Pattern.compile("(?is)<(/?)(div|form|label|input|select|textarea|button|span|p|fieldset)\\b([^>]*)>");
     private static final Pattern HELP_FRAGMENT = Pattern.compile("(?is)fragments\\s*::\\s*(help|helpWith)\\b");
     /** A plain id or aria-describedby that holds an expression: Thymeleaf does not evaluate it, the page renders the text (needs th:id or th:attr). */
@@ -117,8 +114,7 @@ class FormStyleGuardTest {
                     }
                 }
                 case "button" -> {
-                    if (!closing && attrs.matches("(?is).*class=\"[^\"]*\\bdanger\\b[^\"]*\".*") && !attrs.matches("(?is).*class=\"[^\"]*\\blink\\b[^\"]*\".*")
-                            && !name.equals(EXEMPT_UNTIL_730)) {
+                    if (!closing && attrs.matches("(?is).*class=\"[^\"]*\\bdanger\\b[^\"]*\".*") && !attrs.matches("(?is).*class=\"[^\"]*\\blink\\b[^\"]*\".*")) {
                         found.add(name + ": a filled danger button; a destructive answer is outlined (button.destructive)");
                     }
                     if (!closing && inForm && !attrs.matches("(?is).*class=\"[^\"]*\\b(secondary|outlined|destructive|link|danger)\\b[^\"]*\".*")) {
@@ -139,9 +135,7 @@ class FormStyleGuardTest {
                 }
             }
         }
-        if (!name.equals(EXEMPT_UNTIL_730)) {
-            found.addAll(helpInForm(name, text));
-        }
+        found.addAll(helpInForm(name, text));
         return found;
     }
 
@@ -233,9 +227,7 @@ class FormStyleGuardTest {
                 + "<button type=\"submit\" class=\"destructive\">Remove</button><a class=\"button\" href=\"/\">Cancel</a></form>";
         assertThat(problems("good", good)).isEmpty();
         assertThat(problems("good", "<form><button class=\"danger\">x</button><details th:replace=\"~{fragments :: help('a', 'b')}\"></details></form>"))
-                .as("a rule that is open until #730").hasSize(2);
-        assertThat(problems(EXEMPT_UNTIL_730, "<form><button class=\"danger\">x</button><details th:replace=\"~{fragments :: help('a', 'b')}\"></details></form>"))
-                .as("Settings keeps both until #730").isEmpty();
+                .as("no page is exempt any more (#730)").hasSize(2);
     }
 
     @Test

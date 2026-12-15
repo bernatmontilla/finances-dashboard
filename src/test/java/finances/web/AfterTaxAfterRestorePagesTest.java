@@ -136,17 +136,17 @@ class AfterTaxAfterRestorePagesTest {
         HttpResponse<String> restored = post(confirmPath, "RESTORE");
 
         assertThat(restored.statusCode()).isEqualTo(302);
-        assertThat(location(restored)).endsWith("/settings?done=restored");
+        assertThat(location(restored)).endsWith("/settings/backup?done=restored");
         assertThat(jdbc.sql("select count(*) from after_tax_value").query(Long.class).single()).isEqualTo(1);
         assertThat(unstampedCount()).as("the restored value is stamped with the configured source").isZero();
-        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are set apart");
+        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings/sources")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are set apart");
 
         HttpResponse<String> undone = post("/settings/backup/undo", "UNDO");
 
         assertThat(undone.statusCode()).isEqualTo(302);
-        assertThat(location(undone)).endsWith("/settings?done=undone");
+        assertThat(location(undone)).endsWith("/settings/backup?done=undone");
         assertThat(jdbc.sql("select count(*) from after_tax_value").query(Long.class).single()).isEqualTo(2);
         assertThat(unstampedCount()).as("the value of the database that comes back is stamped too").isZero();
-        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are set apart");
+        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings/sources")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are set apart");
     }
 }

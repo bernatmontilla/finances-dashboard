@@ -239,7 +239,7 @@ class NotificationPrivacyTest {
         assertThat(message.title()).isEqualTo("Test from the finances dashboard");
         assertThat(message.text()).isEqualTo("Notifications reach this device.");
         assertThat(message.priority()).isEqualTo(3);
-        assertThat(message.pagePath()).isEqualTo("/settings#notifications");
+        assertThat(message.pagePath()).isEqualTo("/settings/notifications");
     }
 
     // ----- limits

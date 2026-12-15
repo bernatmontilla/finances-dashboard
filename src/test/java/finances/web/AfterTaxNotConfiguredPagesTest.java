@@ -63,7 +63,7 @@ class AfterTaxNotConfiguredPagesTest {
 
     @Test
     void withoutASourceTheSectionSaysSoAndNothingFailsOrShowsABusinessNumber() throws Exception {
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
         assertThat(settings).contains("After-tax source").contains("No after-tax source is configured.")
                 .doesNotContain("Test the source").doesNotContain("Last value").doesNotContain("Latest fetches");
 
@@ -78,8 +78,8 @@ class AfterTaxNotConfiguredPagesTest {
 
         HttpResponse<String> test = post("/settings/after-tax/test");
         assertThat(test.statusCode()).isEqualTo(302);
-        assertThat(test.headers().firstValue("Location").orElseThrow()).endsWith("/settings");
-        assertThat(get("/settings").statusCode()).isEqualTo(200);
+        assertThat(test.headers().firstValue("Location").orElseThrow()).endsWith("/settings/sources#after-tax");
+        assertThat(get("/settings/sources").statusCode()).isEqualTo(200);
     }
 
     @Test
@@ -90,7 +90,7 @@ class AfterTaxNotConfiguredPagesTest {
         assertThat(at).isGreaterThan(0);
         String headline = business.substring(at, business.indexOf("</section>", at));
         assertThat(headline).contains("Not shown: no after-tax source is configured.").contains("finances.outbound.after-tax.url")
-                .contains("href=\"/settings\"").doesNotContain("headline-number").doesNotContain("€");
+                .contains("href=\"/settings/sources\"").doesNotContain("headline-number").doesNotContain("€");
         String overview = get("/").body();
         assertThat(overview).as("no accounts: no private number either, and no zero").contains("there is no private current account yet")
                 .doesNotContain("€0.00");

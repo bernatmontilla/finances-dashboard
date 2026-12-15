@@ -209,7 +209,7 @@
         </th:block>
         <p th:if="${split.locked}" class="notice warning" role="status" th:text="#{transaction.split.locked}"></p>
         <p th:unless="${split.locked}" class="actions">
-          <a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
+          <a class="button" th:href="${fromToDo} ? @{/transactions/{id}/split(id=${transaction.id},from='todo',at=${toDoAt})} : @{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
         </p>
         <form th:unless="${split.locked}" method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
@@ -220,7 +220,7 @@
       </th:block>
       <th:block th:if="${split == null and canSplit}">
         <p class="muted" th:text="#{transaction.split.none}"></p>
-        <p><a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.start}"></a></p>
+        <p><a class="button" th:href="${fromToDo} ? @{/transactions/{id}/split(id=${transaction.id},from='todo',at=${toDoAt})} : @{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.start}"></a></p>
       </th:block>
     </section>
 

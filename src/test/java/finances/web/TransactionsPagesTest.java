@@ -1734,7 +1734,9 @@ class TransactionsPagesTest {
 
         assertThat(page).contains("Back to To do").contains("href=\"/review?view=one&amp;at=2\"").doesNotContain("All transactions");
         assertThat(page).contains("name=\"from\" value=\"todo\"").contains("name=\"at\" value=\"2\"");
-        assertThat(get("/transactions/" + id).body()).contains("All transactions").doesNotContain("Back to To do").doesNotContain("name=\"from\"");
+        assertThat(page).as("Split keeps the marker").contains("href=\"/transactions/" + id + "/split?from=todo&amp;at=2\"");
+        assertThat(get("/transactions/" + id).body()).contains("All transactions").doesNotContain("Back to To do").doesNotContain("name=\"from\"")
+                .contains("href=\"/transactions/" + id + "/split\"");
         assertThat(get("/transactions/" + id + "?from=other&at=2").body()).contains("All transactions").doesNotContain("name=\"from\"");
         assertThat(get("/transactions/" + id + "?from=todo&at=oops").body()).contains("href=\"/review?view=one&amp;at=0\"");
 
@@ -1767,5 +1769,4 @@ class TransactionsPagesTest {
                 .as("a correction stays on the page").endsWith("/transactions/" + shop + "?from=todo&at=3");
         assertThat(locationOf(post("/transactions/" + shop + "/transfer", Map.of("from", "other", "at", "3")))).endsWith("/transactions/" + shop);
     }
-
 }

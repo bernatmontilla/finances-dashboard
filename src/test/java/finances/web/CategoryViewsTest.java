@@ -43,6 +43,15 @@ class CategoryViewsTest {
     }
 
     @Test
+    void anAcceptRowShowsItsAmountSigned() {
+        finances.categories.Suggestions.Suggestion suggestion = new finances.categories.Suggestions.Suggestion(7L, "Groceries", null, null);
+
+        assertThat(CategoryViews.acceptRow(transaction(-43_21), suggestion, TODAY).amount()).isEqualTo("− €43.21");
+        assertThat(CategoryViews.acceptRow(transaction(12_50), suggestion, TODAY).amount()).isEqualTo("+ €12.50");
+        assertThat(CategoryViews.acceptRow(transaction(0), suggestion, TODAY).amount()).isEqualTo("€0.00");
+    }
+
+    @Test
     void thePartsOfASplitCarryTheSignOfTheirAmount() {
         Split split = new Split(1L, -17_34, -17_34,
                 List.of(new Split.Part(1L, 1, -12_34, 7L, "Groceries", false, null), new Split.Part(2L, 2, 5_00, 8L, "Refunds", false, null)), List.of(),

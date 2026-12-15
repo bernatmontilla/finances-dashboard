@@ -413,7 +413,8 @@ class MonthlyReviewPagesTest {
 
         String page = get("/monthly-review").body();
 
-        assertThat(page).contains("Spent €37.66").contains("Counted as income, not as spending: €1,234.56");
+        assertThat(page).contains("Spent €37.66").contains("Counted as income, not as spending: €1,234.56")
+                .as("the left-out row shows money in with its sign").contains("+ €1,234.56");
     }
 
     @Test
@@ -435,6 +436,7 @@ class MonthlyReviewPagesTest {
         assertThat(income.indexOf("<summary>Details</summary>")).isGreaterThan(totals);
         assertThat(income.indexOf("class=\"row-name\">Pay")).as("the source rows are inside the fold").isGreaterThan(fold);
         assertThat(income.indexOf("Example Client BV")).isGreaterThan(fold);
+        assertThat(income).as("the received rows show money in with a plus").contains("+ €25.00");
         assertThat(income).as("nothing in the income section is open by itself").doesNotContainPattern("<details[^>]*\\sopen");
     }
 

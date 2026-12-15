@@ -5,12 +5,12 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('income')}"></nav>
-  <main id="content" class="narrow" th:with="cancelTo=${source == null and from == 'todo'} ? @{/review/income} : @{/income}">
+  <main id="content" class="narrow" th:with="cancelTo=${source == null and from == 'todo'} ? @{/review/income} : (${source == null and from == 'proposals'} ? @{/income/proposals} : @{/income})">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="${source == null} ? #{income.new.title} : #{income.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form class="card" method="post" th:action="${source == null} ? @{/income} : @{/income/{id}(id=${source.id})}">
-      <input type="hidden" name="from" th:value="'todo'" th:if="${source == null and from == 'todo'}">
+      <input type="hidden" name="from" th:value="${from}" th:if="${source == null and (from == 'todo' or from == 'proposals')}">
       <div class="field">
         <label for="name" th:text="#{income.field.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">

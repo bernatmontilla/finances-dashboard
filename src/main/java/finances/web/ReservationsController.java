@@ -306,7 +306,8 @@ class ReservationsController {
         model.addAttribute("currentId", reservation.transactionId());
         model.addAttribute("candidates", ChoiceFold.split(
                 reservations.paymentCandidates(reservation.id()).stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList(),
-                c -> c.likely() || (reservation.transactionId() != null && c.id() == reservation.transactionId())));
+                ReservationViews.CandidateRow::likely,
+                c -> reservation.transactionId() != null && c.id() == reservation.transactionId()));
         return "reservation-link";
     }
 

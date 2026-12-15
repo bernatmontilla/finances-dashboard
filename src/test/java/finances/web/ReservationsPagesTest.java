@@ -870,6 +870,24 @@ class ReservationsPagesTest {
     }
 
     @Test
+    void theChangePageKeepsTheLinkedPaymentInViewWhenMoreThanSevenOthersAreLikely() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        unlikelyPayments(everyday, 1);
+        long linked = jdbc.sql("select max(id) from transactions").query(Long.class).single();
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(linked))).statusCode()).isEqualTo(302);
+        for (int i = 0; i < 9; i++) {
+            payment(everyday, today().minusDays(1 + i), -120_000 - i, TransactionStatus.BOOKED, "REF-L" + i);
+        }
+
+        String page = get("/reservations/" + id + "/link").body();
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(fold).isPositive();
+        assertThat(page.substring(0, fold)).containsPattern("value=\"" + linked + "\"[^>]*checked");
+        assertThat(radios(page.substring(0, fold))).isEqualTo(7);
+    }
+
+    @Test
     void theDifferenceIsShownForLessThanReservedAndForExactlyAsReserved() throws Exception {
         long less = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(20_000), today().plusDays(2), false, null).id();
         long exact = reservations.create("Example Telecom bundle", Scope.PRIVATE, Money.eur(30_000), today().plusDays(2), false, null).id();

@@ -15,13 +15,22 @@ public record ChoiceFold<T>(List<T> inView, List<T> folded) {
     static final int MAX_IN_VIEW = 7;
 
     static <T> ChoiceFold<T> split(List<T> rows, Predicate<T> preferred) {
+        return split(rows, preferred, row -> false);
+    }
+
+    /** As {@link #split(List, Predicate)}, and a row that {@code must} stay (the pre-checked one) is always in view, taking one of the places first. */
+    static <T> ChoiceFold<T> split(List<T> rows, Predicate<T> preferred, Predicate<T> must) {
         if (rows.size() <= MAX_IN_VIEW) {
             return new ChoiceFold<>(List.copyOf(rows), List.of());
         }
+        int places = MAX_IN_VIEW - (int) rows.stream().filter(must).count();
         List<T> inView = new ArrayList<>();
         List<T> folded = new ArrayList<>();
         for (T row : rows) {
-            if (preferred.test(row) && inView.size() < MAX_IN_VIEW) {
+            if (must.test(row)) {
+                inView.add(row);
+            } else if (preferred.test(row) && places > 0) {
+                places--;
                 inView.add(row);
             } else {
                 folded.add(row);

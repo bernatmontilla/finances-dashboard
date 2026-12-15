@@ -53,4 +53,18 @@ class ChoiceFoldTest {
         assertThat(fold.inView()).hasSize(50);
         assertThat(fold.hasFold()).isFalse();
     }
+
+    @Test
+    void aRowThatMustStayIsInViewEvenWhenSevenOthersArePreferredAndTakesOnePlace() {
+        var fold = ChoiceFold.split(numbers(30), n -> n <= 10, n -> n == 25);
+        assertThat(fold.inView()).containsExactly(1, 2, 3, 4, 5, 6, 25);
+        assertThat(fold.folded()).hasSize(23).doesNotContain(25);
+    }
+
+    @Test
+    void eightRowsIsTheFirstSizeThatFolds() {
+        var fold = ChoiceFold.split(numbers(8), n -> false);
+        assertThat(fold.inView()).hasSize(7);
+        assertThat(fold.folded()).containsExactly(8);
+    }
 }

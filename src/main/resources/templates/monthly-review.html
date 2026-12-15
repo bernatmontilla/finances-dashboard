@@ -49,13 +49,16 @@
       <section id="incomplete" th:if="${view.incomplete}" class="notice warning">
         <h2 th:text="#{monthlyReview.incomplete.title}"></h2>
         <p th:text="#{monthlyReview.incomplete.intro}"></p>
-        <ul>
-          <li th:each="gap : ${view.gaps}">
-            <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
-            <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
-            <th:block th:replace="~{fragments :: stale(${gap.stale})}"></th:block>
-          </li>
-        </ul>
+        <details class="details">
+          <summary th:text="#{gaps.which}"></summary>
+          <ul>
+            <li th:each="gap : ${view.gaps}">
+              <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+              <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+              <th:block th:replace="~{fragments :: stale(${gap.stale})}"></th:block>
+            </li>
+          </ul>
+        </details>
       </section>
 
       <div class="cards review-cards">

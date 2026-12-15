@@ -14,7 +14,10 @@
     <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
 
     <section id="backup">
-      <p class="notice" th:text="#{backup.secrets}"></p>
+      <div class="notice">
+        <p th:text="#{backup.secrets}"></p>
+        <details class="details"><summary th:text="#{details.label}"></summary><p class="muted" th:text="#{backup.secrets.more}"></p></details>
+      </div>
 
       <h2 th:text="#{backup.download.title}"></h2>
       <form method="post" th:action="@{/settings/backup/download}">
@@ -25,6 +28,7 @@
 
       <h2 th:text="#{export.title}"></h2>
       <p th:text="#{export.intro}"></p>
+      <details class="details"><summary th:text="#{details.label}"></summary><p class="muted" th:text="#{export.intro.more}"></p></details>
       <form method="post" th:action="@{/settings/export}">
         <p class="actions">
           <button type="submit" class="outlined" th:text="#{export.download}"></button>
@@ -33,6 +37,7 @@
 
       <h2 th:text="#{backup.restore.title}"></h2>
       <p th:text="#{backup.restore.intro}"></p>
+      <details class="details"><summary th:text="#{details.label}"></summary><p class="muted" th:text="#{backup.restore.intro.more}"></p></details>
       <form method="post" th:action="@{/settings/backup/check}" enctype="multipart/form-data">
         <div class="field">
           <label for="file" th:text="#{backup.restore.file}"></label>

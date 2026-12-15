@@ -564,6 +564,79 @@ class DemoDataTest {
                 .containsPattern("role=\"group\" aria-label=\"Spending per month: [^\"]+\"").contains("aria-label=\"Spending per month: Not categorised\"");
     }
 
+    /**
+     * Issue #847 (Easy to read rules 3 and 6): the long notes of the named pages keep two sentences in view and fold the rest, and a product word is
+     * explained in one sentence with a "?" where the page first uses it. A notice paragraph counts here, unlike in {@code sentencesOutsideDetails}.
+     */
+    @Test
+    void longNotesKeepTwoSentencesInViewAndProductWordsAreExplainedWithAHelp() throws Exception {
+        fillOnce();
+        String backup = page("/settings/backup");
+        String notice = backup.substring(backup.indexOf("<div class=\"notice\">"), backup.indexOf("<h2", backup.indexOf("<div class=\"notice\">")));
+        assertThat(visibleSentences(notice)).as("backup note").isLessThanOrEqualTo(2);
+        assertThat(visibleText(notice)).contains("only you can read").contains("bank links must be renewed");
+        String export = backup.substring(backup.indexOf("Export"), backup.indexOf("<form", backup.indexOf("Export")));
+        assertThat(visibleSentences(export)).as("export").isLessThanOrEqualTo(3);
+        assertThat(visibleText(export)).contains("cannot be restored");
+        assertThat(export).contains("One CSV file for each kind of data");
+        String restore = backup.substring(backup.indexOf("Restoring replaces"), backup.indexOf("<form", backup.indexOf("Restoring replaces")));
+        assertThat(visibleSentences(restore)).as("restore").isLessThanOrEqualTo(2);
+        assertThat(restore).contains("so one restore can be undone");
+
+        String income = page("/income");
+        Matcher builtIn = Pattern.compile("(?s)<p class=\"muted builtin-note\".*?</details>").matcher(income);
+        assertThat(builtIn.find()).as("the built-in row of income").isTrue();
+        assertThat(visibleSentences(builtIn.group())).as("paid by the business").isLessThanOrEqualTo(2);
+        assertThat(builtIn.group()).contains("it counts where it arrives");
+
+        for (String path : new String[] {"/forecast", "/runway", "/wealth", "/monthly-review", "/yearly-review"}) {
+            String page = page(path);
+            Matcher gaps = Pattern.compile("(?s)<(div|section)\\b[^>]*(?:id=\"forecast-average-gaps\"|class=\"runway-gaps\"|id=\"incomplete\")[^>]*>.*?</details>").matcher(page);
+            while (gaps.find()) {
+                assertThat(visibleSentences(gaps.group())).as(path + " gap box").isLessThanOrEqualTo(2);
+                assertThat(gaps.group()).as(path).contains("<details class=\"details\">").contains("<li>");
+            }
+        }
+
+        String history = page("/history-cleanup");
+        assertThat(history.indexOf("id=\"progress\"")).as("progress before the intro").isPositive().isLessThan(history.indexOf("class=\"muted\">Transactions booked before"));
+        assertThat(history).contains("Using this page is optional.");
+
+        String today = page("/");
+        assertThat(today).contains("id=\"runway-line\"");
+        String runway = today.substring(today.indexOf("id=\"runway-line\""));
+        assertThat(runway.substring(0, runway.indexOf("</div>", runway.indexOf("</div>") + 6))).contains("<details class=\"help\">").contains("Runway is how many months");
+        assertThat(today).contains("class=\"headline-buildup\"").contains("The build-up shows which balances and reservations make this number.");
+
+        long account = jdbc.sql("select a.id from account a join bank_account b on b.account_id = a.id order by a.id limit 1").query(Long.class).single();
+        String accountPage = page("/accounts/" + account);
+        assertThat(accountPage).contains("(CLBD)").contains("<details class=\"help\">").contains("CLBD is the booked balance at the close of a day");
+
+        String sources = page("/settings/sources");
+        int plain = 0;
+        Matcher http = Pattern.compile("(?s)<p>A source is configured \\((plain http|https)\\)\\.</p>(.{0,120})").matcher(sources);
+        while (http.find()) {
+            boolean helped = http.group(2).trim().startsWith("<details class=\"help\">");
+            assertThat(helped).as(http.group(1)).isEqualTo(http.group(1).equals("plain http"));
+            plain += helped ? 1 : 0;
+        }
+        assertThat(plain).as("every plain http line of the sources page has its help").isEqualTo(sources.split("\\(plain http\\)", -1).length - 1);
+    }
+
+    private static String visibleText(String html) {
+        String text = html.replaceAll("(?s)<!--.*?-->", "");
+        String previous;
+        do {
+            previous = text;
+            text = text.replaceAll("(?s)<(details|figure)\\b(?:(?!<(?:details|figure)\\b).)*?</\\1>", "");
+        } while (!text.equals(previous));
+        return text.replaceAll("(?s)<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private static int visibleSentences(String html) {
+        return (int) Pattern.compile("[.!?](\\s|$)").matcher(visibleText(html)).results().count();
+    }
+
     /** The sentences (full stops) of the paragraphs of a card that are not inside a Details or a figure; a notice (one per account) is a warning, not prose. */
     private static int sentencesOutsideDetails(String card) {
         String text = card.replaceAll("(?s)<!--.*?-->", "");

@@ -17,6 +17,7 @@
       <p th:unless="${notification.configured}" class="muted" th:text="#{notifications.notConfigured}"></p>
       <th:block th:if="${notification.configured}">
         <p th:text="${notification.https} ? #{notifications.configured.https} : #{notifications.configured.http}"></p>
+        <th:block th:unless="${notification.https}"><details th:replace="~{fragments :: help('http.plain.name', 'http.plain.what')}"></details></th:block>
         <p th:text="${notification.tokenPresent} ? #{notifications.token.present} : #{notifications.token.absent}"></p>
         <p th:if="${notification.tokenOverPlainHttp}" class="notice" th:text="#{notifications.token.plainHttp}"></p>
 

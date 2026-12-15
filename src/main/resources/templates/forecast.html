@@ -70,12 +70,15 @@
         <h2 th:text="#{forecast.average}"></h2>
         <div id="forecast-average-gaps" class="notice warning" th:if="${page.hasGaps()}">
           <p th:text="#{forecast.gap.intro}"></p>
-          <ul>
-            <li th:each="gap : ${page.gaps}">
-              <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
-              <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
-            </li>
-          </ul>
+          <details class="details">
+            <summary th:text="#{gaps.which}"></summary>
+            <ul>
+              <li th:each="gap : ${page.gaps}">
+                <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+                <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+              </li>
+            </ul>
+          </details>
         </div>
         <details class="details">
           <summary th:text="#{details.label}"></summary>

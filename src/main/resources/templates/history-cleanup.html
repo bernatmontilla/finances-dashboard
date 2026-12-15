@@ -8,11 +8,12 @@
   <main id="content">
     <h1 th:text="#{history.title}"></h1>
     <div th:replace="~{fragments :: settingsTabs('categories')}"></div>
-    <p class="muted" th:text="#{history.intro(${inboxStartDate})}"></p>
     <p th:if="${progress.total gt 0}" id="progress" class="progress-line">
       <strong th:text="#{history.progress(${progress.categorised}, ${progress.total})}"></strong>
       <span th:if="${progress.hasLeft()}" class="muted" th:text="#{history.progress.left(${progress.left})}"></span>
     </p>
+    <p class="muted" th:text="#{history.intro(${inboxStartDate})}"></p>
+    <details th:replace="~{fragments :: help('history.title', 'history.optional')}"></details>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${handSet != null}" id="set" class="notice" role="status" th:text="#{review.set.done(${handSet})}"></p>
     <form th:if="${undoSet != null}" method="post" th:action="@{/history-cleanup/undo}" class="undo">

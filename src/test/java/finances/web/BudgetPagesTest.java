@@ -279,12 +279,12 @@ class BudgetPagesTest {
 
     @Test
     void onlyPrivateAndBothScopeCategoriesAreOfferedAndABudgetedOneNoLonger() throws Exception {
-        String before = get("/budgets").body();
+        String before = get("/budgets/new").body();
         assertThat(before).contains(">Groceries</option>").contains(">Eating out</option>").doesNotContain(">Business costs</option>");
 
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
 
-        assertThat(get("/budgets").body()).doesNotContain(">Groceries</option>").contains(">Eating out</option>");
+        assertThat(get("/budgets/new").body()).doesNotContain(">Groceries</option>").contains(">Eating out</option>");
     }
 
     // ----- the months

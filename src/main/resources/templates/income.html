@@ -6,20 +6,13 @@
 <body>
   <nav th:replace="~{fragments :: nav('income')}"></nav>
   <main id="content">
-    <h1 th:text="#{income.title}"></h1>
-    <div th:replace="~{fragments :: groupTabs('income')}"></div>
-    <div class="page-help">
-      <details class="help">
-        <summary><span aria-hidden="true" th:text="#{help.mark}"></span><span class="visually-hidden" th:text="#{help.label(#{income.intro.name})}"></span></summary>
-        <p th:text="#{income.intro}"></p>
-        <p th:text="#{income.other.note}"></p>
-      </details>
+    <div class="page-head">
+      <h1 th:text="#{income.title}"></h1>
+      <a class="button filled" th:href="@{/income/new}" th:text="#{income.add}"></a>
     </div>
+    <div th:replace="~{fragments :: groupTabs('income')}"></div>
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${view != null}">
-      <p class="actions">
-        <a class="button" th:href="@{/income/new}" th:text="#{income.add}"></a>
-      </p>
       <p class="month-nav actions">
         <a th:href="@{/income(month=${view.previous})}" rel="prev" th:text="#{income.previous(${view.previous})}"></a>
         <strong th:text="#{income.month(${view.month})}"></strong>
@@ -27,44 +20,43 @@
         <a th:if="${view.showsCurrent()}" th:href="@{/income}" th:text="#{income.thisMonth}"></a>
       </p>
 
-      <section id="totals">
-        <h2 th:text="#{income.totals(${view.month})}"></h2>
+      <section id="totals" class="card summary-card">
+        <h2 class="summary-label" th:text="#{income.totals(${view.month})}"></h2>
+        <p class="muted" th:text="#{income.totals.received}"></p>
+        <p class="summary-number amount" th:text="${view.totals.received}"></p>
+        <p class="muted"><span th:text="#{income.totals.ofExpected(${view.totals.expected})}"></span></p>
         <dl class="fields income-totals">
-          <dt class="main" th:text="#{income.totals.expected}"></dt>
-          <dd class="amount main" th:text="${view.totals.expected}"></dd>
-          <dt class="main" th:text="#{income.totals.received}"></dt>
-          <dd class="amount main" th:text="${view.totals.received}"></dd>
           <dt th:text="#{income.totals.other}"></dt>
           <dd class="amount" th:text="${view.totals.other}"></dd>
           <dt th:text="#{income.totals.all}"></dt>
           <dd class="amount"><strong th:text="${view.totals.all}"></strong></dd>
         </dl>
-      <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: incomeBasis(${view.basis})}"></div></th:block>
+        <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: incomeBasis(${view.basis})}"></div></th:block>
       </section>
 
       <section id="sources">
         <h2 th:text="#{income.sources}"></h2>
         <p th:unless="${view.hasSources}" th:text="#{income.noSources}"></p>
-        <ul class="list income-sources" th:if="${view.hasSources}">
+        <ul class="list income-sources rows" th:if="${view.hasSources}">
           <li th:each="row : ${view.sources}" th:id="${'income-source-' + row.id}">
-            <p class="income-head">
-              <strong class="fc-name" th:text="${row.name}"></strong>
+            <span class="row-name">
+              <span class="fc-name" th:text="${row.name}"></span>
               <span class="muted" th:if="${row.repeating}" th:text="#{income.amountEvery(${row.amount}, #{${row.rhythmKey}})}"></span>
               <span class="muted" th:unless="${row.repeating}" th:text="#{income.irregular}"></span>
               <span class="muted" th:if="${row.hasPayer()}" th:text="#{income.payer(${row.payer})}"></span>
-            </p>
+            </span>
+            <span class="row-amount"><strong class="amount" th:text="#{income.received(${row.received})}"></strong></span>
             <p class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></p>
             <svg class="progress-bar received" th:if="${row.hasBar()}" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>
             </svg>
-            <span class="balance">
+            <span class="row-detail">
               <span th:if="${row.hasExpected()}" th:text="#{income.expected(${row.expected})}"></span>
               <span class="pending" th:if="${row.pausedNow and row.pausedThisMonth}" th:text="#{income.paused}"></span>
               <span class="muted" th:if="${row.pausedNow and row.pausedThisMonth}" th:text="#{income.paused.note}"></span>
               <span class="muted" th:if="${row.pausedThisMonth and !row.pausedNow}" th:text="#{income.pausedThisMonth}"></span>
               <span class="muted" th:unless="${row.hasExpected() or row.pausedThisMonth}" th:text="#{income.expectedNone}"></span>
-              <strong class="amount" th:text="#{income.received(${row.received})}"></strong>
               <span th:if="${row.showsDifference()}" th:class="${row.differenceCode == 'below'} ? 'pending'" th:text="#{${row.differenceKey()}(${row.difference})}"></span>
             </span>
             <details class="details income-menu" th:if="${row.hasRows() or !row.repeating or !row.builtIn}" th:open="${error != null and !row.repeating}">
@@ -200,6 +192,11 @@
         </ul>
       </details>
     </th:block>
+    <details class="details income-help">
+      <summary th:text="#{details.label}"></summary>
+      <p th:text="#{income.intro}"></p>
+      <p th:text="#{income.other.note}"></p>
+    </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

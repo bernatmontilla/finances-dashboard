@@ -617,8 +617,8 @@ h2.counterparty { overflow-wrap: anywhere; }
 .meta-line > span + span::before { content: "\00B7\00A0"; }
 
 /* Income (issue #118): like the fixed costs, each part of a source sits on its own line at phone width; the link form wraps. */
-.income-sources li > .fc-name, .income-sources li > .balance, .income-sources li > .expected-form { display: block; }
-.income-sources li > .builtin-note { margin: var(--space-1) 0; }
+.income-sources li > .fc-name, .income-sources li > .expected-form { display: block; }
+.income-sources li > .builtin-note { grid-column: 1 / -1; margin: var(--space-1) 0; }
 .income-sources li > .actions { margin-top: var(--space-1); }
 .income-sources .received { margin-top: var(--space-2); padding-left: var(--space-3); }
 .income-sources .received li { padding: var(--space-2) 0; }
@@ -811,11 +811,7 @@ main.transaction-page > .card { margin: 0 0 var(--space-3); min-width: 0; overfl
 .reservations > li { overflow-wrap: anywhere; }
 details.reservation-menu > summary, details.income-menu > summary,
 details.reservations-closed > summary, details.fixed-costs-later > summary, details.fixed-costs-closed > summary, details.fixed-costs-help > summary, #proposals > summary, #other-income > summary { min-height: var(--tap); }
-.income-totals dt.main, .income-totals dd.main { font-size: 1.25rem; }
-.income-head { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; margin: 0; }
 .income-sources > li { overflow-wrap: anywhere; }
-.income-sources .balance { display: block; margin: 0; }
-.income-sources .balance > span, .income-sources .balance > strong { margin-right: var(--space-2); }
 
 /* The state of a fixed cost is one word with a sign; the colour only helps. Paid is green, still to come is slate, missing and a changed price are
    amber (needs a look), the rest is muted. */

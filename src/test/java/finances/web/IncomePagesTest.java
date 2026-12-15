@@ -379,6 +379,7 @@ class IncomePagesTest {
         String withDelivery = get("/income").body();
         assertThat(withDelivery).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").contains("only as current as the latest delivery")
                 .contains("⚠ out of date");
+        assertThat(totals(withDelivery)).as("the age line is inside the card").contains("⚠ out of date");
     }
 
     // ----- "Paid by the business", the built-in source of the private expenses (issue #296)
@@ -562,17 +563,34 @@ class IncomePagesTest {
     }
 
     @Test
-    void theIntroIsBehindAHelpAndTheLargeFiguresAreExpectedAndReceivedWithTheAgeLineInTheTotals() throws Exception {
+    void theIntroIsBehindDetailsAndTheTotalsAreASummaryCardWithTheAgeLineInside() throws Exception {
         income.create("Pay", finances.accounts.IncomeKind.IRREGULAR, null, null, null, null, null, null);
 
         String page = get("/income").body();
 
-        assertThat(page).containsPattern("<details class=\"help\">\\s*<summary>.*?</summary>\\s*<p>Where your private income comes from");
-        assertThat(page).doesNotContain("<p class=\"muted\">Where your private income comes from");
-        assertThat(page).containsPattern("<dt class=\"main\">Expected</dt>\\s*<dd class=\"amount main\">");
+        assertThat(page).doesNotContain("class=\"page-help\"").doesNotContain("<details class=\"help\">");
+        assertThat(page).containsPattern("<details class=\"details income-help\">\\s*<summary>Details</summary>\\s*<p>Where your private income comes from");
+        assertThat(page.split("Where your private income comes from", -1)).hasSize(2);
+        assertThat(page.split("Incoming money that is linked to no source", -1)).hasSize(2);
+        assertThat(page.indexOf("id=\"other-income\"")).isLessThan(page.indexOf("income-help"));
+        assertThat(page).containsPattern("<a class=\"button filled\" href=\"/income/new\"");
+        assertThat(page.split("class=\"button filled\"", -1)).hasSize(2);
+        assertThat(page.indexOf("class=\"page-head\"")).isLessThan(page.indexOf("/income/new"));
+        assertThat(page).doesNotContain("<p class=\"actions\">\n        <a class=\"button\"");
+        assertThat(page).containsPattern("<section id=\"totals\" class=\"card summary-card\">");
+        assertThat(page).containsPattern("<p class=\"summary-number amount\">[^<]*</p>").contains("expected</span>");
+        assertThat(page).contains("Other income").contains("All income");
         assertThat(page.indexOf("rel=\"prev\"")).isLessThan(page.indexOf("id=\"totals\""));
         assertThat(page.indexOf("id=\"totals\"")).isLessThan(page.indexOf("id=\"sources\""));
         assertThat(page).doesNotContain("style=");
+    }
+
+    @Test
+    void anInvalidMonthShowsItsErrorWithNoCardAndNoSources() throws Exception {
+        HttpResponse<String> response = get("/income?month=nope");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"totals\"").doesNotContain("id=\"sources\"");
     }
 
     @Test

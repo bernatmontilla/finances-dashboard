@@ -316,6 +316,48 @@ class StalePagesTest {
         assertThat(get("/")).doesNotContain("has expired");
     }
 
+    // ----- the transactions list (issue #768)
+
+    private static String listLine(String page) {
+        Matcher line = Pattern.compile("<div class=\"list-line muted\">.*?</div>", Pattern.DOTALL).matcher(page);
+        assertThat(line.find()).as("the age line of the list").isTrue();
+        return line.group();
+    }
+
+    private long idOf(String name) {
+        return jdbc.sql("select id from account where name = ?").param(name).query(Long.class).single();
+    }
+
+    @Test
+    void theTransactionsListMarksItsAgeWhenTheLinkOfAnAccountItCoversFailedOrExpired() throws Exception {
+        aFreshAFailedAnExpiredAndAnOldAccount();
+
+        assertThat(listLine(get("/transactions?account=" + idOf("Expired Bank Account")))).contains("⚠ out of date").contains("consent expired");
+        assertThat(listLine(get("/transactions?account=" + idOf("Failed Bank Account")))).contains("⚠ out of date")
+                .contains("sync failed: the bank limits fetches");
+        assertThat(listLine(get("/transactions?account=" + idOf("Fresh Bank Account")))).doesNotContain("⚠ out of date");
+        // No filter: every active account is covered, and some are stale. The mark shows even though nothing was delivered.
+        String all = listLine(get("/transactions"));
+        assertThat(all).contains("⚠ out of date").contains("<details class=\"stale\"");
+    }
+
+    @Test
+    void theTransactionsListHasNoMarkWhenEveryAccountItCoversIsFresh() throws Exception {
+        long consent = consent("Example Bank", "authorized", 90);
+        long fresh = bankAccount("Fresh Bank Account", consent, 1);
+        bankBalance(fresh, now.minus(1, ChronoUnit.HOURS));
+        run(fresh, now.minus(1, ChronoUnit.HOURS), true, null);
+
+        assertThat(listLine(get("/transactions"))).doesNotContain("⚠ out of date");
+    }
+
+    @Test
+    void anInvalidFilterShowsNoListLineAndNoMark() throws Exception {
+        aFreshAFailedAnExpiredAndAnOldAccount();
+
+        assertThat(get("/transactions?from=not-a-date")).doesNotContain("list-line muted").doesNotContain("⚠ out of date");
+    }
+
     // ----- the accounts page and the account page
 
     @Test

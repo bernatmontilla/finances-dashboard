@@ -24,6 +24,7 @@ import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
 import finances.money.Money;
+import finances.sync.FreshnessService;
 import finances.sync.PrivateExpensesService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -66,13 +67,15 @@ class TransactionsController {
     private final PrivateExpensesService privateExpenses;
     private final IncomeService income;
     private final DebtService debts;
+    private final FreshnessService freshness;
     private final Clock clock;
 
     TransactionsController(AccountService accounts, TransactionService transactions, ReservationService reservations,
             FixedCostService fixedCosts, CategoryService categories, AdvanceService advances, TransferService transfers,
-            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, DebtService debts, Clock clock) {
+            TransactionExport export, PrivateExpensesService privateExpenses, IncomeService income, DebtService debts, FreshnessService freshness, Clock clock) {
         this.income = income;
         this.debts = debts;
+        this.freshness = freshness;
         this.advances = advances;
         this.export = export;
         this.privateExpenses = privateExpenses;
@@ -172,6 +175,9 @@ class TransactionsController {
             // How old the list is (hard rule 9, issue #726): the oldest delivery of the accounts it covers.
             model.addAttribute("listAge", TransactionViews.oldestDelivery(parsed.filter(), activeAccounts.stream().map(AccountSummary::account).toList(), everyAccount, delivered)
                     .map(at -> AccountViews.delivery(at, transactions.zone(), today)).orElse(null));
+            // ... and whether it is out of date, with the accounts list's rule (issue #768).
+            model.addAttribute("listStale", AccountViews.stale(TransactionViews.listStale(parsed.filter(),
+                    activeAccounts.stream().map(AccountSummary::account).toList(), freshness.stale(activeAccounts))));
             model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName,
                     incomeSources.stream().filter(source -> parsed.filter().incomeRows() != null && source.id() == parsed.filter().incomeRows().sourceId())
                             .map(IncomeSource::name).findFirst().orElse(null)));

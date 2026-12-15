@@ -217,7 +217,7 @@
   }
 
   // Transactions filter (issue #373): the form is submitted when a field is changed (a select, a date, a box ticked, an amount, or the search box
-  // left), so its buttons are not needed and are hidden. The page reloads; without this script the form and its buttons work as they always did.
+  // left), so its buttons are not needed and are hidden. A form with data-submit="button" (the search of the close page, issue #850) is left alone: its Search button stays visible. The page reloads; without this script the form and its buttons work as they always did.
   function filterForm(form) {
     var sent = false;
     var timer = null;
@@ -336,7 +336,7 @@
   }
   movedSection();
   Array.prototype.forEach.call(document.querySelectorAll(".tabs"), tabs);
-  Array.prototype.forEach.call(document.querySelectorAll("form.filter-form"), filterForm);
+  Array.prototype.forEach.call(document.querySelectorAll("form.filter-form:not([data-submit=button])"), filterForm);
   Array.prototype.forEach.call(document.querySelectorAll("figure.line-chart"), lineChart);
   Array.prototype.forEach.call(document.querySelectorAll("#months ol.month-chart"), bars);
 })();

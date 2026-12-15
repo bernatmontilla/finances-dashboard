@@ -31,7 +31,7 @@
     </details>
     <p th:if="${candidates.empty}" th:text="#{reservation.payment.none}"></p>
     <form class="card" th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/link(id=${reservation.id})}">
-      <ul th:replace="~{fragments :: paymentChoices(${candidates}, ${currentId})}"></ul>
+      <div th:replace="~{fragments :: paymentChoices(${candidates}, ${currentId})}"></div>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{reservation.payment.submit}"></button>
         <a class="button" th:href="@{/reservations}" th:text="#{reservation.cancel}"></a>

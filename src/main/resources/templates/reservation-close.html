@@ -21,7 +21,7 @@
       <p th:text="#{reservation.close.intro}"></p>
       <p th:if="${reservation.yearly}" th:text="#{reservation.close.introYearly}"></p>
     </details>
-    <form method="get" th:action="@{/reservations/{id}/close(id=${reservation.id})}" class="filter-form close-search" id="close-search" role="search">
+    <form method="get" th:action="@{/reservations/{id}/close(id=${reservation.id})}" class="filter-form close-search" id="close-search" role="search" data-submit="button">
       <h2 th:text="#{reservation.close.search.title}"></h2>
       <div class="search">
         <div class="field">
@@ -49,7 +49,7 @@
     </form>
     <p th:if="${candidates.empty and !(search.active and error != null)}" th:text="${search.active} ? #{reservation.close.search.none} : #{reservation.close.none}"></p>
     <form class="card" th:unless="${candidates.empty}" method="post" th:action="@{/reservations/{id}/close(id=${reservation.id})}">
-      <ul th:replace="~{fragments :: paymentChoices(${candidates}, ${null})}"></ul>
+      <div th:replace="~{fragments :: paymentChoices(${candidates}, ${null})}"></div>
       <p class="use-paid" th:if="${reservation.yearly}">
         <label class="check use-paid-alone"><input type="checkbox" name="usePaid" th:value="${yesValue}" th:checked="${usePaidTicked}"><span th:text="#{reservation.close.usePaid}"></span></label>
         <label class="check use-paid-shared"><input type="checkbox" name="usePaidShared" th:value="${yesValue}" th:checked="${usePaidSharedTicked}"><span th:text="#{reservation.close.usePaid}"></span></label>

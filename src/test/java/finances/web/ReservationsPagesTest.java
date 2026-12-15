@@ -773,6 +773,120 @@ class ReservationsPagesTest {
         assertThat(get("/reservations").body()).doesNotContain("more than reserved").doesNotContain("Paid €");
     }
 
+    // ----- the long list of payments is folded (issue #850)
+
+    private static int radios(String html) {
+        return count(html, "type=\"radio\" name=\"transaction\"");
+    }
+
+    private void unlikelyPayments(Account account, int howMany) {
+        for (int i = 0; i < howMany; i++) {
+            payment(account, today().minusDays(10 + i % 20), -(1_000 + i), TransactionStatus.BOOKED, "REF-U" + i);
+        }
+    }
+
+    @Test
+    void theLikelyPaymentsStayInViewAndTheOtherRecentOnesAreInOneClosedFoldWithTheirCount() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        for (int i = 0; i < 3; i++) {
+            payment(everyday, today().minusDays(1 + i), -120_000 - i, TransactionStatus.BOOKED, "REF-L" + i);
+        }
+        unlikelyPayments(everyday, 37);
+
+        String page = get("/reservations/" + id + "/close").body();
+
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(fold).isPositive();
+        assertThat(radios(page.substring(0, fold))).as("in view").isEqualTo(3);
+        assertThat(radios(page.substring(fold))).as("folded").isEqualTo(37);
+        assertThat(page).contains("Other recent payments (37)").doesNotContain("payments-more\" open");
+        assertThat(page.indexOf("name=\"transaction\"")).as("the first radio is not inside the closed fold").isLessThan(fold);
+    }
+
+    @Test
+    void moreThanSevenLikelyPaymentsKeepOnlySevenInViewAndFewerThanEightRowsAreNeverFolded() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        for (int i = 0; i < 10; i++) {
+            payment(everyday, today().minusDays(1 + i), -120_000 - i, TransactionStatus.BOOKED, "REF-L" + i);
+        }
+        String page = get("/reservations/" + id + "/close").body();
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(radios(page.substring(0, fold))).isEqualTo(7);
+        assertThat(radios(page.substring(fold))).isEqualTo(3);
+
+        long few = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(30_000), today().plusDays(2), false, null).id();
+        reservations.get(id);
+        jdbc.sql("delete from transactions").update();
+        unlikelyPayments(everyday, 7);
+        assertThat(get("/reservations/" + few + "/close").body()).doesNotContain("payments-more").contains("Close against a payment");
+    }
+
+    @Test
+    void withNoLikelyPaymentTheSevenNewestAreInViewAndAFoldedPaymentCanStillBeChosen() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+        unlikelyPayments(everyday(), 12);
+        long folded = jdbc.sql("select max(id) from transactions").query(Long.class).single();
+
+        String page = get("/reservations/" + id + "/close").body();
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(radios(page.substring(0, fold))).isEqualTo(7);
+        assertThat(page).contains("Other recent payments (5)");
+        assertThat(page.substring(fold)).contains("value=\"" + folded + "\"");
+
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(folded))).statusCode()).isEqualTo(302);
+        assertThat(reservations.get(id).transactionId()).isEqualTo(folded);
+    }
+
+    @Test
+    void theResultsOfASearchAreNotFoldedAndTheSearchFormKeepsAVisibleSearchButtonTheScriptLeavesAlone() throws Exception {
+        long id = premiumId();
+        unlikelyPayments(everyday(), 12);
+
+        String page = get("/reservations/" + id + "/close?q=insurance").body();
+        assertThat(page).doesNotContain("payments-more");
+        assertThat(radios(page)).isEqualTo(12);
+
+        String form = page.substring(page.indexOf("id=\"close-search\""), page.indexOf("</form>", page.indexOf("id=\"close-search\"")));
+        assertThat(form).contains("data-submit=\"button\"").doesNotContain("hidden");
+        assertThat(count(form, "type=\"submit\"")).isEqualTo(1);
+        assertThat(form).containsPattern("<button type=\"submit\">Search</button>");
+        assertThat(get("/app.js").body()).contains("form.filter-form:not([data-submit=button])");
+    }
+
+    @Test
+    void theChangePageKeepsTheLinkedPaymentCheckedAndInViewAlsoWhenItIsNotLikely() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        unlikelyPayments(everyday, 12);
+        long linked = jdbc.sql("select max(id) from transactions").query(Long.class).single();
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(linked))).statusCode()).isEqualTo(302);
+
+        String page = get("/reservations/" + id + "/link").body();
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(page.substring(0, fold)).containsPattern("value=\"" + linked + "\"[^>]*checked");
+        assertThat(radios(page.substring(0, fold))).isLessThanOrEqualTo(7);
+    }
+
+    @Test
+    void theChangePageKeepsTheLinkedPaymentInViewWhenMoreThanSevenOthersAreLikely() throws Exception {
+        long id = reservations.create("Example Insurance premium", Scope.PRIVATE, Money.eur(120_000), today().plusDays(2), false, null).id();
+        Account everyday = everyday();
+        unlikelyPayments(everyday, 1);
+        long linked = jdbc.sql("select max(id) from transactions").query(Long.class).single();
+        assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(linked))).statusCode()).isEqualTo(302);
+        for (int i = 0; i < 9; i++) {
+            payment(everyday, today().minusDays(1 + i), -120_000 - i, TransactionStatus.BOOKED, "REF-L" + i);
+        }
+
+        String page = get("/reservations/" + id + "/link").body();
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(fold).isPositive();
+        assertThat(page.substring(0, fold)).containsPattern("value=\"" + linked + "\"[^>]*checked");
+        assertThat(radios(page.substring(0, fold))).isEqualTo(7);
+    }
+
     @Test
     void theDifferenceIsShownForLessThanReservedAndForExactlyAsReserved() throws Exception {
         long less = reservations.create("Example Gym year", Scope.PRIVATE, Money.eur(20_000), today().plusDays(2), false, null).id();

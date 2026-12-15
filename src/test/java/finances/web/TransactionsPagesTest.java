@@ -1437,7 +1437,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("href=\"/review\" aria-current=\"page\"").doesNotContain("href=\"/transactions\" aria-current")
                 .contains("class=\"back-link\"");
         assertThat(page.split("aria-current=\"page\"", -1).length - 1).isLessThanOrEqualTo(1);
-        assertThat(page).containsPattern("class=\"back-link\" href=\"/review\"|href=\"/review\"[^>]*class=\"back-link\"");
+        assertThat(page).contains("class=\"back-link\" href=\"/review\"");
     }
 
     @Test

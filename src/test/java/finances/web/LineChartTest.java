@@ -7,8 +7,10 @@ import finances.money.BalanceSeries.DayValue;
 import finances.money.BalanceSeries.Segment;
 import finances.money.BalanceSeries.Step;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,11 @@ import org.junit.jupiter.api.Test;
 class LineChartTest {
 
     private static final LocalDate START = LocalDate.of(2025, 1, 1);
+    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+
+    private static String longDate(LocalDate date) {
+        return date.format(LONG);
+    }
 
     private static LineChart chart(long... cents) {
         List<DayValue> values = new ArrayList<>();
@@ -43,7 +50,7 @@ class LineChartTest {
         assertThat(ys(chart)).containsExactly(100, 0, 50);
         assertThat(chart.lowest()).isEqualTo("€100.00");
         assertThat(chart.highest()).isEqualTo("€300.00");
-        assertThat(chart.first()).isEqualTo("2025-01-01");
+        assertThat(chart.first()).isEqualTo("1 January 2025");
     }
 
     @Test
@@ -122,7 +129,7 @@ class LineChartTest {
 
         assertThat(chart.hasPutIn()).isTrue();
         assertThat(chart.putInPaths()).hasSize(1);
-        assertThat(chart.first()).isEqualTo("2025-01-01"); // the put-in line starts before the first value
+        assertThat(chart.first()).isEqualTo("1 January 2025"); // the put-in line starts before the first value
         assertThat(chart.width()).isEqualTo(30);
         assertThat(chart.highest()).as("the caption describes the solid line only (issue #707)").isEqualTo("€200.00");
         assertThat(chart.lowest()).isEqualTo("€100.00");
@@ -153,7 +160,7 @@ class LineChartTest {
 
         assertThat(chart.points()).extracting(LineChart.Point::x).containsExactly(0, 10, 20);
         assertThat(chart.points()).extracting(LineChart.Point::value).containsExactly("€100.00", "€300.00", "€200.00");
-        assertThat(chart.points()).extracting(LineChart.Point::date).containsExactly("2025-01-01", "2025-01-11", "2025-01-21");
+        assertThat(chart.points()).extracting(LineChart.Point::date).containsExactly("1 January 2025", "11 January 2025", "21 January 2025");
         assertThat(chart.points()).extracting(LineChart.Point::putIn).containsOnlyNulls();
     }
 
@@ -222,13 +229,13 @@ class LineChartTest {
         LocalDate cut = last.minusDays(366);
 
         assertThat(chart.isThinned()).isTrue();
-        assertThat(chart.thinnedBefore()).isEqualTo(cut.toString());
-        List<LineChart.Point> older = chart.points().stream().filter(p -> LocalDate.parse(p.date()).isBefore(cut)).toList();
-        List<LineChart.Point> recent = chart.points().stream().filter(p -> !LocalDate.parse(p.date()).isBefore(cut)).toList();
+        assertThat(chart.thinnedBefore()).isEqualTo(longDate(cut));
+        List<LineChart.Point> older = chart.points().stream().filter(p -> LocalDate.parse(p.date(), LONG).isBefore(cut)).toList();
+        List<LineChart.Point> recent = chart.points().stream().filter(p -> !LocalDate.parse(p.date(), LONG).isBefore(cut)).toList();
         assertThat(recent).as("a row for every day of the last year").hasSize(367);
         assertThat(older.size()).as("about one per month for the year before").isBetween(11, 14);
-        assertThat(older).extracting(LineChart.Point::date).first().isEqualTo("2025-01-01");
-        assertThat(older.get(1).date()).as("then the first of each month").isEqualTo("2025-02-01");
+        assertThat(older).extracting(LineChart.Point::date).first().isEqualTo("1 January 2025");
+        assertThat(older.get(1).date()).as("then the first of each month").isEqualTo("1 February 2025");
         assertThat(older.get(1).value()).as("the value that stood on that day, 31 days after the first value").isEqualTo("€1,000.31");
         assertThat(chart.points().size()).isLessThan(730);
     }
@@ -247,10 +254,10 @@ class LineChartTest {
         assertThat(chart.isThinned()).isTrue();
         assertThat(chart.points()).as("the break keeps its row in the older years").filteredOn(p -> p.value() == null).isNotEmpty();
         assertThat(chart.points().stream().filter(p -> p.value() == null).map(LineChart.Point::date).findFirst().orElseThrow())
-                .isEqualTo(START.plusDays(214).toString());
+                .isEqualTo(longDate(START.plusDays(214)));
         assertThat(chart.points()).as("and the day the value resumes, so the readout stops saying no balance there")
                 .anySatisfy(p -> {
-                    assertThat(p.date()).isEqualTo(START.plusDays(230).toString());
+                    assertThat(p.date()).isEqualTo(longDate(START.plusDays(230)));
                     assertThat(p.value()).isNotNull();
                 });
         assertThat(chart.points()).extracting(LineChart.Point::x).isSorted().doesNotHaveDuplicates();
@@ -277,7 +284,7 @@ class LineChartTest {
         LineChart chart = LineChart.of(segments, false, START.plusDays(10), 5_000).orElseThrow();
         assertThat(chart.mark().x()).as("the day counted from the first day").isEqualTo(10);
         assertThat(chart.mark().y()).as("the lowest value is at the bottom").isEqualTo(100);
-        assertThat(chart.mark().date()).isEqualTo(START.plusDays(10).toString());
+        assertThat(chart.mark().date()).isEqualTo("11 January 2025");
         assertThat(chart.mark().amount()).isEqualTo("€50.00");
         assertThat(chart.mark().negative()).isFalse();
         assertThat(chart.paths()).isEqualTo(LineChart.of(segments, false).orElseThrow().paths());
@@ -391,7 +398,7 @@ class LineChartTest {
         LineChart chart = LineChart.ofAvailableAndReserved(BalanceSeries.of(values, today, 14), BalanceSeries.of(reserved, today, 14)).orElseThrow();
 
         assertThat(chart.isThinned()).isTrue();
-        assertThat(chart.points()).extracting(LineChart.Point::date).doesNotContain(START.plusDays(10).toString());
+        assertThat(chart.points()).extracting(LineChart.Point::date).doesNotContain(longDate(START.plusDays(10)));
         assertThat(chart.lowest()).isEqualTo("€500.00");
     }
 

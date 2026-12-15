@@ -142,7 +142,7 @@ class PrivateExpensesSourceChangePagesTest {
         String overview = get("/").body();
         String transactions = get("/transactions").body();
 
-        assertThat(settings).contains("The private-expenses source changed; 2 expenses from the previous source, dated 2026-11-26, are still counted.")
+        assertThat(settings).contains("The private-expenses source changed; 2 expenses from the previous source, dated 26 November 2026, are still counted.")
                 .contains("Same source, go on fetching").contains("/settings/private-expenses/old-source/same")
                 .contains("/settings/private-expenses/old-source/another").contains("the source&#39;s address changed");
         assertThat(overview).contains("The private-expenses source changed: fetching waits for your answer.");

@@ -21,9 +21,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -151,6 +153,13 @@ class RowLayoutPagesTest {
         return form;
     }
 
+    private static final DateTimeFormatter LONG_DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+
+    /** The date as a sentence shows it: {@code 5 January 2027}. */
+    private static String longDate(LocalDate date) {
+        return date.format(LONG_DATE);
+    }
+
     @Test
     void anAccountRowHasItsNameFirstThenTheFigureWithItsAgeAndTheDetailsBelow() throws Exception {
         long id = accounts.addManual("Row Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001").id();
@@ -236,14 +245,15 @@ class RowLayoutPagesTest {
 
     @Test
     void anOpenReservationShowsItsAmountAtTheRightAndTheReservedAndDueTextBelow() throws Exception {
-        String due = LocalDate.now().plusDays(100).toString();
+        LocalDate dueDate = LocalDate.now().plusDays(100);
+        String due = dueDate.toString();
         assertThat(post("/reservations", reservation("Example Gym year", "2.400,00", due, "200,00")).statusCode()).isEqualTo(302);
 
         String row = row(get("/reservations").body(), "Example Gym year");
 
         inOrder(row, "row-name", "row-amount", "row-detail", "actions");
         assertThat(cell(row, "row-amount")).contains("€2,400.00").doesNotContain("Reserved");
-        assertThat(cell(row, "row-detail")).contains("Reserved €200.00 of €2,400.00").contains("Due " + due).contains("per month");
+        assertThat(cell(row, "row-detail")).contains("Reserved €200.00 of €2,400.00").contains("Due " + longDate(dueDate)).contains("per month");
         assertThat(cell(row, "actions")).contains("/edit").contains("/close");
         String overview = row(get("/").body(), "Example Gym year");
         assertThat(overview).as("Today: the bar's words").contains("Reserved €200.00 of €2,400.00").doesNotContain("per month");
@@ -282,7 +292,8 @@ class RowLayoutPagesTest {
 
     @Test
     void theCloseAgainstPaymentPageStillShowsTheStandingInOneParagraph() throws Exception {
-        String due = LocalDate.now().plusDays(60).toString();
+        LocalDate dueDate = LocalDate.now().plusDays(60);
+        String due = dueDate.toString();
         assertThat(post("/reservations", reservation("Example Standing fee", "80,00", due, "20,00")).statusCode()).isEqualTo(302);
         Matcher id = Pattern.compile("id=\"reservation-(\\d+)\"[^>]*>\\s*<span class=\"row-name\"[^>]*>Example Standing fee")
                 .matcher(get("/reservations").body());
@@ -292,7 +303,7 @@ class RowLayoutPagesTest {
 
         Matcher standing = Pattern.compile("<p class=\"reservation-due\">(.*?)</p>", Pattern.DOTALL).matcher(page);
         assertThat(standing.find()).isTrue();
-        assertThat(standing.group(1)).contains("Example Standing fee").contains("Due " + due).contains("Reserved €20.00 of €80.00");
+        assertThat(standing.group(1)).contains("Example Standing fee").contains("Due " + longDate(dueDate)).contains("Reserved €20.00 of €80.00");
     }
 
     @Test
@@ -312,7 +323,7 @@ class RowLayoutPagesTest {
         assertThat(page).contains("class=\"date-rows\"");
         String glance = row(get("/").body(), "Example Landlord rent");
         assertThat(glance).as("Today: a date tile, the name and the amount").contains("class=\"date-tile\"").contains("class=\"amount\">€1,234.56<")
-                .contains("expected " + charged);
+                .contains("expected " + longDate(LocalDate.now()));
     }
 
     @Test

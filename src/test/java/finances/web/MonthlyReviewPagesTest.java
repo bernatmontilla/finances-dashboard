@@ -28,8 +28,10 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -156,6 +158,13 @@ class MonthlyReviewPagesTest {
     }
 
     // ----- the page
+
+    private static final DateTimeFormatter LONG_DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+
+    /** The date as a sentence shows it: {@code 5 January 2027}. */
+    private static String longDate(LocalDate date) {
+        return date.format(LONG_DATE);
+    }
 
     @Test
     void theLastFullMonthIsShownByDefaultWithItsNavigationAndAge() throws Exception {
@@ -509,7 +518,7 @@ class MonthlyReviewPagesTest {
         assertThat(unknown.substring(0, unknown.indexOf("</li>"))).contains("Example Holiday").contains("Not known").contains("You changed it after this month")
                 .doesNotContainPattern("[0-9] built up");
         String done = section.substring(section.indexOf("id=\"review-reservation-closed-" + closed.id() + "\""));
-        assertThat(done.substring(0, done.indexOf("</li>"))).contains("Example Roof").contains("€100.00 reserved").contains("Closed " + last.atDay(20))
+        assertThat(done.substring(0, done.indexOf("</li>"))).contains("Example Roof").contains("€100.00 reserved").contains("Closed " + longDate(last.atDay(20)))
                 .contains("Paid €120.00").contains("€20.00 more than reserved");
         assertThat(section).contains("Built up").contains("Closed in this month").contains("href=\"/reservations\"").doesNotContain("No reservation was open");
     }
@@ -536,7 +545,7 @@ class MonthlyReviewPagesTest {
 
         assertThat(page.indexOf("<section id=\"goals\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
         assertThat(section).contains("Savings goals").contains("href=\"/accounts/" + savings + "\"").contains("New bike").contains("Holiday fund")
-                .contains("Progress: €500.00 of €1,000.00").contains("as of " + LocalDate.now(clock)).contains("href=\"/goals\"")
+                .contains("Progress: €500.00 of €1,000.00").contains("as of " + longDate(LocalDate.now(clock))).contains("href=\"/goals\"")
                 .contains("Goals are shown only").doesNotContain("Not assigned");
         assertThat(section).as("no goal is under water, so there is no shortfall note").doesNotContain("role=\"status\"").doesNotContain("Under water");
     }
@@ -590,7 +599,7 @@ class MonthlyReviewPagesTest {
         book(lastFullMonth().atDay(15), -1000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
         assertThat(get("/monthly-review").body()).contains("id=\"incomplete\"")
-                .contains("Everyday: its first transaction is dated " + lastFullMonth().atDay(15) + ", after the start of the month");
+                .contains("Everyday: its first transaction is dated " + longDate(lastFullMonth().atDay(15)) + ", after the start of the month");
     }
 
     @Test

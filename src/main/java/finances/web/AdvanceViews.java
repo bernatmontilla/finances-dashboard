@@ -39,6 +39,17 @@ final class AdvanceViews {
         };
     }
 
+    /** The message key of a plain notice that says why this row cannot pay back an advance (a GET saves nothing, so it is no error), or null. */
+    static String refusedKey(Reason reason) {
+        return switch (reason) {
+            case NOT_A_REPAYMENT -> "payback.refused.not_incoming";
+            case OWN_ACCOUNT -> "payback.refused.own_account";
+            case HAS_SPLIT -> "payback.refused.has_split";
+            case HAS_INCOME_LINK -> "payback.refused.has_income_link";
+            default -> null;
+        };
+    }
+
     // ----- the Advances page
 
     /**
@@ -162,7 +173,7 @@ final class AdvanceViews {
         return new Picker(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), DateText.longDate(advance.booked()),
                 Money.eur(advance.openCents()).format(),
                 candidates.stream().map(c -> new CandidateRow(c.transactionId(), DateText.longDate(c.booked()), c.counterparty(),
-                        c.description() == null ? "" : c.description(), Money.eur(c.amountCents()).format())).toList());
+                        c.description() == null ? "" : c.description(), AmountText.signed(Money.eur(c.amountCents())))).toList());
     }
 
     // ----- the transaction page of an incoming row
@@ -214,10 +225,15 @@ final class AdvanceViews {
 
     /**
      * The form of one incoming transaction. {@code error} is the message key of why a save (or the row itself) was refused and {@code errorValue} the
-     * formatted difference it names; with a refusal of the row there are no rows to fill in.
+     * formatted difference it names; with a refusal of the row there are no rows to fill in. {@code amount} is signed ({@code incoming}: the green
+     * cue), {@code most} is the plain figure for the sentence, {@code refused} the message key of why the row cannot pay back (a notice, not an error).
      */
-    record PaybackForm(long id, String date, String counterparty, String description, String amount, List<PaybackRow> rows, String error,
-            String errorValue, String errorField) {
+    record PaybackForm(long id, String date, String counterparty, String description, String amount, boolean incoming, String most, List<PaybackRow> rows,
+            String error, String errorValue, String errorField, String refused) {
+
+        public boolean hasRefused() {
+            return refused != null;
+        }
 
         public boolean hasError() {
             return error != null;
@@ -242,7 +258,7 @@ final class AdvanceViews {
      * or an advance that has no row here, marks nothing.
      */
     static PaybackForm payback(Transaction t, List<Advance> open, List<AdvanceService.Link> links, List<AdvanceService.Entry> typed, String error,
-            String errorValue, Long preferred, Long errorAdvance) {
+            String errorValue, Long preferred, Long errorAdvance, String refused) {
         Map<Long, String> filled = new HashMap<>();
         if (typed != null) {
             typed.forEach(entry -> {
@@ -270,7 +286,7 @@ final class AdvanceViews {
                 errorField = "amount-" + (i + 1);
             }
         }
-        return new PaybackForm(t.id(), DateText.longDate(t.bookingDate()), t.shownCounterparty(), t.shownDescription(), t.amount().format(), rows, error,
-                errorValue, errorField);
+        return new PaybackForm(t.id(), DateText.longDate(t.bookingDate()), t.shownCounterparty(), t.shownDescription(), AmountText.signed(t.amount()),
+                t.amount().cents() > 0, t.amount().format(), rows, error, errorValue, errorField, refused);
     }
 }

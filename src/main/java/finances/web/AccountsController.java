@@ -192,6 +192,7 @@ class AccountsController {
         model.addAttribute("scope", newScope.code());
         model.addAttribute("plan", block.plan());
         model.addAttribute("scopeBlock", block.choices());
+        model.addAttribute("scopeBlockRows", CategoryViews.outOfScope(block.choices().rows(), accounts.today()));
         model.addAttribute("scopeBlockMore", Math.max(0, block.choices().total() - block.choices().rows().size()));
         return "account-clear-choices";
     }
@@ -273,6 +274,7 @@ class AccountsController {
     private String scopeRefused(Model model, HttpServletResponse response, CategoryService.OutOfScopeChoices choices, Account account, String name,
             String scope, String kind, String iban) {
         model.addAttribute("scopeBlock", choices);
+        model.addAttribute("scopeBlockRows", CategoryViews.outOfScope(choices.rows(), accounts.today()));
         model.addAttribute("scopeBlockMore", Math.max(0, choices.total() - choices.rows().size()));
         // The way out: a confirmation page that clears exactly these choices (issue #503). Only for an account that exists; the typed scope goes along.
         if (account != null && validScope(scope)) {

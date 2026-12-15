@@ -113,6 +113,11 @@ class WealthPagesTest {
                 .stream().map(t -> jdbc.sql("select count(*) from \"" + t + "\"").query(Long.class).single()).toList();
     }
 
+    /** A date the way a sentence on the page writes it: {@code 5 January 2027}. */
+    private static String longDate(java.time.LocalDate date) {
+        return date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM uuuu", java.util.Locale.ENGLISH));
+    }
+
     @Test
     void withoutAnAccountThePageHasAnEmptyStateWithALinkAndNoError() throws Exception {
         HttpResponse<String> page = get("/wealth");
@@ -305,7 +310,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        assertThat(page).contains("class=\"line-chart\"").contains("The line stops on " + today().minusDays(60 - 45) + ":")
+        assertThat(page).contains("class=\"line-chart\"").contains("The line stops on " + longDate(today().minusDays(60 - 45)) + ":")
                 .contains("<table class=\"chart-details\">").doesNotContain(": €0.00\"");
     }
 
@@ -468,7 +473,7 @@ class WealthPagesTest {
 
         String goalsSection = section(get("/wealth").body());
 
-        assertThat(goalsSection).contains("Progress is as of " + today().minusDays(300)).contains("⚠ out of date").contains("not updated for 300 days");
+        assertThat(goalsSection).contains("Progress is as of " + longDate(today().minusDays(300))).contains("⚠ out of date").contains("not updated for 300 days");
     }
 
     @Test
@@ -483,7 +488,7 @@ class WealthPagesTest {
         String goalsSection = section(get("/wealth").body());
 
         // Issue #729: the account's own notice says once, with the sign, that the goals are under water; the rows do not say it again.
-        assertThat(goalsSection).contains("⚠ Under water by").contains("class=\"notice goal-shortfall\"").contains("Past its target date (" + today().minusDays(20) + ")");
+        assertThat(goalsSection).contains("⚠ Under water by").contains("class=\"notice goal-shortfall\"").contains("Past its target date (" + longDate(today().minusDays(20)) + ")");
         assertThat(goalsSection).doesNotContain("goal-mark under-water").contains("class=\"goal-mark past-date\"");
         assertThat(goalsSection.split("Under water", -1)).as("said once").hasSize(2);
     }

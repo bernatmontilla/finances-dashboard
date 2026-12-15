@@ -284,7 +284,7 @@ class TransactionsController {
         if (offer != null) {
             // After a hand choice: the rule to remember for this counterparty, counted but not saved (issue #92).
             categories.offer(id).ifPresent(offered -> model.addAttribute("offer",
-                    CategoryViews.offer(categories, transactions.get(id), CategoryViews.offerForm(offered), 0)));
+                    CategoryViews.offer(categories, transactions.get(id), CategoryViews.offerForm(offered), 0, accounts.today())));
         }
         return "transaction";
     }
@@ -377,7 +377,7 @@ class TransactionsController {
             model.addAttribute("transferBlocking", e.blocking().stream().distinct().limit(20).map(rowId -> {
                 try {
                     Transaction t = transactions.get(rowId);
-                    return new BlockingRow(rowId, t.bookingDate().toString(), t.shownCounterparty() == null ? "" : t.shownCounterparty().strip());
+                    return new BlockingRow(rowId, DateText.shortDate(t.bookingDate(), accounts.today()), t.shownCounterparty() == null ? "" : t.shownCounterparty().strip());
                 } catch (TransactionException ignored) {
                     return null;
                 }
@@ -522,7 +522,7 @@ class TransactionsController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         model.addAttribute("form", CategoryViews.splitForm(transaction, accounts.get(transaction.accountId()).scope(), categories.categories(),
-                categories.split(id).orElse(null), typed, wanted, error, errorValue, errorField));
+                categories.split(id).orElse(null), typed, wanted, error, errorValue, errorField, accounts.today()));
     }
 
     private void showOne(long id, Model model, String error, String typedNote) {
@@ -612,7 +612,7 @@ class TransactionsController {
         Assignment assignment = categories.assignment(id);
         CategoryViews.Label label = CategoryViews.label(assignment);
         model.addAttribute("pairDays", TransferService.PAIR_DAYS);
-        model.addAttribute("transferCandidates", TransactionViews.candidates(transfers.candidates(id)));
+        model.addAttribute("transferCandidates", TransactionViews.candidates(transfers.candidates(id), accounts.today()));
         model.addAttribute("category", label);
         model.addAttribute("noCategoryValue", NO_CATEGORY);
         model.addAttribute("noCategoryChosen", assignment.how() == Assignment.How.NONE_BY_HAND);

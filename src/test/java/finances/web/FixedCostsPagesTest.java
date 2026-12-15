@@ -169,7 +169,7 @@ class FixedCostsPagesTest {
 
         String overview = get("/").body();
         assertThat(overview).contains("Fixed costs still to come this month, Private: €1,234.56").contains("Example Landlord rent")
-                .contains("expected " + charged).contains("href=\"/fixed-costs\"");
+                .contains("expected " + DateText.longDate(today())).contains("href=\"/fixed-costs\"");
         assertThat(overview.indexOf("fixed-costs-private")).as("placed after the headline numbers")
                 .isGreaterThan(overview.indexOf("id=\"headlines\""));
 
@@ -201,7 +201,7 @@ class FixedCostsPagesTest {
                 .statusCode()).isEqualTo(302);
         assertThat(post("/fixed-costs/" + id + "/end", Map.of("endedOn", today().minusDays(1).toString())).statusCode()).isEqualTo(302);
         String ended = get("/fixed-costs").body();
-        assertThat(ended).contains("Ended").contains("since " + today().minusDays(1)).doesNotContain("/fixed-costs/" + id + "/edit");
+        assertThat(ended).contains("Ended").contains("since " + DateText.longDate(today().minusDays(1))).doesNotContain("/fixed-costs/" + id + "/edit");
         assertThat(get("/fixed-costs/" + id + "/edit").statusCode()).as("an ended one is not edited").isEqualTo(404);
         assertThat(post("/fixed-costs/" + id + "/resume", Map.of()).statusCode()).isEqualTo(302);
         assertThat(get("/fixed-costs").body()).contains("id=\"still-to-come-private\"");
@@ -256,7 +256,7 @@ class FixedCostsPagesTest {
 
         String page = get("/fixed-costs").body();
 
-        assertThat(page).contains("Not charged this month").contains("next due " + lastChargeMonth.plusYears(1))
+        assertThat(page).contains("Not charged this month").contains("next due " + DateText.longDate(lastChargeMonth.plusYears(1)))
                 .contains("Per year: €520.00").contains("Per month: €43.34");
         assertThat(page).as("the quarterly one is charged this month").contains("id=\"still-to-come-private\"");
         assertThat(get("/").body()).contains("Private: €100.00").doesNotContain("Example Gym");
@@ -301,7 +301,7 @@ class FixedCostsPagesTest {
 
         String page = get("/fixed-costs").body();
         assertThat(page).contains("id=\"paid-private\"").contains("paid " + DateText.shortDate(today(), today()));
-        assertThat(get("/fixed-costs/" + id).body()).contains("Paid this month").contains("paid by a transaction booked " + today() + ": €100.00")
+        assertThat(get("/fixed-costs/" + id).body()).contains("Paid this month").contains("paid by a transaction booked " + DateText.longDate(today()) + ": €100.00")
                 .contains("Not paid after all");
         assertThat(get("/").body()).as("paid, so no longer to come").doesNotContain("still to come this month");
 
@@ -327,7 +327,7 @@ class FixedCostsPagesTest {
                 .doesNotContain("date passed, not marked as paid");
         assertThat(get("/fixed-costs").body()).as("the month is paid, not still to come").contains("id=\"paid-private\"").doesNotContain("id=\"still-to-come-private\"");
         String costPage = get("/fixed-costs/" + id).body();
-        assertThat(costPage).as("paid by the booked charge (issue #384)").contains("paid by a transaction booked " + today() + ": €130.00");
+        assertThat(costPage).as("paid by the booked charge (issue #384)").contains("paid by a transaction booked " + DateText.longDate(today()) + ": €130.00");
         assertThat(costPage).contains("Not paid after all").contains("Use €130.00");
         assertThat(jdbc.sql("select count(*) from fixed_cost_match").query(Integer.class).single()).as("a GET writes nothing").isZero();
 
@@ -444,7 +444,7 @@ class FixedCostsPagesTest {
         deliverEnergy(account, today(), -15000, "REF-1");
 
         String page = get("/fixed-costs").body();
-        assertThat(page).contains("The latest charge, booked " + today() + ", was €150.00, not €100.00").contains("Use €150.00").contains("Keep €100.00");
+        assertThat(page).contains("The latest charge, booked " + DateText.longDate(today()) + ", was €150.00, not €100.00").contains("Use €150.00").contains("Keep €100.00");
         assertThat(get("/").body()).contains("Fixed costs: 1 needs a look").contains("id=\"fixed-cost-flags\"");
 
         long transaction = jdbc.sql("select id from transactions where reference = 'REF-1'").query(Long.class).single();
@@ -724,7 +724,7 @@ class FixedCostsPagesTest {
 
         String page = get("/fixed-costs/proposals").body();
         assertThat(page).contains("Found in your transactions").contains("Example Telecom").contains("€20.00").contains("every month")
-                .contains("Private · 3 charges,").contains("the latest booked " + today()).contains("Add as fixed cost").contains("Not a fixed cost")
+                .contains("Private · 3 charges,").contains("the latest booked " + DateText.longDate(today())).contains("Add as fixed cost").contains("Not a fixed cost")
                 .contains("id=\"proposals\"");
         String overview = get("/").body();
         assertThat(overview).contains("Fixed costs: 1 needs a look");
@@ -741,8 +741,8 @@ class FixedCostsPagesTest {
         proposals.detect();
 
         String page = get("/fixed-costs/proposals").body();
-        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The charges").contains(today().toString())
-                .contains(today().minusMonths(1).toString()).contains(today().minusMonths(2).toString()).contains("Everyday");
+        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The charges").contains(DateText.shortDate(today(), today()))
+                .contains(DateText.shortDate(today().minusMonths(1), today())).contains(DateText.shortDate(today().minusMonths(2), today())).contains("Everyday");
         assertThat(page.split("class=\"proposal-charges\"")[1].split("</details>")[0].split("<li").length - 1).isEqualTo(3);
         assertThat(page).doesNotContain("<details open");
     }

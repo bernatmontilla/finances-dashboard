@@ -135,7 +135,7 @@ class BusinessFixedCostsSourceChangePagesTest {
         String overview = get("/").body();
 
         for (String page : new String[] {settings, fixedCosts}) {
-            assertThat(page).contains("The business-fixed-costs source changed; 2 fixed costs from the previous source, dated 2026-11-26, are set apart.")
+            assertThat(page).contains("The business-fixed-costs source changed; 2 fixed costs from the previous source, dated 26 November 2026, are set apart.")
                     .doesNotContain("Office rent").doesNotContain("Liability insurance");
             assertNothingSecretIn(page);
         }
@@ -152,7 +152,7 @@ class BusinessFixedCostsSourceChangePagesTest {
 
         String settings = get("/settings/sources").body();
 
-        assertThat(settings).contains("The business-fixed-costs source changed; the list from the previous source, dated 2026-11-26, was empty and is set apart.");
+        assertThat(settings).contains("The business-fixed-costs source changed; the list from the previous source, dated 26 November 2026, was empty and is set apart.");
         assertThat(get("/fixed-costs").body()).contains("was empty and is set apart.");
     }
 

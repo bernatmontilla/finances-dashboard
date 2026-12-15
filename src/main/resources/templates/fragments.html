@@ -808,8 +808,8 @@
   <div th:fragment="decisionCard(row, flag, onPage)" class="decision-card" th:id="${'decision-' + row.id + '-' + (flag.priceChange() ? 'price' : 'missing')}">
     <p class="decision-label"><span aria-hidden="true" th:text="#{${flag.signKey}}"></span> <span th:text="#{${flag.wordKey}}"></span></p>
     <h3 class="decision-name"><span th:text="${row.name}"></span> <span class="amount" th:text="${row.amount}"></span></h3>
-    <p class="decision-sentence" th:if="${flag.priceChange()}" th:text="#{fixedcosts.flag.priceChange(${flag.charged}, ${row.amount}, ${flag.booked})}"></p>
-    <p class="decision-sentence" th:if="${flag.missing()}" th:text="#{fixedcosts.flag.missing(${flag.expected})}"></p>
+    <p class="decision-sentence" th:if="${flag.priceChange()}" th:text="#{fixedcosts.flag.priceChange(${flag.charged}, ${row.amount}, ${flag.bookedText})}"></p>
+    <p class="decision-sentence" th:if="${flag.missing()}" th:text="#{fixedcosts.flag.missing(${flag.expectedText})}"></p>
     <div class="actions">
       <form method="post" th:if="${flag.priceChange()}" th:action="@{/fixed-costs/{id}/take-over-amount(id=${row.id})}" class="inline">
         <input type="hidden" name="transaction" th:value="${flag.transaction}">
@@ -962,8 +962,8 @@
           <span class="pending" th:if="${row.overdue and !row.hasMissing()}" th:text="#{fixedcosts.overdue}"></span>
           <span th:if="${row.paid() and row.hasPayment()}" th:text="#{fixedcosts.paid.on(${row.paidShort})}"></span>
           <th:block th:if="${row.showWord()}"><th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block></th:block>
-          <span class="nowrap" th:if="${row.hasNextDue() and !row.hasExpected()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></span>
-          <span th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOn})}"></span>
+          <span class="nowrap" th:if="${row.hasNextDue() and !row.hasExpected()}" th:text="#{fixedcosts.nextDue(${row.nextDueText})}"></span>
+          <span th:if="${row.hasEndedOn()}" th:text="#{fixedcosts.endedOn(${row.endedOnText})}"></span>
         </span>
       </span>
       <span class="date-row-amount">
@@ -1089,7 +1089,7 @@
             <label class="check">
               <input type="checkbox" name="ids" th:value="${row.id}" th:disabled="${row.hasTransfer() and !row.transfer.notTransfer}"
                      th:checked="${tickedIds != null and tickedIds.contains(row.id)}"
-                     th:attr="aria-label=#{transactions.select.row(${row.date}, ${row.hasCounterparty() ? row.counterparty : ''}, ${row.amount})}">
+                     th:attr="aria-label=#{transactions.select.row(${row.longDate}, ${row.hasCounterparty() ? row.counterparty : ''}, ${row.amount})}">
               <span th:text="#{transactions.select.column}"></span>
             </label>
           </td>

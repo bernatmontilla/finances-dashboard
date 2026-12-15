@@ -51,7 +51,7 @@
               <span th:unless="${row.overdue}" class="date-tile">
                 <span aria-hidden="true" class="tile-day" th:text="${row.tileDay}"></span>
                 <span aria-hidden="true" class="tile-month" th:text="${row.tileMonth}"></span>
-                <span class="visually-hidden" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></span>
+                <span class="visually-hidden" th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expectedText})}"></span>
               </span>
               <span class="date-row-body">
                 <span class="row-name" th:text="${row.name}"></span>

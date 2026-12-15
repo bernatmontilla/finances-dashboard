@@ -150,7 +150,7 @@ class ForecastPagesTest {
 
         String page = get("/forecast").body();
 
-        assertThat(page).contains("An estimate of what the balance").contains("Starting from the balances of today (" + today() + "): €1,000.00")
+        assertThat(page).contains("An estimate of what the balance").contains("Starting from the balances of today (" + DateText.longDate(today()) + "): €1,000.00")
                 .contains("id=\"forecast-lowest\"").contains("Lowest expected balance<").contains("summary-number amount negative").contains("The balance is expected to go below zero.")
                 .contains("Example Landlord").contains("Fixed cost").contains("Holiday").contains("Reservation")
                 .contains("A budget stands in for everyday spending");
@@ -250,7 +250,7 @@ class ForecastPagesTest {
         assertThat(page.split("class=\"chart-mark", -1).length - 1).as("one marked day").isEqualTo(1);
         assertThat(page).as("the same shape as every chart: no inline style, no script but the app's").doesNotContain("style=\"")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
-        java.util.regex.Matcher lowest = java.util.regex.Pattern.compile("summary-number amount[^>]*>([^<]+)</p>\\s*<p class=\"summary-rhythm\">\\s*<span>on (\\d{4}-\\d{2}-\\d{2})</span>").matcher(page);
+        java.util.regex.Matcher lowest = java.util.regex.Pattern.compile("summary-number amount[^>]*>([^<]+)</p>\\s*<p class=\"summary-rhythm\">\\s*<span>on (\\d{1,2} [A-Z][a-z]+ \\d{4})</span>").matcher(page);
         assertThat(lowest.find()).isTrue();
         assertThat(page).as("the caption names the same amount and day").contains("lowest " + lowest.group(1) + " on " + lowest.group(2))
                 .contains("An estimate, not a recorded balance.").doesNotContain("A break in the line means");

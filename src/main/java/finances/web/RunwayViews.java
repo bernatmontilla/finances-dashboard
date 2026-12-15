@@ -202,9 +202,9 @@ final class RunwayViews {
             case STALE -> new MonthlyReviewViews.GapView("runway.gap.stale", gap.accountName(), null, null);
             case DELIVERED_BEFORE_END -> gap.delivered().isPresent()
                     ? new MonthlyReviewViews.GapView("runway.gap.deliveredBefore", gap.accountName(),
-                            LocalDate.ofInstant(gap.delivered().get(), zone).toString(), null)
+                            DateText.longDate(LocalDate.ofInstant(gap.delivered().get(), zone)), null)
                     : new MonthlyReviewViews.GapView("runway.gap.neverDelivered", gap.accountName(), null, null);
-            case STARTS_LATE -> new MonthlyReviewViews.GapView("runway.gap.startsLate", gap.accountName(), gap.firstBooked().orElseThrow().toString(),
+            case STARTS_LATE -> new MonthlyReviewViews.GapView("runway.gap.startsLate", gap.accountName(), DateText.longDate(gap.firstBooked().orElseThrow()),
                     null);
         };
     }
@@ -236,7 +236,7 @@ final class RunwayViews {
     private static HistoryRow historyRow(RunwayService.HistoryRow row) {
         Runway.Result result = row.result();
         String average = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE ? Money.eur(result.averageCents()).format() : null;
-        return new HistoryRow(row.month().toString(), row.end().toString(), amount(row.savingsCents()), average, result.months(),
+        return new HistoryRow(row.month().toString(), DateText.longDate(row.end()), amount(row.savingsCents()), average, result.months(),
                 figure(result, List.of(), false));
     }
 

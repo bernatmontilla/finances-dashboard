@@ -137,7 +137,7 @@ final class PrivateExpensesViews {
     }
 
     static SourceChange sourceChange(PrivateExpensesSourceChange change, ZoneId zone) {
-        return new SourceChange(change.count(), change.asOf().atZone(zone).toLocalDate().toString());
+        return new SourceChange(change.count(), DateText.longDate(change.asOf().atZone(zone).toLocalDate()));
     }
 
     /** The age line of the transactions page: only with a configured source that has stored something (nothing about it shows otherwise). */

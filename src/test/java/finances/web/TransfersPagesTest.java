@@ -122,6 +122,12 @@ class TransfersPagesTest {
 
     private static final LocalDate DAY = LocalDate.of(2026, 10, 10);
 
+    /** A list-row date the way the page writes it: {@code 12 Oct}, with the year when it is not this year. */
+    private static String shortDate(LocalDate date) {
+        return date.format(java.time.format.DateTimeFormatter.ofPattern(date.getYear() == LocalDate.now().getYear() ? "d MMM" : "d MMM uuuu",
+                java.util.Locale.ENGLISH));
+    }
+
     @Test
     void theTransactionPageOffersTheCandidatesAndPairingMakesBothSidesATransferByHand() throws Exception {
         deliver(current, -10000, "P-OUT", DAY);
@@ -132,9 +138,9 @@ class TransfersPagesTest {
 
         String page = get("/transactions/" + out).body();
 
-        assertThat(page).contains("id=\"transfer-candidates\"").contains("class=\"candidate-date\"").contains("class=\"candidate-amount\"").contains("Pair Savings").contains("€100.00").contains("2026-10-12")
+        assertThat(page).contains("id=\"transfer-candidates\"").contains("class=\"candidate-date\"").contains("class=\"candidate-amount\"").contains("Pair Savings").contains("€100.00").contains(shortDate(DAY.plusDays(2)))
                 .contains("action=\"/transactions/" + out + "/transfer/pair\"").contains("name=\"with\" value=\"" + in + "\"")
-                .doesNotContain("2026-10-15");
+                .doesNotContain(shortDate(DAY.plusDays(5)));
 
         HttpResponse<String> paired = post("/transactions/" + out + "/transfer/pair", Map.of("with", Long.toString(in)));
 
@@ -216,7 +222,7 @@ class TransfersPagesTest {
         long in = idOf("N-IN");
 
         String proposals = get("/transfers/proposals").body();
-        assertThat(proposals).contains("From Pair Current, 2026-10-10").contains("To Pocket Fund, 2026-10-12").contains("action=\"/transfers/proposals/pair\"");
+        assertThat(proposals).contains("From Pair Current, 10 October 2026").contains("To Pocket Fund, 12 October 2026").contains("action=\"/transfers/proposals/pair\"");
         assertThat(proposals).as("why it is proposed (issue #611)").contains("The name on the outgoing row says Pocket Fund.")
                 .doesNotContain("only the amount and the dates match");
         assertThat(count(get("/transactions").body(), "class=\"pending possible-transfer\"")).isEqualTo(2);
@@ -263,7 +269,7 @@ class TransfersPagesTest {
 
         assertThat(get("/").body()).contains("id=\"transfer-proposals\"").contains("1 possible transfer to confirm").contains("href=\"/review/transfers\"");
         String page = get("/transfers/proposals").body();
-        assertThat(page).contains("€100.00").contains("From Pair Current, 2026-10-10").contains("To Pair Savings, 2026-10-11")
+        assertThat(page).contains("€100.00").contains("From Pair Current, 10 October 2026").contains("To Pair Savings, 11 October 2026")
                 .contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
                 .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains("Not a pair")
                 .doesNotContain("€50.00").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
@@ -418,8 +424,8 @@ class TransfersPagesTest {
 
         String tab = get("/review/transfers").body();
 
-        assertThat(tab).contains("2 possible transfers to confirm").contains("€100.00").contains("€25.00").contains("From Pair Current, 2026-10-10")
-                .contains("To Pair Savings, 2026-10-11").contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
+        assertThat(tab).contains("2 possible transfers to confirm").contains("€100.00").contains("€25.00").contains("From Pair Current, 10 October 2026")
+                .contains("To Pair Savings, 11 October 2026").contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
                 .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains(">Pair<").contains(">Not a pair<")
                 .contains("name=\"from\" value=\"todo\"").doesNotContain("Look at the possible transfers").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(count(tab, "href=\"/transfers/proposals\"")).isEqualTo(1);

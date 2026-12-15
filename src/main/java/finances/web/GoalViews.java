@@ -77,7 +77,7 @@ final class GoalViews {
     static Block block(AccountGoals goals, AccountViews.StaleView stale, ZoneId zone) {
         boolean balance = goals.hasBalance();
         return new Block(goals.account().id(), goals.account().name(), goals.account().archived(),
-                balance ? goals.balance().format() : null, goals.balanceDate() == null ? null : goals.balanceDate().toString(), stale,
+                balance ? goals.balance().format() : null, goals.balanceDate() == null ? null : DateText.longDate(goals.balanceDate()), stale,
                 goals.assigned().format(), balance && !goals.underWater() ? goals.unassigned().format() : null,
                 balance && goals.underWater() ? goals.shortfall().format() : null, goals.underWater(),
                 goals.open().stream().map(s -> row(s, zone)).toList(), goals.reached().stream().map(s -> row(s, zone)).toList());
@@ -90,7 +90,7 @@ final class GoalViews {
         return new Row(goal.id(), goal.name(), goal.status().code(), goal.target().format(), goal.hasShare() ? goal.share().format() : null,
                 standing.hasProgress() ? standing.progress().format() : null, standing.percent(),
                 standing.stillNeeded() == null ? null : standing.stillNeeded().format(), standing.targetMet(),
-                standing.hasMonthly() ? standing.monthly().format() : null, goal.targetDate() == null ? null : goal.targetDate().toString(),
-                standing.pastDate(), standing.underWater(), reachedOn == null ? null : reachedOn.toString());
+                standing.hasMonthly() ? standing.monthly().format() : null, goal.targetDate() == null ? null : DateText.longDate(goal.targetDate()),
+                standing.pastDate(), standing.underWater(), reachedOn == null ? null : DateText.longDate(reachedOn));
     }
 }

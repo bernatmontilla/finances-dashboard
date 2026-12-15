@@ -14,8 +14,8 @@
       <h2 id="own-iban-block-title" th:text="#{transfers.ownIbans.block.title}"></h2>
       <p th:text="#{transfers.ownIbans.block.text(${ownIbanBlock.total})}"></p>
       <ul>
-        <li th:each="row : ${ownIbanBlock.rows}">
-          <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
+        <li th:each="row : ${ownIbanBlockRows}">
+          <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.date} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
           <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
           <span th:if="${row.split}" class="muted" th:text="#{account.scopeBlock.split}"></span>
         </li>

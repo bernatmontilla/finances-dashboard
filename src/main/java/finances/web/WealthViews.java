@@ -331,7 +331,7 @@ final class WealthViews {
             return null;
         }
         LocalDate last = over.value().segments().getLast().to();
-        return last.isBefore(wealth.today()) ? last.toString() : null;
+        return last.isBefore(wealth.today()) ? DateText.longDate(last) : null;
     }
 
     private static ScopeGain scopeGain(NetWorthService.ScopeInvestments scope) {
@@ -422,7 +422,7 @@ final class WealthViews {
             return null;
         }
         LocalDate last = wealth.history().segments().getLast().to();
-        return last.isBefore(wealth.today()) ? last.toString() : null;
+        return last.isBefore(wealth.today()) ? DateText.longDate(last) : null;
     }
 
     private static Figure figure(NetWorth.Figure figure, boolean owed) {

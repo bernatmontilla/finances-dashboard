@@ -101,8 +101,8 @@ final class AfterTaxViews {
         LocalDate from = change.first().atZone(zone).toLocalDate();
         LocalDate to = change.last().atZone(zone).toLocalDate();
         boolean oneDay = from.equals(to);
-        return new SourceChange(oneDay ? "aftertax.sourceChanged.day" : "aftertax.sourceChanged.range", change.count(), from.toString(),
-                to.toString());
+        return new SourceChange(oneDay ? "aftertax.sourceChanged.day" : "aftertax.sourceChanged.range", change.count(), DateText.longDate(from),
+                DateText.longDate(to));
     }
 
     static Section section(AfterTaxService service, Clock clock, String noticeKey) {

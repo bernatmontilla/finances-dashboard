@@ -152,7 +152,7 @@ class BankPagesTest {
         verify(syncNowCheck, never()).afterLinkSync(); // no sync ran yet
         String consent = get(consentPath).body();
         assertThat(consent).contains("Example Bank").contains("Accounts waiting for your confirmation").contains("Create and sync")
-                .contains("Not supported").contains("currency XXX").contains("Consent valid until 2027-05-24")
+                .contains("Not supported").contains("currency XXX").contains("Consent valid until 24 May 2027")
                 .doesNotContain(FakeEnableBanking.SESSION_ID);
 
         // Confirm the current account as a new account: the first sync runs at once.
@@ -164,7 +164,7 @@ class BankPagesTest {
         long everyday = accounts.list(false).getFirst().account().id();
 
         String account = get("/accounts/" + everyday).body();
-        assertThat(account).contains("Bank connection").contains("Booked balance €1,234.56").contains("(CLBD)").contains("correct as of 2026-11-26 08:30")
+        assertThat(account).contains("Bank connection").contains("Booked balance €1,234.56").contains("(CLBD)").contains("correct as of 26 November 2026, 08:30")
                 .contains("synced").contains("first sync after linking").contains("Example Gym").contains("pending").contains("Corner Grocery")
                 .doesNotContain(FakeEnableBanking.SESSION_ID);
         assertThat(get("/transactions").body()).contains("Corner Grocery");

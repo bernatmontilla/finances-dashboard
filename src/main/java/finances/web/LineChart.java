@@ -209,9 +209,9 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         int zero = lowest < 0 && highest > 0 ? y(0, highest, range) : -1;
         Rows rows = points(segments, putIn, first, last, format);
         Mark mark = markDay == null ? null : new Mark((int) ChronoUnit.DAYS.between(first, markDay), y(markCents, highest, range),
-                markDay.toString(), format.apply(markCents), markCents < 0);
+                DateText.longDate(markDay), format.apply(markCents), markCents < 0);
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
-                first.toString(), last.toString(), format.apply(captionLowest), format.apply(captionHighest), owed,
+                DateText.longDate(first), DateText.longDate(last), format.apply(captionLowest), format.apply(captionHighest), owed,
                 rows.points(), mark, rows.thinnedBefore(), second));
     }
 
@@ -259,12 +259,12 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
             }
             if (thinned.size() < days.size()) {
                 shown = thinned;
-                thinnedBefore = cut.toString();
+                thinnedBefore = DateText.longDate(cut);
             }
         }
         List<Point> points = new ArrayList<>();
         for (LocalDate day : shown) {
-            points.add(new Point((int) ChronoUnit.DAYS.between(first, day), day.toString(),
+            points.add(new Point((int) ChronoUnit.DAYS.between(first, day), DateText.longDate(day),
                     standing(segments, day).map(cents -> format.apply(cents)).orElse(null),
                     standing(putIn, day).map(cents -> format.apply(cents)).orElse(null)));
         }

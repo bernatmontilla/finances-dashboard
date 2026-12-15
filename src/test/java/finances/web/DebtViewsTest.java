@@ -49,8 +49,8 @@ class DebtViewsTest {
         assertThat(views.lines().get(1).key()).isEqualTo("debt.calculated");
         DebtViews.Line calculated = views.lines().get(1);
         assertThat(calculated.a()).isEqualTo(Money.parse("9347.70").format());
-        assertThat(calculated.b()).isEqualTo("2026-01-31");
-        assertThat(calculated.c()).isEqualTo("2026-05-03");
+        assertThat(calculated.b()).isEqualTo("31 January 2026");
+        assertThat(calculated.c()).isEqualTo("3 May 2026");
         assertThat(calculated.aged()).as("stale exactly when the lender's balance is").isTrue();
         assertThat(line(views, "debt.owed").a()).as("the lender's balance is untouched").isEqualTo(Money.parse("10000.00").format());
     }
@@ -78,7 +78,7 @@ class DebtViewsTest {
     void aLinkBeforeTheNewestBalanceLeavesNoBalanceForTodayAndSaysSo() {
         DebtViews views = page(List.of(balance("10000.00", "2026-01-31"), balance("9700.00", "2026-04-15")), List.of(), List.of(link(1, "2026-03-02", "210.00")));
 
-        assertThat(line(views, "debt.calculated.none").a()).isEqualTo("2026-04-15");
+        assertThat(line(views, "debt.calculated.none").a()).isEqualTo("15 April 2026");
         assertThat(line(views, "debt.calculated.none").aged()).isFalse();
     }
 

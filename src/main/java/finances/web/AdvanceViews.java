@@ -99,12 +99,12 @@ final class AdvanceViews {
 
     private static WrittenOffRow writtenOffRow(Advance advance) {
         return new WrittenOffRow(advance.id(), advance.transactionId(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(),
-                advance.booked().toString(), Money.eur(advance.writeOff().cents()).format(), advance.writeOff().categoryName());
+                DateText.longDate(advance.booked()), Money.eur(advance.writeOff().cents()).format(), advance.writeOff().categoryName());
     }
 
     private static Row row(Advance advance) {
         String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
-        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, advance.booked().toString(), Money.eur(advance.openCents()).format(),
+        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, DateText.longDate(advance.booked()), Money.eur(advance.openCents()).format(),
                 Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
     }
 
@@ -128,7 +128,7 @@ final class AdvanceViews {
     }
 
     static WriteOffForm writeOffForm(Advance advance, List<CategoryViews.Option> categories, String error) {
-        return new WriteOffForm(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+        return new WriteOffForm(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), DateText.longDate(advance.booked()),
                 Money.eur(advance.openCents()).format(), categories, error);
     }
 
@@ -159,9 +159,9 @@ final class AdvanceViews {
     }
 
     static Picker picker(Advance advance, List<AdvanceService.Candidate> candidates) {
-        return new Picker(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), advance.booked().toString(),
+        return new Picker(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), DateText.longDate(advance.booked()),
                 Money.eur(advance.openCents()).format(),
-                candidates.stream().map(c -> new CandidateRow(c.transactionId(), c.booked().toString(), c.counterparty(),
+                candidates.stream().map(c -> new CandidateRow(c.transactionId(), DateText.longDate(c.booked()), c.counterparty(),
                         c.description() == null ? "" : c.description(), Money.eur(c.amountCents()).format())).toList());
     }
 
@@ -198,7 +198,7 @@ final class AdvanceViews {
     }
 
     private static LinkView link(AdvanceService.Link link) {
-        return new LinkView(link.advanceTransactionId(), link.person(), link.hasNote() ? link.note() : link.counterparty(), link.advanceBooked().toString(),
+        return new LinkView(link.advanceTransactionId(), link.person(), link.hasNote() ? link.note() : link.counterparty(), DateText.longDate(link.advanceBooked()),
                 Money.eur(link.amountCents()).format());
     }
 
@@ -261,7 +261,7 @@ final class AdvanceViews {
             }
         }
         List<PaybackRow> rows = open.stream()
-                .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), a.booked().toString(),
+                .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), DateText.longDate(a.booked()),
                         Money.eur(a.openCents()).format(), filled.getOrDefault(a.id(), "")))
                 .toList();
         String errorField = null;
@@ -270,7 +270,7 @@ final class AdvanceViews {
                 errorField = "amount-" + (i + 1);
             }
         }
-        return new PaybackForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(), rows, error,
+        return new PaybackForm(t.id(), DateText.longDate(t.bookingDate()), t.shownCounterparty(), t.shownDescription(), t.amount().format(), rows, error,
                 errorValue, errorField);
     }
 }

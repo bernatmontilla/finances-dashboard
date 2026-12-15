@@ -41,14 +41,14 @@ public record InvestmentViews(String value, String valueDate, boolean hasFlows, 
 
     static List<ProposalRow> proposals(List<InvestmentFlowProposal> proposals) {
         return proposals.stream().map(p -> new ProposalRow(p.transactionId(), !p.amount().isNegative(),
-                Money.eur(Math.abs(p.amount().cents())).format(), p.date().toString(), p.otherAccountName(),
-                p.matches().stream().map(f -> new MatchRow(f.id(), Money.eur(Math.abs(f.amount().cents())).format(), f.date().toString())).toList()))
+                Money.eur(Math.abs(p.amount().cents())).format(), DateText.longDate(p.date()), p.otherAccountName(),
+                p.matches().stream().map(f -> new MatchRow(f.id(), Money.eur(Math.abs(f.amount().cents())).format(), DateText.longDate(f.date()))).toList()))
                 .toList();
     }
 
     static List<RejectedRow> rejected(List<InvestmentFlowRejection> rejections) {
         return rejections.stream().map(r -> new RejectedRow(r.transactionId(), !r.amount().isNegative(),
-                Money.eur(Math.abs(r.amount().cents())).format(), r.date().toString())).toList();
+                Money.eur(Math.abs(r.amount().cents())).format(), DateText.longDate(r.date()))).toList();
     }
 
     static InvestmentViews of(List<InvestmentFlow> flows, BalanceEntry newest) {
@@ -58,11 +58,11 @@ public record InvestmentViews(String value, String valueDate, boolean hasFlows, 
         String since = result.putInSince().isPresent() && result.putInSince().getAsLong() != 0
                 ? Money.eur(result.putInSince().getAsLong()).format() : null;
         List<FlowRow> rows = flows.reversed().stream()
-                .map(f -> new FlowRow(f.id(), !f.amount().isNegative(), Money.eur(Math.abs(f.amount().cents())).format(), f.date().toString(), f.linked()))
+                .map(f -> new FlowRow(f.id(), !f.amount().isNegative(), Money.eur(Math.abs(f.amount().cents())).format(), DateText.longDate(f.date()), f.linked()))
                 .toList();
         return new InvestmentViews(
                 newest == null ? null : newest.amount().format(),
-                newest == null ? null : newest.date().toString(),
+                newest == null ? null : DateText.longDate(newest.date()),
                 !flows.isEmpty(),
                 flows.isEmpty() || result.putIn().isEmpty() ? null : Money.eur(result.putIn().getAsLong()).format(),
                 result.putInAtValue().isPresent() ? Money.eur(result.putInAtValue().getAsLong()).format() : null,

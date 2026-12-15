@@ -17,6 +17,7 @@ final class DateText {
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter SHORT_WITH_YEAR = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", Locale.ENGLISH);
 
     private static final DateTimeFormatter TILE_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
@@ -39,6 +40,11 @@ final class DateText {
     /** {@code 5 January 2027, 07:10}: the wall time of {@code instant} in {@code zone}. */
     static String moment(Instant instant, ZoneId zone) {
         return instant.atZone(zone).format(MOMENT);
+    }
+
+    /** {@code 07:10}: the time of day of {@code instant} in {@code zone}. */
+    static String time(Instant instant, ZoneId zone) {
+        return instant.atZone(zone).format(TIME);
     }
 
     /** The day of the month on a date tile: {@code 5}, never padded (issue #727). */

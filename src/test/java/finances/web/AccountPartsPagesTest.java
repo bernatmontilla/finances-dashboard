@@ -337,7 +337,7 @@ class AccountPartsPagesTest {
                 .isEqualTo("/accounts/" + fund + "/balances#account-flows");
 
         String overview = get("/accounts/" + fund).body();
-        assertThat(overview).contains("id=\"account-investment\"").contains("Put in: €1,000.00").contains("Gain or loss at " + days(30) + ": €100.00").contains("Simple return: 10.0%")
+        assertThat(overview).contains("id=\"account-investment\"").contains("Put in: €1,000.00").contains("Gain or loss at " + DateText.longDate(LocalDate.now().minusDays(30)) + ": €100.00").contains("Simple return: 10.0%")
                 .doesNotContain("id=\"account-flows\"").doesNotContain("name=\"direction\"").contains("/accounts/" + fund + "/balances#account-flows");
         String balances = get("/accounts/" + fund + "/balances").body();
         assertThat(balances).contains("<section id=\"account-flows\"").contains("name=\"direction\"").contains("/accounts/" + fund + "/flows/");

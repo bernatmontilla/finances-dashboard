@@ -20,9 +20,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -149,6 +151,18 @@ class ReviewPagesTest {
 
     private static final LocalDate DAY = LocalDate.of(2026, 10, 10);
 
+    private static final DateTimeFormatter LONG_DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+
+    /** The date as a sentence shows it: {@code 5 January 2027}. */
+    private static String longDate(LocalDate date) {
+        return date.format(LONG_DATE);
+    }
+
+    /** The date as a list row shows it: {@code 22 Dec}, with the year when it is not the year of {@code today}. */
+    private static String shortDate(LocalDate date, LocalDate today) {
+        return date.format(DateTimeFormatter.ofPattern(date.getYear() == today.getYear() ? "d MMM" : "d MMM uuuu", Locale.ENGLISH));
+    }
+
     @Test
     void aLongDescriptionInTheInboxIsCutOffAndOpensToTheWholeTextAShortOneIsLeftAlone() throws Exception {
         String longText = ("Insurance premium for the whole year " + "x".repeat(71)).substring(0, 71);
@@ -186,7 +200,7 @@ class ReviewPagesTest {
 
         String page = get("/review?view=list").body();
 
-        assertThat(page).contains("Inbox Recent").doesNotContain("Inbox Ancient").contains("from 2026-10-01 on")
+        assertThat(page).contains("Inbox Recent").doesNotContain("Inbox Ancient").contains("from 1 October 2026 on")
                 .contains("2 older rows are not categorised").contains("href=\"/history-cleanup\"")
                 .contains("href=\"/categories#inbox-start\"");
         assertThat(get("/").body()).contains("1 transaction to categorise");
@@ -226,7 +240,7 @@ class ReviewPagesTest {
         assertThat(page).contains("Inbox Older").contains("Inbox Newer").doesNotContain("Inbox ByHand").doesNotContain("Inbox ByRule")
                 .doesNotContain("Inbox Skipped").doesNotContain("Inbox Pending");
         assertThat(page.indexOf("Inbox Newer")).isLessThan(page.indexOf("Inbox Older"));
-        assertThat(page).contains("2026-10-10").contains("Review Account").contains("€25.00").contains("-€1.00")
+        assertThat(page).contains(shortDate(DAY, LocalDate.now())).contains("Review Account").contains("€25.00").contains("-€1.00")
                 .contains("href=\"/transactions/" + idOf("V1") + "\"").contains("action=\"/review/" + idOf("V1") + "/category\"")
                 .contains("action=\"/review/" + idOf("V1") + "/skip\"").contains("Leave uncategorised");
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("Remember this as a rule?");
@@ -1256,7 +1270,7 @@ class ReviewPagesTest {
 
         for (String path : List.of("/review?view=one", "/review?view=list")) {
             assertThat(get(path).body()).as(path).contains("1 older row is not categorised").contains("href=\"/history-cleanup\"")
-                    .contains("Change the day the inbox starts").contains("Transactions booked from " + DAY.minusDays(5) + " on are in the inbox.");
+                    .contains("Change the day the inbox starts").contains("Transactions booked from " + longDate(DAY.minusDays(5)) + " on are in the inbox.");
         }
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update();
         for (String path : List.of("/review?view=one", "/review?view=list")) {

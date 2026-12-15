@@ -161,7 +161,7 @@ class BusinessFixedCostsPagesTest {
         assertThat(page).contains("id=\"scope-business\"").contains("id=\"business-fixed-costs\"").contains("From the bookkeeping tool")
                 .contains("Office rent").contains("Liability insurance").contains("Business phone").contains("Example Landlord").contains("Example Telecom")
                 .contains("€1,000.00").contains("€1,234.56").contains("€25.00").contains("every month").contains("every year").contains("every quarter")
-                .contains("next due " + THIS_MONTH).contains("next due " + NEXT_MONTH)
+                .contains("next due " + DateText.shortDate(LocalDate.parse(THIS_MONTH), TODAY)).contains("next due " + DateText.shortDate(LocalDate.parse(NEXT_MONTH), TODAY))
                 .contains("Per month: " + Money.eur(Math.ceilDiv(perYear, 12L)).format()).contains("Per year: " + Money.eur(perYear).format())
                 .contains("already counted in Business available").containsPattern("The list is as of").doesNotContain("⚠ out of date");
         assertThat(page).as("only the overdue one is marked").containsOnlyOnce("date passed, not marked as paid");

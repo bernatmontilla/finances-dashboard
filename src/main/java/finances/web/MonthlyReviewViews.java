@@ -213,7 +213,7 @@ final class MonthlyReviewViews {
     }
 
     private static RowView row(IncomeMonth.Received received, boolean withCounted) {
-        return new RowView(received.transactionId(), received.booked().toString(), received.counterparty(), received.accountName(),
+        return new RowView(received.transactionId(), DateText.longDate(received.booked()), received.counterparty(), received.accountName(),
                 received.amount().format(), withCounted ? received.counted().toString() : null);
     }
 
@@ -245,7 +245,7 @@ final class MonthlyReviewViews {
                 line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null,
                 difference > 0 ? "above" : difference < 0 ? "below" : "even",
                 transactionsHref(month, line.categoryId() == null ? "none" : String.valueOf(line.categoryId())),
-                Money.eur(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), row.booked().toString(),
+                Money.eur(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), DateText.longDate(row.booked()),
                         row.counterparty(), null, Money.eur(row.cents()).format(), null)).toList(),
                 line.categoryId() == null ? null : CategoryColour.cssClass(line.categoryId()), YearlyReviewViews.bar(line.spentCents(), scale),
                 YearlyReviewViews.bar(line.averageCents().orElse(0), scale));
@@ -268,12 +268,12 @@ final class MonthlyReviewViews {
             case DELIVERED_BEFORE_END -> gap.delivered().isPresent()
                     ? new GapView("monthlyReview.gap.deliveredBefore", gap.accountName(), day(gap.delivered().get(), zone), null)
                     : new GapView("monthlyReview.gap.neverDelivered", gap.accountName(), null, null);
-            case STARTS_LATE -> new GapView("monthlyReview.gap.startsLate", gap.accountName(), gap.firstBooked().orElseThrow().toString(), null);
+            case STARTS_LATE -> new GapView("monthlyReview.gap.startsLate", gap.accountName(), DateText.longDate(gap.firstBooked().orElseThrow()), null);
         };
     }
 
     private static String day(Instant at, ZoneId zone) {
-        return LocalDate.ofInstant(at, zone).toString();
+        return DateText.longDate(LocalDate.ofInstant(at, zone));
     }
 
     /** The transactions page with the review's filters: the private scope, the whole month and one category ({@code none} for no category). */

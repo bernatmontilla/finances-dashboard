@@ -236,7 +236,7 @@ class YearlyReviewPagesTest {
         book(LocalDate.of(thisYear(), 1, 5), -25000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
         assertThat(get("/yearly-review").body()).contains("The year before may be incomplete")
-                .contains("Everyday: its first transaction is dated " + before + "-01-05, after the start of the year before");
+                .contains("Everyday: its first transaction is dated 5 January " + before + ", after the start of the year before");
     }
 
     @Test

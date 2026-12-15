@@ -306,6 +306,6 @@ class OverviewController {
             // The reserved amount of the same days as a second, dashed line (issues #598 and #666), in the words of the number; the same ends and breaks.
             chart = chartOf.apply(BalanceSeries.of(usable, end, 1), BalanceSeries.of(DailyHistory.reservedSeries(days), end, 1)).orElse(null);
         }
-        return new HistoryView(keyPrefix, false, usable.size() < 2, days.getFirst().day().toString(), chart);
+        return new HistoryView(keyPrefix, false, usable.size() < 2, DateText.longDate(days.getFirst().day()), chart);
     }
 }

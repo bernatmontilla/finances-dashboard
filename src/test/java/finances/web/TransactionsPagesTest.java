@@ -547,7 +547,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("Weekly Quokka shop").contains("Quokka invoice")
                 .doesNotContain("Quokka in November").doesNotContain("Phone line").doesNotContain("Quokka business");
         assertThat(page).contains("2 transactions").contains("In: €100.00").contains("Out: -€12.34");
-        assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("from 2026-10-01").contains("to 2026-10-31");
+        assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("from 1 October 2026").contains("to 31 October 2026");
         assertThat(page).contains("Clear filters").contains("href=\"/transactions\"");
         assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\"");
         assertThat(page).contains("This month").contains("Last month").contains("This year").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
@@ -655,7 +655,7 @@ class TransactionsPagesTest {
         String choosing = get("/transactions?q=axolotl&select=1").body();
         assertThat(choosing).contains("Stop choosing rows").contains("action=\"/transactions/categorise\"").contains("name=\"pick\"")
                 .contains("name=\"ids\" value=\"" + one + "\"").contains("name=\"q\" value=\"axolotl\"")
-                .contains("aria-label=\"Choose the transaction of 2026-10-05, Axolotl Shop, -€1.00\"");
+                .contains("aria-label=\"Choose the transaction of 5 October 2026, Axolotl Shop, -€1.00\"");
 
         HttpResponse<String> done = post("/transactions/categorise", Map.of("q", "axolotl", "ids", one + "," + "x", "pick", String.valueOf(groceries)));
         assertThat(done.statusCode()).isEqualTo(302);
@@ -924,7 +924,7 @@ class TransactionsPagesTest {
 
         String page = get("/transactions/" + id).body();
 
-        assertThat(page).contains("Example Gym Detail").contains("Membership August").contains("-€43.21").contains("2026-08-03").contains("2026-08-04")
+        assertThat(page).contains("Example Gym Detail").contains("Membership August").contains("-€43.21").contains("3 August 2026").contains("4 August 2026")
                 .contains("Detail Account").contains("DETAIL-1").contains("NL53SHOP0000000103").contains("CSV import")
                 .contains("raw record DETAIL-1").contains("<details class=\"raw\"").contains("First seen").contains("Last seen");
         assertThat(page).doesNotContain("Linked to").doesNotContain("Remove note").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
@@ -1229,10 +1229,10 @@ class TransactionsPagesTest {
         assertThat(page.indexOf("Example Gym Order")).isLessThan(amount);
         assertThat(List.of(amount, category, note, transfer, split, details)).isSorted().doesNotContain(-1);
         String folded = page.substring(details);
-        assertThat(folded).contains("2026-08-04").contains("ORDER-1").contains("First seen").contains("Last seen").contains("NL53SHOP0000000103")
+        assertThat(folded).contains("4 August 2026").contains("ORDER-1").contains("First seen").contains("Last seen").contains("NL53SHOP0000000103")
                 .contains("<details class=\"raw\"").contains("raw record ORDER-1");
         String top = page.substring(0, details);
-        assertThat(top).contains("2026-08-03").contains("Order Account").contains("booked").doesNotContain("raw record ORDER-1")
+        assertThat(top).contains("3 August 2026").contains("Order Account").contains("booked").doesNotContain("raw record ORDER-1")
                 .doesNotContain("NL53SHOP0000000103").doesNotContain("First seen");
     }
 
@@ -1264,9 +1264,9 @@ class TransactionsPagesTest {
         String withoutCategory = summaryOf(get("/transactions/" + plain).body());
 
         assertThat(withCategory).contains("Example Gym Summary").contains("Membership summary").contains("-€29.00").contains("Groceries")
-                .contains("2026-08-03").contains("Summary Account").contains("booked").doesNotContain("tag warn");
+                .contains("3 August 2026").contains("Summary Account").contains("booked").doesNotContain("tag warn");
         assertThat(withoutCategory).contains("Example Telecom Summary").contains("Plan summary").contains("-€12.00").contains("tag warn").contains("no category")
-                .contains("2026-08-05").contains("Summary Account");
+                .contains("5 August 2026").contains("Summary Account");
     }
 
     @Test

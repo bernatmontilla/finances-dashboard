@@ -168,11 +168,11 @@ class FixedCostsByHandPagesTest {
         assertThat(post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(half))).statusCode()).isEqualTo(302);
         String page = get("/fixed-costs/" + id).body();
         assertThat(page).as("a different amount is a price change to answer, as for any linked charge").contains("Price changed")
-                .contains("paid by a transaction booked " + today() + ": €50.00").contains("Not paid after all");
+                .contains("paid by a transaction booked " + DateText.longDate(today()) + ": €50.00").contains("Not paid after all");
         assertThat(get("/fixed-costs/" + id + "/match").body()).contains("Linked now").contains("checked");
 
         assertThat(post("/fixed-costs/" + id + "/match", Map.of("transaction", Long.toString(other))).statusCode()).isEqualTo(302);
-        assertThat(get("/fixed-costs/" + id).body()).contains("paid by a transaction booked " + today().minusDays(1) + ": €90.00");
+        assertThat(get("/fixed-costs/" + id).body()).contains("paid by a transaction booked " + DateText.longDate(today().minusDays(1)) + ": €90.00");
     }
 
     @Test
@@ -249,7 +249,7 @@ class FixedCostsByHandPagesTest {
 
         assertThat(row).contains("fixed-cost-history").contains("id=\"past-months\"");
         assertThat(row).contains("paid by a transaction").contains("href=\"/transactions/" + paid + "\"")
-                .contains("booked " + today().minusMonths(1) + ": €100.00").contains("marked as paid");
+                .contains("booked " + DateText.longDate(today().minusMonths(1)) + ": €100.00").contains("marked as paid");
         assertThat(row.indexOf("paid by a transaction")).as("newest first").isLessThan(row.indexOf("marked as paid"));
     }
 

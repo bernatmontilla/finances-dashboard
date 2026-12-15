@@ -119,13 +119,13 @@ class AccountsPagesTest {
         String page = balancesOf(saving);
 
         assertThat(page).contains("<svg").contains("viewBox=\"0 0 ").contains("aria-hidden=\"true\"").contains("vector-effect=\"non-scaling-stroke\"");
-        assertThat(page).contains("From " + days(60) + " to " + days(0) + ": lowest €1,000.00, highest €2,500.00.");
+        assertThat(page).contains("From " + longDays(60) + " to " + longDays(0) + ": lowest €1,000.00, highest €2,500.00.");
         // Past the limit of a savings account (45 days) the last balance stops being carried: the picture says it is not known.
         assertThat(page).contains("not zero").doesNotContain("style=\"");
         assertThat(page).doesNotContain("A chart needs balances");
         // The same values as a folded table (issue #306): without the script they stay readable.
         assertThat(page).contains("<details class=\"details\">").contains("<table class=\"chart-details\">").contains("class=\"chart-readout\"")
-                .contains("data-label=\"" + days(60) + ": €1,000.00\"").contains("data-label=\"" + days(30) + ": €2,500.00\"")
+                .contains("data-label=\"" + longDays(60) + ": €1,000.00\"").contains("data-label=\"" + longDays(30) + ": €2,500.00\"")
                 .doesNotContain(": €0.00\"");
         assertThat(count(page, "data-x=")).as("one row for each change").isEqualTo(2);
     }
@@ -354,11 +354,11 @@ class AccountsPagesTest {
         String page = get("/accounts/" + fund).body();
         String balances = balancesOf(fund);
 
-        assertThat(page).contains("Put in: €850.00").contains("Put in up to " + days(5) + ": €800.00");
+        assertThat(page).contains("Put in: €850.00").contains("Put in up to " + longDays(5) + ": €800.00");
         assertThat(balances).doesNotContain("??").contains(">Deposit</option>").contains(">Withdrawal</option>");
-        assertThat(page).contains("Gain or loss at " + days(5) + ": €100.00");
+        assertThat(page).contains("Gain or loss at " + longDays(5) + ": €100.00");
         assertThat(page).contains("Simple return: 12.5%").contains("not per year");
-        assertThat(page).contains("Since " + days(5) + ": €50.00 put in");
+        assertThat(page).contains("Since " + longDays(5) + ": €50.00 put in");
         assertThat(balances).contains("Deposit").contains("Withdrawal").contains("class=\"put-in\"").contains("Dashed line: amount put in.")
                 .contains("<th scope=\"col\">Put in</th>");
         assertThat(page).doesNotContain("style=\"").doesNotContain("class=\"put-in\"");
@@ -387,7 +387,7 @@ class AccountsPagesTest {
 
         String page = get("/accounts/" + fund).body();
 
-        assertThat(page).contains("Gain or loss at " + days(200) + ": -€100.00").contains("Simple return: -10.0%");
+        assertThat(page).contains("Gain or loss at " + longDays(200) + ": -€100.00").contains("Simple return: -10.0%");
         assertThat(page).contains("class=\"stale\"");
     }
 
@@ -480,8 +480,8 @@ class AccountsPagesTest {
         String page = get("/accounts/" + fund).body();
 
         assertThat(page).contains("id=\"flow-proposals\"").contains("Proposed from transfers").contains("Nothing counts until you confirm it.")
-                .contains("with Proposals Current").contains("€123.00").contains("€40.00").contains(days(10))
-                .contains("You already entered €50.00 on " + days(22) + ". Is it the same money?").contains("Not a deposit or withdrawal")
+                .contains("with Proposals Current").contains("€123.00").contains("€40.00").contains(longDays(10))
+                .contains("You already entered €50.00 on " + longDays(22) + ". Is it the same money?").contains("Not a deposit or withdrawal")
                 .doesNotContain("??").contains("Put in: €50.00");
         assertThat(page).contains("/accounts/" + fund + "/flow-proposals/" + toConfirm + "/confirm");
 
@@ -570,9 +570,9 @@ class AccountsPagesTest {
 
         String page = get("/accounts/" + loan).body();
 
-        String on = days(10);
+        String on = longDays(10);
         assertThat(page).contains("Kind of debt: General loan").contains("A general loan has a fixed monthly payment.");
-        assertThat(setupOf(loan)).contains("From " + days(400) + ": 6.000% a year, €200.00 a month");
+        assertThat(setupOf(loan)).contains("From " + longDays(400) + ": 6.000% a year, €200.00 a month");
         assertThat(page).contains("Owes €10,000.00 (the remaining balance), from the balance of " + on);
         assertThat(page).contains("Interest in " + LocalDate.now().getYear());
         assertThat(page).contains("Paid off in ").contains(" with the current terms, calculated from the balance of " + on);
@@ -589,7 +589,7 @@ class AccountsPagesTest {
 
         String page = get("/accounts/" + loan).body();
 
-        assertThat(page).contains("Owes €10,000.00 (the remaining balance), from the balance of " + days(150));
+        assertThat(page).contains("Owes €10,000.00 (the remaining balance), from the balance of " + longDays(150));
         int marks = page.split("class=\"stale\"", -1).length - 1;
         // the figures of the debt section (owed, two years of interest at most, payoff, still to pay) plus the balance of the page itself
         assertThat(marks).isGreaterThanOrEqualTo(4);
@@ -606,7 +606,7 @@ class AccountsPagesTest {
         terms(paused, "student", days(400), "6", "100,00");
         terms(paused, "student", days(30), "6", "0");
         assertThat(get("/accounts/" + paused).body()).contains("Paused, no end entered").doesNotContain("Paid off in");
-        assertThat(setupOf(paused)).contains("From " + days(30) + ": 6.000% a year, paused: no payment");
+        assertThat(setupOf(paused)).contains("From " + longDays(30) + ": 6.000% a year, paused: no payment");
 
         long slow = debtWithBalance("100.000,00", 10);
         terms(slow, "general", days(400), "6", "500,01");
@@ -629,7 +629,7 @@ class AccountsPagesTest {
 
         String page = get("/accounts/" + loan).body();
 
-        assertThat(page).contains("The balance of " + days(100) + " differs from what the calculation expected by ")
+        assertThat(page).contains("The balance of " + longDays(100) + " differs from what the calculation expected by ")
                 .contains("The balance from the lender counts");
     }
 
@@ -683,7 +683,7 @@ class AccountsPagesTest {
         assertThat(post("/accounts/" + loan + "/terms/" + termsId, Map.of("from", days(400), "rate", "2,5", "payment", "300,00")).statusCode())
                 .isEqualTo(302);
         String after = get("/accounts/" + loan).body();
-        assertThat(setupOf(loan)).contains("From " + days(400) + ": 2.500% a year, €300.00 a month").doesNotContain("6.000% a year");
+        assertThat(setupOf(loan)).contains("From " + longDays(400) + ": 2.500% a year, €300.00 a month").doesNotContain("6.000% a year");
         assertThat(after.substring(after.indexOf("Interest still to pay"), after.indexOf("Interest still to pay") + 40))
                 .isNotEqualTo(before.substring(before.indexOf("Interest still to pay"), before.indexOf("Interest still to pay") + 40));
         assertThat(post("/accounts/" + loan + "/terms/" + termsId, Map.of("from", days(400), "rate", "abc", "payment", "300")).statusCode()).isEqualTo(400);
@@ -722,7 +722,7 @@ class AccountsPagesTest {
 
         String page = setupOf(loan);
 
-        assertThat(page).contains("Restore the account to enter or change terms.").doesNotContain("Add terms").contains("From " + days(400));
+        assertThat(page).contains("Restore the account to enter or change terms.").doesNotContain("Add terms").contains("From " + longDays(400));
         assertThat(terms(loan, "general", days(10), "6", "200,00").statusCode()).isEqualTo(400);
     }
 

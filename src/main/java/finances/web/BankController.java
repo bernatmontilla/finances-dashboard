@@ -146,7 +146,7 @@ class BankController {
         Consent consent = status.consent(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         List<BankAccountLink> all = status.links(id);
         model.addAttribute("consent", consent);
-        model.addAttribute("validUntil", consent.validUntil().atZone(clock.getZone()).toLocalDate().toString());
+        model.addAttribute("validUntil", DateText.longDate(consent.validUntil().atZone(clock.getZone()).toLocalDate()));
         model.addAttribute("linked", all.stream().filter(BankAccountLink::linked)
                 .map(link -> new LinkedRow(link.accountId(), accounts.find(link.accountId()).map(Account::name).orElse(""), link.iban())).toList());
         model.addAttribute("offered", all.stream().filter(l -> !l.linked() && l.supported()).map(this::offered).toList());

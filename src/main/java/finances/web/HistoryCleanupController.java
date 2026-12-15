@@ -1,6 +1,7 @@
 package finances.web;
 
 import finances.accounts.AccountException;
+import finances.accounts.AccountService;
 import finances.accounts.Scope;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
@@ -38,11 +39,13 @@ class HistoryCleanupController {
     private final CategoryService categories;
     private final TransactionService transactions;
     private final InboxStartService inboxStart;
+    private final AccountService accounts;
 
-    HistoryCleanupController(CategoryService categories, TransactionService transactions, InboxStartService inboxStart) {
+    HistoryCleanupController(CategoryService categories, TransactionService transactions, InboxStartService inboxStart, AccountService accounts) {
         this.categories = categories;
         this.transactions = transactions;
         this.inboxStart = inboxStart;
+        this.accounts = accounts;
     }
 
     @GetMapping(PATH)
@@ -57,7 +60,7 @@ class HistoryCleanupController {
         if (source != null) {
             Optional<RuleOffer> offered = categories.offer(source);
             if (offered.isPresent()) {
-                view = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(offered.get()), number);
+                view = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(offered.get()), number, accounts.today());
             }
         }
         model.addAttribute("undone", number(undone));
@@ -223,7 +226,7 @@ class HistoryCleanupController {
         CategoryService.OlderRows group = categories.olderGroupRows(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         List<Transaction> rows = group.ids().stream().map(this::transaction).toList();
         model.addAttribute("view", CategoryViews.group(new CategoryService.CounterpartyGroup(group.scope(), group.name(), group.ids(), group.more()), id,
-                rows, ticked, categories.categories(), selected, number));
+                rows, ticked, categories.categories(), selected, number, accounts.today()));
         model.addAttribute("sort", order.code());
         model.addAttribute("rowsAction", PATH + "/group/" + id + "/category");
         model.addAttribute("backHref", href(order, number));
@@ -260,17 +263,17 @@ class HistoryCleanupController {
         Transaction from = transaction(source);
         CategoryViews.RuleForm form = new CategoryViews.RuleForm(counterparty, iban, "", "", "", direction, category, hint);
         if (action.equals("check")) {
-            return show(model, order, number, null, CategoryViews.offer(categories, from, form, number), null, null, null);
+            return show(model, order, number, null, CategoryViews.offer(categories, from, form, number, accounts.today()), null, null, null);
         }
         CategoryViews.ParsedRule parsed = CategoryViews.parseRule(form);
         if (!parsed.valid()) {
-            return show(model, order, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error()), null, null, null);
+            return show(model, order, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error(), accounts.today()), null, null, null);
         }
         long caught;
         try {
             caught = categories.rememberRule(parsed.input(), source);
         } catch (CategoryException e) {
-            return show(model, order, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e)), null, null, null);
+            return show(model, order, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e), accounts.today()), null, null, null);
         }
         return "redirect:" + href(order, number) + "&caught=" + caught + "#caught";
     }
@@ -287,7 +290,7 @@ class HistoryCleanupController {
         CategoryService.OlderProgress progress = categories.olderProgress();
         model.addAttribute("progress", new HistoryCleanupViews.ProgressView(progress.total(), progress.categorised(), progress.left()));
         LocalDate start = inboxStart.start();
-        model.addAttribute("inboxStartDate", start.toString());
+        model.addAttribute("inboxStartDate", DateText.longDate(start));
         long without = categories.olderWithoutCounterparty();
         model.addAttribute("withoutCount", without);
         if (without > 0) {

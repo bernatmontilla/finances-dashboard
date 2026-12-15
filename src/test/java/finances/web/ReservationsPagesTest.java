@@ -26,9 +26,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -162,6 +164,18 @@ class ReservationsPagesTest {
 
     // ----- the journey
 
+    private static final DateTimeFormatter LONG_DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+
+    /** The date as a sentence shows it: {@code 5 January 2027}. */
+    private static String longDate(LocalDate date) {
+        return date.format(LONG_DATE);
+    }
+
+    /** The date as a list row shows it: {@code 22 Dec}, with the year when it is not the year of {@code today}. */
+    private static String shortDate(LocalDate date, LocalDate today) {
+        return date.format(DateTimeFormatter.ofPattern(date.getYear() == today.getYear() ? "d MMM" : "d MMM uuuu", Locale.ENGLISH));
+    }
+
     @Test
     void theOwnerCreatesEditsSetsReservedClosesReopensAndRemovesThroughThePages() throws Exception {
         assertThat(get("/reservations").body()).contains("No reservations yet");
@@ -175,7 +189,7 @@ class ReservationsPagesTest {
 
         String page = get("/reservations").body();
         assertThat(page).contains("Example Insurance premium").contains("€200.00").contains("€1,200.00").contains("Repeats every year")
-                .contains("per month").contains("Due " + due);
+                .contains("per month").contains("Due " + longDate(today().plusDays(100)));
         assertThat(page).as("open and not overdue").doesNotContain("Overdue");
 
         // The edit form is filled in; changing the amount keeps what is reserved.
@@ -196,7 +210,7 @@ class ReservationsPagesTest {
         page = get("/reservations").body();
         assertThat(page).contains("Closed").contains("Reopen");
         assertThat(page.split("Example Insurance premium", -1)).as("the closed one and the next round").hasSize(3);
-        assertThat(page).contains("Due " + today().plusDays(100).plusYears(1));
+        assertThat(page).contains("Due " + longDate(today().plusDays(100).plusYears(1)));
 
         // Reopen: the untouched next round goes again.
         assertThat(post("/reservations/" + id + "/reopen", Map.of()).statusCode()).isEqualTo(302);
@@ -573,7 +587,7 @@ class ReservationsPagesTest {
         assertThat(get("/reservations/" + id + "/close?q=insurance").body()).contains("value=\"" + old + "\"");
         assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(old))).statusCode()).isEqualTo(302);
 
-        assertThat(get("/reservations").body()).contains("Paid €1,300.00 on " + today().minusDays(200) + " from Everyday")
+        assertThat(get("/reservations").body()).contains("Paid €1,300.00 on " + longDate(today().minusDays(200)) + " from Everyday")
                 .contains("€100.00 more than reserved");
     }
 
@@ -639,7 +653,7 @@ class ReservationsPagesTest {
         assertThat(body).as("the decision is above the rows, once").contains("id=\"decisions\"").contains("1 needs a decision");
         assertThat(body).contains("class=\"decision-card reservation-proposal\" id=\"decision-reservation-" + id + "\"");
         assertThat(card).contains("Looks paid")
-                .contains("€240.00 on " + today().minusDays(2) + ", Everyday, Example Insurance");
+                .contains("€240.00 on " + shortDate(today().minusDays(2), today()) + ", Everyday, Example Insurance");
         assertThat(card).containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span> <span>Looks paid</span>");
         assertThat(row).as("the row no longer holds the proposal").doesNotContain("reservation-proposal").doesNotContain("Looks paid");
         row = card;
@@ -658,7 +672,7 @@ class ReservationsPagesTest {
         assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
 
         String page = get("/reservations").body();
-        assertThat(page).contains("Paid €245.00 on " + today().minusDays(2) + " from Everyday").contains("€5.00 more than reserved");
+        assertThat(page).contains("Paid €245.00 on " + longDate(today().minusDays(2)) + " from Everyday").contains("€5.00 more than reserved");
         assertThat(page).doesNotContain("reservation-proposal");
     }
 
@@ -755,7 +769,7 @@ class ReservationsPagesTest {
         assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(likely))).statusCode()).isEqualTo(302);
 
         String list = get("/reservations").body();
-        assertThat(list).contains("Paid €1,234.56 on " + today().minusDays(1) + " from Everyday").contains("€34.56 more than reserved");
+        assertThat(list).contains("Paid €1,234.56 on " + longDate(today().minusDays(1)) + " from Everyday").contains("€34.56 more than reserved");
         assertThat(get("/reservations/" + id + "/close").statusCode()).as("closed: nothing to pick for").isEqualTo(404);
 
         // Reopening clears the link: the payment and the difference are gone.
@@ -859,7 +873,7 @@ class ReservationsPagesTest {
         String card = card(page, id);
 
         assertThat(card).contains("class=\"progress-bar reserved\"").contains("aria-hidden=\"true\"").contains("width=\"50%\"")
-                .contains("Reserved €50.00 of €100.00").contains("Set aside").contains("per month").contains("Due " + due);
+                .contains("Reserved €50.00 of €100.00").contains("Set aside").contains("per month").contains("Due " + longDate(today().plusDays(100)));
         assertThat(card).containsPattern("(?s)<details class=\"details reservation-menu\">.*href=\"/reservations/" + id + "/edit\".*href=\"/reservations/" + id
                 + "/close\".*action=\"/reservations/" + id + "/close\"");
         assertThat(page).doesNotContain("style=");
@@ -924,14 +938,14 @@ class ReservationsPagesTest {
 
         HttpResponse<String> page = get("/reservations/" + id + "/link");
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("Change the payment").contains("Paid €1,200.00 on " + today().minusDays(1) + " from Everyday")
+        assertThat(page.body()).contains("Change the payment").contains("Paid €1,200.00 on " + longDate(today().minusDays(1)) + " from Everyday")
                 .contains("Exactly as reserved").contains("action=\"/reservations/" + id + "/link\"").contains("name=\"transaction\"")
                 .doesNotContain("name=\"usePaid\"").doesNotContain("onclick").doesNotContain("onchange");
         assertThat(page.body()).containsPattern("value=\"" + old + "\"[^>]*checked").doesNotContainPattern("value=\"" + replacement + "\"[^>]*checked");
 
         assertThat(post("/reservations/" + id + "/link", Map.of("transaction", Long.toString(replacement))).statusCode()).isEqualTo(302);
 
-        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + today().minusDays(2) + " from Everyday")
+        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + longDate(today().minusDays(2)) + " from Everyday")
                 .contains("€34.56 more than reserved").doesNotContain("Exactly as reserved");
         var after = reservations.get(id);
         assertThat(after.transactionId()).isEqualTo(replacement);
@@ -967,7 +981,7 @@ class ReservationsPagesTest {
 
         String page = get("/reservations/" + id + "/link").body();
 
-        assertThat(page).contains("Paid €1,200.00 on " + today().minusDays(300) + " from Everyday").doesNotContain("value=\"" + old + "\"");
+        assertThat(page).contains("Paid €1,200.00 on " + longDate(today().minusDays(300)) + " from Everyday").doesNotContain("value=\"" + old + "\"");
         assertThat(page).contains("value=\"" + recent + "\"").doesNotContainPattern("value=\"" + recent + "\"[^>]*checked");
         assertThat(reservations.get(id).transactionId()).isEqualTo(old);
     }
@@ -1099,7 +1113,7 @@ class ReservationsPagesTest {
         assertThat(post("/reservations/" + id + "/close", Map.of("transaction", Long.toString(paid))).statusCode()).isEqualTo(302);
 
         assertThat(reservations.get(id).transactionId()).isEqualTo(paid);
-        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + today().minusDays(1) + " from Private expenses (bookkeeping)")
+        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + longDate(today().minusDays(1)) + " from Private expenses (bookkeeping)")
                 .contains("€34.56 more than reserved");
         assertThat(get("/transactions/" + paid).body()).contains("Closed reservation: Example Insurance premium");
     }
@@ -1147,7 +1161,7 @@ class ReservationsPagesTest {
 
         assertThat(reservations.get(id).transactionId()).isEqualTo(paid);
         assertThat(reservations.get(id).isOpen()).isFalse();
-        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + today().minusDays(2) + " from Private expenses (bookkeeping)")
+        assertThat(get("/reservations").body()).contains("Paid €1,234.56 on " + longDate(today().minusDays(2)) + " from Private expenses (bookkeeping)")
                 .contains("€34.56 more than reserved");
         assertThat(get("/transactions/" + paid).body()).contains("Closed reservation: Example Insurance premium");
     }

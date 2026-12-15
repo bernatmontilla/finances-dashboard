@@ -126,7 +126,7 @@ final class BusinessFixedCostsViews {
     static SourceChange sourceChange(BusinessFixedCostsService service, ZoneId zone) {
         return service.sourceChange().map(change -> new SourceChange(
                 change.count() == 0 ? "businessfixedcosts.sourceChanged.empty" : "businessfixedcosts.sourceChanged", change.count(),
-                change.asOf().atZone(zone).toLocalDate().toString())).orElse(null);
+                DateText.longDate(change.asOf().atZone(zone).toLocalDate()))).orElse(null);
     }
 
     /** The summary of what is stored; null unless a source is configured and holds at least one cost (nothing about it shows otherwise). */
@@ -150,7 +150,7 @@ final class BusinessFixedCostsViews {
             return null;
         }
         Instant asOf = service.appliedAsOf().orElseThrow();
-        return new Block(summary.perMonth().format(), summary.perYear().format(), summary.entries().stream().map(BusinessFixedCostsViews::row).toList(),
+        return new Block(summary.perMonth().format(), summary.perYear().format(), summary.entries().stream().map(e -> row(e, today)).toList(),
                 PrivateExpensesViews.age(asOf, today, clock.getZone()), stale(service));
     }
 
@@ -162,13 +162,13 @@ final class BusinessFixedCostsViews {
             return null;
         }
         Instant asOf = service.appliedAsOf().orElseThrow();
-        return new Coming(summary.stillToComeTotal().format(), summary.stillToCome().stream().map(BusinessFixedCostsViews::row).toList(),
+        return new Coming(summary.stillToComeTotal().format(), summary.stillToCome().stream().map(e -> row(e, today)).toList(),
                 PrivateExpensesViews.age(asOf, today, clock.getZone()), stale(service));
     }
 
-    private static Row row(BusinessFixedCostsSummary.Entry entry) {
+    private static Row row(BusinessFixedCostsSummary.Entry entry, LocalDate today) {
         BusinessFixedCostsSummary.Cost cost = entry.cost();
-        return new Row(cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.nextDue().toString(), cost.counterparty(),
+        return new Row(cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), DateText.shortDate(cost.nextDue(), today), cost.counterparty(),
                 entry.overdue(), DateText.tileDay(cost.nextDue()), DateText.tileMonth(cost.nextDue()));
     }
 

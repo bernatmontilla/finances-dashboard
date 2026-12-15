@@ -27,8 +27,8 @@
         <h2 id="scope-block-title" th:text="#{account.scopeBlock.title}"></h2>
         <p th:text="#{account.scopeBlock.text(${scopeBlock.total})}"></p>
         <ul>
-          <li th:each="row : ${scopeBlock.rows}">
-            <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.bookingDate} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
+          <li th:each="row : ${scopeBlockRows}">
+            <a th:href="@{/transactions/{id}(id=${row.transactionId})}" th:text="${row.date} + ' ' + (${#strings.isEmpty(row.counterparty)} ? #{transactions.noCounterparty} : ${row.counterparty})"></a>
             <span th:text="${#strings.listJoin(row.categories, ', ')}"></span>
             <span th:if="${row.split}" class="muted" th:text="#{account.scopeBlock.split}"></span>
           </li>

@@ -447,7 +447,7 @@ class HeadlinePagesTest {
 
         String failed = get("/build-up/business");
 
-        String today = LocalDate.now(clock).toString();
+        String today = DateText.longDate(LocalDate.now(clock));
         assertThat(fresh).contains("to " + today + ":");
         assertThat(failed).contains("⚠ out of date").doesNotContain("to " + today + ":").contains("A break in the line");
     }
@@ -763,7 +763,7 @@ class HeadlinePagesTest {
 
         java.time.LocalDate lastWithGross = java.time.LocalDate.now(clock).minusDays(3);
         assertThat(section).as("the line ends on its own last day, not carried over the day without a gross balance")
-                .contains("From " + lastWithGross.minusDays(1) + " to " + lastWithGross + ":");
+                .contains("From " + DateText.longDate(lastWithGross.minusDays(1)) + " to " + DateText.longDate(lastWithGross) + ":");
     }
 
     @Test
@@ -814,7 +814,7 @@ class HeadlinePagesTest {
         String section = availableHistory(get("/build-up/business"));
 
         assertThat(section).contains("A chart needs Business available from two different days.")
-                .contains("started on " + LocalDate.now(clock).minusDays(1)).doesNotContain("<svg");
+                .contains("started on " + DateText.longDate(LocalDate.now(clock).minusDays(1))).doesNotContain("<svg");
     }
 
     @Test
@@ -829,7 +829,7 @@ class HeadlinePagesTest {
         String buildUp = get("/build-up/business");
         String section = availableHistory(buildUp);
 
-        assertThat(section).contains("<svg").contains("Recording started on " + LocalDate.now(clock).minusDays(6))
+        assertThat(section).contains("<svg").contains("Recording started on " + DateText.longDate(LocalDate.now(clock).minusDays(6)))
                 .contains("not guessed from the reservations of today").contains("lowest €10,000.00, highest €12,000.00").doesNotContain("chart-zero");
         // Issue #598 adds the dashed reserved line (here 0 every day), so the scale reaches 0 and the paths are counted by kind.
         assertThat(solidPaths(section)).as("two separate lines: a break where a day has no record").isEqualTo(2);
@@ -849,7 +849,7 @@ class HeadlinePagesTest {
         String section = availableHistory(get("/build-up/business"));
 
         assertThat(section).contains("<svg").doesNotContain("99,000.00").doesNotContain("88,000.00").contains("lowest €10,000.00, highest €11,000.00");
-        assertThat(section).contains("to " + LocalDate.now(clock).minusDays(1) + ":");
+        assertThat(section).contains("to " + DateText.longDate(LocalDate.now(clock).minusDays(1)) + ":");
         assertThat(solidPaths(section)).isEqualTo(2);
     }
 
@@ -937,7 +937,7 @@ class HeadlinePagesTest {
         String one = availableHistory(get("/build-up/private"));
 
         assertThat(one).contains("A chart needs Private free to spend from two different days.")
-                .contains("started on " + LocalDate.now(clock).minusDays(1)).doesNotContain("<svg");
+                .contains("started on " + DateText.longDate(LocalDate.now(clock).minusDays(1))).doesNotContain("<svg");
 
         privateDay(6, 120_000, false);
         privateDay(5, 121_000, false);

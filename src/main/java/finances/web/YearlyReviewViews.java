@@ -161,7 +161,7 @@ final class YearlyReviewViews {
                 result.averageSpentCents().isPresent() ? Money.eur(result.averageSpentCents().getAsLong()).format() : null,
                 furthest(result.above()), furthest(result.below()), before, result.beforeFrom().map(YearMonth::toString).orElse(null),
                 result.compared(), result.beforeGaps().stream().map(gap -> new MonthlyReviewViews.GapView("yearlyReview.beforeGap.startsLate", gap.accountName(),
-                        gap.firstBooked().orElseThrow().toString(), null)).toList(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
+                        DateText.longDate(gap.firstBooked().orElseThrow()), null)).toList(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
                 result.sources().stream().map(source -> new SourceView(source.name(),
                         source.expectedCents().isPresent() ? Money.eur(source.expectedCents().getAsLong()).format() : null,
                         Money.eur(source.receivedCents()).format(), source.id() == 0 ? null : paymentsHref(String.valueOf(source.id()), result))).toList(),

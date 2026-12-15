@@ -106,7 +106,7 @@ class ReviewController {
         if (source != null) {
             Optional<RuleOffer> found = categories.offer(source);
             if (found.isPresent()) {
-                offered = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(found.get()), number);
+                offered = CategoryViews.offer(categories, transaction(source), CategoryViews.offerForm(found.get()), number, accounts.today());
             }
         }
         Long caughtCount = caught == null ? null : number(caught);
@@ -278,17 +278,17 @@ class ReviewController {
         Transaction from = transaction(source);
         CategoryViews.RuleForm form = new CategoryViews.RuleForm(counterparty, iban, "", "", "", direction, category, hint);
         if (action.equals("check")) {
-            return show(model, number, null, CategoryViews.offer(categories, from, form, number), null, null);
+            return show(model, number, null, CategoryViews.offer(categories, from, form, number, accounts.today()), null, null);
         }
         CategoryViews.ParsedRule parsed = CategoryViews.parseRule(form);
         if (!parsed.valid()) {
-            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error()), null, null);
+            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, parsed.error(), accounts.today()), null, null);
         }
         long caught;
         try {
             caught = categories.rememberRule(parsed.input(), source);
         } catch (CategoryException e) {
-            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e)), null, null);
+            return show(model, number, null, CategoryViews.offerRefused(categories, from, form, number, CategoryViews.errorKey(e), accounts.today()), null, null);
         }
         return "redirect:" + PATH + "?page=" + number + "&caught=" + caught + "#caught";
     }
@@ -382,7 +382,7 @@ class ReviewController {
         }
         Map<Long, Scope> scopes = new HashMap<>();
         accounts.everyAccount().forEach(a -> scopes.put(a.id(), a.scope()));
-        model.addAttribute("view", CategoryViews.several(rows, scopes, ticked, categories.categories(), selected, found.page()));
+        model.addAttribute("view", CategoryViews.several(rows, scopes, ticked, categories.categories(), selected, found.page(), accounts.today()));
         model.addAttribute("backHref", PATH + "?page=" + found.page());
         if (error != null) {
             model.addAttribute("error", error);
@@ -465,7 +465,7 @@ class ReviewController {
         TransactionPage found = transactions.reviewInbox(number);
         Map<Long, Suggestions.Suggestion> suggested = categories.suggestions(found.items().stream().map(Transaction::id).toList());
         List<CategoryViews.AcceptRow> rows = found.items().stream().filter(t -> suggested.containsKey(t.id()))
-                .map(t -> CategoryViews.acceptRow(t, suggested.get(t.id()))).toList();
+                .map(t -> CategoryViews.acceptRow(t, suggested.get(t.id()), accounts.today())).toList();
         if (rows.isEmpty()) {
             return null;
         }
@@ -481,7 +481,7 @@ class ReviewController {
         CategoryService.CounterpartyGroup group = categories.inboxOfCounterparty(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         List<Transaction> rows = group.ids().stream().map(this::transaction).toList();
-        model.addAttribute("view", CategoryViews.group(group, id, rows, ticked, categories.categories(), selected, number));
+        model.addAttribute("view", CategoryViews.group(group, id, rows, ticked, categories.categories(), selected, number, accounts.today()));
         model.addAttribute("backHref", PATH + "?page=" + number);
         if (error != null) {
             model.addAttribute("error", error);
@@ -507,7 +507,7 @@ class ReviewController {
             digits.put(scope, MostUsed.top(every, used, scope));
         }
         model.addAttribute("rows", found.items().stream()
-                .map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()), digits.get(scopes.get(t.accountId())), groupCounts.getOrDefault(t.id(), 0L))).toList());
+                .map(t -> CategoryViews.inboxRow(t, every, scopes.get(t.accountId()), suggested.get(t.id()), digits.get(scopes.get(t.accountId())), groupCounts.getOrDefault(t.id(), 0L), accounts.today())).toList());
         List<CategoryViews.ShortcutScope> shortcutScopes = new ArrayList<>();
         for (Scope scope : Scope.values()) {
             if (found.items().stream().anyMatch(t -> scopes.get(t.accountId()) == scope)) {
@@ -543,7 +543,7 @@ class ReviewController {
     private void addInboxFacts(Model model) {
         LocalDate start = inboxStart.start();
         long older = transactions.olderUncategorisedCount();
-        model.addAttribute("inboxStartDate", start.toString());
+        model.addAttribute("inboxStartDate", DateText.longDate(start));
         model.addAttribute("olderCount", older);
         model.addAttribute("splitReviewCount", categories.splitReviewCount());
         if (older > 0) {

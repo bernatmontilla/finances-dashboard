@@ -141,12 +141,13 @@ final class IncomeViews {
     record RejectionRow(long id, String name, String amount) {
     }
 
-    static ProposalRow proposalRow(finances.accounts.IncomeProposal proposal, List<finances.accounts.IncomeProposalCharge> charges) {
+    static ProposalRow proposalRow(finances.accounts.IncomeProposal proposal, List<finances.accounts.IncomeProposalCharge> charges,
+            LocalDate today) {
         boolean irregular = proposal.kind() == finances.accounts.IncomeKind.IRREGULAR;
         int months = (int) charges.stream().map(c -> YearMonth.from(c.bookingDate())).distinct().count();
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(),
-                irregular ? null : "rhythm." + proposal.rhythm().code(), proposal.charges(), proposal.latestBooked().toString(),
-                charges.stream().map(c -> new ChargeRow(c.bookingDate().toString(), c.amount().format(), c.accountName())).toList(),
+                irregular ? null : "rhythm." + proposal.rhythm().code(), proposal.charges(), DateText.longDate(proposal.latestBooked()),
+                charges.stream().map(c -> new ChargeRow(DateText.shortDate(c.bookingDate(), today), c.amount().format(), c.accountName())).toList(),
                 irregular, months);
     }
 
@@ -156,18 +157,18 @@ final class IncomeViews {
 
     static MonthView month(IncomeMonth income, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale,
             java.util.Set<Long> pausedNow) {
-        List<SourceRow> sources = income.sources().stream().map(row -> sourceRow(row, pausedNow.contains(row.source().id()))).toList();
+        List<SourceRow> sources = income.sources().stream().map(row -> sourceRow(row, pausedNow.contains(row.source().id()), today)).toList();
         List<SourceOption> options = income.sources().stream().filter(s -> !s.source().builtIn())
                 .map(s -> new SourceOption(s.source().id(), s.source().name())).toList();
         return new MonthView(income.month().toString(), income.month().minusMonths(1).toString(), income.month().plusMonths(1).toString(),
-                current.toString(), sources, income.other().stream().map(IncomeViews::received).toList(),
-                income.categorised().stream().map(IncomeViews::received).toList(), options,
+                current.toString(), sources, income.other().stream().map(r -> received(r, today)).toList(),
+                income.categorised().stream().map(r -> received(r, today)).toList(), options,
                 new Totals(income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),
                         income.allIncome().format()),
                 basis(income.basis(), zone, today, stale), !sources.isEmpty());
     }
 
-    private static SourceRow sourceRow(IncomeMonth.SourceMonth month, boolean pausedNow) {
+    private static SourceRow sourceRow(IncomeMonth.SourceMonth month, boolean pausedNow, LocalDate today) {
         IncomeSource source = month.source();
         String payer = source.counterpartyName() != null ? source.counterpartyName() : source.counterpartyIban();
         long difference = month.difference().cents();
@@ -175,12 +176,12 @@ final class IncomeViews {
                 source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
                 month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
                 month.received().format(), month.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
-                month.rows().stream().map(IncomeViews::received).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null,
+                month.rows().stream().map(r -> received(r, today)).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null,
                 month.paused(), pausedNow);
     }
 
-    private static ReceivedRow received(IncomeMonth.Received received) {
-        return new ReceivedRow(received.transactionId(), received.booked().toString(), received.counterparty(), received.accountId(),
+    private static ReceivedRow received(IncomeMonth.Received received, LocalDate today) {
+        return new ReceivedRow(received.transactionId(), DateText.shortDate(received.booked(), today), received.counterparty(), received.accountId(),
                 received.accountName(), received.amount().format(), received.byHand(),
                 received.linkMonths().stream().map(YearMonth::toString).toList());
     }

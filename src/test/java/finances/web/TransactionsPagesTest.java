@@ -655,7 +655,7 @@ class TransactionsPagesTest {
         String choosing = get("/transactions?q=axolotl&select=1").body();
         assertThat(choosing).contains("Stop choosing rows").contains("action=\"/transactions/categorise\"").contains("name=\"pick\"")
                 .contains("name=\"ids\" value=\"" + one + "\"").contains("name=\"q\" value=\"axolotl\"")
-                .contains("aria-label=\"Choose the transaction of 5 October 2026, Axolotl Shop, -€1.00\"");
+                .contains("aria-label=\"Choose the transaction of 5 October 2026, Axolotl Shop, − €1.00\"");
 
         HttpResponse<String> done = post("/transactions/categorise", Map.of("q", "axolotl", "ids", one + "," + "x", "pick", String.valueOf(groceries)));
         assertThat(done.statusCode()).isEqualTo(302);
@@ -924,7 +924,7 @@ class TransactionsPagesTest {
 
         String page = get("/transactions/" + id).body();
 
-        assertThat(page).contains("Example Gym Detail").contains("Membership August").contains("-€43.21").contains("3 August 2026").contains("4 August 2026")
+        assertThat(page).contains("Example Gym Detail").contains("Membership August").contains("− €43.21").contains("3 August 2026").contains("4 August 2026")
                 .contains("Detail Account").contains("DETAIL-1").contains("NL53SHOP0000000103").contains("CSV import")
                 .contains("raw record DETAIL-1").contains("<details class=\"raw\"").contains("First seen").contains("Last seen");
         assertThat(page).doesNotContain("Linked to").doesNotContain("Remove note").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
@@ -1220,7 +1220,7 @@ class TransactionsPagesTest {
 
         String page = get("/transactions/" + id).body();
 
-        int amount = page.indexOf("-€43.21");
+        int amount = page.indexOf("− €43.21");
         int category = page.indexOf("id=\"category\"");
         int note = page.indexOf("action=\"/transactions/" + id + "/note\"");
         int transfer = page.indexOf("id=\"transfer\"");
@@ -1263,9 +1263,9 @@ class TransactionsPagesTest {
         String withCategory = summaryOf(get("/transactions/" + categorised).body());
         String withoutCategory = summaryOf(get("/transactions/" + plain).body());
 
-        assertThat(withCategory).contains("Example Gym Summary").contains("Membership summary").contains("-€29.00").contains("Groceries")
+        assertThat(withCategory).contains("Example Gym Summary").contains("Membership summary").contains("− €29.00").contains("Groceries")
                 .contains("3 August 2026").contains("Summary Account").contains("booked").doesNotContain("tag warn");
-        assertThat(withoutCategory).contains("Example Telecom Summary").contains("Plan summary").contains("-€12.00").contains("tag warn").contains("no category")
+        assertThat(withoutCategory).contains("Example Telecom Summary").contains("Plan summary").contains("− €12.00").contains("tag warn").contains("no category")
                 .contains("5 August 2026").contains("Summary Account");
     }
 
@@ -1377,7 +1377,7 @@ class TransactionsPagesTest {
         assertThat(saved.statusCode()).isEqualTo(302);
         assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + id + "#split");
         String page = get("/transactions/" + id).body();
-        assertThat(page).contains("-€60.00").contains("-€30.00").contains("-€10.00").contains("food").contains("Edit split")
+        assertThat(page).contains("− €60.00").contains("− €30.00").contains("− €10.00").contains("food").contains("Edit split")
                 .contains("Remove split").contains("action=\"/transactions/" + id + "/split/remove\"");
         assertThat(page).doesNotContain("was made for");
         String list = get("/accounts/" + splitAccount).body();
@@ -1695,14 +1695,14 @@ class TransactionsPagesTest {
 
         assertThat(saved.statusCode()).isEqualTo(302);
         String page = get("/transactions/" + id).body();
-        assertThat(page).contains("-€60.00").contains("-€25.00").contains("-€15.00").contains("cash").contains("No category");
+        assertThat(page).contains("− €60.00").contains("− €25.00").contains("− €15.00").contains("cash").contains("No category");
         String edit = get("/transactions/" + id + "/split").body();
         assertThat(edit.split("<option value=\"none\" selected", -1)).as("the two parts come back selected").hasSize(3);
         String none = get("/transactions?category=none&account=" + splitAccount).body();
         assertThat(none).contains("Big shop SP-NC").contains("Out: -€40.00");
         assertThat(get("/transactions?account=" + splitAccount + "&category=" + categoryByName("Groceries")).body()).contains("Out: -€60.00");
         assertThat(postPairs("/transactions/" + id + "/split/remove").statusCode()).isEqualTo(302);
-        assertThat(get("/transactions/" + id).body()).doesNotContain("-€25.00");
+        assertThat(get("/transactions/" + id).body()).doesNotContain("− €25.00");
     }
 
     @Test

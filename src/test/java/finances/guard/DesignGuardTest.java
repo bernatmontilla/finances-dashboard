@@ -168,7 +168,7 @@ class DesignGuardTest {
     }
 
     private static final java.util.Set<String> RING_FROM_BASE_RULES = java.util.Set.of("a", "button", "summary", "input", "select", "textarea");
-    private static final Pattern TABINDEX_ZERO = Pattern.compile("(?is)<([a-z][a-z0-9]*)\\b([^<>]*?)\\btabindex=\"0\"([^<>]*)>");
+    private static final Pattern TABINDEX_ZERO = Pattern.compile("(?is)<([a-z][a-z0-9]*)\\b((?:[^<>\"']|\"[^\"]*\"|'[^']*')*?)\\btabindex=\"0\"((?:[^<>\"']|\"[^\"]*\"|'[^']*')*)>");
 
     /** The elements a template makes focusable with {@code tabindex="0"} that no {@code :focus-visible} rule of the stylesheet reaches by its tag or by one of its classes. */
     static List<String> focusableWithoutARing(String name, String html, String css) {
@@ -221,6 +221,7 @@ class DesignGuardTest {
         String css = "a:focus-visible { outline: 3px solid red; } .inbox tbody tr:focus-visible { outline: 3px solid red; } .ring:focus-visible { outline: 3px solid red; }";
         assertThat(focusableWithoutARing("bad.html", "<div class=\"x\" tabindex=\"0\"></div>", css)).hasSize(1);
         assertThat(focusableWithoutARing("bad.html", "<li th:id=\"'a'\" tabindex=\"0\"></li>", css)).hasSize(1);
+        assertThat(focusableWithoutARing("bad.html", "<li th:if=\"${a > b}\" tabindex=\"0\"></li>", css)).as("a > inside an attribute").hasSize(1);
         assertThat(focusableWithoutARing("good.html", "<tr th:each=\"r : ${rows}\" tabindex=\"0\"></tr><div class=\"a ring\" tabindex=\"0\"></div><a href=\"#\" tabindex=\"0\">x</a>"
                 + "<h2 tabindex=\"-1\"></h2>", css)).isEmpty();
     }

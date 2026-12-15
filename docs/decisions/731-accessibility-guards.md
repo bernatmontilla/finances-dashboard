@@ -51,8 +51,10 @@ Rules are the ones of *Accessible* and *Easy to read* in `docs/product/DESIGN.md
 - `button.link`: a button that looks like a link inside a line of text (WCAG 2.5.8 inline exception).
 - `.skip-link:not(:focus)`: a 1 px box until it has focus; with focus it is `var(--tap)` high.
 - `.advances-table td a`, `.table.transactions-table th.sortable a`, `.table.transactions-table td a:not(.tag)`: links in dense table
-  rows from the tablet width up, where the row padding spaces the targets (WCAG 2.5.8 spacing). **These three are not proven fine**: they were
-  there before this issue, they are listed so that the guard passes on today's file, and the hand walk (#839) looks at them first.
+  rows from the tablet width up, where the row padding spaces the targets (WCAG 2.5.8 spacing). **These three are the owner's to accept**: they were
+  there before this issue, from the layouts of the M11 pages, and making them `var(--tap)` would change the row height of the dense tables, which
+  this issue does not do. They are listed so that the guard passes on today's file; the hand walk (#839) looks at them first, and a taller row is a
+  change of those pages' look that the owner asks for there.
 
 `SizeTokenGuardTest.WIDE_LITERAL` (a literal that is no tap size):
 - `.field select`: `min-width: 12rem`, a width for the text, far above the tap size.

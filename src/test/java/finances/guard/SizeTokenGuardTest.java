@@ -51,7 +51,7 @@ class SizeTokenGuardTest {
     private static final Pattern RULE = Pattern.compile("([^{}]+)\\{([^{}]*)\\}");
     private static final Pattern MIN_SIZE = Pattern.compile("(?<![\\w-])(min-height|min-width)\\s*:\\s*([^;}]*)");
     private static final Pattern CONTROL = Pattern.compile("(?:^|[^\\w.#:\\[-])(?:a|button|summary|input|select|textarea|label)(?![\\w-])|\\.(?:button|[\\w-]*link)(?![\\w-])");
-    private static final Pattern A_LENGTH = Pattern.compile("(?<![\\w.-])[0-9.]+(?:px|rem|em|ch|vw|vh)(?![\\w.])");
+    private static final Pattern A_LENGTH = Pattern.compile("(?<![\\w.-])[0-9.]+(?:px|rem|em|ch|vw|vh|dvh|svh|lvh|cm|mm|pt|in)(?![\\w.])");
 
     /** One entry per radius literal and per literal of a tokenised size, naming the line. */
     static List<String> violations(String css) {
@@ -168,6 +168,7 @@ class SizeTokenGuardTest {
         assertThat(tapProblems(".z button { min-height: 0; }")).hasSize(1);
         assertThat(tapProblems("@media (max-width: 40rem) {\n  .w input:not(.q), .w select { min-height: 2.75rem; }\n}")).as("every control of a list, inside a media block").hasSize(2);
         assertThat(tapProblems(".back-link { min-height: 3rem; }")).as("a class that is a link").hasSize(1);
+        assertThat(tapProblems(".x a { min-height: 5dvh; } .y a { min-width: 1cm; }")).as("other length units").hasSize(2);
     }
 
     @Test

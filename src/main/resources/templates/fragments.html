@@ -906,7 +906,8 @@
     </h3>
     <p class="decision-sentence decision-parts">
       <span class="part" th:text="#{${p.rhythmKey}}"></span>
-      <span class="part" th:text="#{fixedcosts.proposal.seen(#{${p.scopeKey}}, ${p.charges})}"></span>
+      <span class="part" th:text="#{${p.scopeKey}}"></span>
+      <span class="part" th:text="#{fixedcosts.proposal.card.charges(${p.charges})}"></span>
       <span class="part" th:text="#{fixedcosts.proposal.latest(${p.latestBooked})}"></span>
     </p>
     <div class="actions">

@@ -487,7 +487,7 @@ class FixedCostPagePagesTest {
         String card = cardOf(tab);
 
         assertThat(tab).contains("1 needs a look").doesNotContain("payment that repeats was found").contains("href=\"/fixed-costs/proposals\"");
-        assertThat(card).contains("Example Energy").contains("100.00").contains("Possible fixed cost").contains("the latest booked")
+        assertThat(card).contains("Example Energy").contains("100.00").contains("Possible fixed cost").contains("3 charges").doesNotContain("charges,").contains("the latest booked")
                 .contains("href=\"/fixed-costs/new?proposal=" + id + "&amp;from=todo\"").contains("Add as fixed cost")
                 .contains("action=\"/fixed-costs/proposals/" + id + "/reject\"").contains("name=\"from\" value=\"todo\"");
         assertThat(card.split("class=\"button filled\"").length - 1).as("one filled button").isEqualTo(1);

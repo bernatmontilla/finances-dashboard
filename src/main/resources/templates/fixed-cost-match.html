@@ -6,7 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
   <main id="content" class="narrow">
-    <p th:replace="~{fragments :: backLink(@{/fixed-costs})}"></p>
+    <p th:replace="~{fragments :: backLink(@{/fixed-costs/{id}(id=${id})})}"></p>
     <h1 th:text="#{fixedcosts.payment.title(${cost})}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <p><strong class="amount" th:text="${amount}"></strong> <span class="muted nowrap" th:text="#{fixedcosts.expected(${expected})}"></span></p>
@@ -32,10 +32,10 @@
       </ul>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{fixedcosts.payment.submit}"></button>
-        <a class="button" th:href="@{/fixed-costs}" th:text="#{fixedcosts.payment.cancel}"></a>
+        <a class="button" th:href="@{/fixed-costs/{id}(id=${id})}" th:text="#{fixedcosts.payment.cancel}"></a>
       </p>
     </form>
-    <p th:if="${choices.empty}" class="actions"><a class="button" th:href="@{/fixed-costs}" th:text="#{fixedcosts.payment.cancel}"></a></p>
+    <p th:if="${choices.empty}" class="actions"><a class="button" th:href="@{/fixed-costs/{id}(id=${id})}" th:text="#{fixedcosts.payment.cancel}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

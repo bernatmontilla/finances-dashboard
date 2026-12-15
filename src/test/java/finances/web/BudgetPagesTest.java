@@ -170,8 +170,8 @@ class BudgetPagesTest {
     void theOwnerSetsChangesAndRemovesABudgetAndSeesWhatIsLeft() throws Exception {
         HttpResponse<String> empty = get("/budgets");
         assertThat(empty.statusCode()).isEqualTo(200);
-        assertThat(empty.body()).contains("No budgets in this month.").contains("id=\"budget-add\"").contains("action=\"/budgets\"")
-                .contains("href=\"/budgets\"").contains("aria-current=\"page\"");
+        assertThat(empty.body()).contains("No budgets in this month.").contains("class=\"button filled\" href=\"/budgets/new\"").doesNotContain("id=\"budget-add\"")
+                .doesNotContain("action=\"/budgets\"").contains("href=\"/budgets\"").contains("aria-current=\"page\"");
 
         spend(10000, "Groceries");
         assertThat(post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400,00")).statusCode()).isEqualTo(302);
@@ -255,7 +255,7 @@ class BudgetPagesTest {
 
         String page = get("/budgets").body();
         assertThat(page).contains("No budgets in this month.").contains("id=\"planned\"").contains("Groceries").contains("€250.00");
-        assertThat(page).contains("id=\"budget-add\"");
+        assertThat(page).contains("href=\"/budgets/new\"");
     }
 
     @Test
@@ -279,12 +279,12 @@ class BudgetPagesTest {
 
     @Test
     void onlyPrivateAndBothScopeCategoriesAreOfferedAndABudgetedOneNoLonger() throws Exception {
-        String before = get("/budgets").body();
+        String before = get("/budgets/new").body();
         assertThat(before).contains(">Groceries</option>").contains(">Eating out</option>").doesNotContain(">Business costs</option>");
 
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
 
-        assertThat(get("/budgets").body()).doesNotContain(">Groceries</option>").contains(">Eating out</option>");
+        assertThat(get("/budgets/new").body()).doesNotContain(">Groceries</option>").contains(">Eating out</option>");
     }
 
     // ----- the months
@@ -294,7 +294,7 @@ class BudgetPagesTest {
         for (String bad : new String[] {"banana", "2026-13", "0000-01", "2026-1"}) {
             HttpResponse<String> response = get("/budgets?month=" + bad);
             assertThat(response.statusCode()).as(bad).isEqualTo(400);
-            assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"budget-list\"").doesNotContain("id=\"budget-add\"");
+            assertThat(response.body()).contains("This is not a month").doesNotContain("id=\"budget-list\"").doesNotContain("href=\"/budgets/new\"");
         }
     }
 
@@ -305,7 +305,7 @@ class BudgetPagesTest {
         HttpResponse<String> response = get("/budgets?month=" + thisMonth().plusMonths(1));
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("has not begun").doesNotContain("id=\"budget-list\"").doesNotContain("id=\"budget-add\"")
+        assertThat(response.body()).contains("has not begun").doesNotContain("id=\"budget-list\"").doesNotContain("href=\"/budgets/new\"")
                 .doesNotContain("<form method=\"post\" action=\"/budgets");
         assertThat(get("/budgets").body()).as("the current month has no link to a month that has not begun").doesNotContain("rel=\"next\"");
     }
@@ -324,7 +324,7 @@ class BudgetPagesTest {
 
         assertThat(page).contains("€380.00 of €400.00").contains("95%").contains("€20.00 left").contains("Within the limit")
                 .doesNotContain("On track").doesNotContain("faster than the month").doesNotContain("action=\"/budgets/" + groceries + "/limit\"")
-                .doesNotContain("id=\"budget-add\"").contains("rel=\"next\"");
+                .doesNotContain("href=\"/budgets/new\"").contains("rel=\"next\"");
         assertThat(get("/budgets?month=" + last.minusMonths(1)).body()).contains("No budgets in this month.");
         assertThat(get("/budgets").body()).as("the current month carries the limit on").contains("€0.00 of €400.00");
     }
@@ -593,7 +593,7 @@ class BudgetPagesTest {
     }
 
     @Test
-    void theFormsAreFoldedAndTheAddFormOpensOnAnErrorWithWhatWasTyped() throws Exception {
+    void theRowFormsAreFoldedAndTheAddFormIsItsOwnPageThatComesBackOnAnErrorWithWhatWasTyped() throws Exception {
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
 
         String page = get("/budgets").body();
@@ -601,12 +601,37 @@ class BudgetPagesTest {
         assertThat(change).isPositive();
         assertThat(page.indexOf("action=\"/budgets/" + category("Groceries") + "/limit\"")).isGreaterThan(change);
         assertThat(page.indexOf("Remove budget")).isGreaterThan(change);
-        int add = page.indexOf("id=\"budget-add\"");
-        assertThat(page.indexOf("<details", add)).isLessThan(page.indexOf("action=\"/budgets\"", add));
-        assertThat(page).as("closed when nothing was typed").doesNotContain("<details class=\"details\" open");
+        assertThat(page).as("the add form is not on the list").doesNotContain("id=\"budget-add\"").doesNotContain("action=\"/budgets\"")
+                .doesNotContain("<details class=\"help\"");
+        assertThat(page.split("A change applies from this month on", -1).length - 1).as("said once, in the Details fold").isEqualTo(1);
+
+        HttpResponse<String> form = get("/budgets/new");
+        assertThat(form.statusCode()).isEqualTo(200);
+        assertThat(form.body()).contains("action=\"/budgets\"").contains("id=\"budget-category\"").contains("id=\"budget-amount\"")
+                .contains("id=\"budget-from\"").contains("class=\"back-link\"").contains("class=\"button\" href=\"/budgets\"")
+                .contains("class=\"filled\"").doesNotContain("<details class=\"details\" open");
 
         HttpResponse<String> refused = post("/budgets", Map.of("category", Long.toString(category("Shopping")), "amount", "0.00"));
         assertThat(refused.statusCode()).isEqualTo(400);
-        assertThat(refused.body()).contains("<details class=\"details\" open").contains("value=\"0.00\"");
+        assertThat(refused.body()).contains("A limit of zero is no limit").contains("value=\"0.00\"").contains("id=\"budget-amount\"")
+                .contains("<option value=\"" + category("Shopping") + "\" selected");
+        HttpResponse<String> past = post("/budgets", Map.of("category", Long.toString(category("Shopping")), "amount", "10.00", "from", "2001-01"));
+        assertThat(past.statusCode()).isEqualTo(400);
+        assertThat(past.body()).contains("<details class=\"details\" open").contains("id=\"budget-from-error\"");
+        assertThat(budgetRows()).isEqualTo(1);
+    }
+
+    @Test
+    void whenEveryCategoryHasABudgetTheListOffersNoButtonAndTheAddPageSaysSo() throws Exception {
+        String form = get("/budgets/new").body();
+        java.util.regex.Matcher option = java.util.regex.Pattern.compile("<option value=\"(\\d+)\"").matcher(form);
+        while (option.find()) {
+            assertThat(post("/budgets", Map.of("category", option.group(1), "amount", "10.00")).statusCode()).isEqualTo(302);
+        }
+
+        assertThat(get("/budgets").body()).doesNotContain("href=\"/budgets/new\"");
+        HttpResponse<String> none = get("/budgets/new");
+        assertThat(none.statusCode()).isEqualTo(200);
+        assertThat(none.body()).contains("Every category that can have a budget has one.").doesNotContain("id=\"budget-amount\"");
     }
 }

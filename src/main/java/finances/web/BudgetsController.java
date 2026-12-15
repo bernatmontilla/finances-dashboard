@@ -47,6 +47,12 @@ class BudgetsController {
         return page(wanted, model, null, "", "");
     }
 
+    /** The add form on a page of its own (issue #751, the Plan-page pattern). With no category left to give a budget it says so and shows no form. */
+    @GetMapping("/budgets/new")
+    String newForm(Model model) {
+        return form(model, "", "", "");
+    }
+
     /** Sets or changes a limit from this month on, or from the later month the form names (issue #199): the form of the category list and the form below it both come here. */
     @PostMapping("/budgets")
     String add(@RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String amount,
@@ -97,10 +103,12 @@ class BudgetsController {
             return "redirect:/budgets#planned";
         } catch (DateTimeException e) {
             model.addAttribute("errorField", fieldOf("error.budget.month_invalid", rowId));
-            return refusedPage(response, model, "error.budget.month_invalid", rowId == null ? category : "", amount);
+            return rowId == null ? refusedForm(response, model, "error.budget.month_invalid", category, amount, from)
+                    : refusedPage(response, model, "error.budget.month_invalid", "", amount);
         } catch (BudgetException | AmountFormatException e) {
             model.addAttribute("errorField", fieldOf(errorKey(e), rowId));
-            return refusedPage(response, model, errorKey(e), rowId == null ? category : "", amount);
+            return rowId == null ? refusedForm(response, model, errorKey(e), category, amount, from)
+                    : refusedPage(response, model, errorKey(e), "", amount);
         }
     }
 
@@ -126,6 +134,22 @@ class BudgetsController {
             model.addAttribute("error", error);
         }
         return "budgets";
+    }
+
+    /** The add form with what was typed, from the current month's view: it offers the categories and the months to plan from. */
+    private String form(Model model, String typedCategory, String typedAmount, String typedFrom) {
+        model.addAttribute("view", BudgetViews.month(budgets.month(budgets.thisMonth()), accounts.zone(), accounts.today(),
+                BudgetViews.staleOf(accounts, freshness), budgets.planned()));
+        model.addAttribute("typedCategory", typedCategory);
+        model.addAttribute("typedAmount", typedAmount);
+        model.addAttribute("typedFrom", typedFrom);
+        return "budget-form";
+    }
+
+    private String refusedForm(HttpServletResponse response, Model model, String error, String typedCategory, String typedAmount, String typedFrom) {
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        model.addAttribute("error", error);
+        return form(model, typedCategory, typedAmount, typedFrom);
     }
 
     private String refusedPage(HttpServletResponse response, Model model, String error, String typedCategory, String typedAmount) {

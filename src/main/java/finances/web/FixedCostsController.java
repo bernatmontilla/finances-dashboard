@@ -386,7 +386,7 @@ class FixedCostsController {
         var choices = fixedCosts.paymentChoices(cost.id());
         model.addAttribute("cost", cost.name());
         model.addAttribute("amount", cost.amount().format());
-        model.addAttribute("expected", cost.schedule().chargeIn(YearMonth.from(accounts.today())).map(Object::toString).orElse(""));
+        model.addAttribute("expected", cost.schedule().chargeIn(YearMonth.from(accounts.today())).map(DateText::longDate).orElse(""));
         model.addAttribute("id", cost.id());
         model.addAttribute("choices", choices.stream().map(c -> FixedCostViews.paymentRow(c, accounts.today())).toList());
         return "fixed-cost-match";

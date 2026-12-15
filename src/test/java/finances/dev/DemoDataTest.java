@@ -276,8 +276,11 @@ class DemoDataTest {
     @Test
     void noPageOfTheDemoShowsADateInTheIsoForm() throws Exception {
         List<String> paths = new ArrayList<>(pagesToWalk());
+        long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
+        long reservation = jdbc.sql("select min(id) from reservation").query(Long.class).single();
         paths.addAll(List.of("/settings/sources?tab=bank", "/review?view=list", "/review/transfers", "/review/fixed-costs", "/review/income", "/fixed-costs/proposals",
-                "/income/proposals", "/forecast", "/history-cleanup", "/splits/review"));
+                "/income/proposals", "/forecast", "/history-cleanup", "/splits/review", "/fixed-costs/" + fixedCost, "/fixed-costs/" + fixedCost + "/match",
+                "/reservations/" + reservation + "/close"));
         Pattern iso = Pattern.compile("\\b\\d{4}-\\d{2}-\\d{2}\\b");
         List<String> found = new ArrayList<>();
         for (String path : paths) {
@@ -287,9 +290,7 @@ class DemoDataTest {
             } catch (IOException e) {
                 throw new AssertionError(path + " could not be read: " + e, e);
             }
-            if (response.statusCode() != 200) {
-                continue;
-            }
+            assertThat(response.statusCode()).as(path).isEqualTo(200);
             String text = response.body().replaceAll("(?s)<(script|style)\\b.*?</\\1>", "").replaceAll("(?s)<!--.*?-->", "").replaceAll("(?s)<[^>]*>", " ");
             Matcher match = iso.matcher(text);
             while (match.find()) {

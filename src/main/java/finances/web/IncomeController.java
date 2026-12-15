@@ -93,7 +93,7 @@ class IncomeController {
     @GetMapping("/income/new")
     String newForm(@RequestParam(required = false) Long proposal, @RequestParam(defaultValue = "") String from, Model model,
             HttpServletResponse response) {
-        keepFromTodo(from, model);
+        keepFrom(from, model);
         if (proposal != null) {
             Optional<IncomeProposal> open = proposals.open(proposal);
             if (open.isPresent()) {
@@ -121,13 +121,13 @@ class IncomeController {
             @RequestParam(defaultValue = "") String payer, @RequestParam(defaultValue = "") String iban,
             @RequestParam(defaultValue = "") String expected, @RequestParam(defaultValue = "") String expectedMonth,
             @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
-        keepFromTodo(from, model);
+        keepFrom(from, model);
         try {
             Money expectedAmount = parseAmount(expected);
             income.create(name, parseKind(kind), parseAmount(amount), parseRhythm(rhythm), parseDate(firstDue, Reason.FIRST_DUE_INVALID),
                     parseDate(endedOn, Reason.END_DATE_INVALID), payer, iban, expectedAmount == null ? null : parseMonth(expectedMonth),
                     expectedAmount);
-            return FROM_TODO.equals(from) ? "redirect:/review/income" : "redirect:/income";
+            return FROM_TODO.equals(from) ? "redirect:/review/income" : FROM_PROPOSALS.equals(from) ? "redirect:/income/proposals" : "redirect:/income";
         } catch (IncomeException | AccountException | AmountFormatException e) {
             String view = refused(response, model, e,
                     form(model, null, name, kind, amount, rhythm, firstDue, endedOn, payer, iban, expected, expectedMonth), "income");
@@ -294,10 +294,16 @@ class IncomeController {
     /** The value of the hidden field that says a form was opened from a card of the To do tab (issue #743): saving or answering comes back to that tab. */
     private static final String FROM_TODO = "todo";
 
-    /** The add form keeps {@code from=todo} through a refusal, so its Cancel and its next try still lead back to the tab. */
-    private static void keepFromTodo(String from, Model model) {
-        if (FROM_TODO.equals(from)) {
-            model.addAttribute("from", FROM_TODO);
+    /** The value that says the add form was opened from a proposal on the proposals page (issue #762): saving and Cancel come back to that page. */
+    private static final String FROM_PROPOSALS = "proposals";
+
+    /**
+     * The add form keeps {@code from=todo} or {@code from=proposals} through a refusal, so its Cancel and its next try still lead back to where
+     * it was opened. Any other value is ignored, so a redirect is always one of three fixed paths.
+     */
+    private static void keepFrom(String from, Model model) {
+        if (FROM_TODO.equals(from) || FROM_PROPOSALS.equals(from)) {
+            model.addAttribute("from", from);
         }
     }
 

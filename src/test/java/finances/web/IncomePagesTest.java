@@ -928,4 +928,61 @@ class IncomePagesTest {
         assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
         assertThat(get("/review/income").body()).contains("No possible income source waits for you.");
     }
+    @Test
+    void theFormOpenedFromTheProposalsPageGoesBackToThatPageOnCancelAndSave() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        assertThat(get("/income/proposals").body()).contains("href=\"/income/new?proposal=" + id + "&amp;from=proposals\"");
+
+        String form = get("/income/new?proposal=" + id + "&from=proposals").body();
+        assertThat(form).contains("name=\"from\" value=\"proposals\"").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
+                .contains("href=\"/income/proposals\"").doesNotContain("href=\"/review/income\"");
+        assertThat(get("/income/new?proposal=" + id).body()).doesNotContain("name=\"from\"").doesNotContain("href=\"/income/proposals\"")
+                .doesNotContain("href=\"/review/income\"");
+
+        Map<String, String> refused = source("", "repeating", "1000.00", "monthly", today().toString());
+        refused.put("from", "proposals");
+        HttpResponse<String> bad = post("/income", refused);
+        assertThat(bad.statusCode()).isEqualTo(400);
+        assertThat(bad.body()).contains("name=\"from\" value=\"proposals\"").contains("href=\"/income/proposals\"");
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isZero();
+
+        Map<String, String> create = source("Example Client BV", "repeating", "1000.00", "monthly", today().toString());
+        create.put("payer", "Example Client BV");
+        create.put("iban", CLIENT_IBAN);
+        create.put("from", "proposals");
+        HttpResponse<String> saved = post("/income", create);
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(location(saved)).endsWith("/income/proposals");
+        assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
+        assertThat(get("/income/proposals").body()).doesNotContain("from=proposals");
+    }
+
+    @Test
+    void anUnknownFromIsIgnoredAndTheEditFormNeverUsesIt() throws Exception {
+        clientPayments(account());
+        proposals.detect();
+        long id = proposalId();
+
+        assertThat(get("/income/new?proposal=" + id + "&from=elsewhere").body()).doesNotContain("name=\"from\"").doesNotContain("href=\"/income/proposals\"");
+        Map<String, String> create = source("Example Client BV", "repeating", "1000.00", "monthly", today().toString());
+        create.put("from", "elsewhere");
+        HttpResponse<String> saved = post("/income", create);
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(location(saved)).endsWith("/income").doesNotEndWith("/proposals");
+
+        long sourceId = jdbc.sql("select id from income_source").query(Long.class).single();
+        String edit = get("/income/" + sourceId + "/edit?from=proposals").body();
+        assertThat(edit).doesNotContain("name=\"from\"").doesNotContain("href=\"/income/proposals\"");
+    }
+
+    @Test
+    void aProposalThatIsNoLongerOpenKeepsCancelOnTheProposalsPage() throws Exception {
+        HttpResponse<String> gone = get("/income/new?proposal=999&from=proposals");
+        assertThat(gone.statusCode()).isEqualTo(400);
+        assertThat(gone.body()).contains("This proposal is no longer open").contains("href=\"/income/proposals\"");
+    }
 }

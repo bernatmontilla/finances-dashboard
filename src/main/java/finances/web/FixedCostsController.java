@@ -57,10 +57,12 @@ class FixedCostsController {
     private final Clock clock;
     private final DebtService debts;
     private final FixedCostGroups groupBuilder;
+    private final ToDoTabs toDoTabs;
 
     FixedCostsController(FixedCostService fixedCosts, FixedCostProposalService proposals, AccountService accounts,
             CategoryService categories, BusinessFixedCostsService businessFixedCosts, Clock clock, DebtService debts,
-            FixedCostGroups groupBuilder) {
+            FixedCostGroups groupBuilder, ToDoTabs toDoTabs) {
+        this.toDoTabs = toDoTabs;
         this.groupBuilder = groupBuilder;
         this.debts = debts;
         this.businessFixedCosts = businessFixedCosts;
@@ -432,6 +434,9 @@ class FixedCostsController {
             proposals.reject(id);
             return FROM_TODO.equals(from) ? "redirect:/review/fixed-costs" : "redirect:/fixed-costs/proposals";
         } catch (FixedCostException e) {
+            if (FROM_TODO.equals(from)) {
+                return refusedOnTab(response, model, e);
+            }
             return refused(response, model, e, proposalsPageOf(model));
         }
     }
@@ -471,8 +476,8 @@ class FixedCostsController {
 
     /**
      * Runs one answer about a fixed cost. A form on the cost's own page posts {@code from=page} (issue #727): then the answer comes back to that
-     * page, and a refusal is shown on it. A card of the To do tab posts {@code from=todo} (issue #743): the answer comes back to the tab, a refusal is shown on
-     * the list as before; every other form behaves as before.
+     * page, and a refusal is shown on it. A card of the To do tab posts {@code from=todo} (issue #743): the answer comes back to the tab, and so does a
+     * refusal (issue #760); every other form behaves as before.
      */
     private String act(long id, String from, Model model, HttpServletResponse response, Runnable change) {
         FixedCost cost = found(id);
@@ -484,6 +489,9 @@ class FixedCostsController {
             }
             return onPage ? "redirect:/fixed-costs/" + id : "redirect:/fixed-costs";
         } catch (FixedCostException e) {
+            if (FROM_TODO.equals(from)) {
+                return refusedOnTab(response, model, e);
+            }
             return refused(response, model, e, onPage ? costPageOf(cost, model) : listPage(model));
         }
     }
@@ -594,6 +602,12 @@ class FixedCostsController {
     private String refused(jakarta.servlet.http.HttpServletResponse response, Model model, RuntimeException e, String view, String form) {
         model.addAttribute("errorField", FieldErrors.field(form, errorKey(e)));
         return refused(response, model, e, view);
+    }
+
+    /** Issue #760: a refused answer of a To do card is shown on the Fixed costs tab, drawn from what is open now, with status 400. */
+    private String refusedOnTab(jakarta.servlet.http.HttpServletResponse response, Model model, FixedCostException e) {
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        return toDoTabs.fixedCosts(model, errorKey(e));
     }
 
     private String refused(jakarta.servlet.http.HttpServletResponse response, Model model, RuntimeException e, String view) {

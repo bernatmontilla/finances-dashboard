@@ -769,6 +769,15 @@ class IncomePagesTest {
         assertThat(reject.body()).contains("This proposal is no longer open").contains("<h1>Found in your transactions</h1>");
     }
 
+    @Test
+    void rejectingAClosedProposalFromTheToDoTabIsShownOnTheTab() throws Exception {
+        HttpResponse<String> refused = post("/income/proposals/999/reject", Map.of("from", "todo"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("class=\"todo-tab\"").contains("This proposal is no longer open").contains("No possible income source waits for you.");
+        assertThat(post("/income/proposals/999/reject", Map.of("from", "elsewhere")).body()).doesNotContain("class=\"todo-tab\"");
+    }
+
     // ----- irregular proposals (issue #530)
 
     /** Payments of 12.34, 1,234.56 and 100.00 in the last three months, on no rhythm: an irregular proposal of about 100.00 a month. */

@@ -9,6 +9,7 @@
     <h1 th:text="#{review.title}"></h1>
     <div th:replace="~{fragments :: todoTabs(${tabCurrent}, ${tabs})}"></div>
     <section class="todo-tab">
+      <p th:replace="~{fragments :: error}"></p>
       <p th:unless="${tab.count gt 0}" class="card" th:text="#{${tabEmpty}}"></p>
       <th:block th:if="${tab.count gt 0}">
         <h2 th:text="#{${tabSentence}(${tab.count})}"></h2>

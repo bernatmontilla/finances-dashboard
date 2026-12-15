@@ -449,7 +449,7 @@ class FixedCostPagePagesTest {
     }
 
     @Test
-    void aRefusedAnswerFromTheToDoTabIsShownOnTheListAsBefore() throws Exception {
+    void aRefusedAnswerFromTheToDoTabIsShownOnTheTab() throws Exception {
         accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null);
         Map<String, String> gym = form("Example Gym", "private", "10.00", "monthly", today().minusDays(10).toString());
         assertThat(post("/fixed-costs", gym).statusCode()).isEqualTo(302);
@@ -458,7 +458,19 @@ class FixedCostPagePagesTest {
         HttpResponse<String> refused = post("/fixed-costs/" + id + "/mark-paid", Map.of("month", "1999-01", "from", "todo"));
 
         assertThat(refused.statusCode()).isEqualTo(400);
-        assertThat(refused.body()).contains("Fixed costs");
+        assertThat(refused.body()).contains("class=\"todo-tab\"").contains("role=\"alert\"");
+
+        HttpResponse<String> onTheList = post("/fixed-costs/" + id + "/mark-paid", Map.of("month", "1999-01"));
+        assertThat(onTheList.statusCode()).isEqualTo(400);
+        assertThat(onTheList.body()).doesNotContain("class=\"todo-tab\"");
+        HttpResponse<String> onThePage = post("/fixed-costs/" + id + "/mark-paid", Map.of("month", "1999-01", "from", "page"));
+        assertThat(onThePage.statusCode()).isEqualTo(400);
+        assertThat(onThePage.body()).doesNotContain("class=\"todo-tab\"");
+    }
+
+    @Test
+    void anUnknownFixedCostFromTheToDoTabIsStillNotFound() throws Exception {
+        assertThat(post("/fixed-costs/999999/mark-paid", Map.of("month", "1999-01", "from", "todo")).statusCode()).isEqualTo(404);
     }
 
     // ----- the proposals as cards of the To do tab (issue #758)
@@ -593,6 +605,17 @@ class FixedCostPagePagesTest {
 
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(refused.headers().firstValue("Location")).isEmpty();
+    }
+
+    @Test
+    void rejectingAProposalThatIsNotOpenFromTheTabIsShownOnTheTab() throws Exception {
+        HttpResponse<String> refused = post("/fixed-costs/proposals/999999/reject", Map.of("from", "todo"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("class=\"todo-tab\"").contains("This proposal is no longer open").contains("No fixed cost needs a look.");
+        HttpResponse<String> without = post("/fixed-costs/proposals/999999/reject", Map.of());
+        assertThat(without.statusCode()).isEqualTo(400);
+        assertThat(without.body()).doesNotContain("class=\"todo-tab\"");
     }
 
     @Test

@@ -453,7 +453,7 @@ class TransfersPagesTest {
     }
 
     @Test
-    void aRefusedAnswerFromTheToDoTabIsShownOnTheProposalsPageAndStoresNothing() throws Exception {
+    void aRefusedAnswerFromTheToDoTabIsShownOnTheTabAndStoresNothing() throws Exception {
         deliver(current, -10000, "V-OUT", DAY);
         deliver(savings, 10000, "V-IN", DAY.plusDays(1));
         long out = idOf("V-OUT");
@@ -461,9 +461,39 @@ class TransfersPagesTest {
 
         HttpResponse<String> reversed = post("/transfers/proposals/reject", Map.of("out", Long.toString(in), "in", Long.toString(out), "from", "todo"));
 
-        assertThat(reversed.statusCode()).isEqualTo(200);
-        assertThat(reversed.body()).contains("Nothing was saved.");
+        assertThat(reversed.statusCode()).isEqualTo(400);
+        assertThat(reversed.body()).contains("class=\"todo-tab\"").contains("Nothing was saved.");
         assertThat(jdbc.sql("select count(*) from transfer_rejection").query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void aRefusedAnswerWithoutFromIsStillShownOnTheProposalsPage() throws Exception {
+        deliver(current, -10000, "W-OUT", DAY);
+        deliver(savings, 10000, "W-IN", DAY.plusDays(1));
+        long out = idOf("W-OUT");
+        long in = idOf("W-IN");
+
+        HttpResponse<String> reversed = post("/transfers/proposals/reject", Map.of("out", Long.toString(in), "in", Long.toString(out)));
+
+        assertThat(reversed.statusCode()).isEqualTo(200);
+        assertThat(reversed.body()).contains("Nothing was saved.").doesNotContain("class=\"todo-tab\"");
+    }
+
+    @Test
+    void aRefusedAnswerOnTheTabShowsTheCardsThatAreLeftAndTheEmptySentenceWhenNoneIs() throws Exception {
+        deliver(current, -10000, "L-OUT", DAY);
+        deliver(savings, 10000, "L-IN", DAY.plusDays(1));
+        long out = idOf("L-OUT");
+        long in = idOf("L-IN");
+
+        HttpResponse<String> withCard = post("/transfers/proposals/reject", Map.of("out", Long.toString(in), "in", Long.toString(out), "from", "todo"));
+        assertThat(withCard.statusCode()).isEqualTo(400);
+        assertThat(withCard.body()).contains("Nothing was saved.").contains("decision-card");
+
+        assertThat(post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", Long.toString(in), "from", "todo")).statusCode()).isEqualTo(302);
+        HttpResponse<String> none = post("/transfers/proposals/pair", Map.of("out", Long.toString(out), "in", Long.toString(in), "from", "todo"));
+        assertThat(none.statusCode()).isEqualTo(400);
+        assertThat(none.body()).contains("class=\"todo-tab\"").contains("No possible transfers wait for you.").doesNotContain("decision-card");
     }
 
     @Test

@@ -53,7 +53,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Controller
 class ReviewController {
 
-    private static final String PATH = "/review";
+    static final String PATH = "/review";
     /** The value of the select's "No category" option, the same word as on a transaction's page. */
     private static final String NO_CATEGORY = "none";
     /** The cookie that remembers which of the two views was used last (issue #725): "one" or "list". */
@@ -68,23 +68,16 @@ class ReviewController {
     private final AccountService accounts;
     private final InboxStartService inboxStart;
     private final TransferService transfers;
-    private final FixedCostService fixedCosts;
-    private final FixedCostProposalService fixedCostProposals;
-    private final IncomeProposalService incomeProposals;
-    private final FixedCostGroups fixedCostGroups;
+    private final ToDoTabs toDoTabs;
 
     ReviewController(TransactionService transactions, CategoryService categories, AccountService accounts, InboxStartService inboxStart,
-            TransferService transfers, FixedCostService fixedCosts, FixedCostProposalService fixedCostProposals, IncomeProposalService incomeProposals,
-            FixedCostGroups fixedCostGroups) {
-        this.fixedCostGroups = fixedCostGroups;
+            TransferService transfers, ToDoTabs toDoTabs) {
+        this.toDoTabs = toDoTabs;
         this.transactions = transactions;
         this.categories = categories;
         this.accounts = accounts;
         this.inboxStart = inboxStart;
         this.transfers = transfers;
-        this.fixedCosts = fixedCosts;
-        this.fixedCostProposals = fixedCostProposals;
-        this.incomeProposals = incomeProposals;
     }
 
     /**
@@ -125,8 +118,7 @@ class ReviewController {
     /** To do, the Transfers tab (issue #743): each proposed pair as a card that answers it; the pairs are found as on the proposals page. */
     @GetMapping(PATH + "/transfers")
     String transfersTab(Model model) {
-        model.addAttribute("transferCards", transfers.proposals().stream().map(TransfersController::view).toList());
-        return tab(model, "transfers", "overview.transferProposals", "review.tab.empty.transfers");
+        return toDoTabs.transfers(model, null);
     }
 
     /**
@@ -135,47 +127,13 @@ class ReviewController {
      */
     @GetMapping(PATH + "/fixed-costs")
     String fixedCostsTab(Model model) {
-        model.addAttribute("decisions", FixedCostViews.decisions(fixedCostGroups.groups(FixedCostSort.NONE)));
-        model.addAttribute("fromPage", "todo");
-        // Issue #758: each open proposal is a card after the flags; the account and the charge list stay on the proposals page and the form.
-        var open = fixedCostProposals.proposals();
-        model.addAttribute("fixedCostProposalCards", open.stream().map(p -> FixedCostViews.proposalRow(p, List.of(), null)).toList());
-        // The proposals page also holds the hidden ones and the exclusions, so the link is there for them too.
-        model.addAttribute("fixedCostProposalsLink", !open.isEmpty() || !fixedCostProposals.rejections().isEmpty()
-                || !fixedCostProposals.exclusions().isEmpty());
-        return tab(model, "fixedCosts", "overview.fixedCostsFlags", "review.tab.empty.fixedCosts");
+        return toDoTabs.fixedCosts(model, null);
     }
 
     /** To do, the Income tab: each possible income source as a card; adding one opens the pre-filled form, which comes back here. */
     @GetMapping(PATH + "/income")
     String incomeTab(Model model) {
-        Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = incomeProposals.charges();
-        model.addAttribute("incomeCards", incomeProposals.proposals().stream()
-                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
-        // The page of the proposals also holds the hidden ones, so the link is there for them too (issue #748).
-        model.addAttribute("incomeProposalsLink", !incomeProposals.proposals().isEmpty() || !incomeProposals.rejections().isEmpty());
-        return tab(model, "income", "overview.incomeProposals", "review.tab.empty.income");
-    }
-
-    /** What every tab but Categorise shares: the tabs with their counts, the sentence that says how many wait and the sentence for none. */
-    private String tab(Model model, String id, String sentenceKey, String emptyKey) {
-        List<CategoryViews.TabView> tabs = tabs(transactions.reviewInboxCount());
-        model.addAttribute("tabs", tabs);
-        model.addAttribute("tabCurrent", id);
-        model.addAttribute("tab", tabs.stream().filter(t -> t.id().equals(id)).findFirst().orElseThrow());
-        model.addAttribute("tabSentence", sentenceKey);
-        model.addAttribute("tabEmpty", emptyKey);
-        return "review-tab";
-    }
-
-    /** The four tabs with what waits in each: the same counts as the overview's lines, read only on the To do pages. */
-    private List<CategoryViews.TabView> tabs(long inbox) {
-        return List.of(
-                new CategoryViews.TabView("categorise", "review.tab.categorise", PATH, inbox),
-                new CategoryViews.TabView("transfers", "review.tab.transfers", PATH + "/transfers", transfers.proposalCount()),
-                new CategoryViews.TabView("fixedCosts", "review.tab.fixedCosts", PATH + "/fixed-costs",
-                        fixedCosts.flags().size() + fixedCostProposals.proposals().size()),
-                new CategoryViews.TabView("income", "review.tab.income", PATH + "/income", incomeProposals.proposals().size()));
+        return toDoTabs.income(model, null);
     }
 
     /**
@@ -184,7 +142,7 @@ class ReviewController {
      */
     private String showOne(Model model, int at, String error, Long doneId) {
         long total = transactions.reviewInboxCount();
-        model.addAttribute("tabs", tabs(total));
+        model.addAttribute("tabs", toDoTabs.tabs(total));
         model.addAttribute("tabCurrent", "categorise");
         model.addAttribute("total", total);
         model.addAttribute("at", at);
@@ -567,7 +525,7 @@ class ReviewController {
         model.addAttribute("newerHref", PATH + "?page=" + (found.page() - 1));
         model.addAttribute("pageOlderHref", PATH + "?page=" + (found.page() + 1));
         long total = transactions.reviewInboxCount();
-        model.addAttribute("tabs", tabs(total));
+        model.addAttribute("tabs", toDoTabs.tabs(total));
         model.addAttribute("tabCurrent", "categorise");
         model.addAttribute("total", total);
         addInboxFacts(model);

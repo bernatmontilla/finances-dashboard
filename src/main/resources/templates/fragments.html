@@ -1114,7 +1114,7 @@
             </span>
           </td>
           <td role="cell" class="col-amount">
-            <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.signedAmount}"></span>
+            <span class="amount" th:classappend="${row.incoming and !row.hasTransfer()} ? 'incoming'" th:text="${row.amount}"></span>
           </td>
           <td role="cell" class="col-category">
             <span class="category">

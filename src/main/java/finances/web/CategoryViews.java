@@ -376,7 +376,7 @@ final class CategoryViews {
     /** {@code digits}: the ids of the categories the keys 1, 2, … stand for on this row, comma separated (issue #403); the script reads them, no text. */
     static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion, List<Category> digits,
             long groupCount, LocalDate today) {
-        return new InboxRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+        return new InboxRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(), AmountText.signed(t.amount()),
                 TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion),
                 digits.stream().map(c -> String.valueOf(c.id())).collect(Collectors.joining(",")), groupCount);
     }
@@ -510,7 +510,7 @@ final class CategoryViews {
     }
 
     static AcceptRow acceptRow(Transaction t, Suggestions.Suggestion suggestion, LocalDate today) {
-        return new AcceptRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.amount().format(),
+        return new AcceptRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), AmountText.signed(t.amount()),
                 TransactionViews.isIncoming(t.amount()), suggestionView(suggestion));
     }
 
@@ -536,7 +536,7 @@ final class CategoryViews {
     static GroupView group(CategoryService.CounterpartyGroup group, long sourceId, List<Transaction> rows, Set<Long> ticked,
             List<Category> categories, Long selected, int page, LocalDate today) {
         List<GroupRow> shown = rows.stream()
-                .map(t -> new GroupRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownDescription(), t.amount().format(),
+                .map(t -> new GroupRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownDescription(), AmountText.signed(t.amount()),
                         TransactionViews.isIncoming(t.amount()), ticked == null || ticked.contains(t.id())))
                 .toList();
         return new GroupView(sourceId, group.counterparty(), group.more(), page, shown, optionsFor(categories, group.scope(), selected));
@@ -570,7 +570,7 @@ final class CategoryViews {
     static SeveralView several(List<Transaction> rows, Map<Long, Scope> scopeOfAccount, Set<Long> ticked, List<Category> categories, Long selected, int page,
             LocalDate today) {
         List<SeveralRow> shown = rows.stream()
-                .map(t -> new SeveralRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                .map(t -> new SeveralRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(), AmountText.signed(t.amount()),
                         TransactionViews.isIncoming(t.amount()), ticked != null && ticked.contains(t.id())))
                 .toList();
         List<ScopeOptions> scopes = new ArrayList<>();
@@ -721,7 +721,7 @@ final class CategoryViews {
 
     static SplitView splitView(Split split, List<Advance> advances) {
         List<PartView> parts = split.parts().stream()
-                .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), Money.eur(p.amountCents()).format(),
+                .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), AmountText.signed(Money.eur(p.amountCents())),
                         TransactionViews.isIncoming(Money.eur(p.amountCents())), p.note()))
                 .toList();
         Map<Long, Advance> byId = new HashMap<>();
@@ -735,7 +735,7 @@ final class CategoryViews {
         }).toList();
         boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty() || a.hasWriteOff());
         List<NoCategoryPartView> none = split.noCategory().stream()
-                .map(n -> new NoCategoryPartView(Money.eur(n.amountCents()).format(), TransactionViews.isIncoming(Money.eur(n.amountCents())), n.note()))
+                .map(n -> new NoCategoryPartView(AmountText.signed(Money.eur(n.amountCents())), TransactionViews.isIncoming(Money.eur(n.amountCents())), n.note()))
                 .toList();
         return new SplitView(parts, none, advanced, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format(),
                 locked);
@@ -859,7 +859,7 @@ final class CategoryViews {
             out.add(new SplitRow(i + 1, row.person(), row.amount(), row.note(), optionsFor(categories, accountScope, current),
                     row.category().equals(SplitParts.NO_CATEGORY) && row.person().isEmpty()));
         }
-        return new SplitForm(t.id(), DateText.shortDate(t.bookingDate(), today), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+        return new SplitForm(t.id(), DateText.shortDate(t.bookingDate(), today), t.shownCounterparty(), t.shownDescription(), AmountText.signed(t.amount()),
                 TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,
                 errorValue, errorField);
     }

@@ -138,4 +138,63 @@ class DesignGuardTest {
         Files.writeString(web.resolve("FineViews.java"), "class FineViews { String s = DateText.longDate(day); }");
         assertThat(dateFormatsOutsideDateText(web)).hasSize(2).anyMatch(m -> m.contains("SomeViews")).anyMatch(m -> m.contains("OtherViews"));
     }
+
+    /** A sign (plus, U+2212 or hyphen), maybe a space and a euro sign, then a Thymeleaf expression, inside a {@code |...|} literal or a quoted literal joined with {@code +}. */
+    private static final Pattern SIGN_BEFORE_EXPRESSION = Pattern.compile(
+            "\\|(?:[^|]*\\s)?[+\u2212-]\\s?\u20ac?\\s?\\$\\{|'(?:[^']*\\s)?[+\u2212-]\\s?\u20ac?\\s?'\\s*\\+\\s*\\$\\{");
+
+    /** A sign, maybe a space and a euro sign, directly before a message placeholder. */
+    private static final Pattern SIGN_BEFORE_PLACEHOLDER = Pattern.compile("(?:^|\\s)[+\u2212-]\\s?\u20ac?\\s?\\{\\d");
+
+    /**
+     * The templates that write the sign of an amount themselves (issue #823): the sign comes from {@code AmountText.signed} only. Found by reading the
+     * files, line by line.
+     */
+    static List<String> signsInTemplates(Path templates) throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(templates)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).toList()) {
+                List<String> lines = Files.readAllLines(file);
+                for (int i = 0; i < lines.size(); i++) {
+                    if (SIGN_BEFORE_EXPRESSION.matcher(lines.get(i)).find()) {
+                        found.add(file + ":" + (i + 1) + " puts a sign before an expression");
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /** The message keys whose value puts a sign before a placeholder, except the keys in {@code allowed}. */
+    static List<String> signsInMessages(ResourceBundle messages, List<String> allowed) {
+        List<String> found = new ArrayList<>();
+        for (String key : Collections.list(messages.getKeys())) {
+            if (!allowed.contains(key) && SIGN_BEFORE_PLACEHOLDER.matcher(messages.getString(key)).find()) {
+                found.add(key);
+            }
+        }
+        return found;
+    }
+
+    /** {@code buildup.minus} is an operator in the build-up sum, not the direction of a transaction (docs/decisions/823-signed-amounts.md). */
+    private static final List<String> SIGN_ALLOWED = List.of("buildup.minus");
+
+    @Test
+    void noTemplateAndNoMessageWritesTheSignOfAnAmount() throws IOException {
+        assertThat(signsInTemplates(Path.of("src/main/resources/templates"))).as("a sign comes from AmountText.signed only").isEmpty();
+        assertThat(signsInMessages(ResourceBundle.getBundle("messages"), SIGN_ALLOWED)).as("a message with a sign before a placeholder").isEmpty();
+    }
+
+    @Test
+    void aSignWrittenByATemplateOrAMessageIsFound(@org.junit.jupiter.api.io.TempDir Path templates) throws IOException {
+        Files.writeString(templates.resolve("a.html"), "<span th:text=\"|\u2212 ${x}|\"></span>\n<span th:text=\"'+ ' + ${x}\"></span>\n");
+        Files.writeString(templates.resolve("b.html"), "<span th:text=\"|+${x}|\"></span>\n<b th:text=\"|\u2212 \u20ac${x}|\"></b>\n");
+        Files.writeString(templates.resolve("fine.html"), "<span th:text=\"${row.amount}\"></span>\n<p>\u2212 \u20ac43.21</p>\n"
+                + "<i th:id=\"'name-' + ${row.id}\" th:for=\"|row-${id}|\"></i>\n");
+        assertThat(signsInTemplates(templates)).hasSize(4).noneMatch(m -> m.contains("fine.html"));
+
+        ResourceBundle bundle = new java.util.PropertyResourceBundle(new java.io.StringReader(
+                "a=\u2212{0}\nb=Paid +{0}\nc=\u2212 \u20ac{1}\nbuildup.minus=\u2212{0}\nd=\u2212 \u20ac43.21\ne=Amount {0} of {1}\nf=range {0}-{1}"));
+        assertThat(signsInMessages(bundle, SIGN_ALLOWED)).containsExactlyInAnyOrder("a", "b", "c");
+    }
 }

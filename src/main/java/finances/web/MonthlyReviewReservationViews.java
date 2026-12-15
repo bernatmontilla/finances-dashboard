@@ -36,7 +36,7 @@ final class MonthlyReviewReservationViews {
     static View view(ReservationReview review, ZoneId zone) {
         return new View(review.openAtEnd().stream().map(line -> {
             var r = line.reservation();
-            return new OpenView(r.id(), r.name(), r.amount().format(), r.dueDate().toString(), line.known(),
+            return new OpenView(r.id(), r.name(), r.amount().format(), DateText.longDate(r.dueDate()), line.known(),
                     line.known() ? line.builtUp().format() : null, line.known() ? line.atEnd().format() : null, line.overdue());
         }).toList(), review.closed().stream().map(each -> ReservationViews.closedRow(each, zone)).toList());
     }

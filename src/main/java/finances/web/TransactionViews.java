@@ -18,7 +18,6 @@ import finances.money.Money;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -157,8 +156,8 @@ final class TransactionViews {
     record CandidateView(long id, String accountName, String date, String amount) {
     }
 
-    static List<CandidateView> candidates(List<finances.accounts.TransferCandidate> found) {
-        return found.stream().map(c -> new CandidateView(c.id(), c.accountName(), c.bookingDate().toString(), c.amount().format())).toList();
+    static List<CandidateView> candidates(List<finances.accounts.TransferCandidate> found, LocalDate today) {
+        return found.stream().map(c -> new CandidateView(c.id(), c.accountName(), DateText.shortDate(c.bookingDate(), today), c.amount().format())).toList();
     }
 
     /** How a transfer is shown, or null for a transaction that is none (and for the owner's "not a transfer" when {@code onlyTransfers}). */
@@ -606,10 +605,10 @@ final class TransactionViews {
             chips.add(new Chip("transactions.filter.summary.scope." + filter.scope().code(), ""));
         }
         if (filter.from() != null) {
-            chips.add(new Chip("transactions.filter.summary.from", filter.from().toString()));
+            chips.add(new Chip("transactions.filter.summary.from", DateText.longDate(filter.from())));
         }
         if (filter.to() != null) {
-            chips.add(new Chip("transactions.filter.summary.to", filter.to().toString()));
+            chips.add(new Chip("transactions.filter.summary.to", DateText.longDate(filter.to())));
         }
         if (filter.direction() != null) {
             chips.add(new Chip("transactions.filter.summary." + (filter.direction() == TransactionFilter.Direction.IN ? "in" : "out"), ""));
@@ -745,15 +744,13 @@ final class TransactionViews {
         }
     }
 
-    private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-
     static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone) {
         return detail(t, raw, reservations, match, zone, null);
     }
 
     static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone, Transfer transfer) {
-        return new Detail(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(),
-                t.valueDate() == null ? null : t.valueDate().toString(), t.amount().format(), isIncoming(t.amount()), t.pending(),
+        return new Detail(t.id(), t.accountId(), t.accountName(), DateText.longDate(t.bookingDate()),
+                t.valueDate() == null ? null : DateText.longDate(t.valueDate()), t.amount().format(), isIncoming(t.amount()), t.pending(),
                 "source." + t.source().code(), t.reference(), t.noLongerReported(), noLongerReportedKey(t), moment(t.firstSeenAt(), zone),
                 moment(t.lastSeenAt(), zone),
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
@@ -763,7 +760,7 @@ final class TransactionViews {
     }
 
     private static String moment(Instant instant, ZoneId zone) {
-        return MOMENT.format(instant.atZone(zone));
+        return DateText.moment(instant, zone);
     }
 
     /** One entry of the income source choice (issue #248). */

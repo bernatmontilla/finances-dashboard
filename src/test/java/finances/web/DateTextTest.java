@@ -49,6 +49,13 @@ class DateTextTest {
     }
 
     @Test
+    void aTimeOfDayIsTheLocalWallTimeAcrossTheSummerTimeChange() {
+        assertThat(DateText.time(Instant.parse("2027-01-05T06:10:00Z"), AMSTERDAM)).isEqualTo("07:10");
+        assertThat(DateText.time(Instant.parse("2027-03-27T12:00:00Z"), AMSTERDAM)).isEqualTo("13:00");
+        assertThat(DateText.time(Instant.parse("2027-03-28T12:00:00Z"), AMSTERDAM)).isEqualTo("14:00");
+    }
+
+    @Test
     void aDateTileHasTheDayWithoutPaddingAndTheShortMonth() {
         assertThat(DateText.tileDay(LocalDate.of(2026, 12, 5))).isEqualTo("5");
         assertThat(DateText.tileDay(LocalDate.of(2026, 12, 22))).isEqualTo("22");

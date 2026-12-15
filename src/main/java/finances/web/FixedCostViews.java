@@ -153,6 +153,27 @@ final class FixedCostViews {
             return endedOn != null;
         }
 
+        /** The dates as a page shows them (issue #736): {@code 5 January 2027}; the ISO fields stay the data. */
+        public String expectedText() {
+            return longText(expected);
+        }
+
+        public String nextDueText() {
+            return longText(nextDue);
+        }
+
+        public String firstDueText() {
+            return longText(firstDue);
+        }
+
+        public String endedOnText() {
+            return longText(endedOn);
+        }
+
+        public String paidOnText() {
+            return longText(paidOn);
+        }
+
         /** It can be ticked or unticked: a charge this month and still running. */
         public boolean tickable() {
             return status.equals("paid") || status.equals("still_to_come") || status.equals("skipped");
@@ -206,6 +227,14 @@ final class FixedCostViews {
      */
     record HistoryRow(String month, String expected, String kind, String paidOn, String paidAmount, Long transaction) {
 
+        public String expectedText() {
+            return longText(expected);
+        }
+
+        public String paidOnText() {
+            return longText(paidOn);
+        }
+
         public String kindKey() {
             return "fixedcosts.history." + kind;
         }
@@ -213,6 +242,11 @@ final class FixedCostViews {
         public boolean hasPayment() {
             return transaction != null;
         }
+    }
+
+    /** {@code 5 January 2027} for an ISO date kept in a view, or null for none (issue #736). */
+    static String longText(String iso) {
+        return iso == null ? null : DateText.longDate(LocalDate.parse(iso));
     }
 
     private static HistoryRow historyRow(FixedCostHistoryEntry entry) {
@@ -227,6 +261,14 @@ final class FixedCostViews {
      * (its booking date) are null for a missing charge.
      */
     record FlagRow(String kind, String month, String expected, String transaction, String charged, String booked) {
+
+        public String expectedText() {
+            return longText(expected);
+        }
+
+        public String bookedText() {
+            return longText(booked);
+        }
 
         public boolean priceChange() {
             return kind.equals("price_change");
@@ -293,9 +335,9 @@ final class FixedCostViews {
             boolean current, boolean marksOther) {
     }
 
-    static PaymentRow paymentRow(finances.accounts.PaymentChoice choice) {
+    static PaymentRow paymentRow(finances.accounts.PaymentChoice choice, LocalDate today) {
         Transaction t = choice.transaction();
-        return new PaymentRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
+        return new PaymentRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(),
                 paid(t), choice.likely(), choice.current(), choice.marksOther());
     }
 
@@ -307,8 +349,8 @@ final class FixedCostViews {
         }
     }
 
-    static ExcludedRow excludedRow(finances.accounts.ExcludedCharge charge) {
-        return new ExcludedRow(charge.transactionId(), charge.booked().toString(), charge.amount().format(), charge.counterparty(), charge.account());
+    static ExcludedRow excludedRow(finances.accounts.ExcludedCharge charge, LocalDate today) {
+        return new ExcludedRow(charge.transactionId(), DateText.shortDate(charge.booked(), today), charge.amount().format(), charge.counterparty(), charge.account());
     }
 
     /** One fixed cost and the category proposed for it (issue #387); {@code pick} is what is posted back as {@code fixedCost:category}. */
@@ -336,11 +378,11 @@ final class FixedCostViews {
 
     /** {@code proposedAccount} is the name of the account confirming would preselect (issue #140), null when none. */
     static ProposalRow proposalRow(finances.accounts.FixedCostProposal proposal, List<finances.accounts.FixedCostProposalCharge> charges,
-            String proposedAccount) {
+            String proposedAccount, LocalDate today) {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
-                "scope." + proposal.scope().code(), proposal.charges(), proposal.latestBooked().toString(), proposal.counterpartyIban(),
+                "scope." + proposal.scope().code(), proposal.charges(), DateText.longDate(proposal.latestBooked()), proposal.counterpartyIban(),
                 proposedAccount,
-                charges.stream().map(c -> new ChargeRow(c.transactionId(), c.bookingDate().toString(), c.amount().format(), c.accountName())).toList());
+                charges.stream().map(c -> new ChargeRow(c.transactionId(), DateText.shortDate(c.bookingDate(), today), c.amount().format(), c.accountName())).toList());
     }
 
     static RejectionRow rejectionRow(finances.accounts.FixedCostRejection rejection) {

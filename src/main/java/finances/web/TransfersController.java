@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.accounts.AccountService;
 import finances.accounts.OwnIban;
 import finances.accounts.OwnIbanException;
 import finances.accounts.OwnIbanService;
@@ -38,8 +39,10 @@ class TransfersController {
     private final OwnIbanService ownIbans;
     private final CategoryService categories;
     private final ToDoTabs toDoTabs;
+    private final AccountService accounts;
 
-    TransfersController(TransferService transfers, OwnIbanService ownIbans, CategoryService categories, ToDoTabs toDoTabs) {
+    TransfersController(TransferService transfers, OwnIbanService ownIbans, CategoryService categories, ToDoTabs toDoTabs, AccountService accounts) {
+        this.accounts = accounts;
         this.toDoTabs = toDoTabs;
         this.transfers = transfers;
         this.ownIbans = ownIbans;
@@ -122,8 +125,9 @@ class TransfersController {
         return "redirect:" + OWN_IBANS;
     }
 
-    private static void addBlock(Model model, CategoryService.OutOfScopeChoices choices) {
+    private void addBlock(Model model, CategoryService.OutOfScopeChoices choices) {
         model.addAttribute("ownIbanBlock", choices);
+        model.addAttribute("ownIbanBlockRows", CategoryViews.outOfScope(choices.rows(), accounts.today()));
         model.addAttribute("ownIbanBlockMore", Math.max(0, choices.total() - choices.rows().size()));
     }
 
@@ -161,7 +165,7 @@ class TransfersController {
 
     /** A proposal as a page shows it; the To do tab (issue #743) draws the same cards from it. */
     static ProposalView view(TransferProposal p) {
-        return new ProposalView(p.outId(), p.inId(), p.outAccountName(), p.inAccountName(), p.outDate().toString(), p.inDate().toString(),
+        return new ProposalView(p.outId(), p.inId(), p.outAccountName(), p.inAccountName(), DateText.longDate(p.outDate()), DateText.longDate(p.inDate()),
                 p.amount().format(), why(p));
     }
 

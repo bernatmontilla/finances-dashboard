@@ -375,8 +375,8 @@ final class CategoryViews {
 
     /** {@code digits}: the ids of the categories the keys 1, 2, … stand for on this row, comma separated (issue #403); the script reads them, no text. */
     static InboxRow inboxRow(Transaction t, List<Category> categories, Scope accountScope, Suggestions.Suggestion suggestion, List<Category> digits,
-            long groupCount) {
-        return new InboxRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+            long groupCount, LocalDate today) {
+        return new InboxRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), optionsFor(categories, accountScope, null), suggestion == null ? null : suggestionView(suggestion),
                 digits.stream().map(c -> String.valueOf(c.id())).collect(Collectors.joining(",")), groupCount);
     }
@@ -509,8 +509,8 @@ final class CategoryViews {
     record AcceptView(int page, List<AcceptRow> rows) {
     }
 
-    static AcceptRow acceptRow(Transaction t, Suggestions.Suggestion suggestion) {
-        return new AcceptRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.amount().format(),
+    static AcceptRow acceptRow(Transaction t, Suggestions.Suggestion suggestion, LocalDate today) {
+        return new AcceptRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), suggestionView(suggestion));
     }
 
@@ -534,9 +534,9 @@ final class CategoryViews {
 
     /** {@code ticked} is the set of ids to show ticked, or null for every row. {@code selected} is the category chosen before, or null. */
     static GroupView group(CategoryService.CounterpartyGroup group, long sourceId, List<Transaction> rows, Set<Long> ticked,
-            List<Category> categories, Long selected, int page) {
+            List<Category> categories, Long selected, int page, LocalDate today) {
         List<GroupRow> shown = rows.stream()
-                .map(t -> new GroupRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownDescription(), t.amount().format(),
+                .map(t -> new GroupRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownDescription(), t.amount().format(),
                         TransactionViews.isIncoming(t.amount()), ticked == null || ticked.contains(t.id())))
                 .toList();
         return new GroupView(sourceId, group.counterparty(), group.more(), page, shown, optionsFor(categories, group.scope(), selected));
@@ -567,9 +567,10 @@ final class CategoryViews {
     record SeveralView(int page, List<SeveralRow> rows, List<ScopeOptions> scopes) {
     }
 
-    static SeveralView several(List<Transaction> rows, Map<Long, Scope> scopeOfAccount, Set<Long> ticked, List<Category> categories, Long selected, int page) {
+    static SeveralView several(List<Transaction> rows, Map<Long, Scope> scopeOfAccount, Set<Long> ticked, List<Category> categories, Long selected, int page,
+            LocalDate today) {
         List<SeveralRow> shown = rows.stream()
-                .map(t -> new SeveralRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+                .map(t -> new SeveralRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                         TransactionViews.isIncoming(t.amount()), ticked != null && ticked.contains(t.id())))
                 .toList();
         List<ScopeOptions> scopes = new ArrayList<>();
@@ -623,37 +624,46 @@ final class CategoryViews {
     }
 
     /** The offer for these values: counted, or with the reason it was refused and no count. Reads only. */
-    static OfferView offer(CategoryService service, Transaction source, RuleForm form, int page) {
+    static OfferView offer(CategoryService service, Transaction source, RuleForm form, int page, LocalDate today) {
         ParsedRule parsed = parseRule(form);
         if (!parsed.valid()) {
-            return offerView(service, source, form, null, parsed.error(), page);
+            return offerView(service, source, form, null, parsed.error(), page, today);
         }
         try {
-            return offerView(service, source, form, service.countCaught(parsed.input(), source.id()), null, page);
+            return offerView(service, source, form, service.countCaught(parsed.input(), source.id()), null, page, today);
         } catch (CategoryException e) {
-            return offerView(service, source, form, null, errorKey(e), page);
+            return offerView(service, source, form, null, errorKey(e), page, today);
         }
     }
 
     /** The same offer with the reason a save was refused. */
-    static OfferView offerRefused(CategoryService service, Transaction source, RuleForm form, int page, String error) {
-        return offerView(service, source, form, null, error, page);
+    static OfferView offerRefused(CategoryService service, Transaction source, RuleForm form, int page, String error, LocalDate today) {
+        return offerView(service, source, form, null, error, page, today);
     }
 
     private static OfferView offerView(CategoryService service, Transaction source, RuleForm form, CategoryService.Caught caught, String error,
-            int page) {
+            int page, LocalDate today) {
         String name = "";
         for (Category category : service.categories()) {
             if (String.valueOf(category.id()).equals(form.category())) {
                 name = category.name();
             }
         }
-        return new OfferView(source.id(), source.bookingDate().toString(), source.shownCounterparty(), source.amount().format(), form.counterparty(),
+        return new OfferView(source.id(), DateText.shortDate(source.bookingDate(), today), source.shownCounterparty(), source.amount().format(), form.counterparty(),
                 form.iban(), form.direction(), form.category(), name, caught == null ? null : caught.count(),
                 caught == null ? List.of() : caught.counterparties(), page, error, form.hint());
     }
 
     // ----- splitting a transaction (issue #99)
+
+    /** One row of a refusal that lists the hand choices a scope change would leave outside their scope (issue #358, #736): the date as a page shows it. */
+    record OutOfScopeView(long transactionId, String date, String counterparty, List<String> categories, boolean split) {
+    }
+
+    static List<OutOfScopeView> outOfScope(List<CategoryService.OutOfScopeRow> rows, LocalDate today) {
+        return rows.stream().map(r -> new OutOfScopeView(r.transactionId(), DateText.shortDate(r.bookingDate(), today), r.counterparty(), r.categories(),
+                r.split())).toList();
+    }
 
     /** The most rows the form shows and the fewest: parts are 2 to 10, and the form always offers one more than there are parts. */
     static final int MIN_ROWS = 3;
@@ -834,7 +844,7 @@ final class CategoryViews {
      * at least {@link #MIN_ROWS}, one more than the parts there are, at least {@code wanted} (the "More parts" link) and at most ten.
      */
     static SplitForm splitForm(Transaction t, Scope accountScope, List<Category> categories, Split split, Typed typed, int wanted, String error,
-            String errorValue, String errorField) {
+            String errorValue, String errorField, LocalDate today) {
         List<SplitParts.Row> rows = typed.size() > 0 ? typed.rows() : split == null ? List.of() : stored(split);
         int shown = Math.min(SplitParts.MAX_PARTS, Math.max(Math.max(MIN_ROWS, wanted), split != null && typed.size() == 0 ? rows.size() + 1 : rows.size()));
         List<SplitRow> out = new ArrayList<>();
@@ -849,7 +859,7 @@ final class CategoryViews {
             out.add(new SplitRow(i + 1, row.person(), row.amount(), row.note(), optionsFor(categories, accountScope, current),
                     row.category().equals(SplitParts.NO_CATEGORY) && row.person().isEmpty()));
         }
-        return new SplitForm(t.id(), t.bookingDate().toString(), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
+        return new SplitForm(t.id(), DateText.shortDate(t.bookingDate(), today), t.shownCounterparty(), t.shownDescription(), t.amount().format(),
                 TransactionViews.isIncoming(t.amount()), !t.amount().isZero(), split != null, out, shown < SplitParts.MAX_PARTS ? shown + 1 : 0, error,
                 errorValue, errorField);
     }

@@ -11,9 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,8 +20,6 @@ import java.util.Map;
 /** What the pages show of the bank link. Texts are message keys; the templates hold none. Nothing here logs. */
 final class BankViews {
 
-    private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final int RUNS_SHOWN = 20;
 
     private BankViews() {
@@ -64,7 +60,7 @@ final class BankViews {
             int linked = (int) links.stream().filter(BankAccountLink::linked).count();
             int waiting = (int) links.stream().filter(l -> !l.linked() && l.supported()).count();
             return new ConsentRow(consent.id(), consent.bankName(), consent.bankCountry(), consent.ended(),
-                    consent.validUntil().atZone(zone).toLocalDate().toString(), linked, waiting);
+                    DateText.longDate(consent.validUntil().atZone(zone).toLocalDate()), linked, waiting);
         }).toList();
         List<RunRow> runs = status.runs(RUNS_SHOWN).stream().map(run -> run(run, zone)).toList();
         return new SettingsView(status.applicationConfigured(), status.redirectConfigured(), consents, runs);
@@ -96,14 +92,14 @@ final class BankViews {
                 basisWhen = moment(balance.asOf(), zone);
             } else if (balance.basis() == AsOfBasis.BANK_DATE) {
                 basisKey = "bank.balance.asOfDate";
-                basisWhen = balance.date().toString();
+                basisWhen = DateText.longDate(balance.date());
             } else {
                 basisKey = "bank.balance.fetched";
                 basisWhen = moment(balance.asOf(), zone);
             }
         }
         return new AccountBankView(consent.id(), consent.bankName(), consent.ended(),
-                consent.validUntil().atZone(zone).toLocalDate().toString(), balanceKey, type, amount, basisKey, basisWhen,
+                DateText.longDate(consent.validUntil().atZone(zone).toLocalDate()), balanceKey, type, amount, basisKey, basisWhen,
                 lastRun == null ? null : run(lastRun, zone));
     }
 
@@ -118,11 +114,11 @@ final class BankViews {
 
     /** The time of day in the owner's zone, for "today 07:10". */
     static String time(Instant instant, ZoneId zone) {
-        return LocalDateTime.ofInstant(instant, zone).format(TIME);
+        return DateText.time(instant, zone);
     }
 
     static String moment(Instant instant, ZoneId zone) {
-        return LocalDateTime.ofInstant(instant, zone).format(MOMENT);
+        return DateText.moment(instant, zone);
     }
 
     /**

@@ -89,7 +89,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
     static DebtViews of(DebtKind kind, List<DebtTerms> terms, List<BalanceEntry> days, LocalDate today, DebtLender lender, List<DebtProposal> proposals,
             List<DebtLink> links, List<DebtProposal> dismissed) {
         List<TermsRow> rows = terms.reversed().stream()
-                .map(t -> new TermsRow(t.id(), t.appliesFrom().toString(), t.rateText(), t.isPause() ? "" : t.payment().format(), t.isPause()))
+                .map(t -> new TermsRow(t.id(), DateText.longDate(t.appliesFrom()), t.rateText(), t.isPause() ? "" : t.payment().format(), t.isPause()))
                 .toList();
         List<Line> lines = new ArrayList<>();
         if (days.isEmpty()) {
@@ -100,7 +100,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
         }
         if (!days.isEmpty()) {
             BalanceEntry newest = days.getLast();
-            lines.add(Line.of("debt.owed", newest.amount().format(), newest.date().toString()));
+            lines.add(Line.of("debt.owed", newest.amount().format(), DateText.longDate(newest.date())));
             if (!terms.isEmpty()) {
                 figures(lines, terms, days, today, links.stream().map(l -> new DebtSchedule.Paid(l.bookingDate(), l.amount().cents())).toList());
             }
@@ -108,13 +108,13 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
         LenderRow lenderRow = lender == null ? new LenderRow("", "", false)
                 : new LenderRow(lender.counterpartyName() == null ? "" : lender.counterpartyName(), lender.counterpartyIban() == null ? "" : lender.counterpartyIban(), true);
         List<ProposalRow> shown = proposals.stream().limit(SHOWN_PROPOSALS)
-                .map(p -> new ProposalRow(p.transactionId(), p.bookingDate().toString(), p.accountName(), p.amount().format())).toList();
+                .map(p -> new ProposalRow(p.transactionId(), DateText.shortDate(p.bookingDate(), today), p.accountName(), p.amount().format())).toList();
         List<LinkRow> linkRows = links.stream()
-                .map(l -> new LinkRow(l.transactionId(), l.bookingDate().toString(), l.accountName(), l.amount().format())).toList();
+                .map(l -> new LinkRow(l.transactionId(), DateText.shortDate(l.bookingDate(), today), l.accountName(), l.amount().format())).toList();
         return new DebtViews(kind == null ? null : "debt.kind." + kind.code(), kind == null ? "" : kind.code(),
                 kind == null ? null : kind == DebtKind.STUDENT ? "debt.kind.hintStudent" : "debt.kind.hintGeneral", rows, lines, lenderRow, shown,
                 Math.max(0, proposals.size() - SHOWN_PROPOSALS), linkRows,
-                dismissed.stream().map(p -> new ProposalRow(p.transactionId(), p.bookingDate().toString(), p.accountName(), p.amount().format())).toList());
+                dismissed.stream().map(p -> new ProposalRow(p.transactionId(), DateText.shortDate(p.bookingDate(), today), p.accountName(), p.amount().format())).toList());
     }
 
     private static void figures(List<Line> lines, List<DebtTerms> terms, List<BalanceEntry> days, LocalDate today, List<DebtSchedule.Paid> paid) {
@@ -122,7 +122,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
                 .map(t -> new DebtSchedule.Terms(t.appliesFrom(), t.rateThousandths(), t.payment().cents())).toList();
         List<Balance> balances = days.stream().map(e -> new Balance(e.date(), e.amount().cents())).toList();
         Balance newest = balances.getLast();
-        String on = newest.day().toString();
+        String on = DateText.longDate(newest.day());
 
         if (!paid.isEmpty()) {
             calculated(lines, balances, plainTerms, paid, today);
@@ -145,7 +145,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
                 } else if (y.from().getMonthValue() == 1) {
                     lines.add(Line.of("debt.interest.year", Integer.toString(year), Money.eur(y.cents()).format(), on));
                 } else {
-                    lines.add(Line.of("debt.interest.yearFrom", Integer.toString(year), Money.eur(y.cents()).format(), on, y.from().toString()));
+                    lines.add(Line.of("debt.interest.yearFrom", Integer.toString(year), Money.eur(y.cents()).format(), on, DateText.monthAndYear(y.from())));
                 }
             }, () -> lines.add(Line.plain("debt.interest.none", Integer.toString(year))));
         }
@@ -171,12 +171,12 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
      * figure that counts; this one is worked out from it and the payments the owner linked, so it carries the same stale mark.
      */
     private static void calculated(List<Line> lines, List<Balance> balances, List<DebtSchedule.Terms> terms, List<DebtSchedule.Paid> paid, LocalDate today) {
-        String on = balances.getLast().day().toString();
+        String on = DateText.longDate(balances.getLast().day());
         DebtSchedule.balanceToday(balances, terms, paid, today).ifPresentOrElse(t -> {
             if (t.tooLarge()) {
                 lines.add(Line.plain("debt.calculated.tooLarge"));
             } else {
-                lines.add(Line.of("debt.calculated", Money.eur(t.cents()).format(), on, t.newestPaid().toString()));
+                lines.add(Line.of("debt.calculated", Money.eur(t.cents()).format(), on, DateText.longDate(t.newestPaid())));
             }
         }, () -> lines.add(Line.plain("debt.calculated.none", on)));
         List<YearMonth> assumed = DebtSchedule.assumedMonths(balances, terms, paid, today);

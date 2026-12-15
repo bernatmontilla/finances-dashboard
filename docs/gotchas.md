@@ -362,6 +362,8 @@ mention the test here.
   `--force-with-lease=<branch>:<old sha>`.
 - Never `pkill -f` with a pattern contained in the command itself: kill by PID.
 
+- Shown dates (#736): only `DateText` formats a date or a time for a page (`DesignGuardTest` refuses `DateTimeFormatter.ofPattern(` and `ISO_LOCAL_DATE` in `finances.web` elsewhere); `DemoDataTest.noPageOfTheDemoShowsADateInTheIsoForm` fails on any `yyyy-mm-dd` in a page's text. A view field that is also a form value, a link or a `datetime` stays ISO and the page reads a `...Text` accessor (`FixedCostViews.Row.expectedText()`); never parse a shown text back (`docs/decisions/736-dates-everywhere.md`).
+
 ## Build environment
 
 - The Maven wrapper downloads Maven with `wget`/`curl`; in a cloud session wget needs

@@ -239,12 +239,12 @@ final class ImportViews {
             parsed.refused().stream().limit(REFUSED_SHOWN).forEach(r -> refused.add(refused(r)));
             if (parsed.balance() != null) {
                 balance = Money.eur(parsed.balance().cents()).format();
-                balanceDate = parsed.balance().date().toString();
+                balanceDate = DateText.longDate(parsed.balance().date());
             }
             undeterminable = parsed.balanceUndeterminable();
             balanceDays = parsed.dailyBalances().size();
             if (m.balance() >= 0) {
-                parsed.balanceDaysLeftOut().stream().limit(ImportReport.LISTED).forEach(d -> leftOut.add(d.toString()));
+                parsed.balanceDaysLeftOut().stream().limit(ImportReport.LISTED).forEach(d -> leftOut.add(DateText.longDate(d)));
                 unplaced = parsed.balanceDaysUnplaced();
             }
         }

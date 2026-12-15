@@ -139,9 +139,9 @@ class FixedCostsController {
         Map<Long, Long> proposedAccounts = proposals.proposedAccounts();
         model.addAttribute("proposals", proposals.proposals().stream()
                 .map(p -> FixedCostViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()),
-                        proposedAccounts.containsKey(p.id()) ? accountName(proposedAccounts.get(p.id())) : null)).toList());
+                        proposedAccounts.containsKey(p.id()) ? accountName(proposedAccounts.get(p.id())) : null, accounts.today())).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(FixedCostViews::rejectionRow).toList());
-        model.addAttribute("exclusions", proposals.exclusions().stream().map(FixedCostViews::excludedRow).toList());
+        model.addAttribute("exclusions", proposals.exclusions().stream().map(e -> FixedCostViews.excludedRow(e, accounts.today())).toList());
         return "fixed-cost-proposals";
     }
 
@@ -388,7 +388,7 @@ class FixedCostsController {
         model.addAttribute("amount", cost.amount().format());
         model.addAttribute("expected", cost.schedule().chargeIn(YearMonth.from(accounts.today())).map(Object::toString).orElse(""));
         model.addAttribute("id", cost.id());
-        model.addAttribute("choices", choices.stream().map(FixedCostViews::paymentRow).toList());
+        model.addAttribute("choices", choices.stream().map(c -> FixedCostViews.paymentRow(c, accounts.today())).toList());
         return "fixed-cost-match";
     }
 

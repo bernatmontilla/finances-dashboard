@@ -26,8 +26,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -54,7 +52,6 @@ import org.springframework.web.multipart.MultipartFile;
 @Controller
 class SettingsController {
 
-    private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final BackupService backups;
     private final DataExport export;
@@ -579,6 +576,6 @@ class SettingsController {
     }
 
     private String moment(Instant instant) {
-        return LocalDateTime.ofInstant(instant, clock.getZone()).format(MOMENT);
+        return DateText.moment(instant, clock.getZone());
     }
 }

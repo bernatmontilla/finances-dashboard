@@ -8,6 +8,7 @@ import finances.accounts.ReservationStanding;
 import finances.accounts.ReservationSummary;
 import finances.accounts.Scope;
 import finances.accounts.Transaction;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -96,36 +97,36 @@ final class ReservationViews {
     }
 
     static Row row(ReservationStanding standing) {
-        return row(standing, null);
+        return row(standing, null, null);
     }
 
     /** An open reservation with the payment proposed for closing it, or null for none (issue #55). */
-    static Row row(ReservationStanding standing, Transaction proposed) {
+    static Row row(ReservationStanding standing, Transaction proposed, LocalDate today) {
         Reservation r = standing.reservation();
-        return new Row(r.id(), r.name(), r.amount().format(), r.dueDate().toString(), standing.reserved().format(),
+        return new Row(r.id(), r.name(), r.amount().format(), DateText.longDate(r.dueDate()), standing.reserved().format(),
                 standing.perMonth().map(m -> m.format()).orElse(null), r.yearly(), standing.overdue(), standing.percent().orElse(0),
-                proposed == null ? null : candidateRow(new PaymentCandidate(proposed, true, false)));
+                proposed == null ? null : candidateRow(new PaymentCandidate(proposed, true, false), today));
     }
 
     static ClosedRow closedRow(ClosedReservation closed, ZoneId zone) {
         Reservation r = closed.reservation();
-        String closedOn = r.closedAt().atZone(zone).toLocalDate().toString();
+        String closedOn = DateText.longDate(r.closedAt().atZone(zone).toLocalDate());
         if (!closed.hasPayment()) {
-            return new ClosedRow(r.id(), r.name(), r.amount().format(), r.dueDate().toString(), closedOn, r.yearly(), null, null, null);
+            return new ClosedRow(r.id(), r.name(), r.amount().format(), DateText.longDate(r.dueDate()), closedOn, r.yearly(), null, null, null);
         }
         var payment = closed.payment();
         String key = closed.difference().isZero() ? "reservation.difference.exact"
                 : closed.difference().isNegative() ? "reservation.difference.less" : "reservation.difference.more";
         String difference = closed.difference().isZero() ? null : closed.difference().isNegative()
                 ? closed.difference().negate().format() : closed.difference().format();
-        return new ClosedRow(r.id(), r.name(), r.amount().format(), r.dueDate().toString(), closedOn, r.yearly(),
-                new Payment(closed.paid().format(), payment.bookingDate().toString(), payment.accountName(), payment.shownCounterparty()),
+        return new ClosedRow(r.id(), r.name(), r.amount().format(), DateText.longDate(r.dueDate()), closedOn, r.yearly(),
+                new Payment(closed.paid().format(), DateText.longDate(payment.bookingDate()), payment.accountName(), payment.shownCounterparty()),
                 key, difference);
     }
 
-    static CandidateRow candidateRow(PaymentCandidate candidate) {
+    static CandidateRow candidateRow(PaymentCandidate candidate, LocalDate today) {
         var t = candidate.transaction();
-        return new CandidateRow(t.id(), t.bookingDate().toString(), t.accountName(), t.shownCounterparty(), t.shownDescription(),
+        return new CandidateRow(t.id(), DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(), t.shownDescription(),
                 t.amount().negate().format(), candidate.likely(), candidate.alreadyCloses());
     }
 
@@ -171,9 +172,9 @@ final class ReservationViews {
 
     /** One scope of the reservations page: every open reservation (with its proposed payment, if any, by reservation id) and the closed ones. */
     static Group group(Scope scope, ReservationSummary summary, List<ReservationStanding> open, List<ClosedReservation> closed, ZoneId zone,
-            boolean sourceConfigured, Map<Long, Transaction> proposals) {
+            boolean sourceConfigured, Map<Long, Transaction> proposals, LocalDate today) {
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.hasOpen() ? summary.reserved().format() : null,
-                open.stream().map(standing -> row(standing, proposals.get(standing.reservation().id()))).toList(),
+                open.stream().map(standing -> row(standing, proposals.get(standing.reservation().id()), today)).toList(),
                 closed.stream().map(r -> closedRow(r, zone)).toList(),
                 scope == Scope.BUSINESS && !sourceConfigured);
     }

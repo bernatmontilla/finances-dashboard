@@ -87,7 +87,7 @@ class ReservationsController {
         List<ReservationViews.Group> groups = new ArrayList<>();
         for (Scope scope : Scope.values()) {
             ReservationViews.Group group = ReservationViews.group(scope, reservations.summary(scope, 0), reservations.openStandings(scope),
-                    reservations.closedWithPayments(scope), accounts.zone(), source, reservations.proposals(scope));
+                    reservations.closedWithPayments(scope), accounts.zone(), source, reservations.proposals(scope), accounts.today());
             if (!group.isEmpty()) {
                 groups.add(group);
             }
@@ -208,7 +208,7 @@ class ReservationsController {
         }
         PaymentCandidatePage found = reservations.searchPayments(id, q, first, last, pageNumber(page));
         closeModel(model, reservation, true, false, ReservationViews.searched(id, q, from, to, found),
-                found.items().stream().map(ReservationViews::candidateRow).toList());
+                found.items().stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList());
         return "reservation-close";
     }
 
@@ -305,7 +305,7 @@ class ReservationsController {
         model.addAttribute("hasLink", reservation.transactionId() != null);
         model.addAttribute("currentId", reservation.transactionId());
         model.addAttribute("candidates",
-                reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
+                reservations.paymentCandidates(reservation.id()).stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList());
         return "reservation-link";
     }
 
@@ -318,7 +318,7 @@ class ReservationsController {
     /** The close page; the two "use the paid amount" boxes start ticked as given (the first by default, the second never). */
     private String closePage(Model model, Reservation reservation, boolean usePaidTicked, boolean usePaidSharedTicked) {
         closeModel(model, reservation, usePaidTicked, usePaidSharedTicked, ReservationViews.SearchView.NONE,
-                reservations.paymentCandidates(reservation.id()).stream().map(ReservationViews::candidateRow).toList());
+                reservations.paymentCandidates(reservation.id()).stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList());
         return "reservation-close";
     }
 

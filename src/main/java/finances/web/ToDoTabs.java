@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.accounts.AccountService;
 import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.IncomeProposalCharge;
@@ -26,15 +27,17 @@ class ToDoTabs {
     private final FixedCostProposalService fixedCostProposals;
     private final IncomeProposalService incomeProposals;
     private final FixedCostGroups fixedCostGroups;
+    private final AccountService accounts;
 
     ToDoTabs(TransactionService transactions, TransferService transfers, FixedCostService fixedCosts, FixedCostProposalService fixedCostProposals,
-            IncomeProposalService incomeProposals, FixedCostGroups fixedCostGroups) {
+            IncomeProposalService incomeProposals, FixedCostGroups fixedCostGroups, AccountService accounts) {
         this.transactions = transactions;
         this.transfers = transfers;
         this.fixedCosts = fixedCosts;
         this.fixedCostProposals = fixedCostProposals;
         this.incomeProposals = incomeProposals;
         this.fixedCostGroups = fixedCostGroups;
+        this.accounts = accounts;
     }
 
     /** The Transfers tab; {@code error} is the message key of a refused answer, or null. */
@@ -49,7 +52,7 @@ class ToDoTabs {
         model.addAttribute("fromPage", "todo");
         // Issue #758: each open proposal is a card after the flags; the account and the charge list stay on the proposals page and the form.
         var open = fixedCostProposals.proposals();
-        model.addAttribute("fixedCostProposalCards", open.stream().map(p -> FixedCostViews.proposalRow(p, List.of(), null)).toList());
+        model.addAttribute("fixedCostProposalCards", open.stream().map(p -> FixedCostViews.proposalRow(p, List.of(), null, accounts.today())).toList());
         // The proposals page also holds the hidden ones and the exclusions, so the link is there for them too.
         model.addAttribute("fixedCostProposalsLink", !open.isEmpty() || !fixedCostProposals.rejections().isEmpty()
                 || !fixedCostProposals.exclusions().isEmpty());
@@ -60,7 +63,7 @@ class ToDoTabs {
     String income(Model model, String error) {
         Map<Long, List<IncomeProposalCharge>> charges = incomeProposals.charges();
         model.addAttribute("incomeCards", incomeProposals.proposals().stream()
-                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()), accounts.today())).toList());
         // The page of the proposals also holds the hidden ones, so the link is there for them too (issue #748).
         model.addAttribute("incomeProposalsLink", !incomeProposals.proposals().isEmpty() || !incomeProposals.rejections().isEmpty());
         return tab(model, error, "income", "overview.incomeProposals", "review.tab.empty.income");

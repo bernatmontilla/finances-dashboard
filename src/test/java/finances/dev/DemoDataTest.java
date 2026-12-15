@@ -143,6 +143,17 @@ class DemoDataTest {
         }
     }
 
+    /** {@code 5 January 2027}, as the pages write a date in a sentence (issue #736). */
+    private static String longDate(java.time.LocalDate date) {
+        return date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM uuuu", java.util.Locale.ENGLISH));
+    }
+
+    /** {@code 22 Dec}, or with the year when it is not this year, as the rows of a list write a date (issue #736). */
+    private static String shortDate(java.time.LocalDate date) {
+        return date.format(java.time.format.DateTimeFormatter.ofPattern(date.getYear() == java.time.LocalDate.now().getYear() ? "d MMM" : "d MMM uuuu",
+                java.util.Locale.ENGLISH));
+    }
+
     private String page(String path) throws Exception {
         HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -170,7 +181,7 @@ class DemoDataTest {
         page("/transactions/" + transaction);
         assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
         // Issue #55: the booked 240.00 premium is proposed for the reservation of the same amount, as a proposal and nothing closed.
-        assertThat(page("/reservations")).contains("Example Insurance yearly").contains("Looks paid").contains("€240.00 on " + java.time.LocalDate.now().minusDays(2))
+        assertThat(page("/reservations")).contains("Example Insurance yearly").contains("Looks paid").contains("€240.00 on " + shortDate(java.time.LocalDate.now().minusDays(2)))
                 .contains("Close against it");
         assertThat(page("/goals")).contains("New bike").contains("Holiday fund").contains("Pension top-up").contains("Winter tyres")
                 .contains("Past its target date").contains("Reached goals");
@@ -217,9 +228,8 @@ class DemoDataTest {
         assertThat(page("/")).doesNotContain("No transactions delivered yet");
     }
 
-    /** Issue #317: what a rendered page must have for a screen reader and a keyboard; the rules are in {@code docs/decisions/317-accessibility-pass.md}. */
-    @Test
-    void everyPageHasOneHeadingTheLandmarksInOrderAndNoSkippedHeadingLevel() throws Exception {
+    /** The pages of the full demo that the page checks walk: the lists, one of each kind of row, the forms and the settings (issues #317, #736). */
+    private List<String> pagesToWalk() {
         fillOnce();
         long account = jdbc.sql("select min(id) from account").query(Long.class).single();
         // Issue #187: the first account is the one the demo bank feeds, and a bank account takes no file; the import page is another account's.
@@ -241,6 +251,13 @@ class DemoDataTest {
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
                 "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
                 "/settings/bank/consents/" + linked.business().consentId());
+        return paths;
+    }
+
+    /** Issue #317: what a rendered page must have for a screen reader and a keyboard; the rules are in {@code docs/decisions/317-accessibility-pass.md}. */
+    @Test
+    void everyPageHasOneHeadingTheLandmarksInOrderAndNoSkippedHeadingLevel() throws Exception {
+        List<String> paths = pagesToWalk();
         List<String> found = new ArrayList<>();
         for (String path : paths) {
             found.addAll(PageStructure.problems(path, page(path)));
@@ -250,6 +267,36 @@ class DemoDataTest {
                 HttpResponse.BodyHandlers.ofString());
         found.addAll(PageStructure.problems("the error page", missing.body()));
         assertThat(found).as("pages that break the landmarks, the headings or a text alternative").isEmpty();
+    }
+
+    /**
+     * Issue #736: a date is read as {@code 22 Dec} or {@code 5 January 2027}, never as {@code 2026-12-22}. No page of the full demo has an ISO date in its
+     * text; the ISO form stays in attributes (a {@code datetime}, a form value, a link) where a program reads it.
+     */
+    @Test
+    void noPageOfTheDemoShowsADateInTheIsoForm() throws Exception {
+        List<String> paths = new ArrayList<>(pagesToWalk());
+        paths.addAll(List.of("/settings/sources?tab=bank", "/review?view=list", "/review/transfers", "/review/fixed-costs", "/review/income", "/fixed-costs/proposals",
+                "/income/proposals", "/forecast", "/history-cleanup", "/splits/review"));
+        Pattern iso = Pattern.compile("\\b\\d{4}-\\d{2}-\\d{2}\\b");
+        List<String> found = new ArrayList<>();
+        for (String path : paths) {
+            HttpResponse<String> response;
+            try {
+                response = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
+            } catch (IOException e) {
+                throw new AssertionError(path + " could not be read: " + e, e);
+            }
+            if (response.statusCode() != 200) {
+                continue;
+            }
+            String text = response.body().replaceAll("(?s)<(script|style)\\b.*?</\\1>", "").replaceAll("(?s)<!--.*?-->", "").replaceAll("(?s)<[^>]*>", " ");
+            Matcher match = iso.matcher(text);
+            while (match.find()) {
+                found.add(path + " shows " + match.group() + " in: " + text.substring(Math.max(0, match.start() - 40), Math.min(text.length(), match.end() + 20)).replaceAll("\\s+", " "));
+            }
+        }
+        assertThat(found).as("pages that show a date as yyyy-mm-dd").isEmpty();
     }
 
     /** Issue #187: the demo has a fake Enable Banking: one consent that ends soon, an account linked, one offered and one not supported. */
@@ -274,7 +321,7 @@ class DemoDataTest {
         assertThat(page("/")).contains("id=\"consent-ends-" + linked.personal().consentId() + "\"")
                 .containsPattern("The consent for Example Bank ends (on .*? \\()?in (9|10) days");
         String validUntil = jdbc.sql("select valid_until from bank_consent where id = ?").param(linked.personal().consentId()).query(String.class).single();
-        assertThat(consent).contains("Consent valid until " + java.time.Instant.parse(validUntil).atZone(clock.getZone()).toLocalDate());
+        assertThat(consent).contains("Consent valid until " + longDate(java.time.Instant.parse(validUntil).atZone(clock.getZone()).toLocalDate()));
         assertThat(jdbc.sql("select source from account where name = 'Everyday (Example Bank)'").query(String.class).single()).isEqualTo("bank");
         assertThat(jdbc.sql("select b.amount_cents || ' ' || b.balance_date from balance b join account a on a.id = b.account_id "
                 + "where a.name = 'Everyday (Example Bank)' order by b.balance_date desc, b.id desc limit 1").query(String.class).single())

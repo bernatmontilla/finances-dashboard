@@ -15,9 +15,9 @@
         <th:block th:replace="~{fragments :: fixedCostWord(${row})}"></th:block>
         <span class="pending" th:if="${row.overdue}" th:text="#{fixedcosts.overdue}"></span>
       </p>
-      <p th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expected})}"></p>
-      <p th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOn}, ${row.paidAmount})}"></p>
-      <p th:if="${row.hasNextDue() and !row.hasExpected()}" th:text="#{fixedcosts.nextDue(${row.nextDue})}"></p>
+      <p th:if="${row.hasExpected()}" th:text="#{fixedcosts.expected(${row.expectedText})}"></p>
+      <p th:if="${row.hasPayment()}" th:text="#{fixedcosts.paidBy(${row.paidOnText}, ${row.paidAmount})}"></p>
+      <p th:if="${row.hasNextDue() and !row.hasExpected()}" th:text="#{fixedcosts.nextDue(${row.nextDueText})}"></p>
       <p class="muted" th:if="${row.nextTicked()}" th:text="#{fixedcosts.nextMonth.ticked}"></p>
       <p class="muted" th:if="${row.nextMatched()}" th:text="#{fixedcosts.nextMonth.matched}"></p>
       <th:block th:if="${basis != null and !row.paused() and !row.ended()}"><div th:replace="~{fragments :: fixedBasis(${basis})}"></div></th:block>
@@ -40,9 +40,9 @@
         <th:block th:if="${row.hasCategory()}"><dt th:text="#{fixedcost.page.category}"></dt><dd th:text="${row.category}"></dd></th:block>
         <th:block th:if="${row.transfer}"><dt th:text="#{fixedcost.page.transfer}"></dt><dd class="fc-transfer" th:text="#{fixedcosts.transfer}"></dd></th:block>
         <dt th:text="#{fixedcost.page.firstDue}"></dt>
-        <dd th:text="${row.firstDue}"></dd>
-        <th:block th:if="${row.hasNextDue()}"><dt th:text="#{fixedcost.page.nextDue}"></dt><dd th:text="${row.nextDue}"></dd></th:block>
-        <th:block th:if="${row.hasEndedOn()}"><dt th:text="#{fixedcost.page.endedOn}"></dt><dd th:text="${row.endedOn}"></dd></th:block>
+        <dd th:text="${row.firstDueText}"></dd>
+        <th:block th:if="${row.hasNextDue()}"><dt th:text="#{fixedcost.page.nextDue}"></dt><dd th:text="${row.nextDueText}"></dd></th:block>
+        <th:block th:if="${row.hasEndedOn()}"><dt th:text="#{fixedcost.page.endedOn}"></dt><dd th:text="${row.endedOnText}"></dd></th:block>
       </dl>
     </section>
     <section id="actions" class="card">
@@ -54,10 +54,10 @@
       <p class="muted" th:if="${!row.hasHistory()}" th:text="#{fixedcost.page.noHistory}"></p>
       <ul class="list fixed-cost-history" th:if="${row.hasHistory()}">
         <li th:each="entry : ${row.history}">
-          <span class="nowrap" th:text="${entry.expected}"></span>
+          <span class="nowrap" th:text="${entry.expectedText}"></span>
           <strong th:text="#{${entry.kindKey}}"></strong>
           <a th:if="${entry.hasPayment()}" th:href="@{/transactions/{id}(id=${entry.transaction})}"
-             th:text="#{fixedcosts.history.paidBy(${entry.paidOn}, ${entry.paidAmount})}"></a>
+             th:text="#{fixedcosts.history.paidBy(${entry.paidOnText}, ${entry.paidAmount})}"></a>
         </li>
       </ul>
     </section>

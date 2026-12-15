@@ -183,7 +183,7 @@ final class BudgetViews {
                 row.overdueCommittedCents() > 0 ? Money.eur(row.overdueCommittedCents()).format() : null,
                 Money.eur(row.dueLaterCommittedCents()).format(),
                 row.committed().stream().map(cost -> new CommittedView(cost.cost().name(), cost.amount().format(),
-                        cost.expected().map(Object::toString).orElse(null), cost.overdue())).toList(),
+                        cost.expected().map(DateText::longDate).orElse(null), cost.overdue())).toList(),
                 CategoryColour.cssClass(category.id()), monthMark, wordKey, wordClass);
     }
 

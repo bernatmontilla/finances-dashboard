@@ -126,7 +126,7 @@ final class BusinessFixedCostsViews {
     static SourceChange sourceChange(BusinessFixedCostsService service, ZoneId zone) {
         return service.sourceChange().map(change -> new SourceChange(
                 change.count() == 0 ? "businessfixedcosts.sourceChanged.empty" : "businessfixedcosts.sourceChanged", change.count(),
-                change.asOf().atZone(zone).toLocalDate().toString())).orElse(null);
+                DateText.longDate(change.asOf().atZone(zone).toLocalDate()))).orElse(null);
     }
 
     /** The summary of what is stored; null unless a source is configured and holds at least one cost (nothing about it shows otherwise). */
@@ -168,7 +168,7 @@ final class BusinessFixedCostsViews {
 
     private static Row row(BusinessFixedCostsSummary.Entry entry) {
         BusinessFixedCostsSummary.Cost cost = entry.cost();
-        return new Row(cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), cost.nextDue().toString(), cost.counterparty(),
+        return new Row(cost.name(), cost.amount().format(), "rhythm." + cost.rhythm().code(), DateText.longDate(cost.nextDue()), cost.counterparty(),
                 entry.overdue(), DateText.tileDay(cost.nextDue()), DateText.tileMonth(cost.nextDue()));
     }
 

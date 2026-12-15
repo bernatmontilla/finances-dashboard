@@ -266,7 +266,7 @@ class IncomeController {
     private String proposalsPageOf(Model model) {
         Map<Long, List<finances.accounts.IncomeProposalCharge>> charges = proposals.charges();
         model.addAttribute("proposals", proposals.proposals().stream()
-                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()))).toList());
+                .map(p -> IncomeViews.proposalRow(p, charges.getOrDefault(p.id(), List.of()), accounts.today())).toList());
         model.addAttribute("rejections", proposals.rejections().stream().map(IncomeViews::rejectionRow).toList());
         return "income-proposals";
     }

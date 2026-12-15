@@ -108,4 +108,34 @@ class DesignGuardTest {
         }
         assertThat(found).as("files in src/main that refer to the demo's parts page").isEmpty();
     }
+
+    /** The files of the web layer, by path, that write a date format of their own: only {@code DateText} may (issue #736). */
+    static List<String> dateFormatsOutsideDateText(Path web) throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(web)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java")).filter(f -> !f.getFileName().toString().equals("DateText.java")).toList()) {
+                String text = Files.readString(file);
+                for (String formatter : List.of("DateTimeFormatter.ofPattern(", "ISO_LOCAL_DATE")) {
+                    if (text.contains(formatter)) {
+                        found.add(file + " uses " + formatter);
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void onlyDateTextFormatsADateOrATimeForAPage() throws IOException {
+        assertThat(dateFormatsOutsideDateText(Path.of("src/main/java/finances/web"))).as("a page text has one date format: DateText").isEmpty();
+    }
+
+    @Test
+    void aDateFormatOfItsOwnInAViewIsFound(@org.junit.jupiter.api.io.TempDir Path web) throws IOException {
+        Files.writeString(web.resolve("DateText.java"), "DateTimeFormatter.ofPattern(\"d MMM\")");
+        Files.writeString(web.resolve("SomeViews.java"), "class SomeViews { static final var F = DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm\"); }");
+        Files.writeString(web.resolve("OtherViews.java"), "class OtherViews { var f = DateTimeFormatter.ISO_LOCAL_DATE; }");
+        Files.writeString(web.resolve("FineViews.java"), "class FineViews { String s = DateText.longDate(day); }");
+        assertThat(dateFormatsOutsideDateText(web)).hasSize(2).anyMatch(m -> m.contains("SomeViews")).anyMatch(m -> m.contains("OtherViews"));
+    }
 }

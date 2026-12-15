@@ -43,7 +43,7 @@ class SplitReviewController {
     @GetMapping(PATH)
     String page(Model model) {
         List<CategoryService.SplitReviewRow> found = categories.splitsNeedingReview();
-        model.addAttribute("rows", found.stream().map(r -> new Row(r.transactionId(), r.bookingDate().toString(), r.counterparty(), r.accountId(),
+        model.addAttribute("rows", found.stream().map(r -> new Row(r.transactionId(), DateText.shortDate(r.bookingDate(), accounts.today()), r.counterparty(), r.accountId(),
                 r.accountName(), Money.eur(r.madeForCents()).format(), Money.eur(r.currentCents()).format())).toList());
         Set<Long> shown = new HashSet<>();
         found.forEach(r -> shown.add(r.accountId()));

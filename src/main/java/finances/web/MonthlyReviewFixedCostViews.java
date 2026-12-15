@@ -67,14 +67,14 @@ final class MonthlyReviewFixedCostViews {
     }
 
     private static LineView line(FixedCostReview.Line line) {
-        return new LineView(line.cost().name(), href(line), line.entry().expected().toString());
+        return new LineView(line.cost().name(), href(line), DateText.longDate(line.entry().expected()));
     }
 
     private static PaidView paid(FixedCostReview.Line line) {
         var payment = line.entry().payment();
         if (payment.isPresent()) {
             return new PaidView(line.cost().name(), href(line), payment.get().amount().format(), "monthlyReview.fixed.paidOn",
-                    payment.get().booked().toString(), line.priceChanged() ? line.cost().amount().format() : null);
+                    DateText.longDate(payment.get().booked()), line.priceChanged() ? line.cost().amount().format() : null);
         }
         return new PaidView(line.cost().name(), href(line), null, "monthlyReview.fixed.ticked", null, null);
     }

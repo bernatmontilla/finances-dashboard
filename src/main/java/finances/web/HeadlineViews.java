@@ -169,6 +169,11 @@ final class HeadlineViews {
         public boolean hasRunway() {
             return runway != null;
         }
+
+        /** Whether any of the three small figures shows: without one the panel beside the number is left out, not drawn empty (issue #845). */
+        public boolean hasSide() {
+            return hasStillToCome() || wealth.hasAccounts() || hasRunway();
+        }
     }
 
     /** The scope a {@code ?scope=} value names: {@code business} and {@code total}; anything else, or nothing, is {@code private}. */

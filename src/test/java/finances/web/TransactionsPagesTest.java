@@ -127,6 +127,19 @@ class TransactionsPagesTest {
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
     }
 
+    @Test
+    void aRowKeepsItsAccountInTheTextOfThePhoneLineAndItsDescriptionInTheTitle() throws Exception {
+        long id = accounts.addManual("Phone Line Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.of(2026, 11, 5), -1234, "Phone Shop", "A rather long description of the purchase", "PHONE-1")));
+
+        String page = get("/transactions").body();
+
+        String row = page.substring(page.indexOf("Phone Shop"), page.indexOf("</td>", page.indexOf("Phone Shop")));
+        assertThat(row).contains("class=\"sub-text\" title=\"A rather long description of the purchase\"");
+        String phone = row.substring(row.indexOf("class=\"only-phone\""));
+        assertThat(phone).contains("Phone Line Account");
+    }
+
     /** Issue #373: the filter applies on change through the local script; the form itself still has its buttons and sends with GET without it. */
     @Test
     void theFilterFormKeepsItsButtonsAndTheScriptSubmitsItOnChange() throws Exception {

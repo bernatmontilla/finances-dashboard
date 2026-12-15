@@ -471,7 +471,7 @@
     The small figures of the headline block (issues #724): still to come, net worth and runway, each with its own age line. They follow what needs you in
     the page, so on a phone the number and what needs you come first; from 64rem they sit on the headline block, beside the number.
   -->
-  <div th:fragment="headlineSide(block)" class="headline-side" role="group" th:aria-label="#{today.side.label}">
+  <div th:fragment="headlineSide(block)" th:if="${block.hasSide()}" class="headline-side" role="group" th:aria-label="#{today.side.label}">
       <div th:if="${block.hasStillToCome()}" class="mini" id="headline-still-to-come">
         <div class="mini-head">
           <span class="mini-label" th:text="#{overview.stillToCome}"></span>

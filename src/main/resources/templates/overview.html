@@ -99,6 +99,7 @@
             <h2 id="budgets-card-title" th:text="#{overview.budgetsCard}"></h2>
             <a th:href="@{/budgets}" th:text="#{overview.budgets.all}"></a>
           </div>
+          <p th:unless="${hasBudgets}" id="budgets-none" class="muted" th:text="#{budgets.none}"></p>
           <div th:if="${!budgetAttention.empty}" id="budget-attention">
             <p th:text="#{overview.budgets(${budgetAttention.size()})}"></p>
           </div>

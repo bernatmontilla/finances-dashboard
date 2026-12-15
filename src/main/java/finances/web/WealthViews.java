@@ -113,7 +113,7 @@ final class WealthViews {
         }
     }
 
-    /** The interest of one year of one debt, or the reason it has none; {@code from} is a month ({@code 2027-03}) when the figure is of fewer than twelve months. */
+    /** The interest of one year of one debt, or the reason it has none; {@code from} is a month ({@code March 2027}, as shown) when the figure is of fewer than twelve months. */
     record Cell(String amount, String from, String reasonKey) {
 
         public boolean shown() {
@@ -355,7 +355,7 @@ final class WealthViews {
         List<Row> staleRows = rows.stream().filter(row -> row.debt() && row.stale() != null).toList();
         DebtTotal.DebtFree free = outcome.debtFree();
         return new Debts(debtYear(outcome.thisYear(), today.getYear()), debtYear(outcome.lastYear(), today.getYear() - 1), toPay(outcome.toPay()),
-                free.status() == DebtTotal.FreeStatus.MONTH ? free.month().toString() : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
+                free.status() == DebtTotal.FreeStatus.MONTH ? DateText.monthAndYear(free.month()) : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
                 outcome.debts().stream().map(debt -> debtRow(debt, today.getYear(), wealth.debtsAssumed().getOrDefault(debt.id(), List.of()))).toList(),
                 oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
@@ -382,7 +382,7 @@ final class WealthViews {
 
     private static DebtRow debtRow(DebtTotal.Debt debt, int thisYear, List<YearMonth> assumedMonths) {
         DebtTotal.Payoff payoff = debt.payoff();
-        String month = payoff.hasEnd() && !payoff.owesNothing() ? payoff.month().toString() : null;
+        String month = payoff.hasEnd() && !payoff.owesNothing() ? DateText.monthAndYear(payoff.month()) : null;
         String key = payoff.hasEnd() ? (payoff.owesNothing() ? "wealth.debts.paid" : null) : reasonKey(payoff.reason());
         return new DebtRow(debt.id(), debt.name(), List.of(new YearCell(Integer.toString(thisYear), cell(debt.thisYear())),
                 new YearCell(Integer.toString(thisYear - 1), cell(debt.lastYear()))), month, key, assumed(assumedMonths));
@@ -393,7 +393,7 @@ final class WealthViews {
             return null;
         }
         int earlier = Math.max(0, months.size() - DebtViews.SHOWN_ASSUMED);
-        String named = String.join(", ", months.subList(earlier, months.size()).stream().map(YearMonth::toString).toList());
+        String named = String.join(", ", months.subList(earlier, months.size()).stream().map(DateText::monthAndYear).toList());
         return new Assumed(earlier == 0 ? "debt.assumed" : "debt.assumedMore", named, earlier);
     }
 
@@ -401,7 +401,7 @@ final class WealthViews {
         if (!interest.counted()) {
             return new Cell(null, null, reasonKey(interest.reason()));
         }
-        return new Cell(Money.eur(interest.cents()).format(), interest.startsLate() ? interest.from().toString() : null, null);
+        return new Cell(Money.eur(interest.cents()).format(), interest.startsLate() ? DateText.monthAndYear(interest.from()) : null, null);
     }
 
     private static String reasonKey(DebtTotal.Reason reason) {

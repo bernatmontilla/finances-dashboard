@@ -28,6 +28,11 @@ final class IncomeViews {
         public boolean hasCounterparty() {
             return counterparty != null && !counterparty.isBlank();
         }
+
+        /** The months of {@code linkMonths} with the words the page shows (issue #826). */
+        public List<MonthChoice> linkChoices() {
+            return MonthChoice.of(linkMonths);
+        }
     }
 
     /**
@@ -118,6 +123,19 @@ final class IncomeViews {
 
         public boolean showsCurrent() {
             return !month.equals(current);
+        }
+
+        /** {@code December 2026} for the heading; {@code month} stays the URL and form value (issue #826). */
+        public String monthText() {
+            return DateText.monthAndYear(YearMonth.parse(month));
+        }
+
+        public String previousText() {
+            return DateText.monthAndYear(YearMonth.parse(previous));
+        }
+
+        public String nextText() {
+            return DateText.monthAndYear(YearMonth.parse(next));
         }
     }
 

@@ -32,6 +32,23 @@ final class MonthlyReviewViews {
         public boolean hasNext() {
             return next != null;
         }
+
+        /** {@code December 2026} for the heading; {@code month} stays the URL and form value (issue #826). */
+        public String monthText() {
+            return DateText.monthAndYear(YearMonth.parse(month));
+        }
+
+        public String previousText() {
+            return DateText.monthAndYear(YearMonth.parse(previous));
+        }
+
+        public String nextText() {
+            return next == null ? null : DateText.monthAndYear(YearMonth.parse(next));
+        }
+
+        public String lastText() {
+            return DateText.monthAndYear(YearMonth.parse(last));
+        }
     }
 
     /** One transaction listed under a figure, with the link to it. {@code counterparty} is null when it has none. */
@@ -212,9 +229,9 @@ final class MonthlyReviewViews {
                         income.month().atEndOfMonth().toString(), "", "", "", "", TransactionViews.OTHER_INCOME), 0));
     }
 
-    private static RowView row(IncomeMonth.Received received, boolean withCounted) {
+    static RowView row(IncomeMonth.Received received, boolean withCounted) {
         return new RowView(received.transactionId(), DateText.longDate(received.booked()), received.counterparty(), received.accountName(),
-                AmountText.signed(received.amount()), withCounted ? received.counted().toString() : null);
+                AmountText.signed(received.amount()), withCounted ? DateText.monthAndYear(received.counted()) : null);
     }
 
     private static SpendingView spending(MonthlyReviewService.Review review, MonthlyReview.Result result) {

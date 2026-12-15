@@ -147,7 +147,7 @@ final class ForecastViews {
                 new LowestView(lowest.amount().format(), DateText.longDate(lowest.date()), lowest.amount().isNegative(), periodId(holding)), periods,
                 lowestFree(result), LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold,
                 estimate.averageMonths(),
-                estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), t.month().toString(), t.left().format(),
+                estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), DateText.monthAndYear(t.month()), t.left().format(),
                         t.fixedCosts().format())).toList(),
                 estimate.notes().leftOutTransfers(),
                 estimate.notes().averages().stream().map(a -> new AverageView(a.category(), a.category().isEmpty(), a.average().format())).toList(),

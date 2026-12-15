@@ -304,7 +304,7 @@ class DebtLinksPagesTest {
         String wealth = get("/wealth").body();
         String details = wealth.substring(wealth.indexOf("wealth-debts-details\""));
         assertThat(details).contains("wealth-debts-assumed").contains("No payment linked for ")
-                .contains(java.time.YearMonth.now().minusMonths(1).toString());
-        assertThat(get("/accounts/" + loan).body()).contains(java.time.YearMonth.now().minusMonths(1).toString());
+                .contains(finances.testing.ShownDates.month(java.time.YearMonth.now().minusMonths(1)));
+        assertThat(get("/accounts/" + loan).body()).contains(finances.testing.ShownDates.month(java.time.YearMonth.now().minusMonths(1)));
     }
 }

@@ -47,7 +47,7 @@
         <p th:replace="~{fragments :: fieldError('endedOn')}"></p>
       </div>
       <div class="field" th:if="${source == null}">
-        <label for="expected" th:text="#{income.field.expected(${expectedMonth})}"></label>
+        <label for="expected" th:text="#{income.field.expected(${expectedMonthText})}"></label>
         <input id="expected" name="expected" type="text" inputmode="decimal" autocomplete="off" th:value="${expected}" th:attr="aria-invalid=${errorField == 'expected'} ? 'true', aria-describedby=${errorField == 'expected'} ? 'expected-hint expected-error' : 'expected-hint'">
         <p class="field-hint" id="expected-hint" th:text="#{income.expectedHint}"></p>
         <p th:replace="~{fragments :: fieldError('expected')}"></p>

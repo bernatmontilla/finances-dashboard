@@ -341,6 +341,7 @@ class IncomeController {
             String endedOn, String payer, String iban, String expected, String expectedMonth) {
         model.addAttribute("expected", expected);
         model.addAttribute("expectedMonth", expectedMonth.isBlank() ? income.thisMonth().toString() : expectedMonth);
+        model.addAttribute("expectedMonthText", monthText(expectedMonth.isBlank() ? income.thisMonth().toString() : expectedMonth));
         model.addAttribute("source", source);
         model.addAttribute("name", name);
         model.addAttribute("kind", kind);
@@ -411,6 +412,15 @@ class IncomeController {
             return LocalDate.parse(date.strip());
         } catch (DateTimeParseException e) {
             throw new IncomeException(unreadable);
+        }
+    }
+
+    /** A posted month as the page reads it back (issue #826): in words when it is a month, as typed when it is not. */
+    private static String monthText(String month) {
+        try {
+            return DateText.monthAndYear(YearMonth.parse(month.strip()));
+        } catch (java.time.format.DateTimeParseException e) {
+            return month;
         }
     }
 

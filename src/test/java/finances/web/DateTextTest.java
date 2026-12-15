@@ -105,4 +105,11 @@ class DateTextTest {
         assertThat(DateText.monthAndYear(java.time.YearMonth.of(2026, 12))).isEqualTo("December 2026");
         assertThat(DateText.monthAndYear(java.time.YearMonth.of(2025, 1))).isEqualTo("January 2025");
     }
+
+    @Test
+    void aMonthWithItsYearIsShortenedWhereACellHasNoRoom() {
+        assertThat(DateText.shortMonthAndYear(java.time.YearMonth.of(2026, 12))).isEqualTo("Dec 2026");
+        assertThat(DateText.shortMonthAndYear(java.time.YearMonth.of(2027, 1))).isEqualTo("Jan 2027");
+        assertThat(DateText.monthAndYear(java.time.YearMonth.of(2027, 1))).as("the year edge").isEqualTo("January 2027");
+    }
 }

@@ -61,7 +61,7 @@ class DebtViewsTest {
                 List.of(link(1, "2026-05-03", "190.00"), link(2, "2026-03-02", "210.00")));
 
         assertThat(line(views, "debt.interest.yearFrom").b()).isEqualTo(Money.parse("147.70").format());
-        assertThat(line(views, "debt.assumed").a()).isEqualTo("2026-04");
+        assertThat(line(views, "debt.assumed").a()).isEqualTo("April 2026");
         assertThat(views.lines().getLast().key()).isEqualTo("debt.interest.noteLinked");
     }
 
@@ -116,7 +116,7 @@ class DebtViewsTest {
 
         DebtViews.Line assumed = line(views, "debt.assumedMore");
         assertThat(assumed.b()).isEqualTo(Integer.toString(assumedCount() - 12));
-        assertThat(assumed.a().split(", ")).hasSize(12).endsWith("2026-04");
+        assertThat(assumed.a().split(", ")).hasSize(12).endsWith("April 2026");
     }
 
     private static int assumedCount() {

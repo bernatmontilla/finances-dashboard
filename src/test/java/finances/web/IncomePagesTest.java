@@ -218,10 +218,10 @@ class IncomePagesTest {
         pay(account, LocalDate.of(2026, 3, 10), 10000, "Example Client BV", SUBSIDY_IBAN, "REF-MARCH");
 
         String march = get("/income?month=2026-03").body();
-        assertThat(march).contains("Income in 2026-03").contains("href=\"/income?month=2026-02\"").contains("href=\"/income?month=2026-04\"")
+        assertThat(march).contains("Income in March 2026").contains("href=\"/income?month=2026-02\"").contains("href=\"/income?month=2026-04\"")
                 .contains(DateText.shortDate(LocalDate.of(2026, 3, 10), today())).contains("received €100.00");
         String april = get("/income?month=2026-04").body();
-        assertThat(april).contains("Totals for 2026-04").contains("Income in 2026-04").contains("expected €100.00").contains("received €0.00").doesNotContain(DateText.shortDate(LocalDate.of(2026, 3, 10), today()));
+        assertThat(april).contains("Totals for April 2026").contains("Income in April 2026").contains("expected €100.00").contains("received €0.00").doesNotContain(DateText.shortDate(LocalDate.of(2026, 3, 10), today()));
         assertThat(get("/income?month=2026-03").body()).as("the way back to this month").contains("This month");
     }
 
@@ -348,7 +348,7 @@ class IncomePagesTest {
 
         HttpResponse<String> zeroExpected = post("/income/" + pay + "/expected", Map.of("month", thisMonth().toString(), "amount", "0"));
         assertThat(zeroExpected.statusCode()).isEqualTo(400);
-        assertThat(zeroExpected.body()).contains("The amount must be more than zero.").contains("Income in " + thisMonth());
+        assertThat(zeroExpected.body()).contains("The amount must be more than zero.").contains("Income in " + finances.testing.ShownDates.month(thisMonth()));
         assertThat(get("/income/9999/edit").statusCode()).isEqualTo(404);
         assertThat(income.sources()).extracting(s -> s.name()).containsExactly("Pay");
     }
@@ -814,7 +814,7 @@ class IncomePagesTest {
         String filled = get("/income/new?proposal=" + id).body();
         assertThat(filled).containsPattern("value=\"irregular\"[^>]*checked").containsPattern("name=\"name\"[^>]*value=\"Example Client BV\"")
                 .containsPattern("name=\"iban\"[^>]*value=\"" + CLIENT_IBAN + "\"").containsPattern("name=\"expected\"[^>]*value=\"100.00\"")
-                .containsPattern("name=\"expectedMonth\"[^>]*value=\"" + thisMonth() + "\"").contains("Expected in " + thisMonth());
+                .containsPattern("name=\"expectedMonth\"[^>]*value=\"" + thisMonth() + "\"").contains("Expected in " + finances.testing.ShownDates.month(thisMonth()));
         assertThat(filled).containsPattern("name=\"amount\"[^>]*value=\"\"");
         // "How often" is "Does not repeat": an irregular source takes no rhythm, so the form as it opens can be saved.
         assertThat(filled).containsPattern("value=\"\"\\s+selected").doesNotContainPattern("value=\"monthly\"\\s+selected");

@@ -755,7 +755,7 @@ final class TransactionViews {
                 moment(t.lastSeenAt(), zone),
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),
                 t.description(), raw, t.note(), reservations.stream().map(r -> new Link(r.id(), r.name(), null)).toList(),
-                match == null ? null : new Link(match.fixedCostId(), match.name(), match.month().toString()),
+                match == null ? null : new Link(match.fixedCostId(), match.name(), DateText.monthAndYear(match.month())),
                 transferView(transfer, isIncoming(t.amount()), false), t.nameCompleted());
     }
 

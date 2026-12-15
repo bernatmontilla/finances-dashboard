@@ -237,7 +237,7 @@ class BudgetPagesTest {
         assertThat(planned.statusCode()).isEqualTo(302);
         assertThat(planned.headers().firstValue("Location").orElseThrow()).endsWith("/budgets#planned");
         String after = get("/budgets").body();
-        assertThat(after).contains("id=\"planned\"").contains("Planned limits").contains("€300.00").contains("from " + later)
+        assertThat(after).contains("id=\"planned\"").contains("Planned limits").contains("€300.00").contains("from " + finances.testing.ShownDates.month(java.time.YearMonth.parse(later)))
                 .contains("€400.00").as("this month keeps its limit").contains("value=\"400.00\"");
         assertThat(budgetRows()).isEqualTo(2);
 

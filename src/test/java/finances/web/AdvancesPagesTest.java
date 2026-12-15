@@ -175,7 +175,7 @@ class AdvancesPagesTest {
         String page = get("/advances").body();
 
         assertThat(page).contains("Owed to you").contains(">€60.00<").contains("class=\"advances-table\"")
-                .contains("Robin Example").contains("Alex Sample").contains(today().minusDays(2).toString());
+                .contains("Robin Example").contains("Alex Sample").contains(DateText.longDate(today().minusDays(2)));
         assertThat(page).as("what for is the part's note, else the counterparty, and links to the transaction")
                 .contains(">the cake</a>").contains(">Corner Grocery</a>").contains("href=\"/transactions/" + dinner + "\"");
         assertThat(page).as("the age of what it rests on").contains("Read from transactions").contains("only as current as the latest delivery");

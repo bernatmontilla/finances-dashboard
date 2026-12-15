@@ -44,7 +44,7 @@ class AccountViewsTest {
         AccountViews.BalanceView shown = view(new BankBalanceInfo(Money.eur(123456), TODAY, "CLBD", FETCHED, AsOfBasis.FETCHED));
 
         assertThat(shown.noteKey()).isEqualTo("bank.balance.note.fetched");
-        assertThat(shown.noteArg()).isEqualTo("2026-11-26 12:00");
+        assertThat(shown.noteArg()).isEqualTo("26 November 2026, 12:00");
     }
 
     @Test

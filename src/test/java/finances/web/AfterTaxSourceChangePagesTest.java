@@ -150,7 +150,7 @@ class AfterTaxSourceChangePagesTest {
         String buildUp = get("/build-up/business").body();
 
         for (String page : new String[] {settings, buildUp}) {
-            assertThat(page).contains("The after-tax source changed; 3 older values from the previous source, from 2026-01-02 to 2026-01-04, are set apart.")
+            assertThat(page).contains("The after-tax source changed; 3 older values from the previous source, from 2 January 2026 to 4 January 2026, are set apart.")
                     .contains("Same source, keep the history").doesNotContain("1,234.56").doesNotContain("12,345");
             assertNothingSecretIn(page);
         }
@@ -165,7 +165,7 @@ class AfterTaxSourceChangePagesTest {
 
         String settings = get("/settings/sources").body();
 
-        assertThat(settings).contains("The after-tax source changed; 1 older value from the previous source, dated 2026-01-02, is set apart.");
+        assertThat(settings).contains("The after-tax source changed; 1 older value from the previous source, dated 2 January 2026, is set apart.");
     }
 
     @Test
@@ -173,7 +173,7 @@ class AfterTaxSourceChangePagesTest {
         earlier("2026-01-02T10:00:00Z", 100_000);
         earlier("2026-01-02T14:00:00Z", 110_000);
 
-        assertThat(get("/settings/sources").body()).contains("2 older values from the previous source, dated 2026-01-02, are set apart.");
+        assertThat(get("/settings/sources").body()).contains("2 older values from the previous source, dated 2 January 2026, are set apart.");
     }
 
     @Test
@@ -256,7 +256,7 @@ class AfterTaxSourceChangePagesTest {
         HttpResponse<String> confirm = get("/settings/after-tax/old-history/remove");
 
         assertThat(confirm.statusCode()).isEqualTo(200);
-        assertThat(confirm.body()).contains("Remove the old after-tax history").contains("3 older values from the previous source, from 2026-01-02 to 2026-01-04")
+        assertThat(confirm.body()).contains("Remove the old after-tax history").contains("3 older values from the previous source, from 2 January 2026 to 4 January 2026")
                 .contains("action=\"/settings/after-tax/old-history/remove\"");
         assertNothingSecretIn(confirm.body());
         assertThat(count("after_tax_value")).isEqualTo(3);

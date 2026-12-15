@@ -827,11 +827,16 @@ details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }
    colour (the class on the row sets --cat; "no category" is grey) with a thin line at the average of the months before; the words beside each bar say
    the same, so no colour or shape carries meaning alone. */
 .review-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: var(--space-4) 0; }
-.review-figure { margin: 0; padding: var(--space-3) var(--card-padding); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; overflow-wrap: anywhere; }
-.review-number { display: block; font-size: 1.5rem; line-height: 1.3; }
+.review-figure { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.review-number { display: block; font-size: var(--title); font-weight: 700; line-height: 1.15; }
+.review-number.amount { white-space: normal; }
 .review-detail { display: block; }
 .review-figure.negative .review-number, .review-figure.negative .review-detail.amount { color: var(--over); }
 @media (min-width: 40rem) { .review-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 64rem) { .review-number { font-size: var(--key-size); } }
+.review-cards > #spending, .review-cards > #months, .review-cards > #categories { grid-column: 1 / -1; }
+.review-intro { margin: var(--space-4) 0; }
+.month-figure { margin: 0; }
 ul.review-bars > li > svg.review-bar { grid-column: 1 / -1; display: block; width: 100%; height: 0.75rem; margin: var(--space-2) 0; }
 ul.review-bars > li > details.details { grid-column: 1 / -1; }
 .review-bar .track { fill: var(--line); }
@@ -853,37 +858,25 @@ table.month-figures th[scope="row"] { font-weight: 400; white-space: nowrap; }
 /* The figures of a table may wrap at a space ("Out €1,303.68" under "Out"), so a folded table never makes the page scroll sideways (issue #722: .amount is nowrap). */
 table.month-figures .amount, table.chart-details .amount, table.balance-history .amount { white-space: normal; }
 
-/* The categories of the yearly review as a table, as the transactions page (issue #308): below 64rem each row is a small grid (name and amount, the
-   small columns of the months, the year before), from 64rem it is a real table. The roles in the markup keep the table semantics. */
-.review-table { display: block; width: 100%; margin: var(--space-2) 0; }
-.review-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.review-table tbody { display: block; }
-.review-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
-.review-table td { display: block; min-width: 0; overflow-wrap: anywhere; }
-.review-table td.col-name { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: center; font-weight: 600; }
-.review-table td.col-spent { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; }
-.review-table td.col-months { grid-column: 1 / -1; grid-row: 2; }
-.review-table td.col-before { grid-column: 1 / -1; grid-row: 3; font-size: 0.875rem; color: var(--muted); }
-.review-table td.col-months:empty, .review-table td.col-before:not(:has(*)) { display: none; }
-.review-table td a { display: inline-flex; align-items: center; min-height: var(--tap); }
-.review-table svg.month-bars { display: block; width: 100%; height: 2rem; margin: var(--space-1) 0; border-bottom: 1px solid var(--line); }
-.review-table svg.month-bars rect { fill: var(--cat, var(--accent)); }
-.review-table tr.no-category svg.month-bars rect { fill: var(--muted); }
-@media (min-width: 64rem) {
-  .review-table { display: table; border-collapse: collapse; }
-  .review-table thead { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; display: table-header-group; }
-  .review-table tbody { display: table-row-group; }
-  .review-table tr { display: table-row; padding: 0; }
-  .review-table th { padding: var(--space-2) var(--space-3); text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
-  .review-table th.col-spent { text-align: right; }
-  .review-table td { display: table-cell; padding: var(--space-2) var(--space-3); vertical-align: middle; border-bottom: 1px solid var(--line); font-size: var(--text-table); }
-  .review-table td.col-name { display: table-cell; font-weight: 400; }
-  .review-table td.col-name > * { display: inline-flex; vertical-align: middle; }
-  .review-table td.col-months:empty, .review-table td.col-before:not(:has(*)) { display: table-cell; }
-  .review-table td.col-months { width: 14rem; }
-  .review-table td.col-before { font-size: var(--text-table); color: inherit; }
-  .review-table td a { display: inline-block; min-height: 0; padding: var(--space-1) 0; }
-  .review-table svg.month-bars { margin: 0; }
+/* The categories of the yearly review are a .table (issue #765): name and amount, a small column per month, the year before. Below 700 px each row is a
+   block (the .table part); the small columns of the months and the year before go under the name. The roles in the markup keep the table semantics. */
+.year-categories td.col-name { display: table-cell; }
+.year-categories td.col-name > * { vertical-align: middle; }
+.year-categories td.col-name .dot { margin-right: var(--space-2); }
+.year-categories td a { display: inline-block; padding: var(--space-1) 0; }
+.year-categories td.col-amount { white-space: nowrap; }
+.year-categories th.col-months { width: 9rem; }
+.year-categories td.col-name { overflow-wrap: normal; }
+@media (min-width: 64rem) { .year-categories th.col-months { width: 14rem; } }
+.year-categories svg.month-bars { display: block; width: 100%; height: 2rem; border-bottom: 1px solid var(--line); }
+.year-categories svg.month-bars rect { fill: var(--cat, var(--accent)); }
+.year-categories tr.no-category svg.month-bars rect { fill: var(--muted); }
+@media (max-width: 43.74rem) {
+  .year-categories td.col-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); overflow-wrap: anywhere; }
+  .year-categories td.col-name .dot { margin-right: 0; }
+  .year-categories td a { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .year-categories td.col-months:not(:has(*)), .year-categories td.col-before:not(:has(*)) { display: none; }
+  .year-categories svg.month-bars { margin: var(--space-1) 0; }
 }
 
 /* The balance history of an account (issue #315): a small table behind Details, newest first. */

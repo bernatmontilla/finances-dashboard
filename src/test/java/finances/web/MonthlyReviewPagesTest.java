@@ -209,8 +209,9 @@ class MonthlyReviewPagesTest {
         assertThat(page.indexOf("id=\"todo\"")).isLessThan(page.indexOf("id=\"budgets\""));
         assertThat(page).as("the changes and the to-do are cards in one grid").contains("<div class=\"cards review-cards\">")
                 .contains("<section id=\"changes\" class=\"card\">").contains("<section id=\"todo\" class=\"card\">");
-        assertThat(page).as("the intros are behind a ? and keep their text").contains("<details class=\"help\">")
-                .contains("A refund lowers its category").contains("What was spent against the limit that applied in this month.")
+        assertThat(page).as("no ? help and no paragraph above the figures: the intros are behind Details and keep their text")
+                .doesNotContain("class=\"page-help\"").doesNotContain("<details class=\"help\">")
+                .contains("<details class=\"details review-intro\">").contains("A refund lowers its category").contains("What was spent against the limit that applied in this month.")
                 .contains("The thin line marks the average of the months before");
         assertThat(page).doesNotContain("style=").doesNotContain("http://").doesNotContain("https://").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
@@ -222,9 +223,9 @@ class MonthlyReviewPagesTest {
 
         String page = get("/monthly-review").body();
 
-        assertThat(page).contains("<div id=\"savings\" class=\"review-figure negative\"").contains("Saved -€75.00")
+        assertThat(page).contains("<div id=\"savings\" class=\"card review-figure negative\"").contains("Saved -€75.00")
                 .contains("There was no income this month, so there is no share to show.");
-        assertThat(page).as("no share, so the label stands alone").contains(">Savings rate</strong>");
+        assertThat(page).as("no share, so the label stands alone").contains(">Savings rate</span>");
     }
 
     @Test
@@ -234,9 +235,10 @@ class MonthlyReviewPagesTest {
         accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
 
         String page = get("/monthly-review").body();
-        String summary = page.substring(page.indexOf("<section id=\"summary\""), page.indexOf("id=\"spending\""));
+        String summary = page.substring(page.indexOf("<section id=\"summary\""), page.indexOf("</section>", page.indexOf("<section id=\"summary\"")));
 
-        assertThat(page.indexOf("id=\"incomplete\"")).isLessThan(page.indexOf("id=\"summary\""));
+        assertThat(page.indexOf("id=\"summary\"")).as("the figures come first, the notice with the causes after them").isLessThan(page.indexOf("id=\"incomplete\""));
+        assertThat(page.indexOf("id=\"incomplete\"")).isLessThan(page.indexOf("id=\"spending\""));
         assertThat(page).contains("class=\"notice warning\"");
         assertThat(summary.split("class=\"pending\">incomplete", -1)).as("one mark on each of the three figures").hasSize(4);
     }
@@ -460,11 +462,11 @@ class MonthlyReviewPagesTest {
         String todo = page.substring(page.indexOf("<section id=\"todo\""), page.indexOf("<section id=\"income\""));
 
         assertThat(page.indexOf("<section id=\"fixed-costs\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
-        assertThat(section).contains("Paid: 1. Missing or not matched yet: 1. Paid at another price: 1.").contains("<summary>Details</summary>")
+        assertThat(section).contains("1 paid, 1 missing or not matched yet, 1 paid at another price.").contains("<summary>Details</summary>")
                 .contains("href=\"/fixed-costs/" + energy.id() + "\"").contains("href=\"/fixed-costs/" + gym.id() + "\"")
                 .contains("€130.00").contains("the fixed cost is set at €100.00").contains("Missing: no payment was found");
         assertThat(section).as("no amount invented for a tick").doesNotContain("no amount kept");
-        assertThat(section.indexOf("Paid: 1.")).as("the figures come before the fold").isLessThan(section.indexOf("<summary>Details</summary>"));
+        assertThat(section.indexOf("1 paid, 1 missing")).as("the figures come before the fold").isLessThan(section.indexOf("<summary>Details</summary>"));
         assertThat(todo).contains("id=\"todo-fixed-costs\"").contains("1 fixed cost has no payment matched in this month.")
                 .doesNotContain("Nothing is waiting for this month.");
     }

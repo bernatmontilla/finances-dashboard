@@ -271,7 +271,8 @@ class YearlyReviewPagesTest {
         assertThat(page).as("the figures per month and the total are in a folded table").contains("<table class=\"chart-details month-figures\">")
                 .contains("id=\"months-total\"").contains("Total of the year");
         assertThat(page).as("the legend says which column is which").contains("Left column: income").contains("Right column: spending");
-        assertThat(page).as("the intros are behind a ?").contains("<details class=\"help\">").contains("A payment counts for the month it was meant for.");
+        assertThat(page).as("the intros are behind Details, no ? help").doesNotContain("class=\"page-help\"").doesNotContain("<details class=\"help\">")
+                .contains("<details class=\"details review-intro\">").contains("A payment counts for the month it was meant for.");
     }
 
     @Test
@@ -299,7 +300,7 @@ class YearlyReviewPagesTest {
         String none = page.substring(page.indexOf("<tr role=\"row\" id=\"categories-no-category\""));
         none = none.substring(0, none.indexOf("</tr>"));
 
-        assertThat(page).contains("<table class=\"review-table\" role=\"table\"").contains("id=\"categories-total\"").contains("Total spending");
+        assertThat(page).contains("<table class=\"table year-categories\" role=\"table\"").contains("id=\"categories-total\"").contains("Total spending");
         assertThat(groceries).contains("Spent €600.00").contains("<svg class=\"month-bars\"").contains("aria-hidden=\"true\"");
         assertThat(groceries.split("<rect", -1)).as("January and the last full month have spending").hasSize(3);
         assertThat(groceries).as("each small column says its month and amount on hover (issue #445)").containsPattern("<rect[^>]*><title>Jan: €[0-9,.]+</title></rect>");

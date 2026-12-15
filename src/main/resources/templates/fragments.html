@@ -255,13 +255,8 @@
 
   <!--
     A line over time (issue #123), drawn on the server: a LineChart. The picture is hidden from a screen reader; its figures are the caption.
-    The same fragment draws any history (the net worth, the after-tax value).
-  -->
-  <th:block th:fragment="lineChart(chart)"><th:block th:replace="~{fragments :: namedLineChart(${chart}, null)}"></th:block></th:block>
-
-  <!--
-    The same chart with a name a screen reader reads (issue #729): `nameKey` is the message key of the card's heading. A page that has not named its chart
-    yet calls `lineChart(chart)`; `AccessibilityGuardTest` keeps that list from growing.
+    The same fragment draws any history (the net worth, the after-tax value). `nameKey` is the message key of the name a screen reader reads
+    (issues #729, #731); `AccessibilityGuardTest` refuses a chart without one.
   -->
   <figure th:fragment="namedLineChart(chart, nameKey)" class="line-chart" th:classappend="${chart.owed} ? 'owed'" th:attr="aria-label=${nameKey != null} ? #{${nameKey}}">
     <svg th:attr="viewBox=${chart.viewBox}" width="100%" preserveAspectRatio="none" aria-hidden="true" focusable="false">

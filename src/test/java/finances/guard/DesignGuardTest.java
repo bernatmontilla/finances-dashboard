@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
 /**
  * What the files of the new look (issue #722) must keep, found by reading them: the interface says <em>out of date</em> and never <em>stale</em>
  * (the word stays in code and in PRODUCT.md), every focus ring is 3 px, nothing moves when the system says reduce, and the parts page of the demo is not
- * reachable from the application.
+ * reachable from the application. Issue #731 adds: no rule switches a focus ring off (except for what a template makes focusable with
+ * {@code tabindex="-1"}), and every element a template makes focusable with {@code tabindex="0"} has a ring.
  */
 class DesignGuardTest {
 
@@ -86,13 +87,143 @@ class DesignGuardTest {
         assertThat(body).contains("animation: none").contains("transition: none").contains("scroll-behavior: auto");
     }
 
+    /** The motion properties a stylesheet writes outside its {@code prefers-reduced-motion: reduce} block (issue #731: the block is where motion is switched off, never on). */
+    static List<String> motionOutsideTheReducedBlock(String css) {
+        String outside = COMMENT.matcher(css).replaceAll("").replaceAll("(?s)@media \\(prefers-reduced-motion: reduce\\).*?\\n\\}", "");
+        List<String> found = new ArrayList<>();
+        for (String property : List.of("transition", "animation", "@keyframes", "scroll-behavior")) {
+            if (outside.contains(property)) {
+                found.add(property);
+            }
+        }
+        return found;
+    }
+
     @Test
     void motionIsOnlyWrittenForPeopleWhoDidNotAskForLess() throws IOException {
-        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
-        String outsideTheReducedBlock = css.replaceAll("(?s)@media \\(prefers-reduced-motion: reduce\\).*?\\n\\}", "");
-        for (String property : List.of("transition", "animation", "@keyframes", "scroll-behavior")) {
-            assertThat(outsideTheReducedBlock).as(property + " outside the reduced-motion block").doesNotContain(property);
+        assertThat(motionOutsideTheReducedBlock(Files.readString(CSS))).as("motion outside the reduced-motion block").isEmpty();
+    }
+
+    @Test
+    void motionOutsideTheReducedBlockIsFound() {
+        assertThat(motionOutsideTheReducedBlock("a { transition: color 0.2s; }")).containsExactly("transition");
+        assertThat(motionOutsideTheReducedBlock("html { scroll-behavior: smooth; }\n@keyframes spin { to { opacity: 1; } }\nb { animation: spin 1s; }"))
+                .containsExactlyInAnyOrder("animation", "@keyframes", "scroll-behavior");
+        assertThat(motionOutsideTheReducedBlock("@media (prefers-reduced-motion: reduce) {\n  *, a { animation: none; transition: none; scroll-behavior: auto; }\n}\n"
+                + "/* a transition would go here */ a { color: red; }")).isEmpty();
+    }
+
+    /**
+     * What a template makes focusable with {@code tabindex="-1"} (a heading or card that a script or an anchor moves focus to) and that therefore shows no
+     * ring of its own: the selector without its pseudo-class, and the text of the template that proves it is still a {@code tabindex="-1"} target.
+     */
+    static final java.util.Map<String, String> RING_OFF_TARGETS = java.util.Map.of(
+            ".card.one", "class=\"card one\" tabindex=\"-1\"",
+            ".one-who", "class=\"one-who\" tabindex=\"-1\"",
+            "section#current", "id=\"current\" class=\"card one\" tabindex=\"-1\"");
+
+    /** The selectors of rules that switch an outline off ({@code none} or {@code 0}) on {@code :focus} or {@code :focus-visible}, except the {@code tabindex="-1"} targets. */
+    static List<String> focusRingsSwitchedOff(String css) {
+        List<String> found = new ArrayList<>();
+        Matcher rule = Pattern.compile("([^{}]+)\\{([^{}]*)\\}").matcher(COMMENT.matcher(css).replaceAll(""));
+        while (rule.find()) {
+            if (!Pattern.compile("(?<![\\w-])outline(?:-style|-width)?\\s*:\\s*(?:none|0)(?![\\w.-])").matcher(rule.group(2)).find()) {
+                continue;
+            }
+            for (String selector : rule.group(1).split(",")) {
+                String one = selector.strip();
+                if (one.matches(".*:focus(?:-visible|-within)?(?![\\w-]).*") && !RING_OFF_TARGETS.containsKey(one.replaceAll(":focus(?:-visible|-within)?(?![\\w-])", ""))) {
+                    found.add(one + " switches the focus ring off");
+                }
+            }
         }
+        return found;
+    }
+
+    @Test
+    void noRuleSwitchesAFocusRingOff() throws IOException {
+        assertThat(focusRingsSwitchedOff(Files.readString(CSS))).as("a focus ring switched off (issue #731)").isEmpty();
+    }
+
+    @Test
+    void aFocusRingSwitchedOffIsFoundExceptOnATabindexMinusOneTarget() {
+        assertThat(focusRingsSwitchedOff("a:focus-visible { outline: none; }")).singleElement().asString().contains("a:focus-visible");
+        assertThat(focusRingsSwitchedOff(".x:focus { outline: 0 }")).hasSize(1);
+        assertThat(focusRingsSwitchedOff("button:focus, button:focus-visible { padding: 0; outline: none; }")).hasSize(2);
+        assertThat(focusRingsSwitchedOff(".one-who:focus, .card.one:focus-visible, section#current:focus { outline: none; }")).as("the listed targets").isEmpty();
+        assertThat(focusRingsSwitchedOff(".menu:target { outline: none; } a:focus-visible { outline: 3px solid red; } .y { outline: none; }")).as("not a focus rule").isEmpty();
+    }
+
+    @Test
+    void everyTargetThatMayShowNoRingIsStillATabindexMinusOneTargetOfATemplate() throws IOException {
+        String templates = "";
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).toList()) {
+                templates += Files.readString(file).replaceAll("\\s+", " ");
+            }
+        }
+        for (var target : RING_OFF_TARGETS.entrySet()) {
+            assertThat(templates).as(target.getKey() + " is listed as a target without a ring, so a template must make it tabindex=-1").contains(target.getValue());
+        }
+    }
+
+    private static final java.util.Set<String> RING_FROM_BASE_RULES = java.util.Set.of("a", "button", "summary", "input", "select", "textarea");
+    private static final Pattern TABINDEX_ZERO = Pattern.compile("(?is)<([a-z][a-z0-9]*)\\b((?:[^<>\"']|\"[^\"]*\"|'[^']*')*?)\\btabindex=\"0\"((?:[^<>\"']|\"[^\"]*\"|'[^']*')*)>");
+
+    /** The elements a template makes focusable with {@code tabindex="0"} that no {@code :focus-visible} rule of the stylesheet reaches by its tag or by one of its classes. */
+    static List<String> focusableWithoutARing(String name, String html, String css) {
+        List<String> selectors = new ArrayList<>();
+        Matcher rule = Pattern.compile("([^{}]+)\\{([^{}]*)\\}").matcher(COMMENT.matcher(css).replaceAll(""));
+        while (rule.find()) {
+            for (String selector : rule.group(1).split(",")) {
+                if (selector.contains(":focus-visible")) {
+                    String compound = selector.strip().replaceAll("\\s*:focus-visible.*$", "");
+                    selectors.add(compound.substring(compound.lastIndexOf(' ') + 1));
+                }
+            }
+        }
+        List<String> found = new ArrayList<>();
+        Matcher element = TABINDEX_ZERO.matcher(html.replaceAll("(?s)<!--.*?-->", ""));
+        while (element.find()) {
+            String tag = element.group(1).toLowerCase(java.util.Locale.ROOT);
+            if (RING_FROM_BASE_RULES.contains(tag)) {
+                continue;
+            }
+            List<String> reached = new ArrayList<>(List.of(tag));
+            Matcher classes = Pattern.compile("(?<![\\w:-])class=\"([^\"]*)\"").matcher(element.group(2) + " " + element.group(3));
+            while (classes.find()) {
+                for (String token : classes.group(1).trim().split("\\s+")) {
+                    reached.add("." + token);
+                    reached.add(tag + "." + token);
+                }
+            }
+            if (selectors.stream().noneMatch(reached::contains)) {
+                found.add(name + ": a <" + tag + "> with tabindex=\"0\" has no :focus-visible rule for its tag or classes");
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void everyElementATemplateMakesFocusableHasARing() throws IOException {
+        String css = Files.readString(CSS);
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).sorted().toList()) {
+                found.addAll(focusableWithoutARing(file.getFileName().toString(), Files.readString(file), css));
+            }
+        }
+        assertThat(found).as("focusable elements without a focus ring (issue #731)").isEmpty();
+    }
+
+    @Test
+    void aFocusableElementWithoutARingIsFound() {
+        String css = "a:focus-visible { outline: 3px solid red; } .inbox tbody tr:focus-visible { outline: 3px solid red; } .ring:focus-visible { outline: 3px solid red; }";
+        assertThat(focusableWithoutARing("bad.html", "<div class=\"x\" tabindex=\"0\"></div>", css)).hasSize(1);
+        assertThat(focusableWithoutARing("bad.html", "<li th:id=\"'a'\" tabindex=\"0\"></li>", css)).hasSize(1);
+        assertThat(focusableWithoutARing("bad.html", "<li th:if=\"${a > b}\" tabindex=\"0\"></li>", css)).as("a > inside an attribute").hasSize(1);
+        assertThat(focusableWithoutARing("good.html", "<tr th:each=\"r : ${rows}\" tabindex=\"0\"></tr><div class=\"a ring\" tabindex=\"0\"></div><a href=\"#\" tabindex=\"0\">x</a>"
+                + "<h2 tabindex=\"-1\"></h2>", css)).isEmpty();
     }
 
     @Test

@@ -10,12 +10,18 @@ import java.util.regex.Pattern;
  * {@code nav}, {@code main} and {@code footer} once each and in that order with the footer outside {@code main}, no heading level that
  * goes down by skipping a level, and every {@code svg} either named with {@code role="img"}, or hidden from a screen reader and then either a
  * bar that repeats the figures written beside it (its class has a token that ends in {@code bar} or {@code bars}, like {@code budget-bar}) or inside a figure with a caption (the line chart).
+ * Issue #731 adds two more: every link ({@code a} with an {@code href}), {@code button} and {@code summary} has a name (an {@code aria-label}, an
+ * {@code aria-labelledby}, or text with a letter or a digit once what is {@code aria-hidden} is left out: a sign alone is no name), and no card holds two
+ * filled buttons (the one main action of a card; a card inside a card counts on its own).
  * A plain scan of the text (no HTML parser), like the other page tests.
  */
 final class PageStructure {
 
     private static final Pattern HEADING = Pattern.compile("<h([1-6])[\\s>]");
     private static final Pattern SVG = Pattern.compile("<svg\\b[^>]*>");
+
+    private static final Pattern CONTROL = Pattern.compile("(?is)<(a|button|summary)\\b([^>]*)>(.*?)</\\1>");
+    private static final Pattern OPENING = Pattern.compile("(?is)<([a-z][a-z0-9]*)\\b[^>]*?\\bclass=\"([^\"]*)\"[^>]*>");
 
     private PageStructure() {
     }
@@ -60,7 +66,76 @@ final class PageStructure {
                 found.add(name + ": an svg has no text alternative");
             }
         }
+        found.addAll(unnamedControls(name, html));
+        found.addAll(cardsWithSeveralFilledButtons(name, html));
         return found;
+    }
+
+    /** The links, buttons and summaries with no name for a screen reader (issue #731). */
+    static List<String> unnamedControls(String name, String html) {
+        List<String> found = new ArrayList<>();
+        Matcher control = CONTROL.matcher(html);
+        while (control.find()) {
+            String tag = control.group(1).toLowerCase(java.util.Locale.ROOT);
+            String attributes = control.group(2);
+            if (tag.equals("a") && !attributes.contains("href=")) {
+                continue;
+            }
+            if (Pattern.compile("(?is)\\saria-label=\"[^\"]+\"").matcher(" " + attributes).find() || attributes.contains("aria-labelledby=")) {
+                continue;
+            }
+            String inside = control.group(3)
+                    .replaceAll("(?is)<([a-z][a-z0-9]*)\\b[^>]*aria-hidden=\"true\"[^>]*>.*?</\\1>", " ")
+                    .replaceAll("(?is)<[a-z]+\\b[^>]*?aria-label=\"([^\"]+)\"[^>]*>", " $1 ")
+                    .replaceAll("(?is)<img\\b[^>]*?\\balt=\"([^\"]+)\"[^>]*>", " $1 ")
+                    .replaceAll("(?s)<[^>]*>", " ")
+                    .replaceAll("&[a-zA-Z#0-9]+;", " ");
+            if (!Pattern.compile("[\\p{L}\\p{N}]").matcher(inside).find()) {
+                found.add(name + ": a <" + tag + "> has no name: " + control.group().replaceAll("\\s+", " ").strip());
+            }
+        }
+        return found;
+    }
+
+    /** The cards that hold more than one element with the class {@code filled}, not counting a card inside them (issue #731). */
+    static List<String> cardsWithSeveralFilledButtons(String name, String html) {
+        List<int[]> cards = new ArrayList<>();
+        List<Integer> filled = new ArrayList<>();
+        Matcher opening = OPENING.matcher(html);
+        while (opening.find()) {
+            List<String> tokens = List.of(opening.group(2).trim().split("\\s+"));
+            if (tokens.contains("filled")) {
+                filled.add(opening.start());
+            }
+            if (tokens.contains("card")) {
+                cards.add(new int[] {opening.start(), matchingClose(html, opening.group(1), opening.end())});
+            }
+        }
+        List<String> found = new ArrayList<>();
+        for (int[] card : cards) {
+            long own = filled.stream().filter(at -> at >= card[0] && at < card[1])
+                    .filter(at -> cards.stream().noneMatch(inner -> inner != card && inner[0] > card[0] && inner[0] <= at && at < inner[1])).count();
+            if (own > 1) {
+                found.add(name + ": a card holds " + own + " filled buttons, expected at most one: " + html.substring(card[0], Math.min(card[0] + 60, html.length())).replaceAll("\\s+", " "));
+            }
+        }
+        return found;
+    }
+
+    /** Where the element opened before {@code from} closes: the index after its closing tag, counting other elements of the same name. */
+    private static int matchingClose(String html, String tag, int from) {
+        Matcher tags = Pattern.compile("(?i)<(/?)" + tag + "\\b").matcher(html);
+        int depth = 1;
+        int at = from;
+        while (tags.find(at)) {
+            depth += tags.group(1).isEmpty() ? 1 : -1;
+            at = tags.end();
+            if (depth == 0) {
+                int close = html.indexOf('>', at);
+                return close < 0 ? html.length() : close + 1;
+            }
+        }
+        return html.length();
     }
 
     private static boolean insideCaptionedFigure(String html, int at) {

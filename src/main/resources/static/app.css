@@ -390,7 +390,7 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .headline-age { margin: 0 0 var(--space-2); font-size: 0.875rem; }
 /* Yours in total (issue #631): one folded line below the two numbers; the sum, its age and a stale word are on the line, the rest inside. */
 .yours-total { margin: calc(-1 * var(--space-2)) 0 var(--space-4); border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); }
-.yours-total-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); cursor: pointer; min-height: 44px; padding: var(--space-2) var(--card-padding); }
+.yours-total-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); cursor: pointer; min-height: var(--tap); padding: var(--space-2) var(--card-padding); }
 /* A flex summary loses the native marker, so the fold gets its own, like details.clip: the line must look tappable. */
 .yours-total-fold > summary { list-style: none; }
 .yours-total-fold > summary::-webkit-details-marker { display: none; }

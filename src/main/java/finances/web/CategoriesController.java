@@ -178,7 +178,8 @@ class CategoriesController {
         model.addAttribute("budgetRows", categories.budgetRows(id));
         model.addAttribute("targets", targets);
         model.addAttribute("error", error);
-        model.addAttribute("errorField", FieldErrors.field("merge", error));
+        // With no target the form is not on the page, so a link to it would lead nowhere.
+        model.addAttribute("errorField", targets.isEmpty() ? null : FieldErrors.field("merge", error));
         return "category-merge";
     }
 

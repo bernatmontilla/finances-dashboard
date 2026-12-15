@@ -362,4 +362,28 @@ class DesignGuardTest {
                 "a=\u2212{0}\nb=Paid +{0}\nc=\u2212 \u20ac{1}\nbuildup.minus=\u2212{0}\nd=\u2212 \u20ac43.21\ne=Amount {0} of {1}\nf=range {0}-{1}"));
         assertThat(signsInMessages(bundle, SIGN_ALLOWED)).containsExactlyInAnyOrder("a", "b", "c");
     }
+
+    /**
+     * Issue #839 (WCAG 1.4.4 and 1.4.10, hand walk of every page): a figure that carries words ("Received 27,500.00", "Progress: 12,000.00 of 15,000.00", the
+     * consent line of a bank) may wrap at its spaces, or the page scrolls sideways at 320 px and at 200% text. The single signed amount stays on one line
+     * (its sign and its number must not part), so the fix is in these rules and in the templates that name the figure with a word.
+     */
+    @Test
+    void aFigureThatCarriesWordsWrapsAtItsSpacesAndTheScopeSwitchFitsAt320() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(css).contains(".amount.wraps { white-space: normal; }").contains(".goal-row .amount { white-space: normal; }")
+                .contains(".bank-row .nowrap { white-space: normal; }");
+        // The same walk: a link beside a figure is 24 px high at least (WCAG 2.5.8), and the Date head of the transactions table holds "newest first".
+        assertThat(css).contains(".row-detail a, .meta a { display: inline-block; padding-block: var(--space-1); }")
+                .contains(".table.transactions-table th.col-date { width: 8.5rem; }");
+        Matcher scopeLinks = Pattern.compile("(?m)^\\.scope-switch a \\{([^}]*)\\}").matcher(css);
+        assertThat(scopeLinks.find()).as("the rule of the links of the scope switch").isTrue();
+        assertThat(scopeLinks.group(1)).as("its words stay whole: a link that may wrap breaks \"Private\" in the middle at 360 px").contains("white-space: nowrap");
+        assertThat(css).as("at 320 px the padding of the options shrinks so the switch fits").contains("@media (max-width: 21rem) { .scope-switch a { padding: 0 var(--space-1); } }");
+        for (String template : List.of("yearly-review", "monthly-review", "income")) {
+            String html = Files.readString(Path.of("src/main/resources/templates/" + template + ".html"));
+            assertThat(html).as(template + ": the received figure names itself with a word").contains("<strong class=\"amount wraps\" th:text=\"#{");
+        }
+        assertThat(Files.readString(Path.of("src/main/resources/templates/yearly-review.html"))).contains("<dd class=\"amount wraps\">").contains("<td class=\"amount wraps\">");
+    }
 }

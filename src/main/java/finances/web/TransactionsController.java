@@ -327,7 +327,7 @@ class TransactionsController {
 
     @PostMapping(PATH + "/{id}/transfer")
     String markTransfer(@PathVariable long id, Model model) {
-        return transferAction(id, model, transfers::markTransfer);
+        return transferAction(id, model, transfers::markTransfer, "", true);
     }
 
     @PostMapping(PATH + "/{id}/transfer/not")
@@ -343,7 +343,7 @@ class TransactionsController {
     /** Pairs this transaction by hand with the one the owner picked from the candidates (issue #148). */
     @PostMapping(PATH + "/{id}/transfer/pair")
     String pairTransfer(@PathVariable long id, @RequestParam long with, Model model) {
-        return transferAction(id, model, mine -> transfers.pairByHand(mine, with), "#transfer");
+        return transferAction(id, model, mine -> transfers.pairByHand(mine, with), "#transfer", true);
     }
 
     /** A transaction that blocks freeing a transfer row: what the refusal lists, with the link to its page (issue #503). */
@@ -355,10 +355,11 @@ class TransactionsController {
     }
 
     private String transferAction(long id, Model model, java.util.function.LongConsumer action) {
-        return transferAction(id, model, action, "");
+        return transferAction(id, model, action, "", false);
     }
 
-    private String transferAction(long id, Model model, java.util.function.LongConsumer action, String anchor) {
+    /** {@code marks}: the action makes the row a transfer, so a request that came from To do goes on to the next card (issue #744). */
+    private String transferAction(long id, Model model, java.util.function.LongConsumer action, String anchor, boolean marks) {
         try {
             action.accept(id);
         } catch (TransferException e) {
@@ -386,7 +387,8 @@ class TransactionsController {
             });
             return "transaction";
         }
-        return redirectOne(id, "", anchor);
+        // A transfer row stays in the inbox, so the card moves on to the next row instead of showing the same one again (issue #744).
+        return marks && fromToDo() ? backToToDo(id, 1) : redirectOne(id, "", anchor);
     }
 
     /** Puts a transaction the owner left out of the review inbox back in it (issue #92). */
@@ -426,7 +428,8 @@ class TransactionsController {
                     CategoryViews.splitErrorField(e));
             return "transaction-split";
         }
-        return "redirect:" + PATH + "/" + id + "#split";
+        // A split takes the row out of the inbox, so the next row now stands at the same position (issue #744).
+        return fromToDo() ? backToToDo(id, 0) : "redirect:" + PATH + "/" + id + "#split";
     }
 
     @PostMapping(PATH + "/{id}/split/remove")
@@ -505,6 +508,7 @@ class TransactionsController {
 
     private void showSplitForm(long id, Model model, CategoryViews.Typed typed, int wanted, String error, String errorValue,
             String errorField) {
+        addToDo(model);
         Transaction transaction;
         try {
             transaction = transactions.get(id);
@@ -526,10 +530,45 @@ class TransactionsController {
     private static String redirectOne(long id, String query, String anchor) {
         String back = currentBack();
         String joined = query.isEmpty() ? "" : query;
+        if (fromToDo()) {
+            joined = (joined.isEmpty() ? "" : joined + "&") + "from=todo&at=" + toDoPosition();
+        }
         if (back != null) {
             joined = (joined.isEmpty() ? "" : joined + "&") + UriComponentsBuilder.newInstance().queryParam("back", back).build().encode().getQuery();
         }
         return "redirect:" + PATH + "/" + id + (joined.isEmpty() ? "" : "?" + joined) + anchor;
+    }
+
+    /** A parameter of the current request, or null outside a request. */
+    private static String requestParameter(String name) {
+        if (!(org.springframework.web.context.request.RequestContextHolder.getRequestAttributes()
+                instanceof org.springframework.web.context.request.ServletRequestAttributes attributes)) {
+            return null;
+        }
+        return attributes.getRequest().getParameter(name);
+    }
+
+    /** Whether the current request came from the To do card ({@code from=todo}, issue #744); any other value is no marker. */
+    private static boolean fromToDo() {
+        return "todo".equals(requestParameter("from"));
+    }
+
+    /** The position on the To do card the request came from; anything that is not a number is the first. */
+    private static int toDoPosition() {
+        String at = requestParameter("at");
+        return TransactionViews.pageNumber(at == null ? "0" : at);
+    }
+
+    /** Back to the To do card at the position the request came from (plus {@code step}), saying which row was answered; the address is built from a number only. */
+    private static String backToToDo(long id, int step) {
+        return "redirect:/review?view=one&at=" + ((long) toDoPosition() + step) + "&done=" + id;
+    }
+
+    /** What the pages need to keep the To do marker in their forms and links (issue #744). */
+    private static void addToDo(Model model) {
+        boolean from = fromToDo();
+        model.addAttribute("fromToDo", from);
+        model.addAttribute("toDoAt", from ? toDoPosition() : 0);
     }
 
     /** The list the current request says it came from, as the normal query of that list; null when it has none or it is the plain list. */
@@ -551,6 +590,7 @@ class TransactionsController {
         TransactionViews.ListContext listContext = TransactionViews.listContext(back);
         model.addAttribute("back", back);
         model.addAttribute("backHref", listContext.href(PATH));
+        addToDo(model);
         Transaction transaction;
         String raw;
         try {

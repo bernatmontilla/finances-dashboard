@@ -5,7 +5,7 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('transactions')}"></nav>
-  <main id="content" class="narrow" th:with="cancelTo=@{/transactions/{id}(id=${form.id})}">
+  <main id="content" class="narrow" th:with="cancelTo=${fromToDo} ? @{/transactions/{id}(id=${form.id},from='todo',at=${toDoAt})} : @{/transactions/{id}(id=${form.id})}">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{split.title}"></h1>
     <p>
@@ -25,6 +25,8 @@
     <th:block th:if="${form.canSplit}">
       <p class="purpose" th:text="#{split.intro}"></p>
       <form class="card split-form" method="post" th:action="@{/transactions/{id}/split(id=${form.id})}">
+        <input type="hidden" name="from" value="todo" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <ul class="list split">
           <li th:each="row : ${form.rows}">
             <div class="field">

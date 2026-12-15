@@ -1669,4 +1669,103 @@ class TransactionsPagesTest {
         assertThat(categories.split(id)).isPresent();
         assertThat(postDinner(id, "Robin Example", "Alex Sample").body()).contains("Unlink it first");
     }
+
+    // ----- back to To do after a split or a transfer mark (issue #744)
+
+    /** A form post with the body as written. */
+    private HttpResponse<String> postRaw(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String locationOf(HttpResponse<String> response) {
+        return response.headers().firstValue("Location").orElse("");
+    }
+
+    @Test
+    void aSplitSavedFromToDoReturnsToTheCardAtTheSamePositionAndOtherwiseStaysOnThePage() throws Exception {
+        long id = groceryPayment("TD-1");
+        String parts = "category=" + categoryByName("Groceries") + "&amount=60.00&note=&category=" + categoryByName("Shopping") + "&amount=40.00&note=";
+
+        HttpResponse<String> other = postRaw("/transactions/" + id + "/split", parts + "&from=other&at=3");
+        assertThat(locationOf(other)).as("another marker changes nothing").endsWith("/transactions/" + id + "#split");
+        categories.removeSplit(id);
+        HttpResponse<String> plain = postRaw("/transactions/" + id + "/split", parts + "&at=3");
+        assertThat(locationOf(plain)).endsWith("/transactions/" + id + "#split");
+        categories.removeSplit(id);
+
+        HttpResponse<String> fromToDo = postRaw("/transactions/" + id + "/split", parts + "&from=todo&at=3");
+
+        assertThat(fromToDo.statusCode()).isEqualTo(302);
+        assertThat(locationOf(fromToDo)).endsWith("/review?view=one&at=3&done=" + id);
+        categories.removeSplit(id);
+        assertThat(locationOf(postRaw("/transactions/" + id + "/split", parts + "&from=todo&at=abc"))).endsWith("/review?view=one&at=0&done=" + id);
+        categories.removeSplit(id);
+        assertThat(locationOf(postRaw("/transactions/" + id + "/split", parts + "&from=todo&at=-4"))).endsWith("/review?view=one&at=0&done=" + id);
+        categories.removeSplit(id);
+        assertThat(locationOf(postRaw("/transactions/" + id + "/split", parts + "&from=todo"))).as("no position is the first").endsWith("/review?view=one&at=0&done=" + id);
+    }
+
+    @Test
+    void aRefusedSplitFromToDoShowsTheFormAgainWithTheMarkerAndTheFormOpenedFromToDoCancelsBackToThePage() throws Exception {
+        long id = groceryPayment("TD-2");
+
+        HttpResponse<String> refused = postRaw("/transactions/" + id + "/split",
+                "category=" + categoryByName("Groceries") + "&amount=60.00&note=&category=" + categoryByName("Shopping") + "&amount=39.99&note=&from=todo&at=3");
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("name=\"from\" value=\"todo\"").contains("name=\"at\" value=\"3\"").contains("Nothing was saved");
+        assertThat(categories.split(id)).isEmpty();
+        String form = get("/transactions/" + id + "/split?from=todo&at=2").body();
+        assertThat(form).contains("name=\"from\" value=\"todo\"").contains("name=\"at\" value=\"2\"")
+                .contains("href=\"/transactions/" + id + "?from=todo&amp;at=2\"");
+        assertThat(get("/transactions/" + id + "/split?from=todo&at=2&rows=4").body()).contains("name=\"at\" value=\"2\"");
+        String plain = get("/transactions/" + id + "/split").body();
+        assertThat(plain).doesNotContain("name=\"from\"").doesNotContain("name=\"at\"").contains("href=\"/transactions/" + id + "\"");
+        assertThat(get("/transactions/" + id + "/split?from=other&at=2").body()).doesNotContain("name=\"from\"");
+    }
+
+    @Test
+    void theTransactionPageOpenedFromToDoSaysBackToToDoKeepsTheMarkerInEveryFormAndANoteKeepsItInTheAddress() throws Exception {
+        long id = groceryPayment("TD-3");
+
+        String page = get("/transactions/" + id + "?from=todo&at=2").body();
+
+        assertThat(page).contains("Back to To do").contains("href=\"/review?view=one&amp;at=2\"").doesNotContain("All transactions");
+        assertThat(page).contains("name=\"from\" value=\"todo\"").contains("name=\"at\" value=\"2\"");
+        assertThat(get("/transactions/" + id).body()).contains("All transactions").doesNotContain("Back to To do").doesNotContain("name=\"from\"");
+        assertThat(get("/transactions/" + id + "?from=other&at=2").body()).contains("All transactions").doesNotContain("name=\"from\"");
+        assertThat(get("/transactions/" + id + "?from=todo&at=oops").body()).contains("href=\"/review?view=one&amp;at=0\"");
+
+        HttpResponse<String> note = post("/transactions/" + id + "/note", Map.of("note", "hello", "from", "todo", "at", "2"));
+
+        assertThat(locationOf(note)).endsWith("/transactions/" + id + "?from=todo&at=2");
+        assertThat(locationOf(post("/transactions/" + id + "/note", Map.of("note", "again")))).endsWith("/transactions/" + id);
+    }
+
+    @Test
+    void aTransferMarkedFromToDoReturnsToTheNextCardAndARefusalKeepsThePageWithTheMarker() throws Exception {
+        long current = accounts.addManual("Todo Current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000095").id();
+        transactions.deliver(current, Source.CSV, List.of(booked(LocalDate.of(2026, 8, 4), -1234, "Example Move Shop", "Plain payment", "TD-SHOP"),
+                booked(LocalDate.of(2026, 8, 5), -2000, "Example Move Shop", "Other payment", "TD-OTHER"),
+                new DeliveredTransaction(LocalDate.of(2026, 8, 6), null, -500, "EUR", "Example Move Shop", null, "Waiting", TransactionStatus.PENDING, "TD-PEND", "raw")));
+        long shop = idOf(current, "TD-SHOP");
+        long other = idOf(current, "TD-OTHER");
+        long pending = idOf(current, "TD-PEND");
+
+        HttpResponse<String> refused = post("/transactions/" + pending + "/transfer", Map.of("from", "todo", "at", "3"));
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("name=\"from\" value=\"todo\"").contains("name=\"at\" value=\"3\"").contains("Back to To do");
+
+        HttpResponse<String> marked = post("/transactions/" + shop + "/transfer", Map.of("from", "todo", "at", "3"));
+        assertThat(marked.statusCode()).isEqualTo(302);
+        assertThat(locationOf(marked)).as("a transfer row stays in the inbox, so the card moves on").endsWith("/review?view=one&at=4&done=" + shop);
+
+        assertThat(locationOf(post("/transactions/" + other + "/transfer", Map.of("from", "todo")))).endsWith("/review?view=one&at=1&done=" + other);
+        assertThat(locationOf(post("/transactions/" + shop + "/transfer/undo", Map.of("from", "todo", "at", "3"))))
+                .as("a correction stays on the page").endsWith("/transactions/" + shop + "?from=todo&at=3");
+        assertThat(locationOf(post("/transactions/" + shop + "/transfer", Map.of("from", "other", "at", "3")))).endsWith("/transactions/" + shop);
+    }
+
 }

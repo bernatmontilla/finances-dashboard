@@ -464,4 +464,22 @@ class TransfersPagesTest {
         assertThat(reversed.body()).contains("Nothing was saved.");
         assertThat(jdbc.sql("select count(*) from transfer_rejection").query(Integer.class).single()).isZero();
     }
+
+    @Test
+    void pairingByHandFromToDoReturnsToTheNextCardAndOtherwiseStaysOnThePage() throws Exception {
+        deliver(current, -10000, "TD-OUT", DAY);
+        deliver(savings, 10000, "TD-IN", DAY.plusDays(1));
+        deliver(current, -5000, "TD-OUT2", DAY);
+        deliver(savings, 5000, "TD-IN2", DAY.plusDays(1));
+        long out = idOf("TD-OUT");
+        long out2 = idOf("TD-OUT2");
+
+        HttpResponse<String> paired = post("/transactions/" + out + "/transfer/pair",
+                Map.of("with", Long.toString(idOf("TD-IN")), "from", "todo", "at", "2"));
+
+        assertThat(paired.statusCode()).isEqualTo(302);
+        assertThat(paired.headers().firstValue("Location").orElse("")).endsWith("/review?view=one&at=3&done=" + out);
+        HttpResponse<String> plain = post("/transactions/" + out2 + "/transfer/pair", Map.of("with", Long.toString(idOf("TD-IN2")), "at", "2"));
+        assertThat(plain.headers().firstValue("Location").orElse("")).endsWith("/transactions/" + out2 + "#transfer");
+    }
 }

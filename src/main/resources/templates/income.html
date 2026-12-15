@@ -47,6 +47,7 @@
             </span>
             <span class="row-amount"><strong class="amount wraps" th:text="#{income.received(${row.received})}"></strong></span>
             <p class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></p>
+            <details class="details" th:if="${row.builtIn}"><summary th:text="#{details.label}"></summary><p class="muted" th:text="#{income.builtin.note.more}"></p></details>
             <svg class="progress-bar received" th:if="${row.hasBar()}" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" x="0" y="0" height="4" th:attr="width=|${row.bar}%|"></rect>

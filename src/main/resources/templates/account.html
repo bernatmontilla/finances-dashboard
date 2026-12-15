@@ -42,11 +42,12 @@
           <p class="actions"><button type="submit" th:text="#{bank.renew}"></button></p>
         </form>
       </th:block>
-      <p th:if="${bank.hasBalance()}" class="bank-row">
+      <div th:if="${bank.hasBalance()}" class="bank-row">
         <strong th:text="#{${bank.balanceKey}(${bank.balanceAmount}, ${bank.balanceType})}"></strong>
+        <details th:replace="~{fragments :: help('bank.balance.type.name', 'bank.balance.type.what')}"></details>
         <strong th:if="${bank.ended}" class="error" th:text="#{bank.balance.stale}"></strong>
         <span class="muted" th:text="#{${bank.basisKey}(${bank.basisWhen})}"></span>
-      </p>
+      </div>
       <p th:if="${bank.hasLastRun()}" class="bank-row">
         <span class="muted" th:text="${bank.lastRun.when}"></span>
         <span class="muted" th:text="#{${bank.lastRun.triggerKey}}"></span>

@@ -442,7 +442,10 @@
           <span th:if="${block.severalParts}" th:text="#{headline.oldest}"></span>
           <th:block th:replace="~{fragments :: ageBadge(${block.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
           <span th:if="${block.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
-          <a th:each="link : ${block.buildUps}" class="headline-buildup" th:href="@{/build-up/{slug}(slug=${link.slug})}" th:text="#{today.buildUp(#{${link.titleKey}})}"></a>
+          <th:block th:each="link : ${block.buildUps}">
+            <a class="headline-buildup" th:href="@{/build-up/{slug}(slug=${link.slug})}" th:text="#{today.buildUp(#{${link.titleKey}})}"></a>
+            <details th:replace="~{fragments :: help(${link.titleKey}, 'today.buildUp.what')}"></details>
+          </th:block>
         </div>
       </th:block>
       <th:block th:unless="${block.shown()}">
@@ -497,6 +500,7 @@
         <div class="mini-head">
           <a th:href="@{/runway}" th:if="${block.runway.savings.shown()}" th:text="#{overview.runway(${block.runway.savings.months})}"></a>
           <a th:href="@{/runway}" th:unless="${block.runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${block.runway.savings.shortKey}})}"></a>
+          <details th:replace="~{fragments :: help('runway.title', 'runway.what')}"></details>
         </div>
         <div th:replace="~{fragments :: runwayAgeLine(${block.runway})}"></div>
         <span th:if="${block.runway.savings.shown() and block.runway.savings.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
@@ -743,12 +747,15 @@
     <th:block th:if="${page.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${page.basis})}"></div></th:block>
     <div th:if="${page.hasGaps()}" class="runway-gaps">
       <p th:text="#{runway.gap.intro}"></p>
-      <ul>
-        <li th:each="gap : ${page.gaps}">
-          <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
-          <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
-        </li>
-      </ul>
+      <details class="details">
+        <summary th:text="#{gaps.which}"></summary>
+        <ul>
+          <li th:each="gap : ${page.gaps}">
+            <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+            <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+          </li>
+        </ul>
+      </details>
     </div>
   </th:block>
 

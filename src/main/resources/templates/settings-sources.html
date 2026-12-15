@@ -80,6 +80,7 @@
       <th:block th:replace="~{fragments :: afterTaxSourceChange(${afterTax.sourceChange}, true)}"></th:block>
       <th:block th:if="${afterTax.configured}">
         <p th:text="${afterTax.https} ? #{aftertax.configured.https} : #{aftertax.configured.http}"></p>
+        <th:block th:unless="${afterTax.https}"><details th:replace="~{fragments :: help('http.plain.name', 'http.plain.what')}"></details></th:block>
         <p th:text="${afterTax.tokenPresent} ? #{aftertax.token.present} : #{aftertax.token.absent}"></p>
         <p th:if="${afterTax.tokenOverPlainHttp}" class="notice" th:text="#{aftertax.token.plainHttp}"></p>
 
@@ -152,6 +153,7 @@
       <th:block th:replace="~{fragments :: privateExpensesSourceChange(${privateExpenses.sourceChange}, true)}"></th:block>
       <th:block th:if="${privateExpenses.configured}">
         <p th:text="${privateExpenses.https} ? #{privateexpenses.configured.https} : #{privateexpenses.configured.http}"></p>
+        <th:block th:unless="${privateExpenses.https}"><details th:replace="~{fragments :: help('http.plain.name', 'http.plain.what')}"></details></th:block>
         <p th:text="${privateExpenses.tokenPresent} ? #{privateexpenses.token.present} : #{privateexpenses.token.absent}"></p>
         <p th:if="${privateExpenses.tokenOverPlainHttp}" class="notice" th:text="#{privateexpenses.token.plainHttp}"></p>
 
@@ -247,6 +249,7 @@
       <th:block th:replace="~{fragments :: businessFixedCostsSourceChange(${businessFixedCosts.sourceChange}, true)}"></th:block>
       <th:block th:if="${businessFixedCosts.configured}">
         <p th:text="${businessFixedCosts.https} ? #{businessfixedcosts.configured.https} : #{businessfixedcosts.configured.http}"></p>
+        <th:block th:unless="${businessFixedCosts.https}"><details th:replace="~{fragments :: help('http.plain.name', 'http.plain.what')}"></details></th:block>
         <p th:text="${businessFixedCosts.tokenPresent} ? #{businessfixedcosts.token.present} : #{businessfixedcosts.token.absent}"></p>
         <p th:if="${businessFixedCosts.tokenOverPlainHttp}" class="notice" th:text="#{businessfixedcosts.token.plainHttp}"></p>
 

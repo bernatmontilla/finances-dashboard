@@ -185,6 +185,61 @@ class NavigationGuardTest {
         assertThat(settingsProblems("rule-form.html", "<div th:replace=\"~{fragments :: settingsTabs('categories')}\"></div>")).singleElement().asString().contains("only the pages of Settings");
     }
 
+    // ----- the tabs of one account (issue #755): the four templates of its pages include `accountTabs` once, no other template does
+
+    static final Set<String> ACCOUNT_PAGES = Set.of("account.html", "account-transactions.html", "account-balances.html", "account-setup.html");
+
+    private static final String ACCOUNT_TABS = "fragments :: accountTabs(";
+
+    static List<String> accountProblems(String name, String html) {
+        List<String> found = new ArrayList<>();
+        if (name.equals("fragments.html")) {
+            return found;
+        }
+        String code = html.replaceAll("(?s)<!--.*?-->", "");
+        int uses = code.split(java.util.regex.Pattern.quote(ACCOUNT_TABS), -1).length - 1;
+        if (ACCOUNT_PAGES.contains(name) && uses != 1) {
+            found.add(name + ": a page of an account must include " + ACCOUNT_TABS + " exactly once, has " + uses);
+        }
+        if (!ACCOUNT_PAGES.contains(name) && uses != 0) {
+            found.add(name + ": only the four pages of an account have its tabs");
+        }
+        return found;
+    }
+
+    @Test
+    void theFourPagesOfAnAccountHaveItsTabsOnceAndNoOtherPageDoes() throws IOException {
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> files = Files.list(TEMPLATES)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).sorted().toList()) {
+                found.addAll(accountProblems(file.getFileName().toString(), Files.readString(file)));
+            }
+        }
+        for (String name : ACCOUNT_PAGES) {
+            assertThat(TEMPLATES.resolve(name)).as(name + " exists").exists();
+        }
+        assertThat(found).as("tabs of an account (issue #755)").isEmpty();
+    }
+
+    @Test
+    void theAccountTabsFragmentIsOneRoleNavigationWithItsOwnNameAndNotANavElement() throws IOException {
+        String html = Files.readString(TEMPLATES.resolve("fragments.html")).replaceAll("(?s)<!--.*?-->", "");
+        int at = html.indexOf("th:fragment=\"accountTabs(");
+        assertThat(at).as("fragments.html has the accountTabs fragment").isPositive();
+        String tag = html.substring(html.lastIndexOf('<', at), html.indexOf("</div>", at));
+        assertThat(tag).contains("role=\"navigation\"").contains("th:aria-label=");
+        assertThat(tag).doesNotStartWith("<nav");
+    }
+
+    @Test
+    void aMissingDoubledOrStrayUseOfTheAccountTabsIsFound() {
+        assertThat(accountProblems("account.html", "<div th:replace=\"~{fragments :: accountTabs(${account}, 'overview')}\"></div>")).isEmpty();
+        assertThat(accountProblems("account-setup.html", "<main></main>")).singleElement().asString().contains("exactly once");
+        assertThat(accountProblems("account-balances.html", "<div th:replace=\"~{fragments :: accountTabs(${account}, 'balances')}\"></div><div th:replace=\"~{fragments :: accountTabs(${account}, 'balances')}\"></div>")).hasSize(1);
+        assertThat(accountProblems("account-form.html", "<div th:replace=\"~{fragments :: accountTabs(${account}, 'setup')}\"></div>")).singleElement().asString().contains("only the four pages");
+        assertThat(accountProblems("account-form.html", "<main></main>")).isEmpty();
+    }
+
     /** Settings is no page of its own any more (issue #730): a link or a click path to {@code /settings#section} would land on the first tab, so none is written in the code. */
     @Test
     void noCodeOrTemplateLinksToASectionOfTheOldSettingsPage() throws IOException {

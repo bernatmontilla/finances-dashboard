@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{account.title.part(${account.name}, #{account.tab.setup})}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <main id="content">
+    <h1 th:text="${account.name}"></h1>
+    <div th:replace="~{fragments :: accountTabs(${account}, 'setup')}"></div>
+    <th:block th:replace="~{fragments :: accountHeader(${account})}"></th:block>
+    <!-- A refusal of an action below is also shown here, on the first screen (#710, #755); the box next to the form stays. -->
+    <p th:replace="~{fragments :: refusalTop(${error}, ${errorField})}"></p>
+    <p th:replace="~{fragments :: refusalTop(${termsError}, ${termsErrorField})}"></p>
+    <p th:replace="~{fragments :: refusalTop(${lenderError}, ${lenderErrorField})}"></p>
+
+    <div class="actions" th:if="${bookkeeping}"><a class="button" th:href="@{/accounts/{id}/rename(id=${account.id})}" th:text="#{account.rename}"></a></div>
+    <th:block th:unless="${bookkeeping}">
+      <p th:replace="~{fragments :: error}"></p>
+      <div class="actions">
+        <a class="button" th:href="@{/accounts/{id}/edit(id=${account.id})}" th:text="#{account.edit}"></a>
+        <form th:if="${!account.archived}" method="post" th:action="@{/accounts/{id}/archive(id=${account.id})}" class="inline">
+          <button type="submit" class="secondary" th:text="#{account.archive}"></button>
+        </form>
+        <form th:if="${account.archived}" method="post" th:action="@{/accounts/{id}/restore(id=${account.id})}" class="inline">
+          <button type="submit" th:text="#{accounts.restore}"></button>
+        </form>
+      </div>
+    </th:block>
+
+    <section id="lender" th:if="${debtTerms != null}">
+      <h2 th:text="#{debt.lender}"></h2>
+      <p class="muted" th:text="#{debt.lender.hint}"></p>
+      <p th:replace="~{fragments :: errorOf(${lenderError}, ${lenderErrorField})}"></p>
+      <th:block th:if="${termsAllowed and hasDebtKind}">
+        <form method="post" th:action="@{/accounts/{id}/lender(id=${account.id})}">
+          <div class="field">
+            <label for="lenderName" th:text="#{debt.lender.field.name}"></label>
+            <input id="lenderName" name="name" type="text" maxlength="100" autocomplete="off" th:value="${lenderName != null ? lenderName : debtTerms.lender.name}" th:attr="aria-invalid=${lenderErrorField == 'lenderName'} ? 'true', aria-describedby=${lenderErrorField == 'lenderName'} ? 'lenderName-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('lenderName', ${lenderError}, ${lenderErrorField})}"></p>
+          </div>
+          <div class="field">
+            <label for="lenderIban" th:text="#{debt.lender.field.iban}"></label>
+            <input id="lenderIban" name="iban" type="text" autocomplete="off" th:value="${lenderIban != null ? lenderIban : debtTerms.lender.iban}" th:attr="aria-invalid=${lenderErrorField == 'lenderIban'} ? 'true', aria-describedby=${lenderErrorField == 'lenderIban'} ? 'lenderIban-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('lenderIban', ${lenderError}, ${lenderErrorField})}"></p>
+          </div>
+          <p><button type="submit" class="secondary" th:text="#{debt.lender.save}"></button></p>
+        </form>
+      </th:block>
+      <p th:unless="${hasDebtKind}" class="muted" th:text="#{debt.lender.needKind}"></p>
+      <p th:if="${hasDebtKind and !termsAllowed}" class="muted" th:text="#{debt.terms.archived}"></p>
+    </section>
+
+    <section id="terms" th:if="${debtTerms != null}">
+      <h2 th:text="#{debt.terms}"></h2>
+      <p class="muted" th:text="#{debt.terms.hint}"></p>
+      <p th:if="${debtTerms.terms.empty}" th:text="#{debt.terms.none}"></p>
+      <ul class="list" th:unless="${debtTerms.terms.empty}">
+        <li th:each="row : ${debtTerms.terms}">
+          <span th:if="${!row.pause}" th:text="#{debt.terms.row(${row.from}, ${row.rate}, ${row.payment})}"></span>
+          <span th:if="${row.pause}" th:text="#{debt.terms.pause(${row.from}, ${row.rate})}"></span>
+          <a th:if="${termsAllowed}" th:href="@{/accounts/{id}/terms/{terms}/edit(id=${account.id}, terms=${row.id})}" th:text="#{debt.terms.edit}"></a>
+        </li>
+      </ul>
+      <p th:replace="~{fragments :: errorOf(${termsError}, ${termsErrorField})}"></p>
+      <th:block th:if="${termsAllowed}">
+        <form method="post" th:action="@{/accounts/{id}/terms(id=${account.id})}">
+          <div class="field" th:unless="${hasDebtKind}">
+            <label for="termsKind" th:text="#{debt.kind.field}"></label>
+            <select id="termsKind" name="kind" th:attr="aria-invalid=${termsErrorField == 'termsKind'} ? 'true', aria-describedby=${termsErrorField == 'termsKind'} ? 'termsKind-error'">
+              <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == termsKind}" th:text="#{${'debt.kind.' + code}}"></option>
+            </select>
+            <p th:replace="~{fragments :: fieldErrorOf('termsKind', ${termsError}, ${termsErrorField})}"></p>
+          </div>
+          <div class="field">
+            <label for="termsFrom" th:text="#{debt.terms.field.from}"></label>
+            <input id="termsFrom" name="from" type="date" required th:value="${termsFrom}" th:attr="aria-invalid=${termsErrorField == 'termsFrom'} ? 'true', aria-describedby=${termsErrorField == 'termsFrom'} ? 'termsFrom-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('termsFrom', ${termsError}, ${termsErrorField})}"></p>
+          </div>
+          <div class="field">
+            <label for="termsRate" th:text="#{debt.terms.field.rate}"></label>
+            <input id="termsRate" name="rate" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsRate}" th:attr="autofocus=${termsError != null} ? 'autofocus', aria-invalid=${termsErrorField == 'termsRate'} ? 'true', aria-describedby=${termsErrorField == 'termsRate'} ? 'termsRate-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('termsRate', ${termsError}, ${termsErrorField})}"></p>
+          </div>
+          <div class="field">
+            <label for="termsMonthly" th:text="#{debt.terms.field.payment}"></label>
+            <input id="termsMonthly" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${termsMonthly}" th:attr="aria-invalid=${termsErrorField == 'termsMonthly'} ? 'true', aria-describedby=${termsErrorField == 'termsMonthly'} ? 'termsMonthly-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('termsMonthly', ${termsError}, ${termsErrorField})}"></p>
+          </div>
+          <p><button type="submit" th:text="#{debt.terms.add}"></button></p>
+        </form>
+        <form th:if="${hasDebtKind}" method="post" th:action="@{/accounts/{id}/debt-kind(id=${account.id})}">
+          <div class="field">
+            <label for="debtKind" th:text="#{debt.kind.field}"></label>
+            <select id="debtKind" name="kind">
+              <option th:each="code : ${debtKinds}" th:value="${code}" th:selected="${code == debtTerms.kindCode}" th:text="#{${'debt.kind.' + code}}"></option>
+            </select>
+          </div>
+          <p><button type="submit" class="secondary" th:text="#{debt.kind.save}"></button></p>
+        </form>
+      </th:block>
+      <p th:unless="${termsAllowed}" class="muted" th:text="#{debt.terms.archived}"></p>
+    </section>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

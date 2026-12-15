@@ -226,16 +226,21 @@ class DebtLinksPagesTest {
     void theLenderIsSavedShownBackAndRefusedWithItsReasonNextToItsForm() throws Exception {
         long loan = loan(70, "");
 
-        assertThat(get("/accounts/" + loan).body()).contains("id=\"lender\"").contains("Name of the lender");
-        assertThat(post("/accounts/" + loan + "/lender", Map.of("name", "Example Bank", "iban", "nl53 shop 0000 0001 03")).statusCode()).isEqualTo(302);
-        assertThat(get("/accounts/" + loan).body()).contains("value=\"Example Bank\"").contains("value=\"NL53SHOP0000000103\"");
+        // The lender form is on Settings of this account; the overview keeps the line and the anchor (issue #755).
+        assertThat(get("/accounts/" + loan).body()).contains("id=\"lender\"").contains("No lender entered.").doesNotContain("Name of the lender");
+        assertThat(get("/accounts/" + loan + "/setup").body()).contains("id=\"lender\"").contains("Name of the lender");
+        HttpResponse<String> saved = post("/accounts/" + loan + "/lender", Map.of("name", "Example Bank", "iban", "nl53 shop 0000 0001 03"));
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/accounts/" + loan + "/setup#lender");
+        assertThat(get("/accounts/" + loan + "/setup").body()).contains("value=\"Example Bank\"").contains("value=\"NL53SHOP0000000103\"");
+        assertThat(get("/accounts/" + loan).body()).contains("Lender: Example Bank");
 
         HttpResponse<String> refused = post("/accounts/" + loan + "/lender", Map.of("name", "Example Bank", "iban", "not an iban"));
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(refused.body()).contains("This is not an IBAN").contains("value=\"not an iban\"");
 
         assertThat(post("/accounts/" + loan + "/lender", Map.of("name", "", "iban", "")).statusCode()).isEqualTo(302);
-        assertThat(get("/accounts/" + loan).body()).doesNotContain("value=\"Example Bank\"");
+        assertThat(get("/accounts/" + loan + "/setup").body()).doesNotContain("value=\"Example Bank\"");
     }
 
     @Test

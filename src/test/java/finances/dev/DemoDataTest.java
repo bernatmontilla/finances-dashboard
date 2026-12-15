@@ -190,8 +190,9 @@ class DemoDataTest {
         assertThat(page("/rules")).contains("Corner Grocery");
         assertThat(page("/review?view=list")).contains("Example Insurance").contains("Accept suggestion: Insurance").contains("Accept all suggestions on this page");
         long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
-        assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("paused: no payment").contains("Paid off in")
+        assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("Paid off in")
                 .contains("differs from what the calculation expected").contains("Interest in ");
+        assertThat(page("/accounts/" + student + "/setup")).contains("paused: no payment");
         // Issue #287: the demo loan has three confirmed payments, one suggestion, a balance for today and the month without a link named
         long loan = jdbc.sql("select id from account where name like 'Loan (%'").query(Long.class).single();
         assertThat(page("/accounts/" + loan)).contains("Calculated for today").contains("Linked payments (3)").contains("Suggested payments")
@@ -231,7 +232,8 @@ class DemoDataTest {
         long category = jdbc.sql("select min(id) from category").query(Long.class).single();
         long rule = jdbc.sql("select min(id) from category_rule").query(Long.class).single();
         List<String> paths = List.of("/", "/build-up/private", "/build-up/business", "/accounts", "/accounts/new", "/accounts/" + account,
-                "/accounts/" + account + "/edit", "/accounts/" + importAccount + "/import", "/transactions", "/transactions/" + transaction,
+                "/accounts/" + account + "/edit", "/accounts/" + account + "/transactions", "/accounts/" + account + "/balances",
+                "/accounts/" + account + "/setup", "/accounts/" + importAccount + "/import", "/transactions", "/transactions/" + transaction,
                 "/transactions/" + transaction + "/split", "/transactions/" + transaction + "/payback", "/review", "/review/accept-all", "/reservations", "/reservations/new",
                 "/reservations/" + reservation + "/edit", "/reservations/" + reservation + "/close", "/fixed-costs", "/fixed-costs/new",
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets",
@@ -578,7 +580,7 @@ class DemoDataTest {
                     java.time.LocalDate.parse(dates.get(i))));
         }
         assertThat(longestGap).isGreaterThan(45);
-        assertThat(page("/accounts/" + savings)).contains("<svg").contains("not zero");
+        assertThat(page("/accounts/" + savings + "/balances")).contains("<svg").contains("not zero");
     }
 
     @Test

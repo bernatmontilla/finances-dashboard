@@ -474,18 +474,20 @@ class TransactionsPagesTest {
         }
         transactions.deliver(id, Source.CSV, many);
 
-        String first = get("/accounts/" + id).body();
+        // The full table is the Transactions tab of the account (issue #755); the overview holds the newest ten rows and no pager.
+        String first = get("/accounts/" + id + "/transactions").body();
         assertThat(first).contains("Item number " + (total - 1)).doesNotContain("Item number 0<").contains("Older transactions");
         assertThat(first).doesNotContain("Newer transactions");
-        assertThat(first).contains("/accounts/" + id + "?page=1");
+        assertThat(first).contains("/accounts/" + id + "/transactions?page=1");
 
-        String second = get("/accounts/" + id + "?page=1").body();
+        String second = get("/accounts/" + id + "/transactions?page=1").body();
         assertThat(second).contains("Item number 0<").contains("Item number 2<").doesNotContain("Item number " + (total - 1) + "<");
         assertThat(second).contains("Newer transactions").doesNotContain("Older transactions");
 
-        assertThat(get("/accounts/" + id + "?page=abc").body()).contains("Item number " + (total - 1));
-        assertThat(get("/accounts/" + id + "?page=-4").statusCode()).isEqualTo(200);
-        assertThat(get("/accounts/" + id + "?page=99").body()).contains("No transactions on this page.");
+        assertThat(get("/accounts/" + id + "/transactions?page=abc").body()).contains("Item number " + (total - 1));
+        assertThat(get("/accounts/" + id + "/transactions?page=-4").statusCode()).isEqualTo(200);
+        assertThat(get("/accounts/" + id + "/transactions?page=99").body()).contains("No transactions on this page.");
+        assertThat(get("/accounts/" + id).body()).doesNotContain("Older transactions").doesNotContain("Item number 12<");
     }
 
     @Test
@@ -869,7 +871,7 @@ class TransactionsPagesTest {
             many.add(booked(LocalDate.of(2026, 3, 1).plusDays(i % 20), -100, "Quokka Gamma", "Accsort filler " + i, "AS-" + i));
         }
         transactions.deliver(id, Source.CSV, many);
-        String base = "/accounts/" + id;
+        String base = "/accounts/" + id + "/transactions";
 
         String plain = get(base).body();
         assertThat(plain).containsOnlyOnce("aria-sort=\"descending\"").contains("newest first")

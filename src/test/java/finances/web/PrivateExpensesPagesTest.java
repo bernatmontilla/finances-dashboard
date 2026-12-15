@@ -335,7 +335,9 @@ class PrivateExpensesPagesTest {
     void theAccountOfTheSourceCanBeRenamedAndOnlyItsNameChanges() throws Exception {
         long id = bookkeepingAccountId();
 
-        assertThat(get("/accounts/" + id).body()).contains("Rename").contains("/accounts/" + id + "/rename");
+        // Rename is the one thing on Settings of this account (issue #755); the overview no longer carries the button.
+        assertThat(get("/accounts/" + id + "/setup").body()).contains("Rename").contains("/accounts/" + id + "/rename");
+        assertThat(get("/accounts/" + id).body()).doesNotContain("/accounts/" + id + "/rename");
         String form = get("/accounts/" + id + "/rename").body();
         assertThat(form).contains("Rename account").contains("name=\"name\"").doesNotContain("name=\"scope\"").doesNotContain("name=\"iban\"");
 

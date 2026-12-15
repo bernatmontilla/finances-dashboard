@@ -116,7 +116,7 @@ class AccountsPagesTest {
         post("/accounts/" + saving + "/balances", Map.of("amount", "1.000,00", "date", days(60)));
         post("/accounts/" + saving + "/balances", Map.of("amount", "2.500,00", "date", days(30)));
 
-        String page = get("/accounts/" + saving).body();
+        String page = balancesOf(saving);
 
         assertThat(page).contains("<svg").contains("viewBox=\"0 0 ").contains("aria-hidden=\"true\"").contains("vector-effect=\"non-scaling-stroke\"");
         assertThat(page).contains("From " + days(60) + " to " + days(0) + ": lowest €1,000.00, highest €2,500.00.");
@@ -130,6 +130,16 @@ class AccountsPagesTest {
         assertThat(count(page, "data-x=")).as("one row for each change").isEqualTo(2);
     }
 
+    /** The page that holds the chart, the balance history, the form to add a balance and an investment's flows (issue #755). */
+    private String balancesOf(long account) throws Exception {
+        return get("/accounts/" + account + "/balances").body();
+    }
+
+    /** The page that holds edit, archive and restore and a debt's lender, terms and kind (issue #755). */
+    private String setupOf(long account) throws Exception {
+        return get("/accounts/" + account + "/setup").body();
+    }
+
     private static int count(String text, String part) {
         return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
@@ -140,7 +150,7 @@ class AccountsPagesTest {
         post("/accounts/" + account + "/balances", Map.of("amount", "10,00", "date", days(2)));
         post("/accounts/" + account + "/balances", Map.of("amount", "20,00", "date", days(2)));
 
-        String page = get("/accounts/" + account).body();
+        String page = balancesOf(account);
 
         assertThat(page).contains("A chart needs balances from two different days.").doesNotContain("<svg");
     }
@@ -151,11 +161,11 @@ class AccountsPagesTest {
         post("/accounts/" + loan + "/balances", Map.of("amount", "5000,00", "date", days(40)));
         post("/accounts/" + loan + "/balances", Map.of("amount", "4500,00", "date", days(5)));
 
-        assertThat(get("/accounts/" + loan).body()).contains("amount owed: lowest €4,500.00, highest €5,000.00").contains("class=\"line-chart owed\"")
+        assertThat(balancesOf(loan)).contains("amount owed: lowest €4,500.00, highest €5,000.00").contains("class=\"line-chart owed\"")
                 .contains("Amount owed").contains(": €5,000.00 owed\"").contains(": €4,500.00 owed\"");
 
         assertThat(post("/accounts/" + loan + "/archive", Map.of()).statusCode()).isEqualTo(302);
-        assertThat(get("/accounts/" + loan).body()).contains("<svg").contains("amount owed");
+        assertThat(balancesOf(loan)).contains("<svg").contains("amount owed");
     }
 
     @Test
@@ -169,7 +179,7 @@ class AccountsPagesTest {
         assertThat(post("/accounts/" + everyday + "/balances", Map.of("amount", "250.00", "date", days(0))).statusCode()).isEqualTo(302);
         assertThat(post("/accounts/" + loan + "/balances", Map.of("amount", "5000,00", "date", days(1))).statusCode()).isEqualTo(302);
 
-        String history = get("/accounts/" + everyday).body();
+        String history = balancesOf(everyday);
         assertThat(history).contains("€100.00").contains("€1,234.56").contains("€250.00");
         // The chart above the list names the lowest and the highest amount (issue #123): the order is the order of the list after it.
         String list = history.substring(history.indexOf("</figure>"));
@@ -186,7 +196,7 @@ class AccountsPagesTest {
         assertThat(form.body()).contains("1234.56");
         assertThat(post("/accounts/" + everyday + "/balances/" + entryId, Map.of("amount", "1.300,00", "date", days(3))).statusCode()).isEqualTo(302);
 
-        String corrected = get("/accounts/" + everyday).body();
+        String corrected = balancesOf(everyday);
         assertThat(corrected).contains("€1,300.00").doesNotContain("€1,234.56");
 
         String overview = get("/").body();
@@ -220,7 +230,7 @@ class AccountsPagesTest {
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("This could be thousands or decimals");
         assertThat(response.body()).contains("value=\"1,234\""); // what was typed is shown again
-        assertThat(get("/accounts/" + id).body()).contains("No balances entered yet.");
+        assertThat(balancesOf(id)).contains("No balances entered yet.");
     }
 
     @Test
@@ -232,7 +242,7 @@ class AccountsPagesTest {
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("A balance cannot be from the future.");
-        assertThat(get("/accounts/" + id).body()).contains("No balances entered yet.");
+        assertThat(balancesOf(id)).contains("No balances entered yet.");
     }
 
     @Test
@@ -275,13 +285,13 @@ class AccountsPagesTest {
         long id = createAccount("Removal Account", "private", "current", "");
         post("/accounts/" + id + "/balances", Map.of("amount", "10", "date", days(1)));
         post("/accounts/" + id + "/balances", Map.of("amount", "20", "date", days(0)));
-        String page = get("/accounts/" + id).body();
+        String page = balancesOf(id);
         Matcher edit = Pattern.compile("/accounts/" + id + "/balances/(\\d+)/edit").matcher(page);
         assertThat(edit.find()).isTrue();
 
         assertThat(post("/accounts/" + id + "/balances/" + edit.group(1) + "/remove", Map.of()).statusCode()).isEqualTo(302);
 
-        String after = get("/accounts/" + id).body();
+        String after = balancesOf(id);
         assertThat(after).contains("€10.00").doesNotContain("€20.00");
     }
 
@@ -340,16 +350,19 @@ class AccountsPagesTest {
         assertThat(post("/accounts/" + fund + "/flows", Map.of("amount", "50,00", "direction", "deposit", "date", days(2))).statusCode())
                 .isEqualTo(302);
 
+        // The figures are on the overview, the flows and the chart on Balances over time (issue #755).
         String page = get("/accounts/" + fund).body();
+        String balances = balancesOf(fund);
 
         assertThat(page).contains("Put in: €850.00").contains("Put in up to " + days(5) + ": €800.00");
-        assertThat(page).doesNotContain("??").contains(">Deposit</option>").contains(">Withdrawal</option>");
+        assertThat(balances).doesNotContain("??").contains(">Deposit</option>").contains(">Withdrawal</option>");
         assertThat(page).contains("Gain or loss at " + days(5) + ": €100.00");
         assertThat(page).contains("Simple return: 12.5%").contains("not per year");
         assertThat(page).contains("Since " + days(5) + ": €50.00 put in");
-        assertThat(page).contains("Deposit").contains("Withdrawal").contains("class=\"put-in\"").contains("Dashed line: amount put in.")
+        assertThat(balances).contains("Deposit").contains("Withdrawal").contains("class=\"put-in\"").contains("Dashed line: amount put in.")
                 .contains("<th scope=\"col\">Put in</th>");
-        assertThat(page).doesNotContain("style=\"");
+        assertThat(page).doesNotContain("style=\"").doesNotContain("class=\"put-in\"");
+        assertThat(balances).doesNotContain("style=\"");
     }
 
     @Test
@@ -421,7 +434,7 @@ class AccountsPagesTest {
         long fund = createAccount("Editing Fund " + System.nanoTime(), "private", "investment", "");
         long other = createAccount("Other Fund " + System.nanoTime(), "private", "investment", "");
         post("/accounts/" + fund + "/flows", Map.of("amount", "100,00", "direction", "deposit", "date", days(10)));
-        String page = get("/accounts/" + fund).body();
+        String page = balancesOf(fund);
         Matcher flow = Pattern.compile("/accounts/" + fund + "/flows/(\\d+)/edit").matcher(page);
         assertThat(flow.find()).isTrue();
         String flowId = flow.group(1);
@@ -440,7 +453,7 @@ class AccountsPagesTest {
                 .isEqualTo(400);
 
         assertThat(post("/accounts/" + fund + "/flows/" + flowId + "/remove", Map.of()).statusCode()).isEqualTo(302);
-        assertThat(get("/accounts/" + fund).body()).contains("No deposits or withdrawals entered yet.");
+        assertThat(balancesOf(fund)).contains("No deposits or withdrawals entered yet.");
     }
 
     private long transfer(long account, int daysAgo, long cents, String iban) {
@@ -461,7 +474,7 @@ class AccountsPagesTest {
         long toReject = transfer(current, 30, 4_000, "NL24XMPL0000000902");
         transfers.recognise();
         post("/accounts/" + fund + "/flows", Map.of("amount", "50,00", "direction", "deposit", "date", days(22)));
-        String flowId = Pattern.compile("/accounts/" + fund + "/flows/(\\d+)/edit").matcher(get("/accounts/" + fund).body()).results()
+        String flowId = Pattern.compile("/accounts/" + fund + "/flows/(\\d+)/edit").matcher(balancesOf(fund)).results()
                 .findFirst().orElseThrow().group(1);
 
         String page = get("/accounts/" + fund).body();
@@ -481,8 +494,8 @@ class AccountsPagesTest {
         assertThat(post("/accounts/" + fund + "/flow-proposals/" + toReject + "/reject", Map.of()).statusCode()).isEqualTo(302);
 
         String after = get("/accounts/" + fund).body();
-        assertThat(after).doesNotContain("id=\"flow-proposals\"").contains("Put in: €173.00").contains("from a transaction")
-                .contains("id=\"flow-rejections\"").contains("Transfers you said are not deposits or withdrawals");
+        assertThat(after).doesNotContain("id=\"flow-proposals\"").contains("Put in: €173.00");
+        assertThat(balancesOf(fund)).contains("from a transaction").contains("id=\"flow-rejections\"").contains("Transfers you said are not deposits or withdrawals");
         assertThat(post("/accounts/" + fund + "/flow-proposals/" + toConfirm + "/confirm", Map.of()).statusCode()).isEqualTo(400);
 
         assertThat(post("/accounts/" + fund + "/flow-proposals/" + toReject + "/undo", Map.of()).statusCode()).isEqualTo(302);
@@ -521,7 +534,7 @@ class AccountsPagesTest {
         post("/accounts/" + saving + "/balances", Map.of("amount", "1.000,00", "date", days(20)));
         post("/accounts/" + saving + "/balances", Map.of("amount", "1.100,00", "date", days(5)));
 
-        assertThat(get("/accounts/" + saving).body()).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("amount put in");
+        assertThat(balancesOf(saving)).contains("<svg").doesNotContain("class=\"put-in\"").doesNotContain("amount put in");
     }
 
     // ----- the terms and payoff of a debt (issue #125)
@@ -542,9 +555,10 @@ class AccountsPagesTest {
         long saving = createAccount("No Debt " + System.nanoTime(), "private", "savings", "");
 
         String page = get("/accounts/" + loan).body();
+        String setup = setupOf(loan);
 
-        assertThat(page).contains("Debt terms and payoff").contains("No balance entered yet").contains("No terms entered yet")
-                .contains("No kind chosen yet").contains(">General loan</option>").contains(">Student loan</option>").doesNotContain("??");
+        assertThat(page).contains("Debt terms and payoff").contains("No balance entered yet").contains("No kind chosen yet").doesNotContain("??");
+        assertThat(setup).contains("No terms entered yet").contains(">General loan</option>").contains(">Student loan</option>").doesNotContain("??");
         assertThat(page).doesNotContain("Paid off in").doesNotContain("Interest in ");
         assertThat(get("/accounts/" + saving).body()).doesNotContain("Debt terms and payoff");
     }
@@ -558,14 +572,14 @@ class AccountsPagesTest {
 
         String on = days(10);
         assertThat(page).contains("Kind of debt: General loan").contains("A general loan has a fixed monthly payment.");
-        assertThat(page).contains("From " + days(400) + ": 6.000% a year, €200.00 a month");
+        assertThat(setupOf(loan)).contains("From " + days(400) + ": 6.000% a year, €200.00 a month");
         assertThat(page).contains("Owes €10,000.00 (the remaining balance), from the balance of " + on);
         assertThat(page).contains("Interest in " + LocalDate.now().getYear());
         assertThat(page).contains("Paid off in ").contains(" with the current terms, calculated from the balance of " + on);
         assertThat(page).contains("Interest still to pay: €").contains(", with the current terms, calculated from the balance of " + on);
         assertThat(page).contains("calculated from the balances and terms you entered").doesNotContain("??").doesNotContain("style=\"");
         assertThat(page).as("a fresh balance is not marked").doesNotContain("class=\"stale\"");
-        assertThat(page).as("the kind is chosen with the first terms only").doesNotContain("id=\"termsKind\"").contains("id=\"debtKind\"");
+        assertThat(setupOf(loan)).as("the kind is chosen with the first terms only").doesNotContain("id=\"termsKind\"").contains("id=\"debtKind\"");
     }
 
     @Test
@@ -591,8 +605,8 @@ class AccountsPagesTest {
         long paused = debtWithBalance("10.000,00", 10);
         terms(paused, "student", days(400), "6", "100,00");
         terms(paused, "student", days(30), "6", "0");
-        assertThat(get("/accounts/" + paused).body()).contains("Paused, no end entered").contains("From " + days(30) + ": 6.000% a year, paused: no payment")
-                .doesNotContain("Paid off in");
+        assertThat(get("/accounts/" + paused).body()).contains("Paused, no end entered").doesNotContain("Paid off in");
+        assertThat(setupOf(paused)).contains("From " + days(30) + ": 6.000% a year, paused: no payment");
 
         long slow = debtWithBalance("100.000,00", 10);
         terms(slow, "general", days(400), "6", "500,01");
@@ -628,8 +642,8 @@ class AccountsPagesTest {
         assertThat(badRate.statusCode()).isEqualTo(400);
         assertThat(badRate.body()).contains("The rate is not a number").doesNotContain("??");
         assertThat(badRate.body()).as("the browser scrolls to the form that was refused").contains("autofocus");
-        assertThat(get("/accounts/" + loan).body()).as("no autofocus on a plain page").doesNotContain("autofocus");
-        assertThat(badRate.body().indexOf("The rate is not a number", badRate.body().indexOf("Debt terms and payoff"))).as("the reason sits in the terms form")
+        assertThat(setupOf(loan)).as("no autofocus on a plain page").doesNotContain("autofocus");
+        assertThat(badRate.body().indexOf("The rate is not a number", badRate.body().indexOf("<section id=\"terms\""))).as("the reason sits in the terms form")
                 .isPositive();
         assertThat(terms(loan, "general", days(5), "2.5655", "100,00").body()).contains("at most three decimals");
         assertThat(terms(loan, "general", days(5), "-2", "100,00").body()).contains("without a sign");
@@ -642,11 +656,11 @@ class AccountsPagesTest {
         assertThat(terms(loan, "", days(5), "6", "100,00").body()).contains("Choose the kind of debt with the first terms");
         assertThat(terms(loan, "mortgage", days(5), "6", "100,00").body()).contains("Choose a general loan or a student loan");
         assertThat(terms(saving, "general", days(5), "6", "100,00").statusCode()).isEqualTo(400); // no form for it on its page
-        assertThat(get("/accounts/" + loan).body()).contains("No terms entered yet.");
+        assertThat(setupOf(loan)).contains("No terms entered yet.");
 
         assertThat(terms(loan, "general", days(5), "2,565", "100,00").statusCode()).isEqualTo(302);
         assertThat(terms(loan, "general", days(5), "3", "100,00").body()).contains("already entered");
-        assertThat(get("/accounts/" + loan).body()).contains("2.565% a year");
+        assertThat(setupOf(loan)).contains("2.565% a year");
     }
 
     @Test
@@ -654,7 +668,7 @@ class AccountsPagesTest {
         long loan = debtWithBalance("10.000,00", 10);
         long other = debtWithBalance("500,00", 10);
         terms(loan, "general", days(400), "6", "200,00");
-        String page = get("/accounts/" + loan).body();
+        String page = setupOf(loan);
         Matcher row = Pattern.compile("/accounts/" + loan + "/terms/(\\d+)/edit").matcher(page);
         assertThat(row.find()).isTrue();
         String termsId = row.group(1);
@@ -669,13 +683,14 @@ class AccountsPagesTest {
         assertThat(post("/accounts/" + loan + "/terms/" + termsId, Map.of("from", days(400), "rate", "2,5", "payment", "300,00")).statusCode())
                 .isEqualTo(302);
         String after = get("/accounts/" + loan).body();
-        assertThat(after).contains("From " + days(400) + ": 2.500% a year, €300.00 a month").doesNotContain("6.000% a year");
+        assertThat(setupOf(loan)).contains("From " + days(400) + ": 2.500% a year, €300.00 a month").doesNotContain("6.000% a year");
         assertThat(after.substring(after.indexOf("Interest still to pay"), after.indexOf("Interest still to pay") + 40))
                 .isNotEqualTo(before.substring(before.indexOf("Interest still to pay"), before.indexOf("Interest still to pay") + 40));
         assertThat(post("/accounts/" + loan + "/terms/" + termsId, Map.of("from", days(400), "rate", "abc", "payment", "300")).statusCode()).isEqualTo(400);
 
         assertThat(post("/accounts/" + loan + "/terms/" + termsId + "/remove", Map.of()).statusCode()).isEqualTo(302);
-        assertThat(get("/accounts/" + loan).body()).contains("No terms entered yet.").doesNotContain("Paid off in");
+        assertThat(setupOf(loan)).contains("No terms entered yet.");
+        assertThat(get("/accounts/" + loan).body()).doesNotContain("Paid off in");
     }
 
     @Test
@@ -705,7 +720,7 @@ class AccountsPagesTest {
         terms(loan, "general", days(400), "6", "200,00");
         post("/accounts/" + loan + "/archive", Map.of());
 
-        String page = get("/accounts/" + loan).body();
+        String page = setupOf(loan);
 
         assertThat(page).contains("Restore the account to enter or change terms.").doesNotContain("Add terms").contains("From " + days(400));
         assertThat(terms(loan, "general", days(10), "6", "200,00").statusCode()).isEqualTo(400);
@@ -780,25 +795,30 @@ class AccountsPagesTest {
     }
 
     @Test
-    void theAccountPageLeadsWithTheNewestBalanceAndThenTheChartAndFoldsTheHistory() throws Exception {
+    void theAccountPageLeadsWithTheNewestBalanceAndBalancesOverTimeHoldsTheChartAndTheUnfoldedHistory() throws Exception {
         long saving = createAccount("Lead Savings", "private", "savings", "");
         post("/accounts/" + saving + "/balances", Map.of("amount", "1.000,00", "date", days(10)));
         post("/accounts/" + saving + "/balances", Map.of("amount", "2.500,00", "date", days(0)));
 
-        String page = get("/accounts/" + saving).body();
+        String overview = get("/accounts/" + saving).body();
+        String page = balancesOf(saving);
 
-        int figure = page.indexOf("id=\"account-balance\"");
-        assertThat(figure).isNotNegative().isLessThan(page.indexOf("<figure class=\"line-chart\""));
-        assertThat(page.substring(figure, page.indexOf("<figure class=\"line-chart\""))).contains("€2,500.00").contains("today").doesNotContain("class=\"stale\"");
+        int figure = overview.indexOf("id=\"account-balance\"");
+        assertThat(figure).isNotNegative();
+        assertThat(overview.substring(figure, overview.indexOf("id=\"account-transactions-heading\""))).contains("€2,500.00").contains("today")
+                .doesNotContain("class=\"stale\"");
+        assertThat(overview).doesNotContain("<figure class=\"line-chart\"").doesNotContain("id=\"balance-history\"");
         assertThat(page).as("a fresh balance has no stale mark anywhere").doesNotContain("class=\"stale\"");
-        // The history is a table behind Details, newest first, one Correct link per entry.
+        assertThat(page.indexOf("<figure class=\"line-chart\"")).isNotNegative().isLessThan(page.indexOf("id=\"balance-history\""));
+        // The history is a table, newest first, one Correct link per entry, and it is not a fold any more.
         String history = page.substring(page.indexOf("id=\"balance-history\""));
-        assertThat(tagOf(page, "balance-history")).doesNotContain("open");
+        assertThat(tagOf(page, "balance-history")).startsWith("<section");
         assertThat(history).contains("<table class=\"balance-history\">");
         assertThat(history.indexOf("€2,500.00")).isLessThan(history.indexOf("€1,000.00"));
         assertThat(count(page, "/balances/")).as("two Correct links").isEqualTo(2);
-        // Entering a balance is one tap away, and closed on a plain page.
-        assertThat(tagOf(page, "balance-new")).doesNotContain("open");
+        // Entering a balance is a form, open, on this page and one tap away from the overview.
+        assertThat(tagOf(page, "balance-new")).startsWith("<section");
+        assertThat(tagOf(overview, "balance-new")).contains("/accounts/" + saving + "/balances#balance-new");
     }
 
     @Test
@@ -808,13 +828,13 @@ class AccountsPagesTest {
             post("/accounts/" + saving + "/balances", Map.of("amount", (100 + ago) + ",00", "date", days(ago)));
         }
 
-        String page = get("/accounts/" + saving).body();
+        String page = balancesOf(saving);
 
         String history = page.substring(page.indexOf("id=\"balance-history\""));
         int older = history.indexOf("id=\"balance-history-older\"");
         assertThat(older).isPositive();
         String recent = history.substring(0, older);
-        String fold = history.substring(older, history.indexOf("<h2", older));
+        String fold = history.substring(older, history.indexOf("</section>", older));
         assertThat(count(recent, "<tr>")).as("the header and the newest 30").isEqualTo(31);
         assertThat(count(fold, "<tr>")).as("the header and the other 5").isEqualTo(6);
         assertThat(fold).contains("Older balances (5)").doesNotContain("open");
@@ -823,7 +843,7 @@ class AccountsPagesTest {
         assertThat(count(page, "/balances/")).as("every balance has its Correct link, once").isEqualTo(35);
         long shortAccount = createAccount("Short History Savings", "private", "savings", "");
         post("/accounts/" + shortAccount + "/balances", Map.of("amount", "1,00", "date", days(0)));
-        assertThat(get("/accounts/" + shortAccount).body()).doesNotContain("balance-history-older");
+        assertThat(balancesOf(shortAccount)).doesNotContain("balance-history-older");
     }
 
     @Test
@@ -850,45 +870,47 @@ class AccountsPagesTest {
 
         String empty = get("/accounts/" + none).body();
         String old = get("/accounts/" + archived).body();
+        String oldBalances = balancesOf(archived);
 
         assertThat(empty).contains("No balance yet").doesNotContain("€0.00");
         assertThat(old).contains("€5.00").doesNotContain("/balances/").doesNotContain("id=\"balance-new\"");
-        assertThat(tagOf(old, "balance-history")).doesNotContain("open");
+        assertThat(oldBalances).contains("€5.00").doesNotContain("/balances/").doesNotContain("id=\"balance-new\"").contains("id=\"balance-history\"");
     }
 
     @Test
-    void aRefusedBalanceOpensTheFormWithItsReasonInsideAndARefusedFlowOpensItsFold() throws Exception {
+    void aRefusedBalanceShowsItsReasonInsideTheFormAndARefusedFlowAndTermsShowTheirsInTheirSection() throws Exception {
         long saving = createAccount("Refused Savings", "private", "savings", "");
         HttpResponse<String> refused = post("/accounts/" + saving + "/balances", Map.of("amount", "abc", "date", days(0)));
 
         assertThat(refused.statusCode()).isEqualTo(400);
-        assertThat(tagOf(refused.body(), "balance-new")).contains("open");
+        assertThat(tagOf(refused.body(), "balance-new")).startsWith("<section");
         String fold = refused.body().substring(refused.body().indexOf("id=\"balance-new\""));
-        assertThat(fold.indexOf("role=\"alert\"")).isNotNegative().isLessThan(fold.indexOf("</details>"));
+        assertThat(fold.indexOf("role=\"alert\"")).isNotNegative().isLessThan(fold.indexOf("</section>"));
 
         long fund = investmentWithValues();
-        assertThat(get("/accounts/" + fund).body()).doesNotContain("<details class=\"details\" open");
+        assertThat(balancesOf(fund)).doesNotContain("<details class=\"details\" open");
         HttpResponse<String> flow = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1)));
         assertThat(flow.statusCode()).isEqualTo(400);
         String body = flow.body();
         int flows = body.indexOf("Deposits and withdrawals");
-        assertThat(body.substring(body.lastIndexOf("<details", flows), flows)).contains("open");
+        assertThat(body.substring(body.lastIndexOf("<section", flows), flows)).contains("id=\"account-flows\"");
         assertThat(body.indexOf("role=\"alert\"", flows)).isNotNegative();
 
         long loan = debtWithBalance("1.000,00", 10);
         String terms = terms(loan, "general", days(5), "6%", "100,00").body();
-        assertThat(terms.substring(terms.lastIndexOf("<details", terms.indexOf("id=\"terms\"")), terms.indexOf("id=\"terms\""))).contains("open");
-        String plain = get("/accounts/" + loan).body();
-        assertThat(plain.substring(plain.lastIndexOf("<details", plain.indexOf("id=\"terms\"")), plain.indexOf("id=\"terms\""))).doesNotContain("open");
+        assertThat(terms.substring(terms.lastIndexOf("<section", terms.indexOf("id=\"terms\"")), terms.indexOf("id=\"terms\"") + 12)).contains("<section id=\"terms\"");
+        assertThat(terms.indexOf("role=\"alert\"", terms.indexOf("<section id=\"terms\""))).isNotNegative();
+        assertThat(setupOf(loan)).doesNotContain("role=\"alert\"");
     }
 
     @Test
-    void aRefusalOfAFoldedFormIsAlsoShownAtTheTopOfThePageWithItsLinkToTheField() throws Exception {
+    void aRefusalIsAlsoShownAtTheTopOfThePageThatHoldsTheFormWithItsLinkToTheField() throws Exception {
         long saving = createAccount("Top Savings", "private", "savings", "");
         long fund = investmentWithValues();
         long loan = debtWithBalance("1.000,00", 10);
 
         assertThat(get("/accounts/" + saving).body()).doesNotContain("id=\"account-refusal\"");
+        assertThat(balancesOf(saving)).doesNotContain("id=\"account-refusal\"");
 
         String balance = post("/accounts/" + saving + "/balances", Map.of("amount", "abc", "date", days(0))).body();
         String flow = post("/accounts/" + fund + "/flows", Map.of("amount", "0", "direction", "deposit", "date", days(1))).body();
@@ -898,13 +920,13 @@ class AccountsPagesTest {
         for (String body : List.of(balance, flow, terms, lender)) {
             int box = body.indexOf("id=\"account-refusal\"");
             assertThat(box).as("the box is on the page").isPositive();
-            assertThat(box).as("above the balance and the first card").isLessThan(body.indexOf("id=\"account-balance\""));
+            assertThat(box).as("under the tabs, above the first section").isGreaterThan(body.indexOf("class=\"tabs\""));
+            assertThat(box).isLessThan(body.indexOf("<section"));
             String text = body.substring(box, body.indexOf("</p>", box));
             assertThat(text).contains("class=\"error-link\"").contains("Go to the field");
         }
         assertThat(balance.substring(balance.indexOf("id=\"account-refusal\""))).contains("href=\"#amount\"");
-        // the box inside the fold stays, and the fold stays open
-        assertThat(tagOf(balance, "balance-new")).contains("open");
+        // the box inside the section stays
         assertThat(balance.indexOf("role=\"alert\"", balance.indexOf("id=\"balance-new\""))).isNotNegative();
         assertThat(get("/accounts/" + loan).body()).doesNotContain("id=\"account-refusal\"");
     }

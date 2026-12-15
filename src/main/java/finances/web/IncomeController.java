@@ -48,8 +48,11 @@ class IncomeController {
     private final IncomeProposalService proposals;
     private final AccountService accounts;
     private final FreshnessService freshness;
+    private final ToDoTabs toDoTabs;
 
-    IncomeController(IncomeService income, IncomeProposalService proposals, AccountService accounts, FreshnessService freshness) {
+    IncomeController(IncomeService income, IncomeProposalService proposals, AccountService accounts, FreshnessService freshness,
+            ToDoTabs toDoTabs) {
+        this.toDoTabs = toDoTabs;
         this.income = income;
         this.proposals = proposals;
         this.accounts = accounts;
@@ -275,6 +278,11 @@ class IncomeController {
             proposals.reject(id);
             return FROM_TODO.equals(from) ? "redirect:/review/income" : "redirect:/income/proposals";
         } catch (IncomeException e) {
+            if (FROM_TODO.equals(from)) {
+                // Issue #760: a refused card of the To do tab is shown on the Income tab, drawn from what is open now.
+                response.setStatus(HttpStatus.BAD_REQUEST.value());
+                return toDoTabs.income(model, errorKey(e));
+            }
             return refused(response, model, e, proposalsPageOf(model));
         }
     }

@@ -37,8 +37,10 @@ class TransfersController {
     private final TransferService transfers;
     private final OwnIbanService ownIbans;
     private final CategoryService categories;
+    private final ToDoTabs toDoTabs;
 
-    TransfersController(TransferService transfers, OwnIbanService ownIbans, CategoryService categories) {
+    TransfersController(TransferService transfers, OwnIbanService ownIbans, CategoryService categories, ToDoTabs toDoTabs) {
+        this.toDoTabs = toDoTabs;
         this.transfers = transfers;
         this.ownIbans = ownIbans;
         this.categories = categories;
@@ -193,38 +195,44 @@ class TransfersController {
     }
 
     @PostMapping(PATH + "/pair")
-    String pair(@RequestParam long out, @RequestParam("in") long in, @RequestParam(defaultValue = "") String from, Model model) {
-        return act(model, from, () -> transfers.pairProposal(out, in));
+    String pair(@RequestParam long out, @RequestParam("in") long in, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(model, response, from, () -> transfers.pairProposal(out, in));
     }
 
     @PostMapping(PATH + "/reject")
-    String reject(@RequestParam long out, @RequestParam("in") long in, @RequestParam(defaultValue = "") String from, Model model) {
-        return act(model, from, () -> transfers.rejectProposal(out, in));
+    String reject(@RequestParam long out, @RequestParam("in") long in, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
+        return act(model, response, from, () -> transfers.rejectProposal(out, in));
     }
 
     @PostMapping("/transfers/rejections/undo")
-    String undo(@RequestParam long out, @RequestParam("in") long in, Model model) {
-        return act(model, "", () -> transfers.undoRejection(out, in));
+    String undo(@RequestParam long out, @RequestParam("in") long in, Model model, HttpServletResponse response) {
+        return act(model, response, "", () -> transfers.undoRejection(out, in));
     }
 
     /**
-     * Runs one answer. A card of the To do tab posts {@code from=todo} (issue #743): the answer comes back to that tab; a refusal is shown on this
-     * page, as it always was, and any other value changes nothing.
+     * Runs one answer. A card of the To do tab posts {@code from=todo} (issue #743): the answer comes back to that tab, and a refusal is shown
+     * on that tab with status 400 (issue #760); on this page a refusal is shown here, as it always was, and any other value changes nothing.
      */
-    private String act(Model model, String from, Runnable action) {
+    private String act(Model model, HttpServletResponse response, String from, Runnable action) {
         try {
             action.run();
         } catch (TransferException e) {
             if (e.reason() == TransferException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
-            return show(model, switch (e.reason()) {
+            String error = switch (e.reason()) {
                 case NOT_BOOKED -> "error.transfer.not_booked";
                 case BOOKKEEPING -> "error.transfer.bookkeeping";
                 case SAME_ACCOUNT -> "error.transfer.same_account";
                 case IN_PAIR -> "error.transfer.in_pair";
                 default -> "error.transfer.not_a_candidate";
-            });
+            };
+            if ("todo".equals(from)) {
+                // Issue #760: a card of the To do tab is refused on that tab, drawn from what is open now.
+                response.setStatus(HttpStatus.BAD_REQUEST.value());
+                return toDoTabs.transfers(model, error);
+            }
+            return show(model, error);
         }
         return "todo".equals(from) ? "redirect:/review/transfers" : "redirect:" + PATH;
     }

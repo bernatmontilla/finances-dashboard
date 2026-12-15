@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{account.title.part(${account.name}, #{account.tab.balances})}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <main id="content">
+    <h1 th:text="${account.name}"></h1>
+    <div th:replace="~{fragments :: accountTabs(${account}, 'balances')}"></div>
+    <th:block th:replace="~{fragments :: accountHeader(${account})}"></th:block>
+    <!-- A refusal of a form below is also shown here, on the first screen (#710, #755); the box next to the form stays. -->
+    <p th:replace="~{fragments :: refusalTop(${error}, ${errorField})}"></p>
+    <th:block th:unless="${manual and !account.archived}"><p th:replace="~{fragments :: error}"></p></th:block>
+    <p th:replace="~{fragments :: refusalTop(${flowError}, ${flowErrorField})}"></p>
+
+    <section id="balance-new" th:if="${manual and !account.archived}">
+      <h2 th:text="#{balances.new}"></h2>
+      <p th:replace="~{fragments :: error}"></p>
+      <form method="post" th:action="@{/accounts/{id}/balances(id=${account.id})}">
+        <div class="field">
+          <label for="amount" th:text="#{balances.field.amount}"></label>
+          <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? (${debt} ? 'amount-hint amount-error' : 'amount-error') : (${debt} ? 'amount-hint' : null)">
+          <p th:if="${debt}" class="field-hint" id="amount-hint" th:text="#{account.debtHint}"></p>
+          <p th:replace="~{fragments :: fieldError('amount')}"></p>
+        </div>
+        <div class="field">
+          <label for="date" th:text="#{balances.field.date}"></label>
+          <input id="date" name="date" type="date" required th:value="${date}" th:max="${today}" th:attr="aria-invalid=${errorField == 'date'} ? 'true', aria-describedby=${errorField == 'date'} ? 'date-error'">
+          <p th:replace="~{fragments :: fieldError('date')}"></p>
+        </div>
+        <p><button type="submit" th:text="#{balances.add}"></button></p>
+      </form>
+    </section>
+    <p th:if="${!manual}" class="muted" th:text="#{balances.notManual}"></p>
+    <p th:if="${manual and account.archived}" class="muted" th:text="#{balances.archived}"></p>
+
+    <th:block th:if="${chart != null}"><th:block th:replace="~{fragments :: namedLineChart(${chart}, 'balances.chart.name')}"></th:block></th:block>
+    <p th:if="${chartNotEnough == true}" class="muted" th:text="#{balances.chart.notEnough}"></p>
+
+    <section id="balance-history">
+      <h2 th:text="#{balances.title}"></h2>
+      <p th:if="${history.empty}" th:text="#{balances.none}"></p>
+      <th:block th:unless="${history.empty}"><th:block th:replace="~{fragments :: balanceHistoryTable(${history})}"></th:block></th:block>
+      <details id="balance-history-older" class="details" th:unless="${olderHistory.empty}">
+        <summary th:text="#{balances.older(${olderHistory.size()})}"></summary>
+        <th:block th:replace="~{fragments :: balanceHistoryTable(${olderHistory})}"></th:block>
+      </details>
+    </section>
+
+    <section id="account-flows" th:if="${investment != null}">
+      <h2 th:text="#{investment.flows}"></h2>
+      <p th:replace="~{fragments :: errorOf(${flowError}, ${flowErrorField})}"></p>
+      <th:block th:if="${flowAllowed}">
+        <form method="post" th:action="@{/accounts/{id}/flows(id=${account.id})}">
+          <div class="field">
+            <label for="flowDirection" th:text="#{investment.flow.field.direction}"></label>
+            <select id="flowDirection" name="direction" th:attr="aria-invalid=${flowErrorField == 'flowDirection'} ? 'true', aria-describedby=${flowErrorField == 'flowDirection'} ? 'flowDirection-error'">
+              <option th:each="code : ${directions}" th:value="${code}" th:selected="${code == flowDirection}" th:text="#{${'investment.flow.' + code}}"></option>
+            </select>
+            <p th:replace="~{fragments :: fieldErrorOf('flowDirection', ${flowError}, ${flowErrorField})}"></p>
+          </div>
+          <div class="field">
+            <label for="flowAmount" th:text="#{investment.flow.field.amount}"></label>
+            <input id="flowAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${flowAmount}" th:attr="aria-invalid=${flowErrorField == 'flowAmount'} ? 'true', aria-describedby=${flowErrorField == 'flowAmount'} ? 'flowAmount-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('flowAmount', ${flowError}, ${flowErrorField})}"></p>
+          </div>
+          <div class="field">
+            <label for="flowDate" th:text="#{investment.flow.field.date}"></label>
+            <input id="flowDate" name="date" type="date" required th:value="${flowDate}" th:max="${today}" th:attr="aria-invalid=${flowErrorField == 'flowDate'} ? 'true', aria-describedby=${flowErrorField == 'flowDate'} ? 'flowDate-error'">
+            <p th:replace="~{fragments :: fieldErrorOf('flowDate', ${flowError}, ${flowErrorField})}"></p>
+          </div>
+          <p><button type="submit" th:text="#{investment.flow.add}"></button></p>
+        </form>
+      </th:block>
+      <p th:unless="${flowAllowed}" class="muted" th:text="#{investment.flow.archived}"></p>
+      <div id="flow-rejections" th:if="${!flowRejections.empty}">
+        <h3 th:text="#{investment.rejected}"></h3>
+        <ul class="list rows">
+          <li th:each="r : ${flowRejections}">
+            <span class="row-name nowrap" th:text="${r.date}"></span>
+            <span class="row-amount"><span class="amount" th:text="${r.amount}"></span></span>
+            <span class="row-detail" th:text="${r.deposit} ? #{investment.proposal.deposit} : #{investment.proposal.withdrawal}"></span>
+            <div class="actions" th:if="${flowAllowed}">
+              <form method="post" class="inline" th:action="@{/accounts/{id}/flow-proposals/{tx}/undo(id=${account.id}, tx=${r.transactionId})}">
+                <button type="submit" class="secondary" th:text="#{investment.rejected.undo}" th:attr="aria-label=#{investment.rejected.undo.label(${r.amount}, ${r.date})}"></button>
+              </form>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <p th:if="${investment.flows.empty}" th:text="#{investment.flow.none}"></p>
+      <ul class="list" th:unless="${investment.flows.empty}">
+        <li th:each="row : ${investment.flows}">
+          <strong th:text="${row.deposit} ? #{investment.flow.deposit} : #{investment.flow.withdrawal}"></strong>
+          <span class="amount nowrap" th:text="${row.amount}"></span>
+          <span class="muted nowrap" th:text="${row.date}"></span>
+          <span class="muted" th:if="${row.linked}" th:text="#{investment.flow.linked}"></span>
+          <a th:if="${flowAllowed}" th:href="@{/accounts/{id}/flows/{flow}/edit(id=${account.id}, flow=${row.id})}" th:text="#{investment.flow.edit}"></a>
+        </li>
+      </ul>
+    </section>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

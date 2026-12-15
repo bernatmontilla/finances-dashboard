@@ -126,6 +126,31 @@
     </th:block>
   </div>
 
+  <!--
+    The tabs of one account (issue #755): Overview, Transactions, Balances over time and Settings of this account, as plain links right after the h1 of the four
+    pages of the account. `current` is overview, transactions, balances or setup. Like groupTabs it is a div with role="navigation" and its own name, never a
+    second nav element, and the tab of the current page carries aria-current="page". A bookkeeping account (the model attribute `bookkeeping`, set by the
+    controller) holds no balance and has no Balances over time tab. Only the four account templates include it (NavigationGuardTest).
+  -->
+  <div th:fragment="accountTabs(account, current)" class="tabs" role="navigation" th:aria-label="#{account.tabs.label}">
+    <a th:href="@{/accounts/{id}(id=${account.id})}" th:attr="aria-current=${current == 'overview'} ? 'page'" th:text="#{account.tab.overview}"></a>
+    <a th:href="@{/accounts/{id}/transactions(id=${account.id})}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{account.tab.transactions}"></a>
+    <a th:unless="${bookkeeping}" th:href="@{/accounts/{id}/balances(id=${account.id})}" th:attr="aria-current=${current == 'balances'} ? 'page'" th:text="#{account.tab.balances}"></a>
+    <a th:href="@{/accounts/{id}/setup(id=${account.id})}" th:attr="aria-current=${current == 'setup'} ? 'page'" th:text="#{account.tab.setup}"></a>
+  </div>
+
+  <!-- What every page of an account says under its name and tabs (issue #755): what the account is, and that it is archived or read-only. -->
+  <th:block th:fragment="accountHeader(account)">
+    <p class="meta-line">
+      <span th:text="#{${scopeKey}}"></span>
+      <span class="muted" th:text="#{${kindKey}}"></span>
+      <span class="muted" th:text="#{${sourceKey}}"></span>
+      <span class="muted" th:if="${account.iban != null}" th:text="${account.iban}"></span>
+    </p>
+    <p th:if="${account.archived}" class="notice" th:text="#{account.archivedNotice}"></p>
+    <p th:if="${bookkeeping}" class="notice" th:text="#{account.bookkeepingNotice}"></p>
+  </th:block>
+
   <!-- The day the inbox starts and the older rows that are not in it (issues #309, #311): muted, under the card and under the list of To do (issue #725). -->
   <th:block th:fragment="inboxFacts">
     <p class="muted"><span th:text="#{review.start(${inboxStartDate})}"></span> <a th:href="@{/categories#inbox-start}" th:text="#{review.start.change}"></a></p>

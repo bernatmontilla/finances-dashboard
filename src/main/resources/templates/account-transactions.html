@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{account.title.part(${account.name}, #{account.tab.transactions})}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('accounts')}"></nav>
+  <main id="content">
+    <h1 th:text="${account.name}"></h1>
+    <div th:replace="~{fragments :: accountTabs(${account}, 'transactions')}"></div>
+    <th:block th:replace="~{fragments :: accountHeader(${account})}"></th:block>
+
+    <h2 id="account-transactions-heading" th:text="#{transactions.title}"></h2>
+    <p><span th:replace="~{fragments :: delivered(${delivery})}"></span></p>
+    <th:block th:replace="~{fragments :: transactionsTable(${transactions}, 'account-transactions-heading', false)}"></th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

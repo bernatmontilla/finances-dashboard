@@ -5,7 +5,7 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('accounts')}"></nav>
-  <main id="content" class="narrow" th:with="cancelTo=@{/accounts/{id}(id=${account.id})}">
+  <main id="content" class="narrow" th:with="cancelTo=@{/accounts/{id}/balances(id=${account.id})}">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{balances.edit.title}"></h1>
     <p th:text="${account.name}"></p>

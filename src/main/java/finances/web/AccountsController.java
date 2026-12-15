@@ -288,7 +288,7 @@ class AccountsController {
         try {
             accounts.archive(id);
         } catch (AccountException e) {
-            return refused(response, model, e, detailPage(model, account, "", ""));
+            return refused(response, model, e, setupPage(model, account));
         }
         return "redirect:/accounts";
     }
@@ -299,17 +299,72 @@ class AccountsController {
         try {
             accounts.unarchive(id);
         } catch (AccountException e) {
-            return refused(response, model, e, detailPage(model, account, "", ""));
+            return refused(response, model, e, setupPage(model, account));
         }
         return "redirect:/accounts/" + id;
     }
 
     // ----- the page of one account, with its balance history
 
+    /**
+     * The overview of an account (issue #755): its balance, its newest transactions and the cards of its kind. An old address with a page or an order
+     * (issue #488) leads to the Transactions tab, which keeps them.
+     */
     @GetMapping("/accounts/{id}")
-    String detail(@PathVariable long id, @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String sort,
+    String detail(@PathVariable long id, @RequestParam(defaultValue = "") String page, @RequestParam(defaultValue = "") String sort,
             @RequestParam(defaultValue = "") String order, Model model) {
-        return detailPage(model, found(id), "", "", TransactionViews.pageNumber(page), TransactionSort.parse(sort, order));
+        Account account = found(id);
+        if (!page.isEmpty() || !sort.isEmpty() || !order.isEmpty()) {
+            return "redirect:" + transactionsAddress(id, page, sort, order);
+        }
+        return overviewPage(model, account);
+    }
+
+    /** {@code /accounts/{id}/transactions} with the parameters that were given, in the order page, sort, order. */
+    private static String transactionsAddress(long id, String page, String sort, String order) {
+        var query = org.springframework.web.util.UriComponentsBuilder.fromPath("/accounts/" + id + "/transactions");
+        if (!page.isEmpty()) {
+            query.queryParam("page", "{page}");
+        }
+        if (!sort.isEmpty()) {
+            query.queryParam("sort", "{sort}");
+        }
+        if (!order.isEmpty()) {
+            query.queryParam("order", "{order}");
+        }
+        return query.encode().buildAndExpand(Map.of("page", page, "sort", sort, "order", order)).toUriString();
+    }
+
+    /** The full table of an account's transactions, with paging and sorting (issues #488, #755). */
+    @GetMapping("/accounts/{id}/transactions")
+    String transactionsTab(@PathVariable long id, @RequestParam(defaultValue = "0") String page, @RequestParam(defaultValue = "") String sort,
+            @RequestParam(defaultValue = "") String order, Model model) {
+        Account account = found(id);
+        header(model, account);
+        LocalDate today = accounts.today();
+        TransactionSort chosen = TransactionSort.parse(sort, order);
+        TransactionPage found = transactions.forAccount(id, chosen, TransactionViews.pageNumber(page));
+        model.addAttribute("transactions", TransactionViews.accountPage(found, "/accounts/" + id + "/transactions", chosen,
+                categories.assignments(found.items().stream().map(Transaction::id).toList()),
+                transfers.transfers(found.items().stream().map(Transaction::id).toList()), today));
+        delivery(model, account, today);
+        return "account-transactions";
+    }
+
+    /** The balances of an account over time: the form to add one, the chart, the history and an investment's flows (issue #755). */
+    @GetMapping("/accounts/{id}/balances")
+    String balancesTab(@PathVariable long id, Model model) {
+        Account account = found(id);
+        if (account.source() == Source.BOOKKEEPING) {
+            return "redirect:/accounts/" + id; // a bookkeeping account has no balance (issue #117)
+        }
+        return balancesPage(model, account, "", "");
+    }
+
+    /** Edit, archive and restore, and a debt's lender, terms and kind (issue #755); the one thing of a bookkeeping account is its name. */
+    @GetMapping("/accounts/{id}/setup")
+    String setupTab(@PathVariable long id, Model model) {
+        return setupPage(model, found(id));
     }
 
     @PostMapping("/accounts/{id}/balances")
@@ -320,7 +375,7 @@ class AccountsController {
             accounts.addBalance(id, Money.parse(amount), parseDate(date));
             return "redirect:/accounts/" + id;
         } catch (AccountException | AmountFormatException e) {
-            return refused(response, model, e, detailPage(model, account, amount, date), "balance");
+            return refused(response, model, e, balancesPage(model, account, amount, date), "balance");
         }
     }
 
@@ -337,7 +392,7 @@ class AccountsController {
         BalanceEntry entry = entry(id, entryId);
         try {
             accounts.correctBalance(id, entryId, Money.parse(amount), parseDate(date));
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/balances#balance-history";
         } catch (AccountException | AmountFormatException e) {
             return refused(response, model, e, balanceForm(model, account, entry, amount, date), "balance");
         }
@@ -349,7 +404,7 @@ class AccountsController {
         BalanceEntry entry = entry(id, entryId);
         try {
             accounts.removeBalance(id, entryId);
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/balances#balance-history";
         } catch (AccountException e) {
             return refused(response, model, e, balanceForm(model, account, entry, plainAmount(entry.amount()), entry.date().toString()));
         }
@@ -365,9 +420,9 @@ class AccountsController {
         try {
             investments.addFlow(id, InvestmentFlow.Direction.parse(direction), InvestmentService.parseTyped(amount),
                     InvestmentService.parseDate(date));
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/balances#account-flows";
         } catch (InvestmentException | AmountFormatException e) {
-            String view = detailPage(model, account, "", "");
+            String view = balancesPage(model, account, "", "");
             model.addAttribute("flowAmount", amount);
             model.addAttribute("flowDirection", direction);
             model.addAttribute("flowDate", date.isEmpty() ? accounts.today().toString() : date);
@@ -406,9 +461,9 @@ class AccountsController {
         Account account = found(id);
         try {
             action.run();
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "#account-investment";
         } catch (InvestmentException e) {
-            String view = detailPage(model, account, "", "");
+            String view = overviewPage(model, account);
             model.addAttribute("flowError", errorKey(e));
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return view;
@@ -431,7 +486,7 @@ class AccountsController {
         try {
             investments.correctFlow(id, flowId, InvestmentFlow.Direction.parse(direction), InvestmentService.parseTyped(amount),
                     InvestmentService.parseDate(date));
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/balances#account-flows";
         } catch (InvestmentException | AmountFormatException e) {
             return refused(response, model, e, flowForm(model, account, flow, amount, direction, date), "flow-edit");
         }
@@ -443,7 +498,7 @@ class AccountsController {
         InvestmentFlow flow = flow(id, flowId);
         try {
             investments.removeFlow(id, flowId);
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/balances#account-flows";
         } catch (InvestmentException e) {
             return refused(response, model, e, flowForm(model, account, flow, plainAmount(Money.eur(Math.abs(flow.amount().cents()))),
                     flow.direction().code(), flow.date().toString()));
@@ -460,9 +515,9 @@ class AccountsController {
         try {
             debts.addTerms(id, kind.isBlank() ? null : DebtKind.parse(kind), DebtService.parseDate(from), DebtService.parseRate(rate),
                     Money.parse(payment));
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/setup#terms";
         } catch (DebtException | AmountFormatException e) {
-            String view = detailPage(model, account, "", "");
+            String view = setupPage(model, account);
             model.addAttribute("termsKind", kind.isEmpty() ? "general" : kind);
             model.addAttribute("termsFrom", from.isEmpty() ? accounts.today().toString() : from);
             model.addAttribute("termsRate", rate);
@@ -480,9 +535,9 @@ class AccountsController {
         Account account = found(id);
         try {
             debts.setKind(id, DebtKind.parse(kind));
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/setup#terms";
         } catch (DebtException e) {
-            String view = detailPage(model, account, "", "");
+            String view = setupPage(model, account);
             model.addAttribute("termsError", errorKey(e));
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return view;
@@ -503,7 +558,7 @@ class AccountsController {
         DebtTerms terms = terms(id, termsId);
         try {
             debts.correctTerms(id, termsId, DebtService.parseDate(from), DebtService.parseRate(rate), Money.parse(payment));
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/setup#terms";
         } catch (DebtException | AmountFormatException e) {
             return refused(response, model, e, termsForm(model, account, terms, from, rate, payment), "terms-edit");
         }
@@ -515,7 +570,7 @@ class AccountsController {
         DebtTerms terms = terms(id, termsId);
         try {
             debts.removeTerms(id, termsId);
-            return "redirect:/accounts/" + id;
+            return "redirect:/accounts/" + id + "/setup#terms";
         } catch (DebtException e) {
             return refused(response, model, e, termsForm(model, account, terms, terms.appliesFrom().toString(), terms.rateText(),
                     plainAmount(terms.payment())));
@@ -530,9 +585,9 @@ class AccountsController {
         Account account = found(id);
         try {
             debts.setLender(id, name, iban);
-            return "redirect:/accounts/" + id + "#lender";
+            return "redirect:/accounts/" + id + "/setup#lender";
         } catch (DebtException e) {
-            String view = detailPage(model, account, "", "");
+            String view = setupPage(model, account);
             model.addAttribute("lenderName", name);
             model.addAttribute("lenderIban", iban);
             model.addAttribute("lenderError", errorKey(e));
@@ -572,7 +627,7 @@ class AccountsController {
             if (e.reason() == DebtException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
-            String view = detailPage(model, account, "", "");
+            String view = overviewPage(model, account);
             model.addAttribute("linkError", errorKey(e));
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return view;
@@ -597,23 +652,10 @@ class AccountsController {
         return "account-form";
     }
 
-    private String detailPage(Model model, Account account, String amount, String date) {
-        return detailPage(model, account, amount, date, 0);
-    }
+    // ----- the four pages of one account (issue #755): overview, Transactions, Balances over time, Settings of this account
 
-    private String detailPage(Model model, Account account, String amount, String date, int page) {
-        return detailPage(model, account, amount, date, page, TransactionSort.DEFAULT);
-    }
-
-    private String detailPage(Model model, Account account, String amount, String date, int page, TransactionSort sort) {
-        LocalDate today = accounts.today();
-        TransactionPage found = transactions.forAccount(account.id(), sort, page);
-        model.addAttribute("transactions", TransactionViews.accountPage(found, "/accounts/" + account.id(), sort,
-                categories.assignments(found.items().stream().map(Transaction::id).toList()),
-                transfers.transfers(found.items().stream().map(Transaction::id).toList()), today));
-        model.addAttribute("delivery", transactions.lastDelivered(account.id())
-                .map(at -> AccountViews.delivery(at, transactions.zone(), today))
-                .orElse(null));
+    /** What every page of an account needs: the account, what it is called and which kind of balance it takes. */
+    private void header(Model model, Account account) {
         model.addAttribute("account", account);
         model.addAttribute("scopeKey", AccountViews.scopeKey(account.scope()));
         model.addAttribute("kindKey", AccountViews.kindKey(account.kind()));
@@ -623,73 +665,122 @@ class AccountsController {
         model.addAttribute("manual", account.source() != Source.BANK && account.source() != Source.BOOKKEEPING);
         model.addAttribute("bookkeeping", account.source() == Source.BOOKKEEPING);
         model.addAttribute("csv", account.source() == Source.CSV);
-        var entries = accounts.history(account.id());
+        model.addAttribute("today", accounts.today().toString());
+    }
+
+    private void delivery(Model model, Account account, LocalDate today) {
+        model.addAttribute("delivery", transactions.lastDelivered(account.id())
+                .map(at -> AccountViews.delivery(at, transactions.zone(), today))
+                .orElse(null));
+    }
+
+    /** The balance with its age: the newest balance is the current figure; the older ones are history and are never marked. */
+    private void balanceFigure(Model model, Account account, List<BalanceEntry> entries, LocalDate today) {
         // The key figure: the newest balance, by the same rule as the row of the list (the bank's own type and age included).
         model.addAttribute("latest", entries.isEmpty() ? null
                 : AccountViews.balance(entries.getFirst(), today, accounts.latestBankBalance(account.id()).orElse(null), transactions.zone()));
+        model.addAttribute("stale", staleView(account, entries));
+    }
+
+    private AccountViews.StaleView staleView(Account account, List<BalanceEntry> entries) {
+        return account.archived() ? null
+                : AccountViews.stale(freshness.standing(account, entries.isEmpty() ? null : entries.getFirst()).orElse(null));
+    }
+
+    /** The first page: the balance and its age, the newest transactions and the cards of the account's kind. */
+    private String overviewPage(Model model, Account account) {
+        LocalDate today = accounts.today();
+        header(model, account);
+        var entries = accounts.history(account.id());
+        balanceFigure(model, account, entries, today);
+        TransactionPage found = transactions.forAccount(account.id(), TransactionSort.DEFAULT, 0);
+        List<Long> newestIds = found.items().stream().limit(TransactionViews.NEWEST_ROWS).map(Transaction::id).toList();
+        var newest = TransactionViews.accountNewest(found, categories.assignments(newestIds), transfers.transfers(newestIds), today);
+        model.addAttribute("transactions", newest.view());
+        model.addAttribute("allTransactions", newest.hasMore());
+        delivery(model, account, today);
+        if (account.kind() == Kind.INVESTMENT && account.source() != Source.BOOKKEEPING) {
+            model.addAttribute("investment", InvestmentViews.of(investments.flows(account.id()), entries.isEmpty() ? null : entries.getFirst()));
+            model.addAttribute("flowAllowed", !account.archived());
+            model.addAttribute("flowProposals", InvestmentViews.proposals(flowProposals.proposals(account.id())));
+        }
+        if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
+            debtFigures(model, account, today);
+        }
+        // The goals of a savings or investment account (issue #126): their progress is this balance, so it carries the same age and stale mark.
+        if ((account.kind() == Kind.SAVINGS || account.kind() == Kind.INVESTMENT) && account.source() != Source.BOOKKEEPING) {
+            model.addAttribute("goals", GoalViews.block(savingsGoals.ofAccount(account), staleView(account, entries), accounts.zone()));
+        }
+        model.addAttribute("bank", account.source() != Source.BANK ? null : bank.consentOfAccount(account.id())
+                .map(consent -> BankViews.account(consent, accounts.latestBankBalance(account.id()).orElse(null),
+                        bank.lastRun(account.id()).orElse(null), transactions.zone()))
+                .orElse(null));
+        return "account";
+    }
+
+    /** What the debt card shows and what the lender and terms forms need: the same figures on the overview and on the settings page. */
+    private void debtFigures(Model model, Account account, LocalDate today) {
+        var days = accounts.dailyHistory(account.id());
+        model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today,
+                debts.lender(account.id()).orElse(null), debts.proposals(account.id()), debts.links(account.id()), debts.dismissed(account.id())));
+        // The monthly payment as a fixed cost (issue #288): the link when there is one, else an offer when the terms have a payment in force.
+        var fixedCost = debts.fixedCost(account.id());
+        var inForce = debts.paymentInForce(account.id());
+        model.addAttribute("debtFixedCost", fixedCost.map(f -> new DebtViews.FixedCostLink(f.fixedCostId(), f.name(), f.amount().format(),
+                inForce.isPresent() && !inForce.get().equals(f.amount()) ? inForce.get().format() : null)).orElse(null));
+        model.addAttribute("debtFixedCostOffer", fixedCost.isEmpty() && inForce.isPresent() && !account.archived() && debts.kind(account.id()).isPresent());
+        model.addAttribute("termsAllowed", !account.archived());
+        model.addAttribute("hasDebtKind", debts.kind(account.id()).isPresent());
+    }
+
+    /** The balances over time: add one, the chart, the history, and the deposits and withdrawals of an investment account. */
+    private String balancesPage(Model model, Account account, String amount, String date) {
+        LocalDate today = accounts.today();
+        header(model, account);
+        var entries = accounts.history(account.id());
         var historyRows = entries.stream()
                 .map(e -> new AccountViews.EntryRow(e.id(), AccountViews.balance(e, today)))
                 .toList();
         // A linked bank account keeps a balance per day for good: the newest ones are listed, the rest sit in a fold (issue #267).
         model.addAttribute("history", AccountViews.recentBalances(historyRows));
         model.addAttribute("olderHistory", AccountViews.olderBalances(historyRows));
-        if (account.source() != Source.BOOKKEEPING) {
-            var days = accounts.dailyHistory(account.id()).stream()
-                    .map(e -> new BalanceSeries.DayValue(e.date(), e.amount().cents()))
-                    .toList();
-            model.addAttribute("chartNotEnough", days.size() < 2);
-            var putIn = account.kind() == Kind.INVESTMENT
-                    ? PutInSeries.of(investments.flows(account.id()).stream()
-                            .map(f -> new InvestmentResult.Flow(f.date(), f.amount().cents())).toList(), today).stream().toList()
-                    : List.<BalanceSeries.Segment>of();
-            model.addAttribute("chart", days.size() < 2 ? null
-                    : LineChart.of(BalanceSeries.of(days, today, freshness.limitDays(account)), putIn, account.kind() == Kind.DEBT).orElse(null));
-        }
-        if (account.kind() == Kind.INVESTMENT && account.source() != Source.BOOKKEEPING) {
-            var flows = investments.flows(account.id());
-            model.addAttribute("investment", InvestmentViews.of(flows, entries.isEmpty() ? null : entries.getFirst()));
+        var days = accounts.dailyHistory(account.id()).stream()
+                .map(e -> new BalanceSeries.DayValue(e.date(), e.amount().cents()))
+                .toList();
+        model.addAttribute("chartNotEnough", days.size() < 2);
+        var putIn = account.kind() == Kind.INVESTMENT
+                ? PutInSeries.of(investments.flows(account.id()).stream()
+                        .map(f -> new InvestmentResult.Flow(f.date(), f.amount().cents())).toList(), today).stream().toList()
+                : List.<BalanceSeries.Segment>of();
+        model.addAttribute("chart", days.size() < 2 ? null
+                : LineChart.of(BalanceSeries.of(days, today, freshness.limitDays(account)), putIn, account.kind() == Kind.DEBT).orElse(null));
+        if (account.kind() == Kind.INVESTMENT) {
+            model.addAttribute("investment", InvestmentViews.of(investments.flows(account.id()), entries.isEmpty() ? null : entries.getFirst()));
             model.addAttribute("flowAllowed", !account.archived());
-            model.addAttribute("flowProposals", InvestmentViews.proposals(flowProposals.proposals(account.id())));
             model.addAttribute("flowRejections", InvestmentViews.rejected(flowProposals.rejections(account.id())));
         }
-        if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
-            var days = accounts.dailyHistory(account.id());
-            model.addAttribute("debtTerms", DebtViews.of(debts.kind(account.id()).orElse(null), debts.terms(account.id()), days, today,
-                    debts.lender(account.id()).orElse(null), debts.proposals(account.id()), debts.links(account.id()), debts.dismissed(account.id())));
-            // The monthly payment as a fixed cost (issue #288): the link when there is one, else an offer when the terms have a payment in force.
-            var fixedCost = debts.fixedCost(account.id());
-            var inForce = debts.paymentInForce(account.id());
-            model.addAttribute("debtFixedCost", fixedCost.map(f -> new DebtViews.FixedCostLink(f.fixedCostId(), f.name(), f.amount().format(),
-                    inForce.isPresent() && !inForce.get().equals(f.amount()) ? inForce.get().format() : null)).orElse(null));
-            model.addAttribute("debtFixedCostOffer", fixedCost.isEmpty() && inForce.isPresent() && !account.archived() && debts.kind(account.id()).isPresent());
-            model.addAttribute("termsAllowed", !account.archived());
-            model.addAttribute("hasDebtKind", debts.kind(account.id()).isPresent());
-        }
-        // The newest balance is the current figure; the older ones are history and are never marked.
-        var staleView = account.archived() ? null
-                : AccountViews.stale(freshness.standing(account, entries.isEmpty() ? null : entries.getFirst()).orElse(null));
-        model.addAttribute("stale", staleView);
-        // The goals of a savings or investment account (issue #126): their progress is this balance, so it carries the same age and stale mark.
-        if ((account.kind() == Kind.SAVINGS || account.kind() == Kind.INVESTMENT) && account.source() != Source.BOOKKEEPING) {
-            model.addAttribute("goals", GoalViews.block(savingsGoals.ofAccount(account), staleView, accounts.zone()));
-        }
-        model.addAttribute("bank", account.source() != Source.BANK ? null : bank.consentOfAccount(account.id())
-                .map(consent -> BankViews.account(consent, accounts.latestBankBalance(account.id()).orElse(null),
-                        bank.lastRun(account.id()).orElse(null), transactions.zone()))
-                .orElse(null));
         model.addAttribute("amount", amount);
         model.addAttribute("date", date.isEmpty() ? today.toString() : date);
         model.addAttribute("directions", DIRECTION_CODES);
+        model.addAttribute("flowAmount", "");
+        model.addAttribute("flowDirection", "deposit");
+        model.addAttribute("flowDate", today.toString());
+        return "account-balances";
+    }
+
+    /** Settings of this account: edit, archive and restore (rename for a bookkeeping account), and a debt's lender, terms and kind. */
+    private String setupPage(Model model, Account account) {
+        LocalDate today = accounts.today();
+        header(model, account);
+        if (account.kind() == Kind.DEBT && account.source() != Source.BOOKKEEPING) {
+            debtFigures(model, account, today);
+        }
         model.addAttribute("debtKinds", DEBT_KIND_CODES);
         model.addAttribute("termsKind", "general");
         model.addAttribute("termsFrom", today.toString());
         model.addAttribute("termsRate", "");
         model.addAttribute("termsMonthly", "");
-        model.addAttribute("flowAmount", "");
-        model.addAttribute("flowDirection", "deposit");
-        model.addAttribute("flowDate", today.toString());
-        model.addAttribute("today", today.toString());
-        return "account";
+        return "account-setup";
     }
 
     private String balanceForm(Model model, Account account, BalanceEntry entry, String amount, String date) {

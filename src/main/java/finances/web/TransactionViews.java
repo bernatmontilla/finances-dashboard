@@ -212,6 +212,24 @@ final class TransactionViews {
         return page(page, path, FilterForm.EMPTY, sort, assignments, transfers, java.util.Set.of(), true, false, false, today);
     }
 
+    /** How many of an account's newest transactions its overview shows (issue #755). */
+    static final int NEWEST_ROWS = 10;
+
+    /** The newest rows of an account for its overview, and whether the account has more than those (then the Transactions tab is offered). */
+    record Newest(PageView view, boolean hasMore) {
+    }
+
+    /**
+     * The first {@link #NEWEST_ROWS} rows of {@code newest} (the first page of the account in the default order, issue #755): no sortable headers and
+     * no pager. {@code assignments} and {@code transfers} need only cover those rows.
+     */
+    static Newest accountNewest(TransactionPage newest, Map<Long, Assignment> assignments, Map<Long, Transfer> transfers, LocalDate today) {
+        List<Transaction> shown = newest.items().stream().limit(NEWEST_ROWS).toList();
+        PageView view = new PageView(shown.stream().map(t -> row(t, assignments.get(t.id()), transfers.get(t.id()), null, false, today)).toList(),
+                0, false, false, null, null, false);
+        return new Newest(view, newest.items().size() > NEWEST_ROWS);
+    }
+
     private static PageView page(TransactionPage page, String path, FilterForm form, TransactionSort sort, Map<Long, Assignment> assignments,
             Map<Long, Transfer> transfers, java.util.Set<Long> proposed, boolean sortable, boolean rowsRememberTheList, boolean choosing, LocalDate today) {
         String back = rowsRememberTheList ? backQuery(form, sort, page.page()) : null;

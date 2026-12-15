@@ -185,7 +185,7 @@ class AccessibilityGuardTest {
     }
 
     /** Pages whose chart has no name yet. The list only shrinks: a page that names its chart moves to {@code namedLineChart} (issue #729). */
-    private static final Set<String> UNNAMED_CHARTS = Set.of("account.html", "build-up.html", "forecast.html");
+    private static final Set<String> UNNAMED_CHARTS = Set.of("build-up.html", "forecast.html");
 
     private static final Pattern PLAIN_LINE_CHART = Pattern.compile("fragments\\s*::\\s*lineChart\\(");
     private static final Pattern NAMED_LINE_CHART = Pattern.compile("fragments\\s*::\\s*namedLineChart\\(([^)]*)\\)");
@@ -220,6 +220,6 @@ class AccessibilityGuardTest {
         assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("an unnamed chart").hasSize(1);
         assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: namedLineChart(${c}, null)}\"></th:block>")).as("a null name").hasSize(1);
         assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: namedLineChart(${c}, 'wealth.history')}\"></th:block>")).isEmpty();
-        assertThat(chartProblems("account.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("listed").isEmpty();
+        assertThat(chartProblems("build-up.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("listed").isEmpty();
     }
 }

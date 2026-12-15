@@ -131,10 +131,10 @@
     <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
     <p th:if="${block.hasGoals()}" class="muted" th:text="#{goals.account.assigned(${block.assigned})}"></p>
     <p th:if="${block.hasUnassigned()}" th:text="#{goals.account.unassigned(${block.unassigned})}"></p>
-    <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+    <p th:if="${block.hasShortfall()}" class="notice goal-shortfall" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
     <ul class="list" th:unless="${block.open.empty}">
       <li th:each="row : ${block.open}">
-        <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+        <th:block th:replace="~{fragments :: goalRow(${row}, ${!block.hasShortfall()})}"></th:block>
         <a th:href="@{/goals/{id}/edit(id=${row.id})}" th:text="#{goals.edit}"></a>
       </li>
     </ul>
@@ -142,15 +142,18 @@
       <h3 th:text="#{goals.history}"></h3>
       <ul class="list">
         <li th:each="row : ${block.reached}">
-          <th:block th:replace="~{fragments :: goalRow(${row})}"></th:block>
+          <th:block th:replace="~{fragments :: goalRow(${row}, ${!block.hasShortfall()})}"></th:block>
           <a th:href="@{/goals/{id}/edit(id=${row.id})}" th:text="#{goals.edit}"></a>
         </li>
       </ul>
     </th:block>
   </section>
 
-  <!-- One goal (issue #126). The marks are words and a sign, never colour alone. -->
-  <span th:fragment="goalRow(row)" class="goal-row">
+  <!--
+    One goal (issue #126). The marks are words and a sign, never colour alone. `markUnderWater` is false where the account's own notice already says,
+    once above the rows, that the goals are under water (issue #729); the past-date mark stays on its row, it is a different cause for each goal.
+  -->
+  <span th:fragment="goalRow(row, markUnderWater)" class="goal-row">
     <strong th:text="${row.name}"></strong>
     <span class="muted" th:text="#{goals.target(${row.target})}"></span>
     <span class="muted" th:if="${row.hasShare()}" th:text="#{goals.share(${row.share})}"></span>
@@ -158,7 +161,7 @@
     <span class="muted" th:if="${row.hasTargetDate()}" th:text="#{goals.targetDate(${row.targetDate})}"></span>
     <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
     <strong th:if="${row.reached()}" th:text="#{goals.reachedOn(${row.reachedOn})}"></strong>
-    <strong th:if="${row.underWater}" class="goal-mark under-water" th:text="#{goals.underWater}"></strong>
+    <strong th:if="${row.underWater and markUnderWater}" class="goal-mark under-water" th:text="#{goals.underWater}"></strong>
     <strong th:if="${row.pastDate}" class="goal-mark past-date" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
     <th:block th:if="${!row.reached()}">
       <span class="amount" th:if="${row.hasProgress()}" th:text="#{goals.progress(${row.progress}, ${row.target})}"></span>
@@ -168,6 +171,16 @@
       <span th:if="${row.hasMonthly()}" th:text="#{goals.monthly(${row.monthly}, ${row.targetDate})}"></span>
       <span class="muted" th:if="${!row.hasTargetDate() and !row.paused()}" th:text="#{goals.noDate}"></span>
     </th:block>
+  </span>
+
+  <!-- One open goal in short (issue #729): its name, how far it has come (or paused, or met) and the past-date mark. The rest is on the goals page. -->
+  <span th:fragment="goalLine(row, markUnderWater)" class="goal-row goal-line">
+    <strong th:text="${row.name}"></strong>
+    <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
+    <span class="amount" th:if="${row.hasProgress() and !row.targetMet}" th:text="#{goals.progress(${row.progress}, ${row.target})}"></span>
+    <strong th:if="${row.targetMet}" th:text="#{goals.targetMet}"></strong>
+    <strong th:if="${row.underWater and markUnderWater}" class="goal-mark under-water" th:text="#{goals.underWater}"></strong>
+    <strong th:if="${row.pastDate}" class="goal-mark past-date" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
   </span>
 
   <footer th:fragment="footer" class="footer">
@@ -203,7 +216,13 @@
     A line over time (issue #123), drawn on the server: a LineChart. The picture is hidden from a screen reader; its figures are the caption.
     The same fragment draws any history (the net worth, the after-tax value).
   -->
-  <figure th:fragment="lineChart(chart)" class="line-chart" th:classappend="${chart.owed} ? 'owed'">
+  <th:block th:fragment="lineChart(chart)"><th:block th:replace="~{fragments :: namedLineChart(${chart}, null)}"></th:block></th:block>
+
+  <!--
+    The same chart with a name a screen reader reads (issue #729): `nameKey` is the message key of the card's heading. A page that has not named its chart
+    yet calls `lineChart(chart)`; `AccessibilityGuardTest` keeps that list from growing.
+  -->
+  <figure th:fragment="namedLineChart(chart, nameKey)" class="line-chart" th:classappend="${chart.owed} ? 'owed'" th:attr="aria-label=${nameKey != null} ? #{${nameKey}}">
     <svg th:attr="viewBox=${chart.viewBox}" width="100%" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <line class="chart-zero" th:if="${chart.hasZeroLine()}" x1="0" th:attr="x2=${chart.width},y1=${chart.zeroY},y2=${chart.zeroY}" vector-effect="non-scaling-stroke"></line>
       <path th:each="d : ${chart.paths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
@@ -666,6 +685,10 @@
     </div>
   </th:block>
   <th:block th:fragment="runwayAgeMoreOnly(page)">
+    <th:block th:replace="~{fragments :: runwayStaleOnly(${page})}"></th:block>
+    <th:block th:replace="~{fragments :: runwayBasisOnly(${page})}"></th:block>
+  </th:block>
+  <th:block th:fragment="runwayStaleOnly(page)">
     <details th:if="${page.hasStale()}" class="stale runway-stale">
       <summary th:text="#{stale.mark}"></summary>
       <div>
@@ -679,6 +702,8 @@
         </ul>
       </div>
     </details>
+  </th:block>
+  <th:block th:fragment="runwayBasisOnly(page)">
     <th:block th:if="${page.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${page.basis})}"></div></th:block>
     <div th:if="${page.hasGaps()}" class="runway-gaps">
       <p th:text="#{runway.gap.intro}"></p>

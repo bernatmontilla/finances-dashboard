@@ -233,7 +233,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        String section = cardFrom(page, "id=\"wealth-debts\"");
         assertThat(section).contains("These figures rest on a debt balance that may be out of date:").contains("Example loan").contains("300 days ago");
     }
 
@@ -245,7 +245,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        String section = cardFrom(page, "id=\"wealth-debts\"");
         assertThat(section).contains("Oldest balance:").contains(DateText.longDate(today().minusDays(20))).doesNotContain(DateText.longDate(today().minusDays(10)));
     }
 
@@ -261,7 +261,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        String section = page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        String section = cardFrom(page, "id=\"wealth-debts\"");
         assertThat(section).contains("Interest in " + lastYear + ":").contains("Over 1 of 2 debt accounts").contains("Late loan")
                 .contains("no month of the year with a balance and terms");
     }
@@ -383,7 +383,7 @@ class WealthPagesTest {
         account("Investments stale empty", Scope.PRIVATE, Kind.INVESTMENT, null, 5_000, 200);
 
         String page = get("/wealth").body();
-        String section = page.substring(page.indexOf("id=\"wealth-investments\""), page.indexOf("id=\"wealth-scopes\""));
+        String section = cardFrom(page, "id=\"wealth-investments\"");
 
         assertThat(section).contains("investment value that may be out of date").contains("200 days ago");
         assertThat(section.indexOf("<strong>Investments A</strong>")).isPositive();
@@ -396,10 +396,17 @@ class WealthPagesTest {
         return account(name, Scope.PRIVATE, Kind.SAVINGS, null, centsFromDaysAgo);
     }
 
+    /** From a marker to the end of its card: the cards are in the order of issue #729, so a later card is not a safe end. */
+    private static String cardFrom(String page, String marker) {
+        int from = page.indexOf(marker);
+        assertThat(from).as(marker).isPositive();
+        return page.substring(from, page.indexOf("</section>", from));
+    }
+
     private static String section(String page) {
         int from = page.indexOf("id=\"wealth-goals\"");
         assertThat(from).as("the goals section").isPositive();
-        return page.substring(from, page.indexOf("id=\"wealth-accounts\""));
+        return page.substring(from, page.indexOf("</section>", from));
     }
 
     @Test
@@ -411,8 +418,11 @@ class WealthPagesTest {
         String goalsSection = section(get("/wealth").body());
 
         assertThat(goalsSection).contains("href=\"/accounts/" + id + "\"").contains("href=\"/goals\"").contains("New bike")
-                .contains("Progress: €500.00 of €1,000.00").contains("50% of the target").contains("Put aside €71.43 a month")
-                .contains("Holiday fund").contains("Progress: €600.00 of €1,200.00").contains("No target date").doesNotContain("€0.00");
+                .contains("Progress: €500.00 of €1,000.00")
+                .contains("Holiday fund").contains("Progress: €600.00 of €1,200.00").doesNotContain("€0.00");
+        // Issue #729: the card is the goals in short; the share, the date and the monthly amount are on the goals page.
+        assertThat(goalsSection).doesNotContain("50% of the target").doesNotContain("Put aside").doesNotContain("No target date")
+                .doesNotContain("Share:").doesNotContain("Still needed");
     }
 
     @Test
@@ -472,8 +482,10 @@ class WealthPagesTest {
 
         String goalsSection = section(get("/wealth").body());
 
-        assertThat(goalsSection).contains("Under water").contains("Past its target date (" + today().minusDays(20) + ")");
-        assertThat(goalsSection).contains("class=\"goal-mark under-water\"").contains("class=\"goal-mark past-date\"");
+        // Issue #729: the account's own notice says once, with the sign, that the goals are under water; the rows do not say it again.
+        assertThat(goalsSection).contains("⚠ Under water by").contains("class=\"notice goal-shortfall\"").contains("Past its target date (" + today().minusDays(20) + ")");
+        assertThat(goalsSection).doesNotContain("goal-mark under-water").contains("class=\"goal-mark past-date\"");
+        assertThat(goalsSection.split("Under water", -1)).as("said once").hasSize(2);
     }
 
     @Test
@@ -524,8 +536,11 @@ class WealthPagesTest {
             assertThat(page.indexOf("id=\"" + section + "\"")).as(section).isGreaterThan(cards);
             assertThat(page).contains("<section class=\"card\" id=\"" + section + "\"");
         }
-        // The explanation is folded behind a ? and the key figure is the big one.
-        assertThat(page).contains("class=\"page-help\"").contains("amount wealth-amount");
+        // Issue #729: no explanation sits above the figure; the page's own text is one Details at the end and the key figure is the big one.
+        assertThat(page).doesNotContain("class=\"page-help\"").contains("amount wealth-amount");
+        assertThat(page.indexOf("class=\"details wealth-intro\"")).isGreaterThan(page.indexOf("id=\"wealth-accounts\""));
+        assertThat(page.indexOf("amount wealth-amount")).isLessThan(page.indexOf("wealth-what"));
+        assertThat(page).contains("aria-label=\"Net worth over time\"");
     }
 
     @Test
@@ -559,7 +574,7 @@ class WealthPagesTest {
     }
 
     private static String debtsSection(String page) {
-        return page.substring(page.indexOf("id=\"wealth-debts\""), page.indexOf("id=\"wealth-scopes\""));
+        return cardFrom(page, "id=\"wealth-debts\"");
     }
 
     @Test
@@ -586,7 +601,7 @@ class WealthPagesTest {
     }
 
     private static String investmentsSection(String page) {
-        return page.substring(page.indexOf("id=\"wealth-investments\""), page.indexOf("id=\"wealth-scopes\""));
+        return cardFrom(page, "id=\"wealth-investments\"");
     }
 
     @Test
@@ -598,7 +613,7 @@ class WealthPagesTest {
         long b = account("Investments B", Scope.BUSINESS, Kind.INVESTMENT, null, 90_000, 10);
         deposit(b, 100_000, 60);
         String split = get("/wealth").body();
-        String scopes = split.substring(split.indexOf("id=\"wealth-investments-scopes\""), split.indexOf("id=\"wealth-scopes\""));
+        String scopes = cardFrom(split, "id=\"wealth-investments-scopes\"");
 
         assertThat(scopes).contains("Per scope").contains("Private").contains("€234.56").contains("Business").contains("class=\"amount negative\">-€100.00")
                 .doesNotContain("Over ");
@@ -606,7 +621,7 @@ class WealthPagesTest {
         long c = account("Investments C", Scope.BUSINESS, Kind.INVESTMENT, null);
         deposit(c, 100, 60);
         String partial = get("/wealth").body();
-        assertThat(partial.substring(partial.indexOf("id=\"wealth-investments-scopes\""), partial.indexOf("id=\"wealth-scopes\"")))
+        assertThat(cardFrom(partial, "id=\"wealth-investments-scopes\""))
                 .contains("Over 1 of 2 investment accounts");
     }
 
@@ -620,7 +635,7 @@ class WealthPagesTest {
         accounts.addBalance(a, Money.eur(123_456), today().minusDays(2));
         String page = get("/wealth").body();
 
-        String chart = page.substring(page.indexOf("id=\"wealth-investments-history\""), page.indexOf("id=\"wealth-scopes\""));
+        String chart = cardFrom(page, "id=\"wealth-investments-history\"");
         assertThat(chart).contains("Value and amount put in over time").contains("class=\"put-in\"").contains("Solid line: value. Dashed line: amount put in.")
                 .contains("€1,234.56").contains("€1,000.00").contains("class=\"line-chart\"");
     }

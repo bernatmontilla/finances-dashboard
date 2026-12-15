@@ -24,6 +24,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -377,6 +379,61 @@ class DemoDataTest {
         assertThat(page("/fixed-costs")).contains("The latest charge, booked").contains("€99.00, not €85.00").contains("No payment arrived for the charge expected")
                 .contains("Contents insurance");
         assertThat(page("/goals")).contains("Car repairs").contains("Under water by €600.00");
+    }
+
+    /** Issue #729: the three Wealth pages open on their figure, name their charts and keep their prose short; the words outside a Details are counted. */
+    @Test
+    void theWealthPagesOpenOnTheirFigureNameTheirChartsAndKeepEachCardToTwoSentences() throws Exception {
+        fillOnce();
+        for (String path : new String[] {"/wealth", "/runway", "/goals"}) {
+            assertThat(page(path)).as(path).doesNotContain("class=\"page-help\"");
+        }
+        for (String path : new String[] {"/wealth", "/runway"}) {
+            String page = page(path);
+            String tabs = page.substring(page.indexOf("class=\"tabs\""));
+            String beforeFigure = tabs.substring(tabs.indexOf("</div>") + 6, tabs.indexOf("class=\"amount"));
+            assertThat(beforeFigure.replaceAll("(?s)<[^>]*>", " ").replaceAll("\\s+", " ").trim()).as(path + ": only a heading before the figure")
+                    .doesNotContain(".").hasSizeLessThan(40);
+        }
+        String wealth = page("/wealth");
+        assertThat(wealth).contains("aria-label=\"Net worth over time\"").contains("aria-label=\"Value and amount put in over time\"");
+        assertThat(page("/runway")).contains("aria-label=\"How it moved\"");
+        // A break in a line is explained once per chart (the caption), not again in the text around it.
+        String gapNote = "A break in the line means no current balance was known for that stretch";
+        assertThat(wealth.split(gapNote, -1)).as("two charts, one sentence each").hasSize(3);
+        assertThat(page("/runway").split("A break in the line", -1)).as("one chart, one sentence").hasSize(2);
+        assertThat(wealth.indexOf("id=\"wealth-total\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        assertThat(wealth.indexOf("id=\"wealth-history\"")).isLessThan(wealth.indexOf("class=\"cards\""));
+        for (String path : new String[] {"/wealth", "/runway", "/goals"}) {
+            String page = page(path);
+            Matcher cards = Pattern.compile("(?s)<section\\b[^>]*class=\"(?:card|goal-block)\"[^>]*>.*?</section>").matcher(page);
+            int seen = 0;
+            while (cards.find()) {
+                seen++;
+                assertThat(sentencesOutsideDetails(cards.group())).as(path + ": " + cards.group().substring(0, Math.min(90, cards.group().length()))).isLessThanOrEqualTo(2);
+            }
+            assertThat(seen).as(path + " has cards").isPositive();
+        }
+    }
+
+    /** The sentences (full stops) of the paragraphs of a card that are not inside a Details or a figure; a notice (one per account) is a warning, not prose. */
+    private static int sentencesOutsideDetails(String card) {
+        String text = card.replaceAll("(?s)<!--.*?-->", "");
+        String previous;
+        do {
+            previous = text;
+            text = text.replaceAll("(?s)<(details|figure)\\b(?:(?!<(?:details|figure)\\b).)*?</\\1>", "");
+        } while (!text.equals(previous));
+        int sentences = 0;
+        Matcher paragraphs = Pattern.compile("(?s)<p\\b([^>]*)>(.*?)</p>").matcher(text);
+        while (paragraphs.find()) {
+            if (paragraphs.group(1).contains("notice")) {
+                continue;
+            }
+            String words = paragraphs.group(2).replaceAll("(?s)<[^>]*>", " ").replaceAll("[-+]?€\\s?[\\d.,]+", "AMOUNT").replaceAll("\\d+\\.\\d+", "N").trim();
+            sentences += (int) Pattern.compile("[.!?](\\s|$)").matcher(words).results().count();
+        }
+        return sentences;
     }
 
     /**

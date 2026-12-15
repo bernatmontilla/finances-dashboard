@@ -208,6 +208,28 @@ class RunwayPagesTest {
     }
 
     @Test
+    void aStaleInvestmentIsMarkedOnTheInvestmentsFigureAndItsAgeAndNameStayOnThePageNotInTheSavingsCard() throws Exception {
+        long everyday = everyday(100_000, today());
+        savings(1_000_000, today());
+        spendEveryMonth(everyday, 123_456);
+        long fund = accounts.addManual("Example fund", Scope.PRIVATE, Kind.INVESTMENT, null).id();
+        accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));
+
+        String page = get("/runway").body();
+
+        // Issue #729 review: the age and the mark belong to the figures they come from, never under the wrong one (hard rule 9).
+        int savingsCard = page.indexOf("id=\"runway-savings\"");
+        int investmentsCard = page.indexOf("id=\"runway-investments\"");
+        int age = page.indexOf("id=\"runway-age\"");
+        assertThat(savingsCard).isPositive();
+        assertThat(investmentsCard).isGreaterThan(savingsCard);
+        assertThat(age).as("the age block sits after both cards").isGreaterThan(investmentsCard);
+        assertThat(page.substring(savingsCard, investmentsCard)).doesNotContain("may be out of date").doesNotContain("400 days ago").doesNotContain("Example fund");
+        assertThat(page.substring(investmentsCard, age)).contains("may be out of date");
+        assertThat(page.substring(age, page.indexOf("id=\"runway-history\""))).contains("Example fund").contains("400 days ago");
+    }
+
+    @Test
     void aStaleAccountOfTheSpendingBasisAloneMarksTheFigureStale() throws Exception {
         long everyday = everyday(100_000, today().minusDays(400));
         savings(1_000_000, today());
@@ -216,6 +238,8 @@ class RunwayPagesTest {
         String page = get("/runway").body();
 
         assertThat(page).contains("8.1 months").contains("Spending is read from transactions").contains("This figure may be out of date");
+        // Issue #729: what the average rests on keeps its age and mark open, not in a fold of its own (hard rule 9).
+        assertThat(page).contains("id=\"runway-basis\"").doesNotContain("details runway-basis");
         assertThat(get("/").body().substring(get("/").body().indexOf("id=\"runway-line\""))).contains("⚠ out of date");
     }
 
@@ -271,7 +295,8 @@ class RunwayPagesTest {
         assertThat(wealth).contains("id=\"wealth-runway\"").contains("Runway: 8.1 months (estimate)").contains("href=\"/runway\"")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(wealth.indexOf("id=\"wealth-runway\"")).isGreaterThan(wealth.indexOf("id=\"wealth-total\""));
-        assertThat(wealth.indexOf("id=\"wealth-runway\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        // Issue #729: the line is a card of the grid, after the chart.
+        assertThat(wealth.indexOf("id=\"wealth-runway\"")).isGreaterThan(wealth.indexOf("id=\"wealth-history\""));
     }
 
     @Test
@@ -340,7 +365,7 @@ class RunwayPagesTest {
 
     private static String lineOf(String wealth) {
         int start = wealth.indexOf("id=\"wealth-runway\"");
-        return wealth.substring(start, wealth.indexOf("id=\"wealth-history\"", start));
+        return wealth.substring(start, wealth.indexOf("</section>", start));
     }
 
     private static String totalOf(String wealth) {
@@ -398,7 +423,7 @@ class RunwayPagesTest {
         String wealth = get("/wealth").body();
 
         assertThat(wealth).contains("id=\"wealth-runway-investments\"").contains("Runway with investments: 12.1 months (estimate)");
-        assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isLessThan(wealth.indexOf("id=\"wealth-history\""));
+        assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isGreaterThan(wealth.indexOf("id=\"wealth-history\""));
         assertThat(lineOf(wealth)).doesNotContain("⚠ out of date");
 
         accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));

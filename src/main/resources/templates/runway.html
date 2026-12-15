@@ -8,13 +8,12 @@
   <main id="content">
     <h1 th:text="#{runway.title}"></h1>
     <div th:replace="~{fragments :: groupTabs('runway')}"></div>
-    <div class="page-help"><th:block th:replace="~{fragments :: help('runway.title', 'runway.intro')}"></th:block></div>
 
     <p th:unless="${page.hasSavings}" id="runway-none" class="headline-hidden" th:text="#{runway.none}"></p>
 
     <th:block th:if="${page.hasSavings}">
       <section id="runway-figures">
-        <div id="runway-savings" class="card">
+        <section id="runway-savings" class="card">
           <h2 th:text="#{runway.savings}"></h2>
           <p th:if="${page.savings.shown()}">
             <strong class="amount wealth-amount" th:text="#{runway.months(${page.savings.months})}"></strong>
@@ -25,6 +24,7 @@
             <span th:text="#{${page.savings.hiddenKey}}"></span>
             <strong th:if="${page.savings.hasNames()}" th:text="${page.savings.hiddenNames}"></strong>
           </p>
+          <p th:if="${page.savings.shown()}" class="muted runway-what" th:text="#{runway.what}"></p>
           <details class="details runway-inputs" th:if="${page.hasSavingsAmount() or page.hasAverage()}">
             <summary th:text="#{details.label}"></summary>
             <p class="muted">
@@ -32,9 +32,9 @@
               <span th:if="${page.hasAverage()}" th:text="#{runway.input.average(${page.average}, ${page.averageMonths})}"></span>
             </p>
           </details>
-        </div>
+        </section>
 
-        <div id="runway-investments" class="card" th:if="${page.hasInvestments}">
+        <section id="runway-investments" class="card" th:if="${page.hasInvestments}">
           <h2 th:text="#{runway.withInvestments}"></h2>
           <p th:if="${page.withInvestments.shown()}">
             <strong class="amount wealth-amount" th:text="#{runway.months(${page.withInvestments.months})}"></strong>
@@ -49,8 +49,43 @@
             <summary th:text="#{details.label}"></summary>
             <p class="muted" th:text="#{runway.input.investments(${page.savingsAmount}, ${page.investmentsAmount})}"></p>
           </details>
+        </section>
+      </section>
+      <div id="runway-age" class="muted runway-age">
+        <th:block th:replace="~{fragments :: runwayAgeLineOnly(${page})}"></th:block>
+        <th:block th:replace="~{fragments :: runwayStaleOnly(${page})}"></th:block>
+      </div>
+
+      <section id="runway-history" class="card">
+        <h2 th:text="#{runway.history}"></h2>
+        <div id="runway-history-chart" th:if="${page.hasHistoryChart()}">
+          <th:block th:replace="~{fragments :: namedLineChart(${page.historyChart}, 'runway.history')}"></th:block>
+          <p class="muted" th:text="#{runway.history.chartNote}"></p>
         </div>
-        <div th:replace="~{fragments :: runwayAge(${page})}"></div>
+        <p id="runway-history-chart-none" class="muted" th:unless="${page.hasHistoryChart()}" th:text="#{runway.history.chartNone}"></p>
+        <details id="runway-history-details" class="details">
+        <summary th:text="#{details.label}"></summary>
+        <p class="muted" th:text="#{runway.history.intro}"></p>
+        <ul class="list rows">
+          <li th:each="row : ${page.history}" class="runway-history-row">
+            <span class="row-name" th:text="#{runway.history.end(${row.end})}"></span>
+            <span class="row-amount">
+              <span class="amount" th:if="${row.hasSavings()}" th:text="${row.savings}"></span>
+              <span class="pending" th:unless="${row.hasSavings()}" th:text="#{runway.history.notKnown}"></span>
+            </span>
+            <span class="row-detail">
+              <strong th:if="${row.figure.shown()}" th:text="#{runway.months(${row.figure.months})}"></strong>
+              <span th:unless="${row.figure.shown() or !row.hasSavings()}" th:text="#{${row.figure.shortKey}}"></span>
+              <span class="muted" th:if="${row.hasAverage()}" th:text="#{runway.input.average(${row.average}, ${row.averageMonths})}"></span>
+            </span>
+          </li>
+        </ul>
+        </details>
+      </section>
+
+      <section id="runway-basis" class="card muted runway-age" th:if="${page.hasBasis() or page.hasGaps()}">
+        <h2 th:text="#{runway.basis}"></h2>
+        <th:block th:replace="~{fragments :: runwayBasisOnly(${page})}"></th:block>
       </section>
     </th:block>
 
@@ -109,32 +144,6 @@
         <p class="muted" th:if="${page.hasAssignedInvestments()}" th:text="#{runway.goals.investments(${page.assignedInvestments})}"></p>
       </section>
 
-      <section id="runway-history" class="card">
-        <h2 th:text="#{runway.history}"></h2>
-        <div class="page-help"><th:block th:replace="~{fragments :: help('runway.history', 'runway.history.intro')}"></th:block></div>
-        <div id="runway-history-chart" th:if="${page.hasHistoryChart()}">
-          <th:block th:replace="~{fragments :: lineChart(${page.historyChart})}"></th:block>
-          <p class="muted" th:text="#{runway.history.chartNote}"></p>
-        </div>
-        <p id="runway-history-chart-none" class="muted" th:unless="${page.hasHistoryChart()}" th:text="#{runway.history.chartNone}"></p>
-        <details id="runway-history-details" class="details">
-        <summary th:text="#{details.label}"></summary>
-        <ul class="list rows">
-          <li th:each="row : ${page.history}" class="runway-history-row">
-            <span class="row-name" th:text="#{runway.history.end(${row.end})}"></span>
-            <span class="row-amount">
-              <span class="amount" th:if="${row.hasSavings()}" th:text="${row.savings}"></span>
-              <span class="pending" th:unless="${row.hasSavings()}" th:text="#{runway.history.notKnown}"></span>
-            </span>
-            <span class="row-detail">
-              <strong th:if="${row.figure.shown()}" th:text="#{runway.months(${row.figure.months})}"></strong>
-              <span th:unless="${row.figure.shown() or !row.hasSavings()}" th:text="#{${row.figure.shortKey}}"></span>
-              <span class="muted" th:if="${row.hasAverage()}" th:text="#{runway.input.average(${row.average}, ${row.averageMonths})}"></span>
-            </span>
-          </li>
-        </ul>
-        </details>
-      </section>
     </th:block>
 
     <details id="runway-assumed" class="details"
@@ -148,6 +157,11 @@
         <li th:text="#{runway.assumed.rounding}"></li>
         <li th:if="${business != null}" th:text="#{runway.assumed.business}"></li>
       </ul>
+    </details>
+
+    <details class="details runway-intro" th:if="${page.hasSavings or business != null}">
+      <summary th:text="#{details.label}"></summary>
+      <p class="muted" th:text="#{runway.intro}"></p>
     </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

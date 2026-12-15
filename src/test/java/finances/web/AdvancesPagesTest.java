@@ -333,6 +333,9 @@ class AdvancesPagesTest {
         assertThat(refused.statusCode()).isEqualTo(200);
         assertThat(refused.body()).contains("That category cannot be used").contains("Write off an advance");
         assertThat(empty.body()).contains("That category cannot be used");
+        FieldErrorsPagesTest.assertNamesField(refused, "writeoff-category");
+        FieldErrorsPagesTest.assertNamesField(empty, "writeoff-category");
+        assertThat(get("/advances/" + robin + "/write-off").body()).doesNotContain("aria-invalid").doesNotContain("field-error");
         assertThat(post("/advances/999999/write-off", "category", "1").statusCode()).isEqualTo(404);
         assertThat(jdbc.sql("select count(*) from advance_writeoff").query(Long.class).single()).isZero();
 

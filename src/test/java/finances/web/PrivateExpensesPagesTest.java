@@ -341,8 +341,12 @@ class PrivateExpensesPagesTest {
         String form = get("/accounts/" + id + "/rename").body();
         assertThat(form).contains("Rename account").contains("name=\"name\"").doesNotContain("name=\"scope\"").doesNotContain("name=\"iban\"");
 
+        assertThat(form).doesNotContain("aria-invalid").doesNotContain("field-error");
         HttpResponse<String> empty = post("/accounts/" + id + "/rename", "name=+++");
         assertThat(empty.statusCode()).isEqualTo(400);
+        FieldErrorsPagesTest.assertNamesField(empty, "name");
+        assertThat(empty.body()).contains("aria-describedby=\"name-hint name-error\"");
+        FieldErrorsPagesTest.assertNamesField(post("/accounts/" + id + "/rename", "name=" + "x".repeat(101)), "name");
         HttpResponse<String> saved = post("/accounts/" + id + "/rename", "name=Company+card+purchases&scope=business&archived=1");
         assertThat(saved.statusCode()).isEqualTo(302);
         assertThat(location(saved)).isEqualTo("/accounts/" + id);

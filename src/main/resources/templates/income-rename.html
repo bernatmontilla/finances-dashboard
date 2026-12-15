@@ -12,8 +12,9 @@
     <form class="card" method="post" th:action="@{/income/{id}/rename(id=${source.id})}">
       <div class="field">
         <label for="name" th:text="#{income.field.name}"></label>
-        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" aria-describedby="name-hint">
+        <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-hint name-error' : 'name-hint'">
         <p class="field-hint" id="name-hint" th:text="#{income.rename.hint}"></p>
+        <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{income.save}"></button>

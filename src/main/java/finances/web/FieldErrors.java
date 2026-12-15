@@ -80,6 +80,9 @@ final class FieldErrors {
                     p("error.budget.month_", "budget-from"), p("error.amount.", "budget-amount"))),
             Map.entry("offer", List.of(p("error.rule.iban_invalid", "offer-iban"), p("error.rule.text_too_long.counterparty", "offer-counterparty"),
                     p("error.rule.text_too_long.hint", "offer-hint"), p("error.rule.direction", "offer-direction"))),
+            Map.entry("merge", List.of(p("error.category.same_category", "target"), p("error.category.archived", "target"),
+                    p("error.category.scope_conflict", "target"), p("error.rule.unknown_category", "target"))),
+            Map.entry("write-off", List.of(p("error.writeoff.category", "writeoff-category"))),
             Map.entry("import", List.of(p("error.import.confirmation_required", "confirmDuplicates"))),
             Map.entry("import-upload", List.of(p("error.import.no_file", "file"), p("error.import.too_large", "file"))));
 

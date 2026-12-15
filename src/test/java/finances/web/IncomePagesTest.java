@@ -458,9 +458,13 @@ class IncomePagesTest {
 
         assertThat(blank.statusCode()).isEqualTo(400);
         assertThat(blank.body()).contains("Enter a name.").contains("Rename the income source");
+        FieldErrorsPagesTest.assertNamesField(blank, "name");
+        assertThat(blank.body()).contains("aria-describedby=\"name-hint name-error\"");
+        assertThat(get("/income/" + paid + "/rename").body()).doesNotContain("aria-invalid").doesNotContain("field-error");
         HttpResponse<String> tooLong = post("/income/" + paid + "/rename", Map.of("name", "x".repeat(101)));
         assertThat(tooLong.statusCode()).isEqualTo(400);
         assertThat(tooLong.body()).contains("The name is too long");
+        FieldErrorsPagesTest.assertNamesField(tooLong, "name");
         assertThat(income.get(paid).name()).isEqualTo("Paid by the business");
         assertThat(get("/income/" + subsidy + "/rename").statusCode()).isEqualTo(302);
         assertThat(get("/income/" + subsidy + "/rename").headers().firstValue("Location").orElseThrow()).endsWith("/income/" + subsidy + "/edit");

@@ -118,7 +118,7 @@ final class ImportViews {
         }
 
         public String leftOutDays() {
-            return report.balanceDaysLeftOut().stream().map(java.time.LocalDate::toString).collect(java.util.stream.Collectors.joining(", "));
+            return report.balanceDaysLeftOut().stream().map(DateText::longDate).collect(java.util.stream.Collectors.joining(", "));
         }
 
         /** No day was stored because a refused row has no readable date (issue #535). */

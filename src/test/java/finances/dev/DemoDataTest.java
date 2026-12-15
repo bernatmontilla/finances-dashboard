@@ -148,12 +148,6 @@ class DemoDataTest {
         return date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM uuuu", java.util.Locale.ENGLISH));
     }
 
-    /** {@code 22 Dec}, or with the year when it is not this year, as the rows of a list write a date (issue #736). */
-    private static String shortDate(java.time.LocalDate date) {
-        return date.format(java.time.format.DateTimeFormatter.ofPattern(date.getYear() == java.time.LocalDate.now().getYear() ? "d MMM" : "d MMM uuuu",
-                java.util.Locale.ENGLISH));
-    }
-
     private String page(String path) throws Exception {
         HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -181,7 +175,7 @@ class DemoDataTest {
         page("/transactions/" + transaction);
         assertThat(page("/reservations")).contains("Holiday").contains("Accountant");
         // Issue #55: the booked 240.00 premium is proposed for the reservation of the same amount, as a proposal and nothing closed.
-        assertThat(page("/reservations")).contains("Example Insurance yearly").contains("Looks paid").contains("€240.00 on " + shortDate(java.time.LocalDate.now().minusDays(2)))
+        assertThat(page("/reservations")).contains("Example Insurance yearly").contains("Looks paid").contains("€240.00 on " + finances.testing.ShownDates.shortDate(java.time.LocalDate.now(clock).minusDays(2), java.time.LocalDate.now(clock)))
                 .contains("Close against it");
         assertThat(page("/goals")).contains("New bike").contains("Holiday fund").contains("Pension top-up").contains("Winter tyres")
                 .contains("Past its target date").contains("Reached goals");

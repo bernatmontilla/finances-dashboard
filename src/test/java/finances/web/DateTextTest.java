@@ -2,6 +2,8 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.testing.ShownDates;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -24,6 +26,35 @@ class DateTextTest {
     void aDateOfAnotherYearHasTheYear() {
         assertThat(DateText.shortDate(LocalDate.of(2027, 12, 22), TODAY)).isEqualTo("22 Dec 2027");
         assertThat(DateText.shortDate(LocalDate.of(2025, 12, 31), TODAY)).isEqualTo("31 Dec 2025");
+    }
+
+    /** Issue #827: around New Year the test helper and the page rule read the same "today", the app clock's, not the system date. */
+    @Test
+    void theTestHelperAndThePageAgreeAroundNewYearInTheAppZone() {
+        LocalDate lastDay = LocalDate.of(2026, 12, 31);
+        LocalDate firstDay = LocalDate.of(2027, 1, 1);
+
+        Clock beforeMidnight = Clock.fixed(LocalDate.of(2026, 12, 31).atTime(23, 30).atZone(AMSTERDAM).toInstant(), AMSTERDAM);
+        LocalDate today = LocalDate.now(beforeMidnight);
+        assertThat(today).isEqualTo(lastDay);
+        assertThat(ShownDates.shortDate(lastDay, today)).isEqualTo("31 Dec").isEqualTo(DateText.shortDate(lastDay, today));
+        assertThat(ShownDates.shortDate(firstDay, today)).isEqualTo("1 Jan 2027").isEqualTo(DateText.shortDate(firstDay, today));
+
+        Clock afterMidnight = Clock.fixed(LocalDate.of(2027, 1, 1).atTime(0, 30).atZone(AMSTERDAM).toInstant(), AMSTERDAM);
+        today = LocalDate.now(afterMidnight);
+        assertThat(today).isEqualTo(firstDay);
+        // The same moment is still 31 December in UTC: a helper on another clock would expect the other year.
+        assertThat(LocalDate.now(afterMidnight.withZone(ZoneId.of("UTC")))).isEqualTo(lastDay);
+        assertThat(ShownDates.shortDate(lastDay, today)).isEqualTo("31 Dec 2026").isEqualTo(DateText.shortDate(lastDay, today));
+        assertThat(ShownDates.shortDate(firstDay, today)).isEqualTo("1 Jan").isEqualTo(DateText.shortDate(firstDay, today));
+    }
+
+    @Test
+    void theTestHelperShowsTheYearForTheYearBeforeAndTheYearAfter() {
+        LocalDate today = LocalDate.of(2026, 6, 15);
+        assertThat(ShownDates.shortDate(LocalDate.of(2025, 6, 15), today)).isEqualTo("15 Jun 2025");
+        assertThat(ShownDates.shortDate(LocalDate.of(2027, 6, 15), today)).isEqualTo("15 Jun 2027");
+        assertThat(ShownDates.shortDate(LocalDate.of(2026, 6, 15), today)).isEqualTo("15 Jun");
     }
 
     @Test

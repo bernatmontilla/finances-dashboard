@@ -6,7 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content" class="narrow">
-    <p th:replace="~{fragments :: backLink(@{/settings})}"></p>
+    <p th:replace="~{fragments :: backLink(@{/settings/sources#bank})}"></p>
     <h1 th:text="#{bank.link.title}"></h1>
     <p class="purpose" th:text="#{bank.link.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>

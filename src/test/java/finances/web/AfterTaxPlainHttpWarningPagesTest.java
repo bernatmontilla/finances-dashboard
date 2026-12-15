@@ -58,7 +58,7 @@ class AfterTaxPlainHttpWarningPagesTest {
     @Test
     void theSectionWarnsThatTheTokenTravelsUnencryptedAndNeverShowsTheAddress() throws Exception {
         HttpResponse<String> response = HttpClient.newHttpClient()
-                .send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings")).build(), HttpResponse.BodyHandlers.ofString());
+                .send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/settings/sources")).build(), HttpResponse.BodyHandlers.ofString());
 
         assertThat(response.body()).contains("A source is configured (plain http).")
                 .contains("The token travels unencrypted over plain http to another host.")

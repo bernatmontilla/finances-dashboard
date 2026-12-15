@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{nav.settings.backup}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="sections">
+    <h1 th:text="#{nav.settings.backup}"></h1>
+    <div th:replace="~{fragments :: settingsTabs('backup')}"></div>
+    <p class="purpose" th:text="#{backup.purpose}"></p>
+    <details th:replace="~{fragments :: help('backup.title', 'backup.intro')}"></details>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
+
+    <section id="backup">
+      <p class="notice" th:text="#{backup.secrets}"></p>
+
+      <h2 th:text="#{backup.download.title}"></h2>
+      <form method="post" th:action="@{/settings/backup/download}">
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{backup.download}"></button>
+        </p>
+      </form>
+
+      <h2 th:text="#{export.title}"></h2>
+      <p th:text="#{export.intro}"></p>
+      <form method="post" th:action="@{/settings/export}">
+        <p class="actions">
+          <button type="submit" class="outlined" th:text="#{export.download}"></button>
+        </p>
+      </form>
+
+      <h2 th:text="#{backup.restore.title}"></h2>
+      <p th:text="#{backup.restore.intro}"></p>
+      <form method="post" th:action="@{/settings/backup/check}" enctype="multipart/form-data">
+        <div class="field">
+          <label for="file" th:text="#{backup.restore.file}"></label>
+          <input id="file" name="file" type="file" accept=".zip,application/zip" required
+                 th:attr="aria-invalid=${errorField == 'file'} ? 'true', aria-describedby=${errorField == 'file'} ? 'file-error'">
+          <p th:replace="~{fragments :: fieldError('file')}"></p>
+        </div>
+        <p class="actions">
+          <button type="submit" class="outlined" th:text="#{backup.restore.check}"></button>
+        </p>
+      </form>
+
+      <th:block th:if="${hasPrevious}">
+        <h2 th:text="#{backup.undo.title}"></h2>
+        <p th:text="#{backup.undo.intro(${previousFrom})}"></p>
+        <form method="post" th:action="@{/settings/backup/undo}">
+          <div class="field">
+            <label for="undo-confirm" th:text="#{backup.undo.type(${undoWord})}"></label>
+            <input id="undo-confirm" name="confirm" type="text" autocomplete="off" required
+                   th:attr="aria-invalid=${errorField == 'undo-confirm'} ? 'true', aria-describedby=${errorField == 'undo-confirm'} ? 'undo-confirm-error'">
+            <p th:replace="~{fragments :: fieldError('undo-confirm')}"></p>
+          </div>
+          <p class="actions">
+            <button type="submit" class="destructive" th:text="#{backup.undo}"></button>
+          </p>
+        </form>
+      </th:block>
+    </section>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

@@ -144,7 +144,7 @@ class HistoryCleanupPagesTest {
 ;
         assertThat(page).doesNotContain("<script>").doesNotContain("onclick=");
         assertThat(page.indexOf("Corner Grocery")).isLessThan(page.indexOf("Example Energy"));
-        assertThat(page).containsPattern("aria-current=\"page\">Settings</a>");
+        assertThat(page).containsPattern("aria-current=\"true\">Settings</a>").containsPattern("aria-current=\"page\">Categories and rules</a>");
         String byAmount = get("/history-cleanup?sort=amount").body();
         assertThat(byAmount.indexOf("Example Energy")).isLessThan(byAmount.indexOf("Corner Grocery"));
         assertThat(get("/history-cleanup?sort=nonsense&page=abc").statusCode()).isEqualTo(200);

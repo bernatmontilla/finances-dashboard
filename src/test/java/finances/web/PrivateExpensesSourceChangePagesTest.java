@@ -138,7 +138,7 @@ class PrivateExpensesSourceChangePagesTest {
     void thePagesSayFetchingWaitsAndNeverShowTheAddress() throws Exception {
         earlierSource();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
         String overview = get("/").body();
         String transactions = get("/transactions").body();
 
@@ -155,7 +155,7 @@ class PrivateExpensesSourceChangePagesTest {
 
     @Test
     void withNothingHeldThereIsNoNoticeAndNoButton() throws Exception {
-        assertThat(get("/settings").body()).doesNotContain("Same source, go on fetching").doesNotContain("old-source/another");
+        assertThat(get("/settings/sources").body()).doesNotContain("Same source, go on fetching").doesNotContain("old-source/another");
         assertThat(get("/").body()).doesNotContain("fetching waits for your answer");
     }
 
@@ -166,7 +166,7 @@ class PrivateExpensesSourceChangePagesTest {
 
         HttpResponse<String> pressed = post("/settings/private-expenses/test");
 
-        assertThat(location(pressed)).isEqualTo("/settings?privateExpenses=sourcechanged#private-expenses");
+        assertThat(location(pressed)).isEqualTo("/settings/sources?privateExpenses=sourcechanged#private-expenses");
         assertThat(get(location(pressed)).body()).contains("so nothing was fetched");
         assertThat(SOURCE.requests()).hasSize(requests);
     }
@@ -179,7 +179,7 @@ class PrivateExpensesSourceChangePagesTest {
         jdbc.sql("insert into private_expenses_fetch (started_at, finished_at, trigger, outcome, requested_from, as_of, source_fingerprint) values "
                 + "('2026-11-27T12:00:00Z', '2026-11-27T12:00:01Z', 'scheduled', 'ok', '2026-08-28', '2026-11-27T12:00:00Z', null)").update();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
 
         assertThat(settings.split("from the previous source", -1).length - 1)
                 .as("the notice says it once and the one stamped fetch is marked once").isEqualTo(2);
@@ -195,8 +195,8 @@ class PrivateExpensesSourceChangePagesTest {
         HttpResponse<String> kept = post("/settings/private-expenses/old-source/same");
 
         assertThat(kept.statusCode()).isEqualTo(302);
-        assertThat(location(kept)).isEqualTo("/settings?privateExpenses=kept#private-expenses");
-        String settings = get("/settings?privateExpenses=kept").body();
+        assertThat(location(kept)).isEqualTo("/settings/sources?privateExpenses=kept#private-expenses");
+        String settings = get("/settings/sources?privateExpenses=kept").body();
         assertThat(settings).contains("Fetching goes on with this source.").doesNotContain("are still counted").doesNotContain("from the previous source");
         assertThat(get("/").body()).doesNotContain("fetching waits for your answer");
         awaitFetchRecords(2); // the answer started one fetch (issue #685)
@@ -204,7 +204,7 @@ class PrivateExpensesSourceChangePagesTest {
         assertThat(jdbc.sql("select count(*) from private_expenses_fetch where trigger = 'user'").query(Long.class).single()).isEqualTo(1L);
 
         HttpResponse<String> again = post("/settings/private-expenses/old-source/same");
-        assertThat(location(again)).isEqualTo("/settings?privateExpenses=none#private-expenses");
+        assertThat(location(again)).isEqualTo("/settings/sources?privateExpenses=none#private-expenses");
         assertThat(get(location(again)).body()).contains("Nothing was waiting for an answer");
         assertThat(counted()).isEqualTo(2L);
         assertThat(SOURCE.requests()).as("an answer with nothing held starts no fetch").hasSize(requests + 1);
@@ -239,7 +239,7 @@ class PrivateExpensesSourceChangePagesTest {
 
         HttpResponse<String> answered = post("/settings/private-expenses/old-source/another");
 
-        assertThat(location(answered)).isEqualTo("/settings?privateExpenses=another#private-expenses");
+        assertThat(location(answered)).isEqualTo("/settings/sources?privateExpenses=another#private-expenses");
         assertThat(get(location(answered)).body()).contains("The stored expenses are no longer counted.").doesNotContain("are still counted");
         assertThat(counted()).isZero();
         assertThat(jdbc.sql("select count(*) from transactions where reference like 'exp-%'").query(Long.class).single()).isEqualTo(2L);
@@ -266,12 +266,12 @@ class PrivateExpensesSourceChangePagesTest {
 
         HttpResponse<String> answered = post("/settings/private-expenses/old-source/another");
 
-        assertThat(location(answered)).isEqualTo("/settings?privateExpenses=none#private-expenses");
+        assertThat(location(answered)).isEqualTo("/settings/sources?privateExpenses=none#private-expenses");
         assertThat(get(location(answered)).body()).contains("Nothing was waiting for an answer");
     }
 
     @Test
     void anUnknownNoticeCodeInTheAddressIsIgnored() throws Exception {
-        assertThat(get("/settings?privateExpenses=%3Cscript%3E").body()).doesNotContain("<script>");
+        assertThat(get("/settings/sources?privateExpenses=%3Cscript%3E").body()).doesNotContain("<script>");
     }
 }

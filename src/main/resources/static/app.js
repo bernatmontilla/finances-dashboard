@@ -305,6 +305,20 @@
     }
   }
 
+  // An old link to a section of /settings (a bookmark, a notification already sent): the address of /settings answers with the first Settings page and the browser keeps the
+  // fragment, so the tabs name where that section lives now (data-moved-<section>, written by the server, issue #730). Without the script the first page opens.
+  function movedSection() {
+    var row = document.querySelector(".tabs[data-moved-bank]");
+    var section = window.location.hash.slice(1);
+    if (!row || !/^[a-z-]+$/.test(section)) {
+      return;
+    }
+    var target = row.getAttribute("data-moved-" + section);
+    if (target && new URL(target, window.location.href).pathname !== window.location.pathname) {
+      window.location.replace(target);
+    }
+  }
+
   if (document.querySelector("table.inbox-table") || document.querySelector("section.one")) {
     inbox();
   }
@@ -320,6 +334,7 @@
       current.focus({ preventScroll: true });
     }
   }
+  movedSection();
   Array.prototype.forEach.call(document.querySelectorAll(".tabs"), tabs);
   Array.prototype.forEach.call(document.querySelectorAll("form.filter-form"), filterForm);
   Array.prototype.forEach.call(document.querySelectorAll("figure.line-chart"), lineChart);

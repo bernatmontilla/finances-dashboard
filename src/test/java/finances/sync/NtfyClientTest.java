@@ -64,7 +64,7 @@ class NtfyClientTest {
 
     private NtfyException failure(NtfyClient client) {
         try {
-            client.send("Title", "Text", 3, "/settings#notifications");
+            client.send("Title", "Text", 3, "/settings/notifications");
         } catch (NtfyException e) {
             return e;
         }
@@ -75,7 +75,7 @@ class NtfyClientTest {
 
     @Test
     void theRequestIsOnePostWithAnEncodedTitleThePriorityAndTheUtf8TextAsTheBody() {
-        client().send("Budget Été passed", "Café text €", 4, "/settings#notifications");
+        client().send("Budget Été passed", "Café text €", 4, "/settings/notifications");
 
         assertThat(ntfy.requests()).hasSize(1);
         FakeNtfy.Request request = ntfy.requests().getFirst();
@@ -89,17 +89,17 @@ class NtfyClientTest {
 
     @Test
     void withoutAClickBaseThereIsNoClickHeader() {
-        client().send("Title", "Text", 3, "/settings#notifications");
+        client().send("Title", "Text", 3, "/settings/notifications");
 
         assertThat(ntfy.requests().getFirst().header("Click")).isNull();
     }
 
     @Test
     void aClickBaseGivesTheLinkToThePageAndItsTrailingSlashIsStripped() {
-        client(ntfy.url(), ntfy.base() + "/", Duration.ofSeconds(5)).send("Title", "Text", 3, "/settings#notifications");
+        client(ntfy.url(), ntfy.base() + "/", Duration.ofSeconds(5)).send("Title", "Text", 3, "/settings/notifications");
         client(ntfy.url(), "  " + ntfy.base() + "/dashboard//  ", Duration.ofSeconds(5)).send("Title", "Text", 3, "/budgets");
 
-        assertThat(ntfy.requests().get(0).header("Click")).isEqualTo(ntfy.base() + "/settings#notifications");
+        assertThat(ntfy.requests().get(0).header("Click")).isEqualTo(ntfy.base() + "/settings/notifications");
         assertThat(ntfy.requests().get(1).header("Click")).isEqualTo(ntfy.base() + "/dashboard/budgets");
     }
 

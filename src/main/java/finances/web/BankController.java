@@ -123,7 +123,7 @@ class BankController {
         try {
             LinkOutcome outcome = links.complete(state, code, error, BankViews.userHeaders(request));
             if (outcome.empty()) {
-                return "redirect:/settings?bank=empty";
+                return "redirect:/settings/sources?bank=empty#bank";
             }
             if (outcome.firstSync() != null) {
                 syncNowCheck.afterLinkSync(); // the first sync of the accounts the renewed consent took over; in the background
@@ -215,7 +215,7 @@ class BankController {
     String unlink(@PathVariable long id, Model model, HttpServletResponse response) {
         try {
             links.unlink(id);
-            return "redirect:/settings?bank=unlinked";
+            return "redirect:/settings/sources?bank=unlinked#bank";
         } catch (LinkException e) {
             if (e.reason() == LinkException.Reason.NOT_FOUND) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -251,6 +251,6 @@ class BankController {
 
     /** Back to the settings page with the reason as a short code (the page maps it to a message; nothing from the bank is shown). */
     private static String settingsRefused(LinkException e) {
-        return "redirect:/settings?bankFailed=" + e.code();
+        return "redirect:/settings/sources?bankFailed=" + e.code() + "#bank";
     }
 }

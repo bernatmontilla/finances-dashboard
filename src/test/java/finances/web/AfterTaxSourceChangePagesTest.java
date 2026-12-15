@@ -146,7 +146,7 @@ class AfterTaxSourceChangePagesTest {
     void settingsAndTheBuildUpPageShowTheCountAndTheDatesAndNoValueAndNeverTheAddress() throws Exception {
         threeEarlier();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
         String buildUp = get("/build-up/business").body();
 
         for (String page : new String[] {settings, buildUp}) {
@@ -163,7 +163,7 @@ class AfterTaxSourceChangePagesTest {
     void oneValueShowsASingleDate() throws Exception {
         earlier("2026-01-02T12:00:00Z", 100_000);
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
 
         assertThat(settings).contains("The after-tax source changed; 1 older value from the previous source, dated 2026-01-02, is set apart.");
     }
@@ -173,12 +173,12 @@ class AfterTaxSourceChangePagesTest {
         earlier("2026-01-02T10:00:00Z", 100_000);
         earlier("2026-01-02T14:00:00Z", 110_000);
 
-        assertThat(get("/settings").body()).contains("2 older values from the previous source, dated 2026-01-02, are set apart.");
+        assertThat(get("/settings/sources").body()).contains("2 older values from the previous source, dated 2026-01-02, are set apart.");
     }
 
     @Test
     void withNothingSetApartThereIsNoNoticeAndNoButton() throws Exception {
-        assertThat(get("/settings").body()).doesNotContain("are set apart").doesNotContain("Same source, keep the history");
+        assertThat(get("/settings/sources").body()).doesNotContain("are set apart").doesNotContain("Same source, keep the history");
         assertThat(get("/build-up/business").body()).doesNotContain("are set apart").doesNotContain("Same source, keep the history");
     }
 
@@ -190,7 +190,7 @@ class AfterTaxSourceChangePagesTest {
                 .param(EARLIER).update();
         jdbc.sql("insert into after_tax_fetch (started_at, finished_at, trigger, outcome) values ('2026-01-03T04:30:00Z', '2026-01-03T04:30:01Z', 'scheduled', 'ok')").update();
 
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
 
         assertThat(settings).contains("from the previous source");
         assertThat(settings.split("from the previous source", -1).length - 1).as("only the fetch of the earlier address is marked").isEqualTo(1);
@@ -208,8 +208,8 @@ class AfterTaxSourceChangePagesTest {
         HttpResponse<String> kept = post("/settings/after-tax/old-history/keep", "");
 
         assertThat(kept.statusCode()).isEqualTo(302);
-        assertThat(location(kept)).isEqualTo("/settings?afterTax=kept#after-tax");
-        String settings = get("/settings?afterTax=kept").body();
+        assertThat(location(kept)).isEqualTo("/settings/sources?afterTax=kept#after-tax");
+        String settings = get("/settings/sources?afterTax=kept").body();
         assertThat(settings).contains("The older values are part of this source again.").doesNotContain("are set apart");
         String buildUp = get("/build-up/business").body();
         assertThat(buildUp).doesNotContain("are set apart").contains("€1,234.56");
@@ -219,7 +219,7 @@ class AfterTaxSourceChangePagesTest {
         assertThat(post("/settings/after-tax/old-history/keep", "").statusCode()).isEqualTo(302);
 
         assertThat(count("after_tax_value")).isEqualTo(values);
-        assertThat(get("/settings").body()).doesNotContain("are set apart");
+        assertThat(get("/settings/sources").body()).doesNotContain("are set apart");
         awaitFetchRecords(1); // the second, with nothing set apart, started none
         assertThat(SOURCE.requests()).hasSize(requests + 1);
         assertThat(jdbc.sql("select trigger from after_tax_fetch").query(String.class).single()).isEqualTo("user");
@@ -244,7 +244,7 @@ class AfterTaxSourceChangePagesTest {
 
         assertThat(location(post("/settings/after-tax/old-history/keep", "from=build-up"))).isEqualTo("/build-up/business");
         awaitFetchRecords(1); // the first answer's fetch writes; a second answer meanwhile could meet its write lock
-        assertThat(location(post("/settings/after-tax/old-history/keep", "from=https%3A%2F%2Fevil.example.com"))).isEqualTo("/settings?afterTax=kept#after-tax");
+        assertThat(location(post("/settings/after-tax/old-history/keep", "from=https%3A%2F%2Fevil.example.com"))).isEqualTo("/settings/sources?afterTax=kept#after-tax");
     }
 
     // ----- remove
@@ -278,11 +278,11 @@ class AfterTaxSourceChangePagesTest {
 
         HttpResponse<String> removed = post("/settings/after-tax/old-history/remove", "");
 
-        assertThat(location(removed)).isEqualTo("/settings?afterTax=removed#after-tax");
+        assertThat(location(removed)).isEqualTo("/settings/sources?afterTax=removed#after-tax");
         awaitFetchRecords(fetches + 1); // the answer started one fetch (issue #685); it adds no second copy of the current value
         assertThat(count("after_tax_value")).isEqualTo(1);
         assertThat(count("after_tax_reserved")).isZero();
-        assertThat(get("/settings?afterTax=removed").body()).contains("The old history was removed.").doesNotContain("are set apart");
+        assertThat(get("/settings/sources?afterTax=removed").body()).contains("The old history was removed.").doesNotContain("are set apart");
     }
 
     @Test
@@ -292,8 +292,8 @@ class AfterTaxSourceChangePagesTest {
 
         HttpResponse<String> removed = post("/settings/after-tax/old-history/remove", "");
 
-        assertThat(location(removed)).isEqualTo("/settings?afterTax=none#after-tax");
+        assertThat(location(removed)).isEqualTo("/settings/sources?afterTax=none#after-tax");
         assertThat(count("after_tax_value")).isEqualTo(1);
-        assertThat(get("/settings?afterTax=none").body()).contains("Nothing was set apart any more, so nothing was removed.");
+        assertThat(get("/settings/sources?afterTax=none").body()).contains("Nothing was set apart any more, so nothing was removed.");
     }
 }

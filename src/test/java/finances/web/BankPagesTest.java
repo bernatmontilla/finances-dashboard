@@ -118,7 +118,7 @@ class BankPagesTest {
     @Test
     void theOwnerLinksABankConfirmsAccountsSyncsRenewsAndUnlinks() throws Exception {
         // The settings page says an application is configured and never shows its id or its key.
-        String settings = get("/settings").body();
+        String settings = get("/settings/sources").body();
         assertThat(settings).contains("Bank connection").contains("An Enable Banking application is configured").contains("Link a bank")
                 .contains("No bank is linked yet").doesNotContain(FakeEnableBanking.APPLICATION_ID).doesNotContain("BEGIN");
         assertThat(get("/").body()).as("no Sync now before a bank is linked").doesNotContain("Sync now");
@@ -138,9 +138,9 @@ class BankPagesTest {
 
         // A callback with an unknown state or an error stores nothing and says so on the settings page.
         HttpResponse<String> unknown = get("/settings/bank/callback?code=c&state=never-issued");
-        assertThat(location(unknown)).isEqualTo("/settings?bankFailed=unknown_state");
-        assertThat(get("/settings?bankFailed=unknown_state").body()).contains("Nothing was stored");
-        assertThat(get("/settings?bankFailed=%3Cscript%3E").body()).doesNotContain("<script>");
+        assertThat(location(unknown)).isEqualTo("/settings/sources?bankFailed=unknown_state");
+        assertThat(get("/settings/sources?bankFailed=unknown_state").body()).contains("Nothing was stored");
+        assertThat(get("/settings/sources?bankFailed=%3Cscript%3E").body()).doesNotContain("<script>");
         assertThat(accounts.list(false)).isEmpty();
 
         // Coming back: the accounts wait for confirmation.
@@ -178,7 +178,7 @@ class BankPagesTest {
         assertThat(get(location(syncNow)).body()).contains("Accounts synced: 1.");
         // The test's own client is on the loopback address, which is no address of a person (issue #39): the bank lists
         // Psu-Ip-Address as required, so the fetch goes without any of the headers.
-        String runs = get("/settings").body();
+        String runs = get("/settings/sources").body();
         assertThat(runs).contains("Last sync runs").contains("Sync now, background fetch (the bank wants headers that cannot be sent)").contains("synced").contains("Example Bank")
                 .contains("Accounts linked: 1").contains("Waiting for confirmation: 1");
         assertThat(post("/sync", Map.of()).statusCode()).isEqualTo(302);
@@ -191,7 +191,7 @@ class BankPagesTest {
         post("/sync", Map.of());
         String expired = get("/accounts/" + everyday).body();
         assertThat(expired).contains("Consent expired").contains("Renew").contains("Corner Grocery").contains("failed: consent expired");
-        assertThat(get("/settings").body()).contains("consent expired").contains("Renew");
+        assertThat(get("/settings/sources").body()).contains("consent expired").contains("Renew");
         assertThat(get("/").body()).as("an expired consent has nothing to sync").contains("Sync now");
 
         // Renew: the same accounts, with a new session id and new uids, are re-attached.
@@ -208,8 +208,8 @@ class BankPagesTest {
         // Unlink: the account and its history stay, as a manual account.
         String newConsent = location(renewed).replaceFirst("\\?.*", "");
         HttpResponse<String> unlinked = post(newConsent + "/unlink", Map.of());
-        assertThat(location(unlinked)).isEqualTo("/settings?bank=unlinked");
-        assertThat(get("/settings?bank=unlinked").body()).contains("The bank is unlinked").contains("No bank is linked yet");
+        assertThat(location(unlinked)).isEqualTo("/settings/sources?bank=unlinked");
+        assertThat(get("/settings/sources?bank=unlinked").body()).contains("The bank is unlinked").contains("No bank is linked yet");
         assertThat(get("/accounts/" + everyday).body()).contains("Corner Grocery").contains("Entered by hand");
         assertThat(get(consentPath).statusCode()).isEqualTo(404);
         assertThat(BANK.requests()).extracting(FakeEnableBanking.Request::path).noneMatch(path -> path.contains("payment"));
@@ -222,8 +222,8 @@ class BankPagesTest {
             post("/settings/bank/link", Map.of("country", "NL", "bank", "Example Bank"));
             HttpResponse<String> back = get("/settings/bank/callback?code=fictional-code&state=" + lastState());
 
-            assertThat(location(back)).isEqualTo("/settings?bank=empty");
-            assertThat(get("/settings?bank=empty").body()).contains("The bank returned no accounts").contains("linked in the Enable Banking control panel");
+            assertThat(location(back)).isEqualTo("/settings/sources?bank=empty");
+            assertThat(get("/settings/sources?bank=empty").body()).contains("The bank returned no accounts").contains("linked in the Enable Banking control panel");
         } finally {
             BANK.emptySession(false);
         }

@@ -141,7 +141,7 @@ class PrivateExpensesPagesTest {
     @Test
     @Order(1)
     void beforeAnythingIsFetchedTheSectionSaysSoAndNoPageShowsTheSource() throws Exception {
-        String empty = get("/settings").body();
+        String empty = get("/settings/sources").body();
         assertThat(empty).contains("Private-expenses source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing stored yet.").contains("Not fetched yet.")
                 .contains("Test the source").contains("Fetch everything").contains("cannot see a booking dated before that window")
@@ -282,15 +282,15 @@ class PrivateExpensesPagesTest {
         assertNoSecretsIn(failed);
         assertThat(get("/transactions").body()).contains("⚠ out of date").contains("Corner Grocery");
         assertThat(get("/").body()).as("the Needs you card names the stale source and links to its settings (issue #379)")
-                .contains("id=\"stale-private-expenses\"").contains("The private-expenses source is out of date.").contains("href=\"/settings#private-expenses\"")
+                .contains("id=\"stale-private-expenses\"").contains("The private-expenses source is out of date.").contains("href=\"/settings/sources#private-expenses\"")
                 .doesNotContain("leaky-secret");
 
         SOURCE.answer("{\"contract_version\": 1, \"as_of\": \"" + Instant.now() + "\", \"currency\": \"EUR\", \"expenses\": ["
                 + "{\"id\": \"a\", \"booking_date\": \"" + DAY_ONE + "\", \"amount_cents\": 12.5}]}");
         assertThat(press("test")).contains("failed: an amount was not a whole number of cents").contains("(field amount_cents)");
 
-        assertThat(get("/settings?privateExpenses=busy").body()).contains("A fetch is already running.");
-        assertThat(get("/settings?privateExpenses=%3Cscript%3E").body()).doesNotContain("<script>");
+        assertThat(get("/settings/sources?privateExpenses=busy").body()).contains("A fetch is already running.");
+        assertThat(get("/settings/sources?privateExpenses=%3Cscript%3E").body()).doesNotContain("<script>");
         assertThat(post("/settings/private-expenses/confirm").statusCode()).as("nothing is held back, so nothing is asked").isEqualTo(302);
     }
 

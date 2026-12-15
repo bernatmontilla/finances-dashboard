@@ -248,8 +248,8 @@ final class HeadlineViews {
             case NO_BALANCE_YET -> new Hidden("headline.hidden.noBalance", counted.stream()
                     .filter(summary -> summary.latest().isEmpty())
                     .map(summary -> new Link(null, summary.account().name(), "/accounts/" + summary.account().id())).toList());
-            case NO_SOURCE -> new Hidden("headline.hidden.noSource", List.of(new Link("headline.hidden.toSettings", null, "/settings")));
-            case NO_VALUE_YET -> new Hidden("headline.hidden.noValue", List.of(new Link("headline.hidden.toSettings", null, "/settings")));
+            case NO_SOURCE -> new Hidden("headline.hidden.noSource", List.of(new Link("headline.hidden.toSettings", null, "/settings/sources")));
+            case NO_VALUE_YET -> new Hidden("headline.hidden.noValue", List.of(new Link("headline.hidden.toSettings", null, "/settings/sources")));
             case TOO_LARGE -> new Hidden("headline.hidden.tooLarge", List.of());
         };
     }

@@ -197,7 +197,7 @@ class FixedCostsAfterRestorePagesTest {
         HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
 
         assertThat(restored.statusCode()).isEqualTo(302);
-        assertThat(location(restored)).endsWith("/settings?done=restored");
+        assertThat(location(restored)).endsWith("/settings/backup?done=restored");
         assertThat(links()).isEqualTo(1);
         assertThat(linked(cost.id(), paid)).isTrue();
         assertThat(fixedCosts.matchPayments()).as("reading the same data twice stores nothing").isZero();
@@ -205,7 +205,7 @@ class FixedCostsAfterRestorePagesTest {
         HttpResponse<String> undone = post("/settings/backup/undo", Map.of("confirm", "UNDO"));
 
         assertThat(undone.statusCode()).isEqualTo(302);
-        assertThat(location(undone)).endsWith("/settings?done=undone");
+        assertThat(location(undone)).endsWith("/settings/backup?done=undone");
         assertThat(linked(cost.id(), later)).as("the database from before the restore is matched too").isTrue();
         assertThat(linked(cost.id(), paid)).isTrue();
     }
@@ -320,7 +320,7 @@ class FixedCostsAfterRestorePagesTest {
             HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
 
             assertThat(restored.statusCode()).isEqualTo(302);
-            assertThat(location(restored)).endsWith("/settings?done=restored");
+            assertThat(location(restored)).endsWith("/settings/backup?done=restored");
             assertThat(links()).isZero();
             assertThat(jdbc.sql("select c.name from transactions t join category c on c.id = t.rule_category_id where t.id = ?").param(shop)
                     .query(String.class).optional()).contains("Groceries");

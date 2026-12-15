@@ -89,11 +89,12 @@ class ForecastWarningSettingsPagesTest {
 
     @Test
     void untilTheOwnerSetsOneThePageShowsTheSettingOfTheInstallation() throws Exception {
-        String section = section(get("/settings").body());
+        String section = section(get("/settings/sources").body());
 
         assertThat(section).contains("Warn when the lowest expected balance is below").contains("Now warning below €100.00, the setting of the installation.")
                 .contains("name=\"warnBelow\"").contains("value=\"\"");
-        assertThat(get("/settings").body()).contains("href=\"#forecast\"");
+        assertThat(get("/settings/sources").body()).contains("id=\"forecast\"");
+        assertThat(section).as("the field is behind the Change fold, closed unless refused").contains("<summary>Change</summary>").doesNotContain("open=\"open\"");
     }
 
     @Test
@@ -104,23 +105,23 @@ class ForecastWarningSettingsPagesTest {
         HttpResponse<String> saved = post("warnBelow=250.00");
 
         assertThat(saved.statusCode()).isEqualTo(302);
-        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/settings?forecast=saved#forecast");
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/settings/sources?forecast=saved#forecast");
         assertThat(jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query(Long.class).single()).isEqualTo(25_000L);
-        String section = section(get("/settings?forecast=saved").body());
+        String section = section(get("/settings/sources?forecast=saved").body());
         assertThat(section).contains("Forecast warning saved.").contains("Now warning below €250.00, as you set it.").contains("value=\"250.00\"");
         assertThat(get("/forecast").body()).as("the forecast page names the threshold that applies").contains("below zero or below €250.00")
                 .doesNotContain("below €100.00");
 
         assertThat(post("warnBelow=").statusCode()).isEqualTo(302);
         assertThat(jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query(Long.class).optional()).isEmpty();
-        assertThat(section(get("/settings").body())).contains("Now warning below €100.00, the setting of the installation.");
+        assertThat(section(get("/settings/sources").body())).contains("Now warning below €100.00, the setting of the installation.");
     }
 
     @Test
     void zeroIsAValueOfItsOwn() throws Exception {
         assertThat(post("warnBelow=0").statusCode()).isEqualTo(302);
 
-        assertThat(section(get("/settings").body())).contains("Now warning below €0.00, as you set it.");
+        assertThat(section(get("/settings/sources").body())).contains("Now warning below €0.00, as you set it.");
     }
 
     @Test
@@ -131,6 +132,7 @@ class ForecastWarningSettingsPagesTest {
             assertThat(refused.statusCode()).as(typed).isEqualTo(400);
             assertThat(section(refused.body())).as(typed).contains("The threshold must be an amount in euro from 0 to 1,000,000.00, or empty.")
                     .contains("aria-invalid=\"true\"").contains("value=\"" + typed + "\"");
+            assertThat(section(refused.body())).as(typed + ": the Change fold is open, so the error is not hidden").contains("<details class=\"details\" open=\"open\">");
             assertThat(jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query(Long.class).optional()).as(typed)
                     .isEmpty();
         }

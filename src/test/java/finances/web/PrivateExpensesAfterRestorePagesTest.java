@@ -134,17 +134,17 @@ class PrivateExpensesAfterRestorePagesTest {
         HttpResponse<String> restored = post(confirmPath, "RESTORE");
 
         assertThat(restored.statusCode()).isEqualTo(302);
-        assertThat(location(restored)).endsWith("/settings?done=restored");
+        assertThat(location(restored)).endsWith("/settings/backup?done=restored");
         assertThat(jdbc.sql("select applied_as_of from private_expenses_state").query(String.class).single()).isEqualTo("2026-01-02T12:00:00Z");
         assertThat(unstampedCount()).as("the restored list is stamped with the configured source").isZero();
-        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are still counted");
+        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings/sources")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are still counted");
 
         HttpResponse<String> undone = post("/settings/backup/undo", "UNDO");
 
         assertThat(undone.statusCode()).isEqualTo(302);
-        assertThat(location(undone)).endsWith("/settings?done=undone");
+        assertThat(location(undone)).endsWith("/settings/backup?done=undone");
         assertThat(jdbc.sql("select applied_as_of from private_expenses_state").query(String.class).single()).isEqualTo("2026-01-03T12:00:00Z");
         assertThat(unstampedCount()).as("the list of the database that comes back is stamped too").isZero();
-        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are still counted");
+        assertThat(CLIENT.send(HttpRequest.newBuilder(uri("/settings/sources")).build(), HttpResponse.BodyHandlers.ofString()).body()).doesNotContain("are still counted");
     }
 }

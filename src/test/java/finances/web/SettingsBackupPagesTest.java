@@ -126,7 +126,7 @@ class SettingsBackupPagesTest {
     @Test
     void theOwnerDownloadsABackupRestoresItAfterAChangeAndUndoesTheRestore() throws Exception {
         accounts.addManual("Everyday", finances.accounts.Scope.PRIVATE, finances.accounts.Kind.CURRENT, "NL51XMPL0000000001");
-        String page = get("/settings").body();
+        String page = get("/settings/backup").body();
         assertThat(page).contains("Backup").contains("Secrets are not in the backup").contains("bank links must be renewed").contains("Download backup");
         assertThat(page).doesNotContain("Undo the last restore");
 
@@ -168,10 +168,10 @@ class SettingsBackupPagesTest {
 
         HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "restore"));
         assertThat(restored.statusCode()).isEqualTo(302);
-        assertThat(location(restored)).endsWith("/settings?done=restored");
+        assertThat(location(restored)).endsWith("/settings/backup?done=restored");
         assertThat(get("/accounts").body()).contains("Everyday").doesNotContain("Added after the backup");
         assertThat(get("/transactions").statusCode()).isEqualTo(200);
-        String after = get("/settings?done=restored").body();
+        String after = get("/settings/backup?done=restored").body();
         assertThat(after).contains("The backup was restored").contains("Undo the last restore");
         assertThat(get(confirmPath).statusCode()).as("the upload is used up").isEqualTo(400);
 
@@ -194,7 +194,7 @@ class SettingsBackupPagesTest {
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("not a backup made by this application").contains("Nothing was changed").contains("href=\"#file\"")
                 .contains("id=\"file-error\"");
-        assertThat(get("/settings").statusCode()).isEqualTo(200);
+        assertThat(get("/settings/backup").statusCode()).isEqualTo(200);
     }
 
     @Test
@@ -206,7 +206,7 @@ class SettingsBackupPagesTest {
 
     @Test
     void theSettingsPageOffersTheCsvExportAsAPostInTheBackupSection() throws Exception {
-        String page = get("/settings").body();
+        String page = get("/settings/backup").body();
 
         assertThat(page).contains("Export to CSV").contains("Download the CSV files").contains("action=\"/settings/export\"")
                 .contains("cannot be restored");

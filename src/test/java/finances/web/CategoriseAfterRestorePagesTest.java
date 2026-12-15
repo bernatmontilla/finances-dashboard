@@ -160,7 +160,7 @@ class CategoriseAfterRestorePagesTest {
         HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
 
         assertThat(restored.statusCode()).isEqualTo(302);
-        assertThat(location(restored)).endsWith("/settings?done=restored");
+        assertThat(location(restored)).endsWith("/settings/backup?done=restored");
         assertThat(checked(withoutCleanFields)).isTrue();
         assertThat(ruleCategory(withoutCleanFields)).isEqualTo("Groceries");
         assertThat(cleanCounterparty(withoutCleanFields)).as("the clean fields were derived first").isNotEqualTo("-");
@@ -170,7 +170,7 @@ class CategoriseAfterRestorePagesTest {
         HttpResponse<String> undone = post("/settings/backup/undo", Map.of("confirm", "UNDO"));
 
         assertThat(undone.statusCode()).isEqualTo(302);
-        assertThat(location(undone)).endsWith("/settings?done=undone");
+        assertThat(location(undone)).endsWith("/settings/backup?done=undone");
         assertThat(ruleCategory(later)).as("the database from before the restore is categorised too").isEqualTo("Groceries");
         assertThat(checked(later)).isTrue();
     }
@@ -224,7 +224,7 @@ class CategoriseAfterRestorePagesTest {
             HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
 
             assertThat(restored.statusCode()).isEqualTo(302);
-            assertThat(location(restored)).endsWith("/settings?done=restored");
+            assertThat(location(restored)).endsWith("/settings/backup?done=restored");
             assertThat(checked(row)).isFalse();
             assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Categorising transactions failed: IllegalStateException");
             assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);

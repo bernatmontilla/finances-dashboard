@@ -267,14 +267,14 @@ class RecognitionAfterChangesPagesTest {
 
         HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
         assertThat(restored.statusCode()).isEqualTo(302);
-        assertThat(location(restored)).endsWith("/settings?done=restored");
+        assertThat(location(restored)).endsWith("/settings/backup?done=restored");
         assertThat(isTransfer(out)).as("recognised right after the restore").isTrue();
         assertThat(isTransfer(in)).isTrue();
 
         // The database from before the restore comes back unmarked, and is recognised too.
         HttpResponse<String> undone = post("/settings/backup/undo", Map.of("confirm", "UNDO"));
         assertThat(undone.statusCode()).isEqualTo(302);
-        assertThat(location(undone)).endsWith("/settings?done=undone");
+        assertThat(location(undone)).endsWith("/settings/backup?done=undone");
         assertThat(isTransfer(out)).as("recognised right after the undo").isTrue();
         assertThat(isTransfer(in)).isTrue();
     }
@@ -293,10 +293,10 @@ class RecognitionAfterChangesPagesTest {
 
             HttpResponse<String> restored = post(confirmPath, Map.of("confirm", "RESTORE"));
             assertThat(restored.statusCode()).isEqualTo(302);
-            assertThat(location(restored)).endsWith("/settings?done=restored");
+            assertThat(location(restored)).endsWith("/settings/backup?done=restored");
             HttpResponse<String> undone = post("/settings/backup/undo", Map.of("confirm", "UNDO"));
             assertThat(undone.statusCode()).isEqualTo(302);
-            assertThat(location(undone)).endsWith("/settings?done=undone");
+            assertThat(location(undone)).endsWith("/settings/backup?done=undone");
 
             assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
                     .containsExactly("Recognising transfers failed: IllegalStateException", "Recognising transfers failed: IllegalStateException");

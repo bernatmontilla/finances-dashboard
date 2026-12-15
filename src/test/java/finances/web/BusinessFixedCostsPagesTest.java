@@ -132,7 +132,7 @@ class BusinessFixedCostsPagesTest {
     @Test
     @Order(1)
     void beforeAnythingIsFetchedTheSectionSaysSoAndNoPageShowsTheSource() throws Exception {
-        String empty = get("/settings").body();
+        String empty = get("/settings/sources").body();
         assertThat(empty).contains("Business-fixed-costs source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing stored yet.").contains("Not fetched yet.")
                 .contains("Test the source").doesNotContain("⚠ out of date");

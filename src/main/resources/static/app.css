@@ -767,7 +767,6 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 /* The transaction page (issue #308): the amount first, large. */
 .transaction-amount { font-size: var(--key-size); font-weight: 600; margin: var(--space-1) 0; }
 /* The transaction page in the form pattern (issue #756): a back link, one summary card (who, what, amount, category, one meta line), then a card per section. */
-a.back-link { display: inline-flex; align-items: center; min-height: var(--tap); }
 main.transaction-page > .card { margin: 0 0 var(--space-3); min-width: 0; overflow-wrap: anywhere; }
 .transaction-summary h1 { margin: 0 0 var(--space-1); }
 .transaction-summary .transaction-what { margin: 0 0 var(--space-1); }

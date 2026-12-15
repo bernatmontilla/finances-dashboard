@@ -13,7 +13,7 @@ The page follows the form pattern (DESIGN.md *A form*, decision 728): `main.narr
 - The summary holds, in order: the `h1` (counterparty, or *no counterparty*), the *name completed* line, the description (no paragraph when there is
   none), the amount (same text and classes), the category line, and one muted meta line with booking date, account link and status words. The date
   stays visible, so no figure loses its age (hard rule 9). A bookkeeping row's `transferError` is at the end of the summary card.
-- The category line is read-only and mirrors the list's category cell (same message keys): transfer words (with *by hand* and *crosses scope*), the
+- The category line is read-only and mirrors the list's category cell (same message keys, `transactions.noCategory.tag` for the warning tag): transfer words (with *by hand* and *crosses scope*), the
   *Split* tag linking to `#split` (with *check split*), or the category tag with its dot, how it was chosen and *archived*. *No category* is the
   one warning tag (`tag warn`); a *no category by choice* row (`handNone`) is a plain tag, because the owner decided it. `section#category` below
   keeps all its forms; its *No category* stays muted text so the page warns once.
@@ -27,5 +27,6 @@ The page follows the form pattern (DESIGN.md *A form*, decision 728): `main.narr
 The list's sign format for the amount (#802) and a fold for the lower sections (#803).
 
 ## Checked
-The cloud session that built this had no JDK 25 and no access to the dependencies, so CI is the compiler and the first run of the tests
+A row the owner marked *Not a transfer* shows its category in the summary (the summary branches on `transaction.transferred`, not `hasTransfer()`;
+the detail view also builds a transfer view for that answer), and a test pins it. The cloud session that built this had no JDK 25 and no access to the dependencies, so CI is the compiler and the first run of the tests
 (`AGENTS.md`, *Build and test*). The page was not looked at in a browser there.

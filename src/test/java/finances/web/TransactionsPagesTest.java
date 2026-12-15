@@ -1073,6 +1073,8 @@ class TransactionsPagesTest {
         assertThat(get("/transactions?account=" + current).body()).doesNotContain("Transfer to Move Savings");
         String freed = get("/transactions/" + in).body();
         assertThat(freed).contains("You said this is not a transfer.").contains("Let the dashboard decide").contains("Choose the category yourself");
+        assertThat(summaryOf(freed)).as("a row marked not a transfer shows its category, not transfer words (issue #756)").contains("no category")
+                .doesNotContain("Not a transfer").doesNotContain("by hand");
 
         assertThat(post("/transactions/" + in + "/transfer/undo", Map.of()).statusCode()).isEqualTo(302);
 
@@ -1263,19 +1265,19 @@ class TransactionsPagesTest {
 
         assertThat(withCategory).contains("Example Gym Summary").contains("Membership summary").contains("-€29.00").contains("Groceries")
                 .contains("2026-08-03").contains("Summary Account").contains("booked").doesNotContain("tag warn");
-        assertThat(withoutCategory).contains("Example Telecom Summary").contains("Plan summary").contains("-€12.00").contains("tag warn").contains("No category")
+        assertThat(withoutCategory).contains("Example Telecom Summary").contains("Plan summary").contains("-€12.00").contains("tag warn").contains("no category")
                 .contains("2026-08-05").contains("Summary Account");
     }
 
     @Test
     void aRowWithoutACounterpartyOrDescriptionShowsTheNoCounterpartyHeadingAndNoEmptyParagraph() throws Exception {
         long account = accounts.addManual("Bare Account", Scope.PRIVATE, Kind.CURRENT, "").id();
-        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -500, "", "", "BARE-1")));
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -500, null, null, "BARE-1")));
         long id = idOf(account, "BARE-1");
 
         String page = get("/transactions/" + id).body();
 
-        assertThat(summaryOf(page)).contains("No counterparty").doesNotContain("<p class=\"transaction-what\"");
+        assertThat(summaryOf(page)).contains("(no counterparty)").doesNotContain("<p class=\"transaction-what\"");
     }
 
     @Test

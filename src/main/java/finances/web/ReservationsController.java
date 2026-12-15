@@ -203,12 +203,12 @@ class ReservationsController {
         }
         if (errorKey != null) {
             model.addAttribute("errorField", errorField);
-            closeModel(model, reservation, true, false, ReservationViews.typed(q, from, to), List.of());
+            closeModel(model, reservation, true, false, ReservationViews.typed(q, from, to), ChoiceFold.whole(List.of()));
             return refused(response, model, errorKey, "reservation-close");
         }
         PaymentCandidatePage found = reservations.searchPayments(id, q, first, last, pageNumber(page));
         closeModel(model, reservation, true, false, ReservationViews.searched(id, q, from, to, found),
-                found.items().stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList());
+                ChoiceFold.whole(found.items().stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList()));
         return "reservation-close";
     }
 
@@ -304,8 +304,9 @@ class ReservationsController {
         model.addAttribute("closedRow", ReservationViews.closedRow(closed, accounts.zone()));
         model.addAttribute("hasLink", reservation.transactionId() != null);
         model.addAttribute("currentId", reservation.transactionId());
-        model.addAttribute("candidates",
-                reservations.paymentCandidates(reservation.id()).stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList());
+        model.addAttribute("candidates", ChoiceFold.split(
+                reservations.paymentCandidates(reservation.id()).stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList(),
+                c -> c.likely() || (reservation.transactionId() != null && c.id() == reservation.transactionId())));
         return "reservation-link";
     }
 
@@ -318,12 +319,13 @@ class ReservationsController {
     /** The close page; the two "use the paid amount" boxes start ticked as given (the first by default, the second never). */
     private String closePage(Model model, Reservation reservation, boolean usePaidTicked, boolean usePaidSharedTicked) {
         closeModel(model, reservation, usePaidTicked, usePaidSharedTicked, ReservationViews.SearchView.NONE,
-                reservations.paymentCandidates(reservation.id()).stream().map(c -> ReservationViews.candidateRow(c, accounts.today())).toList());
+                ChoiceFold.split(reservations.paymentCandidates(reservation.id()).stream()
+                        .map(c -> ReservationViews.candidateRow(c, accounts.today())).toList(), ReservationViews.CandidateRow::likely));
         return "reservation-close";
     }
 
     private void closeModel(Model model, Reservation reservation, boolean usePaidTicked, boolean usePaidSharedTicked,
-            ReservationViews.SearchView search, List<ReservationViews.CandidateRow> candidates) {
+            ReservationViews.SearchView search, ChoiceFold<ReservationViews.CandidateRow> candidates) {
         model.addAttribute("reservation", reservation);
         model.addAttribute("yesValue", "yes");
         model.addAttribute("usePaidTicked", usePaidTicked);

@@ -769,25 +769,58 @@
     </span>
   </th:block>
 
-  <!-- The payments a reservation can be closed against, as radio choices (issues #51 and #53): the close page and the change page. `currentId` is the one linked now, pre-checked; null on the close page. -->
-  <ul th:fragment="paymentChoices(candidates, currentId)" class="list payments choices">
-    <li th:each="candidate : ${candidates}">
-      <label class="check choice" th:classappend="${candidate.likely} ? 'likely'">
-        <input type="radio" name="transaction" th:value="${candidate.id}" th:attr="data-shared=${candidate.alreadyCloses} ? 'yes'" th:checked="${currentId != null and candidate.id == currentId}" required>
-        <span class="choice-body">
-          <strong class="amount choice-amount" th:text="${candidate.amount}"></strong>
-          <span class="choice-detail">
-            <span class="nowrap" th:text="${candidate.date}"></span>
-            <span th:text="${candidate.account}"></span>
-            <span th:if="${candidate.counterparty != null}" th:text="${candidate.counterparty}"></span>
-          </span>
-          <span class="choice-detail" th:if="${!candidate.description.isEmpty()}" th:text="${candidate.description}"></span>
-          <strong class="choice-flag likely-word" th:if="${candidate.likely}"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span><span th:text="#{reservation.close.likely}"></span></strong>
-          <strong class="choice-flag" th:if="${candidate.alreadyCloses}" th:text="#{reservation.close.alreadyCloses}"></strong>
+  <!--
+    The payments a reservation can be closed against, as radio choices (issues #51, #53, #850): the close page and the change page. `fold` is a ChoiceFold: the rows in view
+    (the one linked now and the likely ones, at most seven) and, when there are more, the others in one closed fold. `currentId` is the one linked now, pre-checked; null on the close page.
+    The first radio is always in view, so the browser's required check never points into the closed fold.
+  -->
+  <div th:fragment="paymentChoices(fold, currentId)" class="payment-choices">
+    <ul class="list payments choices">
+      <th:block th:each="candidate : ${fold.inView}"><li th:replace="~{fragments :: paymentChoice(${candidate}, ${currentId})}"></li></th:block>
+    </ul>
+    <details class="details payments-more" th:if="${fold.hasFold()}">
+      <summary th:text="#{payments.more(${fold.folded.size()})}"></summary>
+      <ul class="list payments choices">
+        <th:block th:each="candidate : ${fold.folded}"><li th:replace="~{fragments :: paymentChoice(${candidate}, ${currentId})}"></li></th:block>
+      </ul>
+    </details>
+  </div>
+
+  <li th:fragment="paymentChoice(candidate, currentId)">
+    <label class="check choice" th:classappend="${candidate.likely} ? 'likely'">
+      <input type="radio" name="transaction" th:value="${candidate.id}" th:attr="data-shared=${candidate.alreadyCloses} ? 'yes'" th:checked="${currentId != null and candidate.id == currentId}" required>
+      <span class="choice-body">
+        <strong class="amount choice-amount" th:text="${candidate.amount}"></strong>
+        <span class="choice-detail">
+          <span class="nowrap" th:text="${candidate.date}"></span>
+          <span th:text="${candidate.account}"></span>
+          <span th:if="${candidate.counterparty != null}" th:text="${candidate.counterparty}"></span>
         </span>
-      </label>
-    </li>
-  </ul>
+        <span class="choice-detail" th:if="${!candidate.description.isEmpty()}" th:text="${candidate.description}"></span>
+        <strong class="choice-flag likely-word" th:if="${candidate.likely}"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span><span th:text="#{reservation.close.likely}"></span></strong>
+        <strong class="choice-flag" th:if="${candidate.alreadyCloses}" th:text="#{reservation.close.alreadyCloses}"></strong>
+      </span>
+    </label>
+  </li>
+
+  <!-- The payments a fixed cost's charge can be matched to (issues #68, #850): the same choices as above; a payment that already marks another fixed cost is shown, not selectable. -->
+  <li th:fragment="paymentMatchChoice(choice)">
+    <label class="check choice" th:classappend="${choice.likely} ? 'likely'">
+      <input type="radio" name="transaction" th:value="${choice.id}" th:checked="${choice.current}" th:disabled="${choice.marksOther}" required>
+      <span class="choice-body">
+        <strong class="amount choice-amount" th:text="${choice.amount}"></strong>
+        <span class="choice-detail">
+          <span class="nowrap" th:text="${choice.date}"></span>
+          <span th:text="${choice.account}"></span>
+          <span th:if="${choice.counterparty != null}" th:text="${choice.counterparty}"></span>
+        </span>
+        <span class="choice-detail" th:if="${!choice.description.isEmpty()}" th:text="${choice.description}"></span>
+        <strong class="choice-flag" th:if="${choice.current}" th:text="#{fixedcosts.payment.current}"></strong>
+        <strong class="choice-flag likely-word" th:if="${choice.likely and !choice.current}"><span class="fc-sign" aria-hidden="true" th:text="#{reservation.close.likely.sign}"></span><span th:text="#{fixedcosts.payment.likely}"></span></strong>
+        <strong class="choice-flag" th:if="${choice.marksOther}" th:text="#{fixedcosts.payment.marksOther}"></strong>
+      </span>
+    </label>
+  </li>
 
   <!-- The word that says where a fixed cost stands this month, with its sign (never a colour alone): missing, price changed, else its status (issue #313). -->
   <strong th:fragment="fixedCostWord(row)" class="fc-word" th:classappend="${row.wordClass}">

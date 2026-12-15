@@ -176,6 +176,27 @@ class FixedCostsByHandPagesTest {
     }
 
     @Test
+    void theMatchPageUsesTheSameChoicesAsTheClosePageAndFoldsTheLongRest() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        long id = addEnergy();
+        long likely = deliver(account, today(), -10000, "Example Energy", "REF-LIKELY");
+        for (int i = 0; i < 12; i++) {
+            deliver(account, today().minusDays(2 + i), -(1000 + i), "Example Gym", "REF-O" + i);
+        }
+
+        String page = get("/fixed-costs/" + id + "/match").body();
+
+        assertThat(page).contains("class=\"check choice likely\"").contains("class=\"list payments choices\"")
+                .containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span><span>Likely match</span>");
+        int fold = page.indexOf("<details class=\"details payments-more\"");
+        assertThat(fold).isPositive();
+        assertThat(page.indexOf("value=\"" + likely + "\"")).isLessThan(fold);
+        assertThat(page).contains("Other recent payments (6)");
+        assertThat(page.substring(0, fold).split("type=\"radio\"", -1).length - 1).isEqualTo(7);
+        assertThat(page.indexOf("name=\"transaction\"")).isLessThan(fold);
+    }
+
+    @Test
     void aRefusedChoiceShowsTheReasonAndChangesNothing() throws Exception {
         long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         long id = addEnergy();

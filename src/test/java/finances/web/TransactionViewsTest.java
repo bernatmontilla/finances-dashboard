@@ -396,4 +396,27 @@ class TransactionViewsTest {
         assertThat(TransactionViews.oldestDelivery(all, active, every, java.util.Map.of(1L, day1))).contains(day1);
         assertThat(TransactionViews.oldestDelivery(all, active, every, java.util.Map.of())).isEmpty();
     }
+
+    @Test
+    void aListIsOutOfDateWhenAnActiveAccountItCoversIs() {
+        List<finances.accounts.Account> active = List.of(account(1, Scope.PRIVATE, false), account(2, Scope.PRIVATE, false), account(3, Scope.BUSINESS, false));
+        finances.money.Freshness.Stale expired = new finances.money.Freshness.Stale(finances.money.Freshness.Reason.CONSENT_EXPIRED, java.time.Duration.ofDays(3), null);
+        finances.money.Freshness.Stale old = new finances.money.Freshness.Stale(finances.money.Freshness.Reason.NOT_UPDATED, java.time.Duration.ofDays(20), null);
+        java.util.Map<Long, finances.money.Freshness.Stale> stale = java.util.Map.of(2L, expired, 3L, old);
+
+        TransactionFilter all = TransactionViews.parse(TransactionViews.FilterForm.EMPTY).filter();
+        // Several are stale: the lowest account id gives the reason.
+        assertThat(TransactionViews.listStale(all, active, stale)).isEqualTo(expired);
+        // A filter naming only a fresh account: no mark.
+        TransactionFilter fresh = TransactionViews.parse(new TransactionViews.FilterForm("", "1", "", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.listStale(fresh, active, stale)).isNull();
+        // A scope: the stale account of that scope, not the one of the other.
+        TransactionFilter business = TransactionViews.parse(new TransactionViews.FilterForm("", "", "business", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.listStale(business, active, stale)).isEqualTo(old);
+        TransactionFilter freshScope = TransactionViews.parse(new TransactionViews.FilterForm("", "1", "private", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.listStale(freshScope, active, java.util.Map.of(3L, old))).isNull();
+        // An archived account the filter names has no standing and no mark.
+        TransactionFilter archived = TransactionViews.parse(new TransactionViews.FilterForm("", "4", "", "", "", "", "", "")).filter();
+        assertThat(TransactionViews.listStale(archived, active, java.util.Map.of(4L, expired))).isNull();
+    }
 }

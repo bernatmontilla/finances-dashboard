@@ -131,6 +131,7 @@
           <span th:if="${totals.hasPending()}" th:text="#{transactions.totals.pending(${totals.pending})}"></span>
           <span th:if="${totals.hasTransfers()}" th:text="#{${totals.transfersKey}(${totals.transfers})}"></span>
           <span th:replace="~{fragments :: delivered(${listAge})}"></span>
+          <th:block th:replace="~{fragments :: stale(${listStale})}"></th:block>
         </div>
         <p th:unless="${totals.onlyTransfers}">
           <span th:text="#{transactions.totals.in(${totals.incoming})}"></span>

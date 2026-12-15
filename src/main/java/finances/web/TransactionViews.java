@@ -867,18 +867,30 @@ final class TransactionViews {
      * costs): a list is only as current as its least current account. Accounts that never delivered are left out; empty when none has.
      */
     static java.util.Optional<Instant> oldestDelivery(TransactionFilter filter, List<Account> active, List<Account> every, Map<Long, Instant> delivered) {
+        return covered(filter, active, every).map(a -> delivered.get(a.id())).filter(Objects::nonNull).min(java.util.Comparator.naturalOrder());
+    }
+
+    /**
+     * Why the list is out of date, or null: the stale reason of an active account the list covers (issue #768, hard rule 9; the same accounts as
+     * {@link #oldestDelivery}, the same standing as the accounts list). With several, the one of the lowest account id; an archived account the
+     * filter names has no standing and so no mark.
+     */
+    static finances.money.Freshness.Stale listStale(TransactionFilter filter, List<Account> active, Map<Long, finances.money.Freshness.Stale> stale) {
+        return covered(filter, active, active).map(Account::id).sorted().map(stale::get).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /** The accounts a list covers: the ones the filter names, else the active ones of its scope, else every active one. */
+    private static java.util.stream.Stream<Account> covered(TransactionFilter filter, List<Account> active, List<Account> every) {
         List<Long> ids = new ArrayList<>(filter.accountIds());
         if (filter.accountId() != null) {
             ids.add(filter.accountId());
         }
-        java.util.stream.Stream<Account> covered;
         if (!ids.isEmpty()) {
-            covered = every.stream().filter(a -> ids.contains(a.id()));
-        } else if (filter.scope() != null) {
-            covered = active.stream().filter(a -> a.scope() == filter.scope());
-        } else {
-            covered = active.stream();
+            return every.stream().filter(a -> ids.contains(a.id()));
         }
-        return covered.map(a -> delivered.get(a.id())).filter(Objects::nonNull).min(java.util.Comparator.naturalOrder());
+        if (filter.scope() != null) {
+            return active.stream().filter(a -> a.scope() == filter.scope());
+        }
+        return active.stream();
     }
 }

@@ -895,6 +895,31 @@
   </div>
 
   <!--
+    A possible fixed cost as a decision card of the To do tab (issue #758): the name, the amount, the rhythm, how often it was seen and the latest booked date (its age).
+    Adding opens the pre-filled form (the step where the guessed scope, account and category are checked, #71), which comes back to the tab; "Not a fixed cost" posts and comes back.
+  -->
+  <div th:fragment="fixedCostProposalCard(p)" class="decision-card fixed-cost-proposal" th:id="${'decision-fixed-cost-proposal-' + p.id}">
+    <p class="decision-label"><span aria-hidden="true" th:text="#{review.card.sign}"></span> <span th:text="#{review.card.fixedCost.word}"></span></p>
+    <h3 class="decision-name">
+      <span th:text="${p.name}"></span>
+      <span class="amount" th:text="${p.amount}"></span>
+    </h3>
+    <p class="decision-sentence decision-parts">
+      <span class="part" th:text="#{${p.rhythmKey}}"></span>
+      <span class="part" th:text="#{${p.scopeKey}}"></span>
+      <span class="part" th:text="#{fixedcosts.proposal.card.charges(${p.charges})}"></span>
+      <span class="part" th:text="#{fixedcosts.proposal.latest(${p.latestBooked})}"></span>
+    </p>
+    <div class="actions">
+      <a class="button filled" th:href="@{/fixed-costs/new(proposal=${p.id}, from='todo')}" th:text="#{fixedcosts.proposal.add}"></a>
+      <form method="post" th:action="@{/fixed-costs/proposals/{id}/reject(id=${p.id})}" class="inline">
+        <input type="hidden" name="from" th:value="'todo'">
+        <button type="submit" class="outlined" th:text="#{fixedcosts.proposal.reject}"></button>
+      </form>
+    </div>
+  </div>
+
+  <!--
     A reservation whose payment was found (issue #747): the same answer as the proposal under a row used to be (the same close form), as a decision card above the rows.
     Nothing is closed until the button is tapped.
   -->

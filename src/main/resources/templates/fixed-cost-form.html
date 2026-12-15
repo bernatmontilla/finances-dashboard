@@ -6,11 +6,12 @@
 <body>
   <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
   <main id="content" class="narrow">
-    <p th:replace="~{fragments :: backLink(${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})})}"></p>
+    <p th:replace="~{fragments :: backLink(${cost == null} ? (${from == 'todo'} ? @{/review/fixed-costs} : @{/fixed-costs}) : @{/fixed-costs/{id}(id=${cost.id})})}"></p>
     <h1 th:text="${cost == null} ? #{fixedcost.new.title} : #{fixedcost.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form class="card" method="post" th:action="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}">
       <input type="hidden" name="debt" th:if="${debt != null}" th:value="${debt}">
+      <input type="hidden" name="from" th:if="${cost == null and from == 'todo'}" th:value="${from}">
       <div class="field">
         <label for="name" th:text="#{fixedcost.field.name}"></label>
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
@@ -78,7 +79,7 @@
       </div>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{fixedcost.save}"></button>
-        <a class="button" th:href="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}" th:text="#{fixedcost.cancel}"></a>
+        <a class="button" th:href="${cost == null} ? (${from == 'todo'} ? @{/review/fixed-costs} : @{/fixed-costs}) : @{/fixed-costs/{id}(id=${cost.id})}" th:text="#{fixedcost.cancel}"></a>
       </p>
     </form>
     <form th:if="${cost != null}" method="post" th:action="@{/fixed-costs/{id}/remove(id=${cost.id})}">

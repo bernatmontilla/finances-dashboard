@@ -16,18 +16,17 @@
           <th:block th:each="p : ${transferCards}"><div th:replace="~{fragments :: transferDecisionCard(${p})}"></div></th:block>
         </div>
         <th:block th:if="${tabCurrent == 'fixedCosts'}">
-          <div th:if="${!decisions.empty}" class="decision-grid">
+          <div th:if="${!decisions.empty or !fixedCostProposalCards.empty}" class="decision-grid">
             <th:block th:each="decision : ${decisions}"><div th:replace="~{fragments :: decisionCard(${decision.row}, ${decision.flag}, false)}"></div></th:block>
+            <th:block th:each="p : ${fixedCostProposalCards}"><div th:replace="~{fragments :: fixedCostProposalCard(${p})}"></div></th:block>
           </div>
-          <p th:if="${fixedCostProposalCount gt 0}" class="notice">
-            <a th:href="@{/fixed-costs/proposals}" th:text="#{review.tab.fixedCosts.proposals(${fixedCostProposalCount})}"></a>
-          </p>
         </th:block>
         <div th:if="${tabCurrent == 'income'}" class="decision-grid">
           <th:block th:each="p : ${incomeCards}"><div th:replace="~{fragments :: incomeDecisionCard(${p})}"></div></th:block>
         </div>
       </th:block>
       <p th:if="${tabCurrent == 'transfers'}" class="muted"><a th:href="@{/transfers/proposals}" th:text="#{review.tab.transfers.rejected}"></a></p>
+      <p th:if="${tabCurrent == 'fixedCosts' and fixedCostProposalsLink}" class="muted"><a th:href="@{/fixed-costs/proposals}" th:text="#{review.tab.fixedCosts.proposalsLink}"></a></p>
       <th:block th:if="${tabCurrent == 'income'}">
         <p th:if="${incomeProposalsLink}" class="muted"><a th:href="@{/income/proposals}" th:text="#{review.tab.income.proposals}"></a></p>
       </th:block>

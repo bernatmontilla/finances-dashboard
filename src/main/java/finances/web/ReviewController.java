@@ -130,14 +130,19 @@ class ReviewController {
     }
 
     /**
-     * To do, the Fixed costs tab: the decision cards of the fixed costs list, answered with {@code from=todo} so every answer comes back here. The
-     * proposals stay on their page; the tab says how many wait.
+     * To do, the Fixed costs tab: the decision cards of the fixed costs list, answered with {@code from=todo} so every answer comes back here,
+     * then a card for each open fixed-cost proposal (issue #758).
      */
     @GetMapping(PATH + "/fixed-costs")
     String fixedCostsTab(Model model) {
         model.addAttribute("decisions", FixedCostViews.decisions(fixedCostGroups.groups(FixedCostSort.NONE)));
         model.addAttribute("fromPage", "todo");
-        model.addAttribute("fixedCostProposalCount", fixedCostProposals.proposals().size());
+        // Issue #758: each open proposal is a card after the flags; the account and the charge list stay on the proposals page and the form.
+        var open = fixedCostProposals.proposals();
+        model.addAttribute("fixedCostProposalCards", open.stream().map(p -> FixedCostViews.proposalRow(p, List.of(), null)).toList());
+        // The proposals page also holds the hidden ones and the exclusions, so the link is there for them too.
+        model.addAttribute("fixedCostProposalsLink", !open.isEmpty() || !fixedCostProposals.rejections().isEmpty()
+                || !fixedCostProposals.exclusions().isEmpty());
         return tab(model, "fixedCosts", "overview.fixedCostsFlags", "review.tab.empty.fixedCosts");
     }
 

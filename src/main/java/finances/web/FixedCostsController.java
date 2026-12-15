@@ -150,7 +150,8 @@ class FixedCostsController {
      * the monthly payment of a debt (issue #288); posting it is the ordinary create.
      */
     @GetMapping("/fixed-costs/new")
-    String newForm(@RequestParam(required = false) Long proposal, @RequestParam(required = false) Long debt, Model model, HttpServletResponse response) {
+    String newForm(@RequestParam(required = false) Long proposal, @RequestParam(required = false) Long debt,
+            @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
         if (debt != null) {
             try {
                 DebtService.FixedCostOffer offer = debts.fixedCostOffer(debt);
@@ -166,6 +167,7 @@ class FixedCostsController {
             }
         }
         if (proposal != null) {
+            keepFromTodo(from, model);
             Optional<FixedCostProposal> open = proposals.open(proposal);
             if (open.isPresent()) {
                 FixedCostProposal p = open.get();
@@ -191,7 +193,8 @@ class FixedCostsController {
             @RequestParam(defaultValue = "") String firstDue, @RequestParam(defaultValue = "") String counterparty,
             @RequestParam(defaultValue = "") String iban, @RequestParam(defaultValue = "") String account,
             @RequestParam(defaultValue = "") String category, @RequestParam(defaultValue = "") String transfer,
-            @RequestParam(defaultValue = "") String debt, Model model, HttpServletResponse response) {
+            @RequestParam(defaultValue = "") String debt, @RequestParam(defaultValue = "") String from, Model model,
+            HttpServletResponse response) {
         boolean byHand = TRANSFER_YES.equals(transfer);
         try {
             Long debtId = debt.isBlank() ? null : parseId(debt);
@@ -212,8 +215,11 @@ class FixedCostsController {
                 debts.createFixedCostAndLink(debtId, () -> fixedCosts.create(name, parsedScope, parsedAmount, parsedRhythm, parsedFirstDue, counterparty,
                         iban, parsedAccount, parsedCategory, byHand));
             }
-            return "redirect:/fixed-costs";
+            return FROM_TODO.equals(from) && debtId == null ? "redirect:/review/fixed-costs" : "redirect:/fixed-costs";
         } catch (FixedCostException | AccountException | AmountFormatException | DebtException e) {
+            if (debt.isBlank()) {
+                keepFromTodo(from, model);
+            }
             String view = form(model, null, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
             model.addAttribute("transfer", byHand);
             model.addAttribute("debt", debt.isBlank() ? null : debt);
@@ -421,10 +427,10 @@ class FixedCostsController {
 
     /** "Not a fixed cost": the proposal is hidden until the owner undoes it, or its amount changes beyond the matching tolerance. */
     @PostMapping("/fixed-costs/proposals/{id}/reject")
-    String rejectProposal(@PathVariable long id, Model model, HttpServletResponse response) {
+    String rejectProposal(@PathVariable long id, @RequestParam(defaultValue = "") String from, Model model, HttpServletResponse response) {
         try {
             proposals.reject(id);
-            return "redirect:/fixed-costs/proposals";
+            return FROM_TODO.equals(from) ? "redirect:/review/fixed-costs" : "redirect:/fixed-costs/proposals";
         } catch (FixedCostException e) {
             return refused(response, model, e, proposalsPageOf(model));
         }
@@ -487,6 +493,13 @@ class FixedCostsController {
 
     /** The value of the hidden field that says a form is a card of the To do tab (issue #743): the answer comes back to that tab; a refusal is shown here. */
     private static final String FROM_TODO = "todo";
+
+    /** The add form keeps {@code from=todo} (issue #758) through a refusal, so its Cancel and its next try still lead back to the tab. A debt form never has it. */
+    private static void keepFromTodo(String from, Model model) {
+        if (FROM_TODO.equals(from)) {
+            model.addAttribute("from", FROM_TODO);
+        }
+    }
 
     /** The value of the box "this is a transfer to one of my own accounts" (issue #482). */
     private static final String TRANSFER_YES = "yes";

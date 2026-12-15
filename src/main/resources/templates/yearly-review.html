@@ -11,13 +11,11 @@
     <p th:replace="~{fragments :: error}"></p>
 
     <th:block th:if="${notOver != null}">
-      <div class="page-help"><th:block th:replace="~{fragments :: help('yearlyReview.title', 'yearlyReview.intro')}"></th:block></div>
       <p class="notice" th:text="#{yearlyReview.notOver}"></p>
       <p><a th:href="@{/yearly-review(year=${notOver.last})}" th:text="#{yearlyReview.lastLink(${notOver.last})}"></a></p>
     </th:block>
 
     <th:block th:if="${view != null}">
-      <div class="page-help"><th:block th:replace="~{fragments :: help('yearlyReview.title', 'yearlyReview.intro')}"></th:block></div>
       <p class="month-nav actions">
         <a th:href="@{/yearly-review(year=${view.nav.previous})}" rel="prev" th:text="#{yearlyReview.previous(${view.nav.previous})}"></a>
         <strong th:text="#{yearlyReview.year(${view.year})}"></strong>
@@ -25,11 +23,34 @@
         <a th:if="${view.nav.showsLast}" th:href="@{/yearly-review}" th:text="#{yearlyReview.last}"></a>
       </p>
 
+      <p class="notice" th:unless="${view.hasCounted}" th:text="#{yearlyReview.noData}"></p>
+
+      <th:block th:if="${view.hasCounted}">
+      <section id="summary" class="review-figures">
+        <h2 class="visually-hidden" th:text="#{yearlyReview.summary}"></h2>
+        <div class="card review-figure">
+          <strong class="review-number amount incoming" th:text="#{monthlyReview.savings.income(${view.savings.income})}"></strong>
+          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+        </div>
+        <div class="card review-figure">
+          <strong class="review-number amount" th:text="#{monthlyReview.savings.spending(${view.savings.spending})}"></strong>
+          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+        </div>
+        <div id="savings" class="card review-figure" th:classappend="${view.savings.negative} ? 'negative'">
+          <strong class="review-number amount" th:text="#{monthlyReview.savings.amount(${view.savings.amount})}"></strong>
+          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+          <span class="review-detail amount" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate(${view.savings.percent})}"></span>
+          <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate.label}"></span>
+          <span class="review-detail" th:if="${view.savings.hasPercent()}" th:text="#{yearlyReview.savings.percent(${view.savings.percent})}"></span>
+          <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{yearlyReview.savings.noIncome}"></span>
+        </div>
+      </section>
+      </th:block>
+
       <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
 
       <p class="notice" th:if="${!view.yearOver}" th:text="#{yearlyReview.notComplete(${view.year})}"></p>
       <p class="notice" th:if="${view.hasStartsIn()}" th:text="#{yearlyReview.startsIn(${view.startsIn})}"></p>
-      <p class="notice" th:unless="${view.hasCounted}" th:text="#{yearlyReview.noData}"></p>
 
       <section id="incomplete" th:if="${view.incomplete}" class="notice warning">
         <h2 th:text="#{yearlyReview.incomplete.title}"></h2>
@@ -43,31 +64,11 @@
         </ul>
       </section>
 
-      <th:block th:if="${view.hasCounted}">
-      <section id="summary" class="review-figures">
-        <h2 class="visually-hidden" th:text="#{yearlyReview.summary}"></h2>
-        <p class="review-figure">
-          <strong class="review-number amount incoming" th:text="#{monthlyReview.savings.income(${view.savings.income})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
-        </p>
-        <p class="review-figure">
-          <strong class="review-number amount" th:text="#{monthlyReview.savings.spending(${view.savings.spending})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
-        </p>
-        <div id="savings" class="review-figure" th:classappend="${view.savings.negative} ? 'negative'">
-          <strong class="review-number amount" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate(${view.savings.percent})}"></strong>
-          <strong class="review-number" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate.label}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
-          <span class="review-detail amount" th:text="#{monthlyReview.savings.amount(${view.savings.amount})}"></span>
-          <span class="review-detail" th:if="${view.savings.hasPercent()}" th:text="#{yearlyReview.savings.percent(${view.savings.percent})}"></span>
-          <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{yearlyReview.savings.noIncome}"></span>
-        </div>
-      </section>
-
-      <section id="months">
-        <h2 th:text="#{yearlyReview.months}"></h2>
-        <div class="page-help"><th:block th:replace="~{fragments :: help('yearlyReview.months', 'yearlyReview.months.intro')}"></th:block></div>
+      <div class="cards review-cards" th:if="${view.hasCounted}">
+      <section id="months" class="card">
+        <h2 id="months-heading" th:text="#{yearlyReview.months}"></h2>
         <p class="chart-readout" aria-hidden="true" hidden></p>
+        <figure class="month-figure" aria-labelledby="months-heading">
         <ol class="month-chart">
           <li th:each="month : ${view.months}">
             <svg class="bars" th:if="${month.counted}" th:data-label="#{yearlyReview.month.bars(${month.month}, ${month.income}, ${month.spent})}" viewBox="0 0 20 100" width="100%" height="96" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -78,9 +79,11 @@
             <span th:unless="${month.counted}" class="muted"><span aria-hidden="true" th:text="#{${month.shortKey}}"></span><span class="visually-hidden" th:text="#{yearlyReview.month.noDataFor(${month.month})}"></span></span>
           </li>
         </ol>
+        </figure>
         <p class="muted"><span class="legend-income" th:text="#{yearlyReview.legend.income}"></span> <span class="legend-spent" th:text="#{yearlyReview.legend.spent}"></span></p>
         <div th:replace="~{fragments :: fold(null, ~{::#months-figures})}"></div>
         <th:block th:remove="all"><div id="months-figures">
+          <p class="muted" th:text="#{yearlyReview.months.intro}"></p>
           <table class="chart-details month-figures">
             <thead>
               <tr>
@@ -109,10 +112,9 @@
         </div></th:block>
       </section>
 
-      <section id="categories">
+      <section id="categories" class="card">
         <h2 id="categories-heading" th:text="#{yearlyReview.categories}"></h2>
         <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
-        <div class="page-help"><th:block th:replace="~{fragments :: help('yearlyReview.categories', 'yearlyReview.categories.intro')}"></th:block></div>
         <p class="notice" th:if="${view.beforeKey != null and view.beforeFrom == null}" th:text="#{${view.beforeKey}}"></p>
         <p class="notice" th:if="${view.beforeKey != null and view.beforeFrom != null}" th:text="#{${view.beforeKey}(${view.beforeFrom})}"></p>
         <div class="notice warning" th:if="${view.hasBeforeGaps()}">
@@ -121,11 +123,11 @@
             <li th:each="gap : ${view.beforeGaps}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></li>
           </ul>
         </div>
-        <table class="review-table" role="table" aria-labelledby="categories-heading">
+        <table class="table year-categories" role="table" aria-labelledby="categories-heading">
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col" class="col-name" th:text="#{yearlyReview.column.category}"></th>
-              <th role="columnheader" scope="col" class="col-spent" th:text="#{yearlyReview.column.spent}"></th>
+              <th role="columnheader" scope="col" class="col-amount" th:text="#{yearlyReview.column.spent}"></th>
               <th role="columnheader" scope="col" class="col-months" th:text="#{yearlyReview.column.months}"></th>
               <th role="columnheader" scope="col" class="col-before" th:text="#{yearlyReview.column.before}"></th>
             </tr>
@@ -138,14 +140,16 @@
                 <a th:href="${line.href}" th:text="${line.name}"></a>
                 <span th:if="${line.archived}" class="pending" th:text="#{monthlyReview.archived}"></span>
               </td>
-              <td role="cell" class="col-spent"><strong class="amount" th:text="#{yearlyReview.spent(${line.spent})}"></strong></td>
+              <td role="cell" class="col-amount"><strong class="amount" th:text="#{yearlyReview.spent(${line.spent})}"></strong></td>
               <td role="cell" class="col-months">
                 <svg class="month-bars" viewBox="0 0 48 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
                   <rect th:each="bar : ${line.monthBars}" th:attr="x=${bar.x},y=${bar.y},height=${bar.height}" width="3"><title th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></title></rect>
                 </svg>
-                <ul class="visually-hidden" th:if="${!line.monthBars.empty}">
-                  <li th:each="bar : ${line.monthBars}" th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></li>
-                </ul>
+                <div role="group" th:if="${!line.monthBars.empty}" th:attr="aria-label=#{yearlyReview.bars.name(${line.name})}">
+                  <ul class="visually-hidden">
+                    <li th:each="bar : ${line.monthBars}" th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></li>
+                  </ul>
+                </div>
               </td>
               <td role="cell" class="col-before">
                 <th:block th:if="${line.hasPrevious()}">
@@ -161,14 +165,16 @@
                 <a th:href="${view.noCategory.href}" th:text="#{monthlyReview.noCategory}"></a>
                 <span th:if="${view.noCategory.archived}" class="pending" th:text="#{monthlyReview.archived}"></span>
               </td>
-              <td role="cell" class="col-spent"><strong class="amount" th:text="#{yearlyReview.spent(${view.noCategory.spent})}"></strong></td>
+              <td role="cell" class="col-amount"><strong class="amount" th:text="#{yearlyReview.spent(${view.noCategory.spent})}"></strong></td>
               <td role="cell" class="col-months">
                 <svg class="month-bars" viewBox="0 0 48 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
                   <rect th:each="bar : ${view.noCategory.monthBars}" th:attr="x=${bar.x},y=${bar.y},height=${bar.height}" width="3"><title th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></title></rect>
                 </svg>
-                <ul class="visually-hidden" th:if="${!view.noCategory.monthBars.empty}">
-                  <li th:each="bar : ${view.noCategory.monthBars}" th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></li>
-                </ul>
+                <div role="group" th:if="${!view.noCategory.monthBars.empty}" th:attr="aria-label=#{yearlyReview.bars.name(#{monthlyReview.noCategory})}">
+                  <ul class="visually-hidden">
+                    <li th:each="bar : ${view.noCategory.monthBars}" th:text="#{yearlyReview.bar.title(#{${bar.monthKey}}, ${bar.amount})}"></li>
+                  </ul>
+                </div>
               </td>
               <td role="cell" class="col-before">
                 <th:block th:if="${view.noCategory.hasPrevious()}">
@@ -179,15 +185,19 @@
             </tr>
             <tr role="row" id="categories-total">
               <td role="cell" class="col-name"><strong th:text="#{monthlyReview.spending.total}"></strong></td>
-              <td role="cell" class="col-spent"><strong class="amount" th:text="${view.spent}"></strong></td>
+              <td role="cell" class="col-amount"><strong class="amount" th:text="${view.spent}"></strong></td>
               <td role="cell" class="col-months"></td>
               <td role="cell" class="col-before"><span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></td>
             </tr>
           </tbody>
         </table>
+        <details class="details">
+          <summary th:text="#{details.label}"></summary>
+          <p class="muted" th:text="#{yearlyReview.categories.intro}"></p>
+        </details>
       </section>
 
-      <section id="furthest">
+      <section id="furthest" class="card">
         <h2 th:text="#{yearlyReview.furthest}"></h2>
         <p th:text="#{yearlyReview.furthest.average(${view.average}, ${view.countedMonths})}"></p>
         <p th:unless="${view.hasAbove() or view.hasBelow()}" th:text="#{yearlyReview.furthest.none}"></p>
@@ -203,10 +213,9 @@
         </ul>
       </section>
 
-      <section id="income">
+      <section id="income" class="card">
         <h2 th:text="#{yearlyReview.income}"></h2>
         <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
-        <div class="page-help"><th:block th:replace="~{fragments :: help('yearlyReview.income', 'yearlyReview.income.intro')}"></th:block></div>
         <p th:unless="${view.hasSources()}" th:text="#{monthlyReview.income.none}"></p>
         <ul class="list rows" th:if="${view.hasSources()}">
           <li th:each="source : ${view.sources}">
@@ -219,7 +228,6 @@
             </span>
           </li>
         </ul>
-        <p class="muted" th:if="${view.hasSources() or view.hasOtherHref()}" th:text="#{yearlyReview.income.paymentsNote}"></p>
         <dl class="fields">
           <dt th:text="#{monthlyReview.income.other}"></dt>
           <dd><span class="amount" th:text="${view.other}"></span>
@@ -227,9 +235,19 @@
           <dt th:text="#{yearlyReview.income.total}"></dt>
           <dd class="amount"><strong th:text="${view.sourcesIncome}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></dd>
         </dl>
+        <details class="details">
+          <summary th:text="#{details.label}"></summary>
+          <p class="muted" th:text="#{yearlyReview.income.intro}"></p>
+          <p class="muted" th:if="${view.hasSources() or view.hasOtherHref()}" th:text="#{yearlyReview.income.paymentsNote}"></p>
+        </details>
       </section>
-      </th:block>
+      </div>
     </th:block>
+
+    <details class="details review-intro">
+      <summary th:text="#{details.label}"></summary>
+      <p class="muted" th:text="#{yearlyReview.intro}"></p>
+    </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

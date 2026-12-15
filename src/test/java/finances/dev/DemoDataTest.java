@@ -422,6 +422,36 @@ class DemoDataTest {
         }
     }
 
+    /** Issue #765: the two reviews open on their three figures, name their charts and keep each card to two sentences outside a Details. */
+    @Test
+    void theReviewPagesOpenOnTheirThreeFiguresNameTheirChartsAndKeepEachCardToTwoSentences() throws Exception {
+        fillOnce();
+        for (String path : new String[] {"/monthly-review", "/yearly-review"}) {
+            String page = page(path);
+            assertThat(page).as(path).doesNotContain("class=\"page-help\"").doesNotContain("<details class=\"help\">").doesNotContain("review-table");
+            String tabs = page.substring(page.indexOf("class=\"tabs\""));
+            String beforeFigure = tabs.substring(tabs.indexOf("</div>") + 6, tabs.indexOf("class=\"card review-figure\""));
+            assertThat(beforeFigure.replaceAll("(?s)<(?!/?p\\b)[^>]*>", " ").replaceAll("(?s)<p class=\"month-nav actions\">.*?</p>", " ")).as(path + ": no paragraph before the figures")
+                    .doesNotContain("<p");
+            assertThat(beforeFigure.replaceAll("(?s)<p class=\"month-nav actions\">.*?</p>", " ").replaceAll("(?s)<[^>]*>", " ")).as(path + ": no sentence before the figures")
+                    .doesNotContain(".");
+            String summary = page.substring(page.indexOf("<section id=\"summary\""), page.indexOf("</section>", page.indexOf("<section id=\"summary\"")));
+            assertThat(summary.split("class=\"card review-figure", -1)).as(path + ": three figures").hasSize(4);
+            assertThat(page.indexOf("class=\"cards review-cards\"")).as(path).isGreaterThan(page.indexOf("id=\"summary\""));
+            assertThat(page.indexOf("<details class=\"details review-intro\">")).as(path + ": the page's own text is the last thing").isGreaterThan(page.lastIndexOf("</section>"));
+            Matcher cards = Pattern.compile("(?s)<section\\b[^>]*class=\"card\"[^>]*>.*?</section>").matcher(page);
+            int seen = 0;
+            while (cards.find()) {
+                seen++;
+                assertThat(sentencesOutsideDetails(cards.group())).as(path + ": " + cards.group().substring(0, Math.min(90, cards.group().length()))).isLessThanOrEqualTo(2);
+            }
+            assertThat(seen).as(path + " has cards").isGreaterThanOrEqualTo(4);
+        }
+        String yearly = page("/yearly-review");
+        assertThat(yearly).contains("<figure class=\"month-figure\" aria-labelledby=\"months-heading\">").contains("id=\"months-heading\"")
+                .containsPattern("role=\"group\" aria-label=\"Spending per month: [^\"]+\"").contains("aria-label=\"Spending per month: Not categorised\"");
+    }
+
     /** The sentences (full stops) of the paragraphs of a card that are not inside a Details or a figure; a notice (one per account) is a warning, not prose. */
     private static int sentencesOutsideDetails(String card) {
         String text = card.replaceAll("(?s)<!--.*?-->", "");

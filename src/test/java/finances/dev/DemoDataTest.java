@@ -115,6 +115,9 @@ class DemoDataTest {
     JdbcClient jdbc;
 
     @Autowired
+    java.time.Clock clock;
+
+    @Autowired
     FixedCostProposalService proposals;
 
     @Autowired
@@ -266,7 +269,12 @@ class DemoDataTest {
                 .param(linked.personal().consentId()).query(Long.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("select count(*) from bank_account where consent_id = ? and currency = 'XXX'").param(linked.personal().consentId())
                 .query(Long.class).single()).isEqualTo(1);
-        assertThat(page("/")).containsPattern("The consent for Example Bank ends on .* \\(in (9|10) days\\)");
+        // Issue #773: Today shows at most three need cards and the rest as links (#724), so this need is a card on some dates and a link
+        // (without the end date) on others. On Today assert that the need exists and its days; the end date where it is always shown.
+        assertThat(page("/")).contains("id=\"consent-ends-" + linked.personal().consentId() + "\"")
+                .containsPattern("The consent for Example Bank ends (on .*? \\()?in (9|10) days");
+        String validUntil = jdbc.sql("select valid_until from bank_consent where id = ?").param(linked.personal().consentId()).query(String.class).single();
+        assertThat(consent).contains("Consent valid until " + java.time.Instant.parse(validUntil).atZone(clock.getZone()).toLocalDate());
         assertThat(jdbc.sql("select source from account where name = 'Everyday (Example Bank)'").query(String.class).single()).isEqualTo("bank");
         assertThat(jdbc.sql("select b.amount_cents || ' ' || b.balance_date from balance b join account a on a.id = b.account_id "
                 + "where a.name = 'Everyday (Example Bank)' order by b.balance_date desc, b.id desc limit 1").query(String.class).single())

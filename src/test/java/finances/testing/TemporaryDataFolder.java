@@ -52,6 +52,7 @@ public final class TemporaryDataFolder {
         if (!Files.exists(folder)) {
             return;
         }
+        requireTheDatabaseClosed(folder);
         Files.walkFileTree(folder, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
@@ -68,6 +69,20 @@ public final class TemporaryDataFolder {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    /**
+     * SQLite removes {@code finances.db-wal} and {@code finances.db-shm} when the last connection to the database closes. If one is still there, a
+     * connection is open (a thread of the application that outlived its context, issue #796): the folder is refused with that said, instead of a walk
+     * that fails or leaves files depending on the moment the connection closes. Not a retry and not a wait.
+     */
+    private static void requireTheDatabaseClosed(Path folder) {
+        for (String name : new String[] { "finances.db-wal", "finances.db-shm" }) {
+            if (Files.exists(folder.resolve(name))) {
+                throw new IllegalStateException("A connection to the database is still open: " + name + " is still in the data folder. "
+                        + "Something outlives the application context; the folder was not deleted.");
+            }
+        }
     }
 
     /** Deletes the {@code DATA} folder of the test class once the class is over and Spring has closed its context (see the class comment). */

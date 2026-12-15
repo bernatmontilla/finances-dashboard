@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.FinancesApplication;
+import finances.sync.SyncNowCheck;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,5 +92,49 @@ class TemporaryDataFolderTest {
             Files.setPosixFilePermissions(sub, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE));
             TemporaryDataFolder.delete(folder);
         }
+    }
+
+    @Test
+    void aFolderWhoseDatabaseIsStillOpenIsNotDeletedAndTheMessageSaysWhy() throws Exception {
+        Path folder = TemporaryDataFolder.create("finances-test-folder-helper");
+        ConfigurableApplicationContext context = start(folder);
+        Connection stillOpen = null;
+        try {
+            // A connection that the closed context does not own: what a thread of the application that outlives the context holds (#796).
+            stillOpen = context.getBean(DataSource.class).getConnection();
+            try (Statement statement = stillOpen.createStatement()) {
+                statement.execute("select count(*) from sqlite_master");
+            }
+            context.close();
+
+            assertThatThrownBy(() -> TemporaryDataFolder.delete(folder)).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("connection to the database is still open");
+            assertThat(folder.resolve("finances.db")).as("nothing was deleted").exists();
+        } finally {
+            if (stillOpen != null) {
+                stillOpen.close();
+            }
+            TemporaryDataFolder.delete(folder);
+        }
+        assertThat(folder).doesNotExist();
+    }
+
+    @Test
+    void afterTheContextIsClosedNoThreadOfTheApplicationIsLeftAndTheFolderGoes() throws Exception {
+        Path folder = TemporaryDataFolder.create("finances-test-folder-helper");
+        Set<Thread> before = Thread.getAllStackTraces().keySet();
+        ConfigurableApplicationContext context = start(folder);
+        // The thread that checks for data problems after a bank link, and the one that fetches after Sync now: both read the database.
+        context.getBean(SyncNowCheck.class).afterLinkSync();
+        context.getBean(SyncNowCheck.class).afterSyncNow();
+
+        TemporaryDataFolder.closeThenDelete(context, folder);
+
+        Set<String> leftOver = Thread.getAllStackTraces().keySet().stream().filter(thread -> !before.contains(thread) && thread.isAlive())
+                .map(Thread::getName).filter(name -> name.endsWith("-fetch") || name.equals("sync-now-check") || name.equals("bank-sync")
+                        || name.equals("weekly-digest"))
+                .collect(java.util.stream.Collectors.toSet());
+        assertThat(leftOver).as("threads of the closed application").isEmpty();
+        assertThat(folder).doesNotExist();
     }
 }

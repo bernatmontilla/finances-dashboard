@@ -85,7 +85,7 @@ public class BusinessFixedCostsService {
 
     @PreDestroy
     void stop() {
-        executor.shutdownNow();
+        ExecutorStop.shutdownAndAwait(executor, "business-fixed-costs-fetch");
     }
 
     /** For tests: stops the thread and waits for it to end, so that nothing writes to the data folder once it is removed (#327). */

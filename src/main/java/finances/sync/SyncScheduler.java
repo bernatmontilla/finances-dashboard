@@ -191,9 +191,16 @@ class SyncScheduler {
     }
 
     @PreDestroy
-    synchronized void stop() {
-        if (executor != null) {
-            executor.shutdownNow();
+    void stop() {
+        ScheduledExecutorService running;
+        synchronized (this) {
+            running = executor;
+            if (running != null) {
+                running.shutdownNow();
+            }
+        }
+        if (running != null) {
+            ExecutorStop.awaitEnd(running, "bank-sync", ExecutorStop.WAIT); // outside the lock: the running task needs it to end
         }
     }
 
@@ -202,7 +209,9 @@ class SyncScheduler {
         ScheduledExecutorService running;
         synchronized (this) {
             running = executor;
-            stop();
+            if (running != null) {
+                running.shutdownNow();
+            }
         }
         return running == null || running.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
     }

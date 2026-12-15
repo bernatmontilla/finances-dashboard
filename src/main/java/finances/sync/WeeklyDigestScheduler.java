@@ -65,9 +65,16 @@ public class WeeklyDigestScheduler {
     }
 
     @PreDestroy
-    synchronized void stop() {
-        if (executor != null) {
-            executor.shutdownNow();
+    void stop() {
+        ScheduledExecutorService running;
+        synchronized (this) {
+            running = executor;
+            if (running != null) {
+                running.shutdownNow();
+            }
+        }
+        if (running != null) {
+            ExecutorStop.awaitEnd(running, "weekly-digest", ExecutorStop.WAIT); // outside the lock: the running task needs it to end
         }
     }
 

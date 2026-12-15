@@ -682,7 +682,7 @@ class IncomePagesTest {
         proposals.detect();
 
         String page = get("/").body();
-        assertThat(page).contains("id=\"income-proposals\"").contains("1 possible income source to look at").contains("href=\"/income/proposals\"");
+        assertThat(page).contains("id=\"income-proposals\"").contains("1 possible income source to look at").contains("href=\"/review/income\"");
         assertThat(page).as("a count of rows has no figure and no age").doesNotContain("Nothing needs you");
 
         assertThat(post("/income/proposals/" + proposalId() + "/reject", Map.of()).statusCode()).isEqualTo(302);

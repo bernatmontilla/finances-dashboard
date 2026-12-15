@@ -10,5 +10,5 @@ Issue #759, following #743 (answer in To do), #748 (income proposals page).
   again*, *Undo*); the tabs link to them and so do the other pages that did before.
 - The fixed costs need stays on `/fixed-costs` until fixed-cost proposals can be answered on the tab
   (#758, #810); the splits need has no tab (#811).
-- The assertions on the old hrefs in `TodayViewsTest`, `OverviewPagesTest` and `TransfersPagesTest`
+- The assertions on the old hrefs in `TodayViewsTest`, `OverviewPagesTest`, `IncomePagesTest` and `TransfersPagesTest`
   changed because the spec changes that behaviour (hard rule 3).

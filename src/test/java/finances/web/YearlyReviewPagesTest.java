@@ -168,7 +168,7 @@ class YearlyReviewPagesTest {
         assertThat(page).contains("id=\"months\"").contains("id=\"savings\"").contains("id=\"furthest\"").contains("id=\"categories\"")
                 .contains("id=\"income\"");
         assertThat(page).as("bars are inline SVG, drawn on the server").contains("<svg").contains("class=\"bar-spent\"");
-        assertThat(page).as("what the script shows on hover and focus: the month's figures, one hidden readout").containsPattern("class=\"bars\" data-label=\"\\d{4}-\\d{2}: in €[^\"]*, out €[^\"]*\"")
+        assertThat(page).as("what the script shows on hover and focus: the month's figures, one hidden readout").containsPattern("class=\"bars\" data-label=\"[A-Z][a-z]+ \\d{4}: in €[^\"]*, out €[^\"]*\"")
                 .contains("<p class=\"chart-readout\" aria-hidden=\"true\" hidden></p>");
         assertThat(page).as("no style attribute, no script, nothing from another host").doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT)
                 .doesNotContain("http://").doesNotContain("https://");
@@ -194,7 +194,7 @@ class YearlyReviewPagesTest {
         String page = response.body();
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(page).contains("Review of " + year).contains("Your history starts in " + year + "-07").contains("No full year before to compare with")
+        assertThat(page).contains("Review of " + year).contains("Your history starts in July " + year).contains("No full year before to compare with")
                 .doesNotContain("is not over");
         assertThat(page).as("the months before the history have no data").contains("No data: before your history starts");
         assertThat(page).contains("href=\"/monthly-review?month=" + year + "-12\"").doesNotContain("month=" + year + "-06\"");
@@ -208,7 +208,7 @@ class YearlyReviewPagesTest {
         int year = thisYear() - 1;
         book(LocalDate.of(year, 7, 5), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
-        assertThat(get("/yearly-review").body()).contains("the year before has data from " + year + "-07 only").doesNotContain("Year before: ");
+        assertThat(get("/yearly-review").body()).contains("the year before has data from July " + year + " only").doesNotContain("Year before: ");
     }
 
     @Test
@@ -266,7 +266,7 @@ class YearlyReviewPagesTest {
         assertThat(page).contains("<ol class=\"month-chart\">");
         String chart = page.substring(page.indexOf("<ol class=\"month-chart\">"), page.indexOf("</ol>", page.indexOf("<ol class=\"month-chart\">")));
         assertThat(chart.split("<li>", -1)).as("one item per listed month").hasSize(last.getMonthValue() + 1);
-        assertThat(chart).contains("<svg class=\"bars\" data-label=\"" + thisYear() + "-01: in €").contains("href=\"/monthly-review?month=" + last + "\"")
+        assertThat(chart).contains("<svg class=\"bars\" data-label=\"January " + thisYear() + ": in €").contains("href=\"/monthly-review?month=" + last + "\"")
                 .contains("class=\"bar-spent\"").contains(">Jan<");
         assertThat(page).as("the figures per month and the total are in a folded table").contains("<table class=\"chart-details month-figures\">")
                 .contains("id=\"months-total\"").contains("Total of the year");

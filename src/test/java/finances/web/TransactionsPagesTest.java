@@ -1002,7 +1002,7 @@ class TransactionsPagesTest {
         assertThat(reserved).contains("Linked to").contains("Closed reservation: Links insurance premium")
                 .contains("href=\"/reservations#reservation-" + reservationId + "\"").doesNotContain("Matched to fixed cost");
         String matched = get("/transactions/" + idOf(account, "LINK-F")).body();
-        assertThat(matched).contains("Matched to fixed cost Links rent, month " + today.toString().substring(0, 7))
+        assertThat(matched).contains("Matched to fixed cost Links rent, month " + finances.testing.ShownDates.month(java.time.YearMonth.from(today)))
                 .contains("href=\"/fixed-costs/" + fixedCostId + "\"").doesNotContain("Closed reservation");
         assertThat(get("/transactions/" + idOf(account, "LINK-N")).body()).doesNotContain("Linked to");
 
@@ -1022,7 +1022,7 @@ class TransactionsPagesTest {
 
         String page = get("/transactions/" + idOf(account, "BACKFILL-1")).body();
 
-        assertThat(page).contains("Matched to fixed cost Backfill telecom, month " + first.toString().substring(0, 7))
+        assertThat(page).contains("Matched to fixed cost Backfill telecom, month " + finances.testing.ShownDates.month(java.time.YearMonth.from(first)))
                 .contains("href=\"/fixed-costs/" + fixedCostId + "\"");
     }
 

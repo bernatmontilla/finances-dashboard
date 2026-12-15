@@ -176,7 +176,7 @@ class MonthlyReviewPagesTest {
         String page = response.body();
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(page).contains("Monthly review").contains("Review of " + last).contains("href=\"/monthly-review\"")
+        assertThat(page).contains("Monthly review").contains("Review of " + finances.testing.ShownDates.month(last)).contains("href=\"/monthly-review\"")
                 .contains("aria-current=\"page\"").contains("href=\"/monthly-review?month=" + last.minusMonths(1) + "\"");
         assertThat(page).as("no later month than the last full one").doesNotContain("month=" + YearMonth.from(LocalDate.now(clock)));
         assertThat(page).as("the age line is there").contains("only as current as the latest delivery").contains("Read from transactions");
@@ -315,7 +315,7 @@ class MonthlyReviewPagesTest {
 
         String page = get("/monthly-review?month=" + earlier).body();
 
-        assertThat(page).contains("Review of " + earlier).contains("Spent €40.00").contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"")
+        assertThat(page).contains("Review of " + finances.testing.ShownDates.month(earlier)).contains("Spent €40.00").contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"")
                 .contains("Last full month");
     }
 

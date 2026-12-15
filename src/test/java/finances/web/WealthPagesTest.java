@@ -216,7 +216,7 @@ class WealthPagesTest {
 
         String page = get("/wealth").body();
 
-        String payoff = YearMonth.from(balanceDay).plusMonths(10).toString();
+        String payoff = finances.testing.ShownDates.month(YearMonth.from(balanceDay).plusMonths(10));
         assertThat(page).contains("id=\"wealth-debts\"").contains("Debt-free in:").contains(">" + payoff + "</strong>").contains("paid off in " + payoff)
                 .contains("Example loan").contains("not read from payments").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }

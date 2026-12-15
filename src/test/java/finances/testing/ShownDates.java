@@ -1,6 +1,7 @@
 package finances.testing;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
@@ -14,10 +15,17 @@ public final class ShownDates {
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter SHORT_WITH_YEAR = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
 
+    private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH);
+
     private ShownDates() {
     }
 
     public static String shortDate(LocalDate date, LocalDate today) {
         return date.getYear() == today.getYear() ? date.format(SHORT) : date.format(SHORT_WITH_YEAR);
+    }
+
+    /** A month the way a page writes it (issue #826): {@code December 2026}. */
+    public static String month(YearMonth month) {
+        return month.format(MONTH);
     }
 }

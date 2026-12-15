@@ -639,12 +639,28 @@ class IncomePagesTest {
         assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("€1,000.00").contains("every month")
                 .contains("3 payments").contains("the latest booked " + DateText.longDate(today())).contains("Add as income source").contains("Not an income source")
                 .contains("id=\"proposals\"");
-        assertThat(page.split("class=\"button filled\"").length - 1).as("one filled action per proposal").isEqualTo(1);
+        assertThat(page).as("the add action of a proposal row is outlined, never filled (#848)").doesNotContain("filled")
+                .contains("class=\"button outlined\" href=\"/income/new?proposal=" + proposalId() + "&amp;from=proposals\"");
         assertThat(before).doesNotContain("Found in your transactions");
         assertThat(totals(month)).as("a proposal changes no figure").isEqualTo(totals(withPayments));
         assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
         assertThat(page).doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(month).doesNotContain("style=");
+    }
+
+    @Test
+    void twoProposalsHaveNoFilledButtonOnThePage() throws Exception {
+        long account = account();
+        clientPayments(account);
+        for (int back = 2; back >= 0; back--) {
+            pay(account, today().minusMonths(back), 50000, "Example Insurance", "NL10SHOP0000000101", "LAN-" + back);
+        }
+        proposals.detect();
+
+        String page = get("/income/proposals").body();
+        assertThat(jdbc.sql("select count(*) from income_proposal").query(Integer.class).single()).isEqualTo(2);
+        assertThat(page).doesNotContain("filled");
+        assertThat(page.split("class=\"button outlined\" href=\"/income/new\\?proposal=").length - 1).isEqualTo(2);
     }
 
     @Test

@@ -790,6 +790,24 @@ class FixedCostsPagesTest {
     }
 
     @Test
+    void theAddActionOfProposalRowsIsOutlinedSoThePageHasNoFilledButton() throws Exception {
+        long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        telecomCharges(everyday, "TEL-");
+        proposals.detect();
+        String one = get("/fixed-costs/proposals").body();
+        assertThat(one).doesNotContain("filled").contains("class=\"button outlined\" href=\"/fixed-costs/new?proposal=");
+        for (int back = 2; back >= 0; back--) {
+            transactions.deliver(everyday, Source.CSV, List.of(new DeliveredTransaction(today().minusMonths(back), null, -3000, "EUR",
+                    "Example Gym", null, "Fictional membership", TransactionStatus.BOOKED, "GYM-" + back, "raw GYM-" + back)));
+        }
+        proposals.detect();
+
+        String two = get("/fixed-costs/proposals").body();
+        assertThat(two).doesNotContain("filled");
+        assertThat(two.split("class=\"button outlined\" href=\"/fixed-costs/new\\?proposal=").length - 1).isEqualTo(2);
+    }
+
+    @Test
     void aProposalRowShowsTheAccountConfirmingWouldPreselectAndNoneWhenTheChargesAreOnSeveral() throws Exception {
         long everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         long other = accounts.addManual("Other", Scope.PRIVATE, Kind.CURRENT, null).id();

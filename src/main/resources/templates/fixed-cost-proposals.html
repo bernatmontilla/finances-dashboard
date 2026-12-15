@@ -40,7 +40,7 @@
             </ul>
           </details>
           <div class="actions">
-            <a class="button filled" th:href="@{/fixed-costs/new(proposal=${proposal.id})}" th:text="#{fixedcosts.proposal.add}"></a>
+            <a class="button outlined" th:href="@{/fixed-costs/new(proposal=${proposal.id})}" th:text="#{fixedcosts.proposal.add}"></a>
             <form method="post" th:action="@{/fixed-costs/proposals/{id}/reject(id=${proposal.id})}" class="inline">
               <button type="submit" class="secondary" th:text="#{fixedcosts.proposal.reject}"></button>
             </form>

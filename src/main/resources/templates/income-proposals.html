@@ -38,7 +38,7 @@
             </ul>
           </details>
           <div class="actions">
-            <a class="button filled" th:href="@{/income/new(proposal=${proposal.id}, from='proposals')}" th:text="#{income.proposal.add}"></a>
+            <a class="button outlined" th:href="@{/income/new(proposal=${proposal.id}, from='proposals')}" th:text="#{income.proposal.add}"></a>
             <form method="post" th:action="@{/income/proposals/{id}/reject(id=${proposal.id})}" class="inline">
               <button type="submit" class="secondary" th:text="#{income.proposal.reject}"></button>
             </form>

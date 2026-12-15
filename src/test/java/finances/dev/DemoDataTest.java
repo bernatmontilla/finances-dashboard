@@ -13,6 +13,7 @@ import finances.sync.FakeAfterTaxSource;
 import finances.sync.FakeNtfy;
 import finances.sync.FakePrivateExpensesSource;
 import finances.sync.PrivateExpensesService;
+import finances.testing.TemporaryDataFolder;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -30,11 +31,13 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -43,10 +46,12 @@ import org.springframework.test.context.DynamicPropertySource;
  * the ui-checker looks for is there (a stale mark, the business number with its age, the review inbox, a proposal, a transfer, the
  * worst cases). The set uses only names and IBANs of the fictional table of AGENTS.md, and nothing is reached beyond this machine.
  */
+@ExtendWith(TemporaryDataFolder.RemovedAfterTheContext.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DirtiesContext
 class DemoDataTest {
 
-    private static final Path DATA = createTempDataFolder();
+    private static final Path DATA = TemporaryDataFolder.create("finances-test-demo");
     private static FakeAfterTaxSource source;
     private static FakeEnableBanking bank;
     private static FakeNtfy ntfy;
@@ -77,24 +82,17 @@ class DemoDataTest {
         registry.add("finances.outbound.private-expenses.url", expenses::url);
     }
 
-    private static Path createTempDataFolder() {
-        try {
-            return Files.createTempDirectory("finances-test-demo");
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     @AfterAll
-    static void cleanUp() throws IOException {
+    static void closeTheFakes() {
         bank.close();
         source.close();
         ntfy.close();
         costs.close();
         expenses.close();
-        delete(DATA);
+        // The data folder is removed by TemporaryDataFolder.RemovedAfterTheContext, once Spring has closed the application (issue #735).
     }
 
+    /** For the folders of the demo's own process, deleted after that process has ended. */
     private static void delete(Path folder) throws IOException {
         try (Stream<Path> paths = Files.walk(folder)) {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());

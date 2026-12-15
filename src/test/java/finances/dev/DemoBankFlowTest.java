@@ -7,7 +7,7 @@ import finances.sync.FakeBusinessFixedCostsSource;
 import finances.sync.FakeEnableBanking;
 import finances.sync.FakeNtfy;
 import finances.sync.FakePrivateExpensesSource;
-import java.io.IOException;
+import finances.testing.TemporaryDataFolder;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -20,11 +20,13 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -33,11 +35,13 @@ import org.springframework.test.context.DynamicPropertySource;
  * callback, the consent page; and Deny. The bank's page is {@link DemoBankPage}, https on 127.0.0.1 with a certificate of its own, trusted here
  * and nowhere else. This class has its own application and data folder because the walk changes the consents the other demo tests read.
  */
+@ExtendWith(TemporaryDataFolder.RemovedAfterTheContext.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DirtiesContext
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DemoBankFlowTest {
 
-    private static final Path DATA = createTempDataFolder();
+    private static final Path DATA = TemporaryDataFolder.create("finances-test-demo-flow");
     private static FakeAfterTaxSource source;
     private static FakeEnableBanking bank;
     private static FakeNtfy ntfy;
@@ -74,41 +78,15 @@ class DemoBankFlowTest {
         registry.add("finances.outbound.private-expenses.url", expenses::url);
     }
 
-    private static Path createTempDataFolder() {
-        try {
-            return Files.createTempDirectory("finances-test-demo-flow");
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     @AfterAll
-    static void cleanUp() throws IOException {
+    static void closeTheFakes() {
         bankPage.close();
         bank.close();
         source.close();
         ntfy.close();
         costs.close();
         expenses.close();
-        // Issue #779: SQLite removes its -shm/-wal files while the folder is walked, so a file that is already gone is not an error.
-        Files.walkFileTree(DATA, new java.nio.file.SimpleFileVisitor<Path>() {
-            @Override
-            public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws IOException {
-                Files.deleteIfExists(file);
-                return java.nio.file.FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public java.nio.file.FileVisitResult visitFileFailed(Path file, IOException exc) {
-                return java.nio.file.FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-                Files.deleteIfExists(dir);
-                return java.nio.file.FileVisitResult.CONTINUE;
-            }
-        });
+        // The data folder is removed by TemporaryDataFolder.RemovedAfterTheContext, once Spring has closed the application (issue #735).
     }
 
     @LocalServerPort

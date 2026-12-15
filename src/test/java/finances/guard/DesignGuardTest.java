@@ -369,13 +369,14 @@ class DesignGuardTest {
      * (its sign and its number must not part), so the fix is in these rules and in the templates that name the figure with a word.
      */
     @Test
-    void aFigureThatCarriesWordsWrapsAtItsSpacesAndTheScopeSwitchShrinks() throws IOException {
+    void aFigureThatCarriesWordsWrapsAtItsSpacesAndTheScopeSwitchFitsAt320() throws IOException {
         String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
         assertThat(css).contains(".amount.wraps { white-space: normal; }").contains(".goal-row .amount { white-space: normal; }")
                 .contains(".bank-row .nowrap { white-space: normal; }");
         Matcher scopeLinks = Pattern.compile("(?m)^\\.scope-switch a \\{([^}]*)\\}").matcher(css);
         assertThat(scopeLinks.find()).as("the rule of the links of the scope switch").isTrue();
-        assertThat(scopeLinks.group(1)).as("a nowrap link cannot shrink to 320 px").doesNotContain("nowrap");
+        assertThat(scopeLinks.group(1)).as("its words stay whole: a link that may wrap breaks \"Private\" in the middle at 360 px").contains("white-space: nowrap");
+        assertThat(css).as("at 320 px the padding of the options shrinks so the switch fits").contains("@media (max-width: 21rem) { .scope-switch a { padding: 0 var(--space-1); } }");
         for (String template : List.of("yearly-review", "monthly-review", "income")) {
             String html = Files.readString(Path.of("src/main/resources/templates/" + template + ".html"));
             assertThat(html).as(template + ": the received figure names itself with a word").contains("<strong class=\"amount wraps\" th:text=\"#{");

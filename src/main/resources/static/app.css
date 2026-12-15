@@ -1294,8 +1294,10 @@ main > section.card { margin: var(--space-4) 0; }
 .headline-side details.stale > summary::before { border-color: currentColor; }
 .headline-side :focus-visible { outline: 3px solid var(--headline-fg); outline-offset: 2px; }
 .scope-switch { display: flex; flex-wrap: nowrap; align-self: flex-start; max-width: 100%; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--headline-fg); border-radius: 999px; }
-.scope-switch a { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-2); border-radius: 999px; font-weight: 600; text-align: center; text-decoration: none; }
+.scope-switch a { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-2); border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .scope-switch a[aria-current="true"] { background: var(--headline-fg); color: var(--headline); }
+/* At 320 px the three options are 11 px too wide for the screen: the words stay whole and the padding shrinks (issue #839). */
+@media (max-width: 21rem) { .scope-switch a { padding: 0 var(--space-1); } }
 .headline-block .headline-title { margin: var(--space-1) 0 0; font-weight: 600; color: var(--headline-fg); }
 .headline-block .headline-number { margin: 0; }
 .headline-block .headline-number.negative, .headline-block .headline-negative { color: var(--headline-over); }

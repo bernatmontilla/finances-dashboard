@@ -317,7 +317,9 @@ form.inline { display: inline; }
 /* One message style: error, notice and warning share the box; the kind differs by border and weight, and a word where there is one. */
 .error, .notice { border: 1px solid var(--line); background: var(--surface); padding: var(--space-2) var(--space-3); border-radius: var(--radius); margin: var(--space-3) 0; }
 .error { border-color: var(--over); background: var(--over-bg); color: var(--over); font-weight: 600; }
-.notice.warning { border-color: var(--attention); border-left-width: 4px; font-weight: 600; }
+.notice.warning { position: relative; padding-left: calc(var(--space-3) + var(--space-5)); border-color: var(--attention); border-left-width: 4px; font-weight: 600; }
+/* The sign is part of the component (issue #851): every warning has it, so colour is never alone and no message carries its own sign. */
+.notice.warning::before { content: "\26A0"; position: absolute; left: var(--space-2); top: var(--space-2); color: var(--attention); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 
 .transactions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: baseline; }
@@ -710,7 +712,7 @@ details.details > summary::marker { color: var(--accent); }
 details.details > summary::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
 details.details[open] > summary::after { content: "\25B4"; }
 details.help { display: inline-block; vertical-align: middle; max-width: 100%; }
-details.help > summary { cursor: pointer; list-style: none; color: var(--muted); font-weight: 700; }
+details.help > summary { cursor: pointer; list-style: none; color: var(--muted); font-weight: 700; margin-block: 0; }
 details.help > summary::-webkit-details-marker { display: none; }
 details.help > summary::before { border-radius: 50%; inset: var(--space-2); }
 details.help[open] { display: block; }
@@ -1079,7 +1081,14 @@ details#balance-history-older { margin: var(--space-2) 0; }
 }
 
 /* Tabs: pills of links in one row; the row scrolls sideways at phone width (its own overflow only, the page never does); the current pill is filled. */
-.tabs { position: relative; display: flex; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); padding: 0 0 var(--space-1); overflow-x: auto; max-width: 100%; }
+.tabs { position: relative; display: flex; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); padding: 0 0 var(--space-1); overflow-x: auto; max-width: 100%;
+  /* A shadow at the edge where more tabs are hidden (issue #851): the covers scroll with the content (local), the shadows stay (scroll), so a shadow
+     shows only on the side that has more. Pure CSS: it works without the script and has no motion. */
+  background:
+    linear-gradient(to right, var(--bg) 30%, transparent) left center / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--bg) 30%, transparent) right center / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 35%, transparent), transparent) left center / 0.75rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 35%, transparent), transparent) right center / 0.75rem 100% no-repeat scroll; }
 .tabs a { display: inline-flex; align-items: center; flex: none; min-height: var(--tap); padding: 0 var(--space-4); border: 1px solid var(--control-line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 /* The Settings pages (issue #730): one card per section, run lists as tables behind a fold. */

@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,7 +44,7 @@ final class BankViews {
     }
 
     /** The bank facts of one account's page. */
-    record AccountBankView(long consentId, String bankName, boolean ended, String validUntil, String balanceKey,
+    record AccountBankView(long consentId, String bankName, boolean ended, boolean endedEarly, String validUntil, String balanceKey,
             String balanceType, String balanceAmount, String basisKey, String basisWhen, RunRow lastRun) {
         public boolean hasBalance() {
             return balanceKey != null;
@@ -77,7 +78,7 @@ final class BankViews {
                 run.updated(), run.known(), run.refused(), run.pendingRemoved(), run.pendingKept());
     }
 
-    static AccountBankView account(Consent consent, BankBalanceInfo balance, SyncRunRow lastRun, ZoneId zone) {
+    static AccountBankView account(Consent consent, BankBalanceInfo balance, SyncRunRow lastRun, ZoneId zone, LocalDate today) {
         String balanceKey = null;
         String type = null;
         String amount = null;
@@ -98,9 +99,14 @@ final class BankViews {
                 basisWhen = moment(balance.asOf(), zone);
             }
         }
-        return new AccountBankView(consent.id(), consent.bankName(), consent.ended(),
+        return new AccountBankView(consent.id(), consent.bankName(), consent.ended(), endedEarly(consent, zone, today),
                 DateText.longDate(consent.validUntil().atZone(zone).toLocalDate()), balanceKey, type, amount, basisKey, basisWhen,
                 lastRun == null ? null : run(lastRun, zone));
+    }
+
+    /** A consent the bank ended before the end date it was given: that date is still to come, so the page must not say "was valid until" it. */
+    static boolean endedEarly(Consent consent, ZoneId zone, LocalDate today) {
+        return consent.ended() && consent.validUntil().atZone(zone).toLocalDate().isAfter(today);
     }
 
     /** The message for how a sync call ended, as a key. */

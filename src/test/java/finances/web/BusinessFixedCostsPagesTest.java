@@ -139,6 +139,8 @@ class BusinessFixedCostsPagesTest {
         assertThat(empty).contains("Business-fixed-costs source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing stored yet.").contains("Not fetched yet.")
                 .contains("Test the source").doesNotContain("⚠ out of date");
+        // Issue #851: the intro is behind the "?" like on the other source cards, not a paragraph of its own.
+        assertThat(empty).contains("About Business-fixed-costs source").containsPattern("(?s)<details class=\"help\">.{0,300}<p>The fixed costs of the business, read from the bookkeeping tool.");
         assertNoSecretsIn(empty);
         assertThat(SOURCE.requests()).as("a page never calls the source").isEmpty();
         assertThat(get("/fixed-costs").body()).doesNotContain("From the bookkeeping tool");

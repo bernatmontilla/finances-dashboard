@@ -172,7 +172,7 @@
     <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
     <p th:if="${block.hasGoals()}" class="muted" th:text="#{goals.account.assigned(${block.assigned})}"></p>
     <p th:if="${block.hasUnassigned()}" th:text="#{goals.account.unassigned(${block.unassigned})}"></p>
-    <p th:if="${block.hasShortfall()}" class="notice goal-shortfall" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+    <p th:if="${block.hasShortfall()}" class="notice warning goal-shortfall" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
     <ul class="list" th:unless="${block.open.empty}">
       <li th:each="row : ${block.open}">
         <th:block th:replace="~{fragments :: goalRow(${row}, ${!block.hasShortfall()})}"></th:block>

@@ -21,6 +21,7 @@ import finances.sync.SyncTrigger;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
@@ -147,6 +148,7 @@ class BankController {
         List<BankAccountLink> all = status.links(id);
         model.addAttribute("consent", consent);
         model.addAttribute("validUntil", DateText.longDate(consent.validUntil().atZone(clock.getZone()).toLocalDate()));
+        model.addAttribute("endedEarly", BankViews.endedEarly(consent, clock.getZone(), LocalDate.now(clock)));
         model.addAttribute("linked", all.stream().filter(BankAccountLink::linked)
                 .map(link -> new LinkedRow(link.accountId(), accounts.find(link.accountId()).map(Account::name).orElse(""), link.iban())).toList());
         model.addAttribute("offered", all.stream().filter(l -> !l.linked() && l.supported()).map(this::offered).toList());

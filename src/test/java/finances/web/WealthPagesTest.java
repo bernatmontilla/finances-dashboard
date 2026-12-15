@@ -487,8 +487,8 @@ class WealthPagesTest {
 
         String goalsSection = section(get("/wealth").body());
 
-        // Issue #729: the account's own notice says once, with the sign, that the goals are under water; the rows do not say it again.
-        assertThat(goalsSection).contains("⚠ Under water by").contains("class=\"notice goal-shortfall\"").contains("Past its target date (" + longDate(today().minusDays(20)) + ")");
+        // Issue #729: the account's own notice says once (the warning component draws the sign, #851), that the goals are under water; the rows do not say it again.
+        assertThat(goalsSection).contains("Under water by").doesNotContain("⚠ Under water by").contains("class=\"notice warning goal-shortfall\"").contains("Past its target date (" + longDate(today().minusDays(20)) + ")");
         assertThat(goalsSection).doesNotContain("goal-mark under-water").contains("class=\"goal-mark past-date\"");
         assertThat(goalsSection.split("Under water", -1)).as("said once").hasSize(2);
     }

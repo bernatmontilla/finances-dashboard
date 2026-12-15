@@ -37,7 +37,7 @@
       </p>
       <th:block th:if="${bank.ended}">
         <p class="notice warning" th:text="#{bank.consent.expired}"></p>
-        <p class="nowrap muted" th:text="#{bank.consent.wasValidUntil(${bank.validUntil})}"></p>
+        <p class="nowrap muted" th:text="${bank.endedEarly} ? #{bank.consent.endedEarly(${bank.validUntil})} : #{bank.consent.wasValidUntil(${bank.validUntil})}"></p>
         <form method="post" th:action="@{/settings/bank/consents/{id}/renew(id=${bank.consentId})}">
           <p class="actions"><button type="submit" th:text="#{bank.renew}"></button></p>
         </form>

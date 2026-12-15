@@ -16,7 +16,7 @@
     <p th:if="${block.hasBalance()}" class="muted" th:text="#{goals.progressAsOf(${block.balanceDate})}"></p>
     <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
     <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
-    <p th:if="${block.hasShortfall()}" class="notice" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+    <p th:if="${block.hasShortfall()}" class="notice warning" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
 
     <form class="card" th:if="${open}" method="post" th:action="@{/goals/{id}(id=${goal.id})}">
       <div class="field">

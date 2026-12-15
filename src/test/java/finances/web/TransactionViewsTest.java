@@ -3,9 +3,13 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.Scope;
+import finances.accounts.Source;
+import finances.accounts.Transaction;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionSort;
+import finances.accounts.TransactionStatus;
 import finances.accounts.TransactionTotals;
+import finances.accounts.TransferCandidate;
 import finances.money.Money;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -418,5 +422,38 @@ class TransactionViewsTest {
         // An archived account the filter names has no standing and no mark.
         TransactionFilter archived = TransactionViews.parse(new TransactionViews.FilterForm("", "4", "", "", "", "", "", "")).filter();
         assertThat(TransactionViews.listStale(archived, active, java.util.Map.of(4L, expired))).isNull();
+    }
+
+    // ----- the sign of an amount (issue #823)
+
+    private static Transaction transaction(long cents) {
+        return new Transaction(1L, 1L, "Example Current", LocalDate.of(2026, 12, 14), null, Money.eur(cents), "Corner Grocery", "NL10SHOP0000000101",
+                "Weekly shop", TransactionStatus.BOOKED, Source.MANUAL, null, Instant.parse("2026-12-14T10:00:00Z"), Instant.parse("2026-12-14T10:00:00Z"),
+                false, null, null, null, null);
+    }
+
+    @Test
+    void aListedRowShowsItsAmountWithTheSignInOneText() {
+        TransactionViews.Row out = TransactionViews.row(transaction(-1_234_56), null, null, null, false, LocalDate.of(2026, 12, 15));
+        TransactionViews.Row in = TransactionViews.row(transaction(100_00), null, null, null, false, LocalDate.of(2026, 12, 15));
+
+        assertThat(out.amount()).isEqualTo("− €1,234.56");
+        assertThat(out.incoming()).isFalse();
+        assertThat(in.amount()).isEqualTo("+ €100.00");
+        assertThat(in.incoming()).isTrue();
+    }
+
+    @Test
+    void theTransferCandidatesShowTheirAmountSigned() {
+        List<TransactionViews.CandidateView> shown = TransactionViews.candidates(
+                List.of(new TransferCandidate(2L, "Example Savings", LocalDate.of(2026, 12, 14), Money.eur(12_34))), LocalDate.of(2026, 12, 15));
+
+        assertThat(shown).extracting(TransactionViews.CandidateView::amount).containsExactly("+ €12.34");
+    }
+
+    @Test
+    void theDetailShowsItsAmountSigned() {
+        assertThat(TransactionViews.detail(transaction(100_00), "{}", List.of(), null, java.time.ZoneId.of("UTC")).amount()).isEqualTo("+ €100.00");
+        assertThat(TransactionViews.detail(transaction(-43_21), "{}", List.of(), null, java.time.ZoneId.of("UTC")).amount()).isEqualTo("− €43.21");
     }
 }

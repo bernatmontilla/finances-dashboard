@@ -214,7 +214,7 @@ final class MonthlyReviewViews {
 
     private static RowView row(IncomeMonth.Received received, boolean withCounted) {
         return new RowView(received.transactionId(), DateText.longDate(received.booked()), received.counterparty(), received.accountName(),
-                received.amount().format(), withCounted ? received.counted().toString() : null);
+                AmountText.signed(received.amount()), withCounted ? received.counted().toString() : null);
     }
 
     private static SpendingView spending(MonthlyReviewService.Review review, MonthlyReview.Result result) {
@@ -246,7 +246,7 @@ final class MonthlyReviewViews {
                 difference > 0 ? "above" : difference < 0 ? "below" : "even",
                 transactionsHref(month, line.categoryId() == null ? "none" : String.valueOf(line.categoryId())),
                 Money.eur(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), DateText.longDate(row.booked()),
-                        row.counterparty(), null, Money.eur(row.cents()).format(), null)).toList(),
+                        row.counterparty(), null, AmountText.signed(Money.eur(row.cents())), null)).toList(),
                 line.categoryId() == null ? null : CategoryColour.cssClass(line.categoryId()), YearlyReviewViews.bar(line.spentCents(), scale),
                 YearlyReviewViews.bar(line.averageCents().orElse(0), scale));
     }

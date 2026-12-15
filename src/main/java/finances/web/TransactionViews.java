@@ -41,7 +41,7 @@ final class TransactionViews {
     record Row(long id, long accountId, String accountName, String date, String counterparty, String description,
             String amount, boolean incoming, boolean pending, boolean noLongerReported, String noLongerReportedKey, String note,
             String deliveredCounterparty, String deliveredDescription, CategoryViews.Label category, TransferView transfer, String back,
-            boolean nameCompleted, boolean possibleTransfer, String shortDate, String longDate, String signedAmount) {
+            boolean nameCompleted, boolean possibleTransfer, String shortDate, String longDate) {
 
         /**
          * Where the row leads: the page of the transaction, which remembers the list it was opened from (issue #137) in {@code back}, the query
@@ -157,7 +157,7 @@ final class TransactionViews {
     }
 
     static List<CandidateView> candidates(List<finances.accounts.TransferCandidate> found, LocalDate today) {
-        return found.stream().map(c -> new CandidateView(c.id(), c.accountName(), DateText.shortDate(c.bookingDate(), today), c.amount().format())).toList();
+        return found.stream().map(c -> new CandidateView(c.id(), c.accountName(), DateText.shortDate(c.bookingDate(), today), AmountText.signed(c.amount()))).toList();
     }
 
     /** How a transfer is shown, or null for a transaction that is none (and for the owner's "not a transfer" when {@code onlyTransfers}). */
@@ -189,10 +189,10 @@ final class TransactionViews {
      */
     static Row row(Transaction t, Assignment assignment, Transfer transfer, String back, boolean possibleTransfer, LocalDate today) {
         return new Row(t.id(), t.accountId(), t.accountName(), t.bookingDate().toString(), t.shownCounterparty(),
-                t.shownDescription(), t.amount().format(), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
+                t.shownDescription(), AmountText.signed(t.amount()), isIncoming(t.amount()), t.pending(), t.noLongerReported(), noLongerReportedKey(t), t.note(),
                 t.counterpartyName(), t.description(), CategoryViews.label(assignment),
                 transferView(transfer, isIncoming(t.amount()), true), back, t.nameCompleted(), possibleTransfer,
-                DateText.shortDate(t.bookingDate(), today), DateText.longDate(t.bookingDate()), AmountText.signed(t.amount()));
+                DateText.shortDate(t.bookingDate(), today), DateText.longDate(t.bookingDate()));
     }
 
     /**
@@ -750,7 +750,7 @@ final class TransactionViews {
 
     static Detail detail(Transaction t, String raw, List<Reservation> reservations, MatchedFixedCost match, ZoneId zone, Transfer transfer) {
         return new Detail(t.id(), t.accountId(), t.accountName(), DateText.longDate(t.bookingDate()),
-                t.valueDate() == null ? null : DateText.longDate(t.valueDate()), t.amount().format(), isIncoming(t.amount()), t.pending(),
+                t.valueDate() == null ? null : DateText.longDate(t.valueDate()), AmountText.signed(t.amount()), isIncoming(t.amount()), t.pending(),
                 "source." + t.source().code(), t.reference(), t.noLongerReported(), noLongerReportedKey(t), moment(t.firstSeenAt(), zone),
                 moment(t.lastSeenAt(), zone),
                 t.shownCounterparty(), t.shownDescription(), t.counterpartyName(), t.counterpartyIban(), t.cleanCounterpartyIban(),

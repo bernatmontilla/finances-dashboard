@@ -177,7 +177,7 @@ class IncomePagesTest {
         assertThat(page).contains("Monthly subsidy").contains("€1,000.00 every month").contains("expected €1,000.00")
                 .contains("received €1,000.00").contains("as expected (€0.00)").contains("Pay from Example Client BV")
                 .contains("comes in some months").contains("nothing expected");
-        assertThat(page).as("the unlinked payment is other income and can be linked").contains("id=\"other-income\"").contains("€1,234.56")
+        assertThat(page).as("the unlinked payment is other income and can be linked").contains("id=\"other-income\"").contains("+ €1,234.56")
                 .contains("action=\"/income/transactions/" + payment + "/link\"");
         assertThat(page).contains("Expected").contains("All income");
 

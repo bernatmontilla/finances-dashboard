@@ -182,7 +182,7 @@ final class IncomeViews {
 
     private static ReceivedRow received(IncomeMonth.Received received, LocalDate today) {
         return new ReceivedRow(received.transactionId(), DateText.shortDate(received.booked(), today), received.counterparty(), received.accountId(),
-                received.accountName(), received.amount().format(), received.byHand(),
+                received.accountName(), AmountText.signed(received.amount()), received.byHand(),
                 received.linkMonths().stream().map(YearMonth::toString).toList());
     }
 

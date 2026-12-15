@@ -386,4 +386,30 @@ class DesignGuardTest {
         }
         assertThat(Files.readString(Path.of("src/main/resources/templates/yearly-review.html"))).contains("<dd class=\"amount wraps\">").contains("<td class=\"amount wraps\">");
     }
+
+    /** The rule of one selector in the stylesheet without comments: its body, or fails. {@code selector} is matched at the start of a line or after a media block's indent. */
+    private static String rule(String css, String selector) {
+        Matcher m = Pattern.compile("(?m)^\\s*" + Pattern.quote(selector) + " \\{([^}]*)\\}").matcher(css);
+        assertThat(m.find()).as("the rule " + selector).isTrue();
+        return m.group(1);
+    }
+
+    /**
+     * The rough spots of the hand walk of #839 (issue #845): a name breaks only at its spaces, the account of a row is read in full, the date row puts its
+     * amount under the name on a phone and the box of a history group sits beside its name. Each is a rule of the stylesheet.
+     */
+    @Test
+    void theRoughSpotsOfThePhoneAndLaptopLayoutAreFixedInTheStylesheet() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(rule(css, ".account-rows > li")).as("an account row wraps its amount under the name when the name would be squeezed").contains("flex-wrap: wrap")
+                .doesNotContain("grid-template-columns");
+        assertThat(rule(css, ".account-rows .row-name")).as("a name breaks at its spaces").contains("overflow-wrap: break-word");
+        assertThat(rule(css, ".transactions-table .only-phone")).as("the date and the account are never cut").doesNotContain("text-overflow").doesNotContain("max-width: 60%")
+                .doesNotContain("overflow: hidden");
+        assertThat(rule(css, ".transactions-table .who-sub")).contains("flex-wrap: wrap");
+        assertThat(css).as("below 30rem the amount of a date row goes under its name").containsPattern("(?s)@media \\(max-width: 29\\.99rem\\) \\{[^@]*\\.date-row \\.date-row-amount \\{[^}]*grid-column: 2");
+        assertThat(css).as("the box of a history group beats the rule of every label with a box").contains(".history-groups .who .group-tick {");
+        assertThat(rule(css, ".history-groups .who")).contains("display: flex");
+        assertThat(css).as("from 64rem every control of a group has its own place, with or without a suggestion").contains(".history-groups .pick { grid-column: 4; grid-row: 1; margin-top: 0; }");
+    }
 }

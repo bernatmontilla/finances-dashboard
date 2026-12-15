@@ -203,9 +203,22 @@ class OverviewPagesTest {
         assertThat(card(page, "still-to-come")).contains("No fixed costs are left for this month.").contains("href=\"/fixed-costs\"");
         assertThat(card(page, "budgets-card")).doesNotContain("All budgets are on track.").doesNotContain("Read from transactions")
                 .contains("href=\"/budgets\"");
-        assertThat(headlineSide(page)).doesNotContain("Net worth today").doesNotContain("id=\"runway-line\"");
+        assertThat(page).as("no figure, so no empty dark panel under the headline (issue #845)").doesNotContain("headline-side").doesNotContain("Net worth today")
+                .doesNotContain("id=\"runway-line\"");
+        assertThat(card(page, "budgets-card")).as("the Budgets card says so, as its neighbours do (issue #845)").contains("id=\"budgets-none\"").contains("No budgets in this month.");
         assertThat(card(page, "accounts-card")).contains("No accounts yet").contains("class=\"button filled\" href=\"/accounts/new\"").doesNotContain("Sync now");
         assertThat(page).doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void theSidePanelShowsWhenOnlyOneFigureIsThereAndTheBudgetsSentenceGoesWhenABudgetIs() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        String page = overview();
+        assertThat(page).as("net worth alone").contains("class=\"headline-side\"").contains("id=\"headline-wealth\"");
+        assertThat(card(page, "budgets-card")).contains("id=\"budgets-none\"");
+
+        budget(privateCategory());
+        assertThat(card(overview(), "budgets-card")).as("a budget in this month").doesNotContain("id=\"budgets-none\"");
     }
 
     @Test

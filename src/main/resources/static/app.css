@@ -790,7 +790,8 @@ main.transaction-page > .card { margin: 0 0 var(--space-3); min-width: 0; overfl
 .sorting a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .sorting a[aria-current="true"] { font-weight: 600; text-decoration: none; border-bottom: 2px solid var(--accent); }
 .history-groups li { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); align-items: baseline; }
-.history-groups .who { overflow-wrap: anywhere; }
+.history-groups .who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); overflow-wrap: anywhere; }
+.history-groups .who .group-tick { display: inline-flex; margin: 0; }
 .history-groups .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 .history-groups li form { grid-column: 1 / -1; margin: 0; }
 .history-groups .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
@@ -799,11 +800,14 @@ main.transaction-page > .card { margin: 0 0 var(--space-3); min-width: 0; overfl
 .history-groups .suggest { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
 .history-groups .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--tap); max-width: 100%; overflow-wrap: anywhere; }
 @media (min-width: 64rem) {
-  .history-groups li { grid-template-columns: minmax(14rem, 3fr) 10rem 2fr auto; }
-  .history-groups .meta { grid-column: auto; flex-direction: column; }
-  .history-groups li form { grid-column: auto; }
-  .history-groups .pick { margin-top: 0; }
-  .history-groups .suggest { grid-column: 1 / -1; }
+  .history-groups li { grid-template-columns: minmax(14rem, 3fr) 10rem 1fr minmax(14rem, 2fr) auto auto; gap: 0 var(--space-3); align-items: center; }
+  .history-groups .who { grid-column: 1; grid-row: 1; }
+  .history-groups .amount { grid-column: 2; grid-row: 1; }
+  .history-groups .meta { grid-column: 3; grid-row: 1; flex-direction: column; }
+  .history-groups .pick { grid-column: 4; grid-row: 1; margin-top: 0; }
+  .history-groups .skip { grid-column: 5; grid-row: 1; }
+  .history-groups .several { grid-column: 6; grid-row: 1; }
+  .history-groups .suggest { grid-column: 1 / -1; grid-row: 2; padding-top: var(--space-2); }
 }
 
 /* Reservations, fixed costs and income in the new style (issue #313). A progress bar is only a picture: the words always sit beside it. Slate is
@@ -1144,9 +1148,9 @@ main.sections > section { margin: var(--space-4) 0; }
 .transactions-table { margin: var(--space-2) 0; }
 .transactions-table .who-link { display: flex; min-width: 0; }
 .transactions-table .who-link strong { display: block; min-width: 0; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.transactions-table .who-sub { display: flex; min-width: 0; max-width: 30rem; font-size: 0.875rem; }
+.transactions-table .who-sub { display: flex; flex-wrap: wrap; min-width: 0; max-width: 30rem; font-size: 0.875rem; }
 .transactions-table .sub-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.transactions-table .only-phone { display: none; flex: none; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transactions-table .only-phone { display: none; flex: 0 1 auto; min-width: 0; }
 .transactions-table .only-phone .sep::before { content: "\00a0\00b7\00a0"; }
 .transactions-table .category { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; min-width: 0; }
 .transactions-table .tag { text-decoration: none; white-space: normal; max-width: 100%; }
@@ -1266,6 +1270,13 @@ li > a.date-row:hover .row-name, li > a.date-row:focus-visible .row-name { text-
 .date-row-amount .amount { font-weight: 600; white-space: nowrap; }
 .date-row .fc-sign { margin-right: var(--space-1); }
 .date-rows > li:last-child > a.date-row { border-bottom: 0; }
+@media (max-width: 29.99rem) {
+  .date-row:has(.date-row-amount) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .date-row:has(.date-row-amount) > .date-tile, .date-row:has(.date-row-amount) > .date-paid { grid-column: 1; grid-row: 1 / span 2; }
+  .date-row:has(.date-row-amount) > .date-row-body { grid-column: 2; grid-row: 1; }
+  .date-row .date-row-amount { grid-column: 2; grid-row: 2; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0 var(--space-2); text-align: left; }
+  .date-row:has(.date-row-amount) > .arrow { grid-column: 3; grid-row: 1 / span 2; }
+}
 .back-link { display: inline-flex; align-items: center; min-height: var(--tap); }
 .fixed-cost-month > p { margin: var(--space-2) 0; }
 .fixed-cost-actions { margin: var(--space-2) 0; }
@@ -1379,11 +1390,12 @@ main > section.card { margin: var(--space-4) 0; }
 .today-grid .scope-total { margin: 0; }
 .today-grid .scope-total .amount { font-size: var(--text-base); }
 .today-grid .progress progress { flex: 1 1 6rem; }
-.account-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: start; }
-.account-rows .row-main { display: flex; flex-direction: column; min-width: 0; }
+.account-rows > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); align-items: flex-start; }
+.account-rows .row-main { display: flex; flex-direction: column; flex: 1 1 12rem; min-width: 0; }
+.account-rows .row-name { overflow-wrap: break-word; }
 .account-rows .row-main a { align-self: flex-start; font-weight: 600; }
 .account-rows .row-main .muted { font-size: 0.875rem; }
-.account-rows .row-amount { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.account-rows .row-amount { display: flex; flex-direction: column; flex: 0 1 auto; align-items: flex-end; text-align: right; }
 .account-rows .row-amount .balance { display: flex; flex-direction: column; align-items: flex-end; }
 .account-rows .row-amount .balance > span { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--space-2); }
 

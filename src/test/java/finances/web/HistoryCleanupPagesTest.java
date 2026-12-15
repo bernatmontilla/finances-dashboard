@@ -130,6 +130,30 @@ class HistoryCleanupPagesTest {
     }
 
     @Test
+    void everyGroupHasItsBoxBesideItsNameAndTheSameThreeControlsWithOrWithoutASuggestion() throws Exception {
+        deliver(row(OLD.minusDays(40), -900, "Corner Grocery", "G-EARLIER"), row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -10000, "Example Energy", "E1"));
+        long earlier = jdbc.sql("select id from transactions where reference = 'G-EARLIER'").query(Long.class).single();
+        categories.setHand(earlier, categoryByName("Groceries"));
+
+        String page = get("/history-cleanup").body();
+
+        String list = page.substring(page.indexOf("class=\"list history-groups\""), page.indexOf("id=\"several\""));
+        String[] items = list.split("<li", -1);
+        assertThat(items.length - 1).isEqualTo(2);
+        int withSuggestion = 0;
+        for (int i = 1; i < items.length; i++) {
+            String item = items[i];
+            if (item.contains("class=\"suggest\"")) {
+                withSuggestion++;
+            }
+            String who = item.substring(item.indexOf("<span class=\"who\">"), item.indexOf("</strong>"));
+            assertThat(who).as("the box is the first thing in .who, before the name").containsPattern("(?s)<span class=\"who\">\\s*<label class=\"group-tick\">.*<strong");
+            assertThat(item).contains("class=\"pick\"").contains("class=\"skip\"").contains("class=\"several\"");
+        }
+        assertThat(withSuggestion).as("one group has a suggestion and one has none").isEqualTo(1);
+    }
+
+    @Test
     void thePageListsTheGroupsWithCountSumAndDatesAndTheProgressLineFirst() throws Exception {
         deliver(row(OLD, -1234, "Corner Grocery", "G1"), row(LocalDate.of(2026, 8, 1), -1234, "Corner Grocery", "G2"), row(OLD, -10000, "Example Energy", "E1"),
                 row(LocalDate.of(2026, 10, 2), -500, "Corner Grocery", "NEW"));

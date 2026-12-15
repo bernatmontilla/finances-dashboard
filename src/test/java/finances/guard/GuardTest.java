@@ -47,26 +47,41 @@ class GuardTest {
         assertThat(found).as("references to another host (PRODUCT invariant 2)").isEmpty();
     }
 
+    /** What one template (its text) writes as a user-visible text instead of a message key, as readable lines (issue #731 made it a method with seeded examples). */
+    static List<String> textLiterals(String name, String source) {
+        List<String> found = new ArrayList<>();
+        String html = source
+                .replaceAll("(?s)<!--.*?-->", "")
+                .replaceAll("(?s)<(script|style)\\b.*?</\\1>", "")
+                .replaceAll("(?is)<!DOCTYPE[^>]*>", "");
+        // Text comes from th:text / th:utext with an empty element body, so what is left once
+        // the tags are gone must be white space.
+        String text = html.replaceAll("(?s)<[^>]*>", "").replace("&nbsp;", " ").strip();
+        if (!text.isEmpty()) {
+            found.add(name + ": text outside a message key: " + text.lines().findFirst().orElse(""));
+        }
+        Matcher attribute = Pattern.compile("\\s(title|alt|placeholder|aria-label|label|value|data-label)=\"[^\"]+\"").matcher(html);
+        while (attribute.find()) {
+            found.add(name + ": literal attribute" + attribute.group().strip());
+        }
+        return found;
+    }
+
     @Test
     void noTemplateHoldsAUserVisibleTextLiteral() throws IOException {
         List<String> found = new ArrayList<>();
         for (Path file : files(TEMPLATES)) {
-            String html = Files.readString(file)
-                    .replaceAll("(?s)<!--.*?-->", "")
-                    .replaceAll("(?s)<(script|style)\\b.*?</\\1>", "")
-                    .replaceAll("(?is)<!DOCTYPE[^>]*>", "");
-            // Text comes from th:text / th:utext with an empty element body, so what is left once
-            // the tags are gone must be white space.
-            String text = html.replaceAll("(?s)<[^>]*>", "").replace("&nbsp;", " ").strip();
-            if (!text.isEmpty()) {
-                found.add(file + ": text outside a message key: " + text.lines().findFirst().orElse(""));
-            }
-            Matcher attribute = Pattern.compile("\\s(title|alt|placeholder|aria-label|label|value|data-label)=\"[^\"]+\"").matcher(html);
-            while (attribute.find()) {
-                found.add(file + ": literal attribute" + attribute.group().strip());
-            }
+            found.addAll(textLiterals(file.toString(), Files.readString(file)));
         }
         assertThat(found).as("every text comes from messages.properties").isEmpty();
+    }
+
+    @Test
+    void aTextLiteralInATemplateIsFound() {
+        assertThat(textLiterals("bad.html", "<p>Hello</p>")).singleElement().asString().contains("Hello");
+        assertThat(textLiterals("bad.html", "<a title=\"Go\" th:text=\"#{x}\"></a>")).singleElement().asString().contains("title=\"Go\"");
+        assertThat(textLiterals("bad.html", "<input placeholder=\"Name\" aria-label=\"Name\">")).hasSize(2);
+        assertThat(textLiterals("good.html", "<!DOCTYPE html><!-- A comment --><p th:text=\"#{x}\"></p><script>var a = 'text';</script><a th:title=\"#{y}\" title=\"\"></a>")).isEmpty();
     }
 
     @Test

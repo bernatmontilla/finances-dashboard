@@ -245,7 +245,49 @@ class DemoDataTest {
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
                 "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
                 "/settings/bank/consents/" + linked.business().consentId());
-        return paths;
+        List<String> every = new ArrayList<>(paths);
+        every.addAll(moreGetPages(account));
+        return every;
+    }
+
+    /**
+     * The other pages that answer a GET (issue #731: every one of them, except the ones in {@code docs/decisions/731-accessibility-guards.md}). The ids come from the
+     * demo's tables, or from a link on a page that is already walked, so a page that cannot be reached from the full demo fails here instead of dropping out.
+     */
+    private List<String> moreGetPages(long account) {
+        try {
+            long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
+            long ownIban = jdbc.sql("select min(id) from own_iban").query(Long.class).single();
+            long builtInIncome = jdbc.sql("select min(id) from income_source where builtin is not null").query(Long.class).single();
+            long balance = jdbc.sql("select min(id) from balance where account_id = ?").param(account).query(Long.class).single();
+            long rule = jdbc.sql("select min(id) from category_rule").query(Long.class).single();
+            long investment = jdbc.sql("select account_id from investment_flow order by id limit 1").query(Long.class).single();
+            long flow = jdbc.sql("select min(id) from investment_flow where account_id = ?").param(investment).query(Long.class).single();
+            long debt = jdbc.sql("select account_id from debt_terms order by id limit 1").query(Long.class).single();
+            long terms = jdbc.sql("select min(id) from debt_terms where account_id = ?").param(debt).query(Long.class).single();
+            long bookkeeping = jdbc.sql("select min(id) from account where source = 'bookkeeping'").query(Long.class).single();
+            String review = page("/review?view=list");
+            String cleanup = page("/history-cleanup");
+            String advances = page("/advances");
+            return List.of("/settings/sources?tab=bank", "/settings/after-tax/old-history/remove", "/settings/private-expenses/old-source/another",
+                    "/review?view=list", "/review/transfers", "/review/fixed-costs", "/review/income", "/review/several", "/splits/review",
+                    firstLink(review, "/review/counterparty/\\d+"), firstLink(cleanup, "/history-cleanup/group/\\d+"),
+                    firstLink(advances, "/advances/\\d+/payback"), firstLink(advances, "/advances/\\d+/write-off"),
+                    "/fixed-costs/" + fixedCost, "/fixed-costs/proposals", "/fixed-costs/categories", "/fixed-costs/" + fixedCost + "/match",
+                    "/income/proposals", "/income/" + builtInIncome + "/rename",
+                    "/rules/apply", "/rules/clear-limits", "/rules/" + rule + "/delete", "/transfers/own-ibans/" + ownIban + "/edit",
+                    "/accounts/" + bookkeeping + "/rename",
+                    "/accounts/" + account + "/balances/" + balance + "/edit", "/accounts/" + investment + "/flows/" + flow + "/edit",
+                    "/accounts/" + debt + "/terms/" + terms + "/edit");
+        } catch (Exception e) {
+            throw new AssertionError("a page of the full demo could not be found: " + e, e);
+        }
+    }
+
+    private static String firstLink(String page, String pattern) {
+        Matcher link = Pattern.compile("href=\"(" + pattern + ")[\"?#]").matcher(page);
+        assertThat(link.find()).as("a link to " + pattern + " on a page of the demo").isTrue();
+        return link.group(1);
     }
 
     /** Issue #317: what a rendered page must have for a screen reader and a keyboard; the rules are in {@code docs/decisions/317-accessibility-pass.md}. */
@@ -261,6 +303,26 @@ class DemoDataTest {
                 HttpResponse.BodyHandlers.ofString());
         found.addAll(PageStructure.problems("the error page", missing.body()));
         assertThat(found).as("pages that break the landmarks, the headings or a text alternative").isEmpty();
+    }
+
+    /** Issue #731: a line chart is a figure with a name from {@code messages.properties}, on every page that draws one, the build-up pages and the forecast included. */
+    @Test
+    void everyLineChartOfTheDemoIsAFigureWithAName() throws Exception {
+        Pattern figure = Pattern.compile("<figure class=\"line-chart[^>]*>");
+        List<String> found = new ArrayList<>();
+        int charts = 0;
+        for (String path : pagesToWalk()) {
+            Matcher chart = figure.matcher(page(path));
+            while (chart.find()) {
+                charts++;
+                if (!Pattern.compile("\\saria-label=\"[^\"]+\"").matcher(chart.group()).find()) {
+                    found.add(path + " draws a line chart with no name: " + chart.group());
+                }
+            }
+        }
+        assertThat(charts).as("the demo draws line charts").isPositive();
+        assertThat(found).isEmpty();
+        assertThat(page("/forecast")).contains("<figure class=\"line-chart\" aria-label=\"Expected balance of your private current accounts over the coming periods, as a line chart\"");
     }
 
     /**

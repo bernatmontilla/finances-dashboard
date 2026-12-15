@@ -184,9 +184,6 @@ class AccessibilityGuardTest {
                 .as("the skip link after the menu list").isNotEmpty();
     }
 
-    /** Pages whose chart has no name yet. The list only shrinks: a page that names its chart moves to {@code namedLineChart} (issue #729). */
-    private static final Set<String> UNNAMED_CHARTS = Set.of("build-up.html", "forecast.html");
-
     private static final Pattern PLAIN_LINE_CHART = Pattern.compile("fragments\\s*::\\s*lineChart\\(");
     private static final Pattern NAMED_LINE_CHART = Pattern.compile("fragments\\s*::\\s*namedLineChart\\(([^)]*)\\)");
 
@@ -194,7 +191,7 @@ class AccessibilityGuardTest {
     static List<String> chartProblems(String name, String html) {
         String text = html.replaceAll("(?s)<!--.*?-->", "");
         List<String> found = new ArrayList<>();
-        if (!name.equals("fragments.html") && !UNNAMED_CHARTS.contains(name) && PLAIN_LINE_CHART.matcher(text).find()) {
+        if (PLAIN_LINE_CHART.matcher(text).find()) {
             found.add(name + ": a line chart with no name: use fragments :: namedLineChart(chart, 'message.key')");
         }
         Matcher m = NAMED_LINE_CHART.matcher(text);
@@ -207,7 +204,7 @@ class AccessibilityGuardTest {
     }
 
     @Test
-    void everyLineChartOutsideTheListedPagesHasAName() throws IOException {
+    void everyLineChartHasAName() throws IOException {
         List<String> found = new ArrayList<>();
         for (Path file : templates()) {
             found.addAll(chartProblems(file.getFileName().toString(), Files.readString(file)));
@@ -220,6 +217,7 @@ class AccessibilityGuardTest {
         assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("an unnamed chart").hasSize(1);
         assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: namedLineChart(${c}, null)}\"></th:block>")).as("a null name").hasSize(1);
         assertThat(chartProblems("wealth.html", "<th:block th:replace=\"~{fragments :: namedLineChart(${c}, 'wealth.history')}\"></th:block>")).isEmpty();
-        assertThat(chartProblems("build-up.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("listed").isEmpty();
+        assertThat(chartProblems("build-up.html", "<th:block th:replace=\"~{fragments :: lineChart(${c})}\"></th:block>")).as("no page is exempt any more (issue #731)").hasSize(1);
+        assertThat(chartProblems("forecast.html", "<div><th:block th:replace=\"~{fragments :: lineChart(${page.chart})}\"></th:block></div>")).hasSize(1);
     }
 }

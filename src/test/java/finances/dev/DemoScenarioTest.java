@@ -57,6 +57,7 @@ class DemoScenarioTest {
     void anEmptyInstallationHasNoAccountsAndNoData() throws Exception {
         String overview = overviewOf("empty");
         assertThat(overview).doesNotContain("Everyday (Example Bank)").doesNotContain("Corner Grocery");
+        assertThat(PageStructure.problems("/ of the empty scenario", overview)).isEmpty();
     }
 
     /** Issue #619: even on a fresh installation "Link a bank" leads to the bank's page on this machine, never to another host. */
@@ -76,6 +77,7 @@ class DemoScenarioTest {
     void theNegativeScenarioShowsPrivateFreeToSpendBelowZero() throws Exception {
         String overview = overviewOf("negative");
         assertThat(overview).contains("Below zero");
+        assertThat(PageStructure.problems("/ of the negative scenario", overview)).isEmpty();
     }
 
     @Test
@@ -83,6 +85,7 @@ class DemoScenarioTest {
         String overview = overviewOf("stale");
         // Issue #724: a stale figure on Today says "out of date" with the sign and nothing more; the cause is said once, as a need.
         assertThat(overview).contains("may be out of date").contains("⚠ out of date").containsOnlyOnce("id=\"attention\"").doesNotContain("headline-stale");
+        assertThat(PageStructure.problems("/ of the stale scenario", overview)).isEmpty();
         String business = overviewOf("stale", "/?scope=business");
         assertThat(business).contains("⚠ out of date").containsOnlyOnce("id=\"stale-after-tax\"").doesNotContain("headline-stale");
         assertThat(overviewOf("full")).doesNotContain("headline-stale").doesNotContain("Below zero");

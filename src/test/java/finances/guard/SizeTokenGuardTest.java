@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,12 @@ import org.junit.jupiter.api.Test;
  * {@code --radius-md}, {@code --radius} or {@code --radius-lg}; a circle or a pill is {@code 50%} or {@code 999px}), and the tap target, the width of the
  * sidebar menu and the room under the phone menu are written as {@code var(--tap)}, {@code var(--menu-width)} and {@code var(--menu-clearance)}. Only the
  * token block holds the literals; a comment may name them.
+ *
+ * <p>Issue #731 adds the tap target rule: a {@code min-height} or {@code min-width} on a control (a rule whose last compound selector is an {@code a},
+ * {@code button}, {@code summary}, {@code input}, {@code select}, {@code textarea} or {@code label}, or has a class {@code button} or one that ends in
+ * {@code link}) is {@code var(--tap)}, {@code var(--button-height)} or a {@code calc} of them, never a px or rem literal. {@code min-width: 0} is the flex and
+ * grid idiom that lets a cell shrink (it never makes a target smaller than its content), so it is free; {@code min-height: 0} on a control is allowed only
+ * for the selectors in {@link #ZERO_HEIGHT}, each with the reason it holds by its nature.
  */
 class SizeTokenGuardTest {
 
@@ -28,6 +35,23 @@ class SizeTokenGuardTest {
     private static final Pattern TYPE_LITERAL = Pattern.compile("(?<![\\w.-])(?:1\\.0625|0\\.9375|2\\.125|1\\.75|1\\.3125|4\\.25|3|2\\.5)rem(?![\\w.])|(?<![\\w.-])(?:17|15|34|28|21|68|48|40)px(?![\\w.])");
     private static final Pattern TOKEN_DEFINITION = Pattern.compile("^\\s*--[a-z-]+\\s*:");
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
+
+    /** The controls that may have {@code min-height: 0}, with why. A new entry needs a reason that holds by its nature, and goes in the decision file (#731). */
+    static final Map<String, String> ZERO_HEIGHT = Map.of(
+            "button.link", "a button that looks like a link and sits inside a line of text (WCAG 2.5.8 inline exception)",
+            ".skip-link:not(:focus)", "the skip link is a 1 px box until it has focus; with focus it is var(--tap) high",
+            ".advances-table td a", "a link in a dense table row from the tablet width up: the row padding spaces the targets (WCAG 2.5.8 spacing); the hand walk of #839 looks at it",
+            ".table.transactions-table th.sortable a", "a sort link in a table header from the tablet width up, same as the line above",
+            ".table.transactions-table td a:not(.tag)", "a link in a table row from the tablet width up, same as the line above");
+
+    /** The controls that may have a {@code min-width} or {@code min-height} literal, with why: a width wider than a tap target, never a size below it. */
+    static final Map<String, String> WIDE_LITERAL = Map.of(
+            ".field select", "a select at least 12rem wide: a width for the text, far above the tap size");
+
+    private static final Pattern RULE = Pattern.compile("([^{}]+)\\{([^{}]*)\\}");
+    private static final Pattern MIN_SIZE = Pattern.compile("(?<![\\w-])(min-height|min-width)\\s*:\\s*([^;}]*)");
+    private static final Pattern CONTROL = Pattern.compile("(?:^|[^\\w.#:\\[-])(?:a|button|summary|input|select|textarea|label)(?![\\w-])|\\.(?:button|[\\w-]*link)(?![\\w-])");
+    private static final Pattern A_LENGTH = Pattern.compile("(?<![\\w.-])[0-9.]+(?:px|rem|em|ch|vw|vh)(?![\\w.])");
 
     /** One entry per radius literal and per literal of a tokenised size, naming the line. */
     static List<String> violations(String css) {
@@ -59,6 +83,64 @@ class SizeTokenGuardTest {
         return found;
     }
 
+    /** Entries for each {@code min-height} and {@code min-width} on a control that is not the tap token (issue #731), naming the selector. */
+    static List<String> tapProblems(String css) {
+        List<String> found = new ArrayList<>();
+        Matcher rule = RULE.matcher(blankComments(css));
+        while (rule.find()) {
+            for (String selector : splitSelectors(rule.group(1))) {
+                if (!CONTROL.matcher(lastCompound(selector)).find()) {
+                    continue;
+                }
+                Matcher size = MIN_SIZE.matcher(rule.group(2));
+                while (size.find()) {
+                    String property = size.group(1);
+                    String value = size.group(2).replace("!important", "").strip();
+                    boolean zero = value.matches("0(?:px|rem)?");
+                    boolean token = value.contains("var(--tap)") || value.contains("var(--button-height)");
+                    if (zero && property.equals("min-width") || token || !zero && !A_LENGTH.matcher(value).find()) {
+                        continue;
+                    }
+                    if (zero && ZERO_HEIGHT.containsKey(selector) || !zero && WIDE_LITERAL.containsKey(selector)) {
+                        continue;
+                    }
+                    found.add(selector + ": " + property + ": " + value + " is not the tap target (use var(--tap) or var(--button-height))");
+                }
+            }
+        }
+        return found;
+    }
+
+    private static List<String> splitSelectors(String selectors) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < selectors.length(); i++) {
+            char c = selectors.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (c == ',' && depth == 0) {
+                parts.add(selectors.substring(start, i));
+                start = i + 1;
+            }
+        }
+        parts.add(selectors.substring(start));
+        return parts.stream().map(part -> part.replaceAll("\\s+", " ").strip()).filter(part -> !part.isEmpty() && !part.startsWith("@")).toList();
+    }
+
+    /** What follows the last combinator that is outside parentheses: the element the rule styles. */
+    private static String lastCompound(String selector) {
+        int depth = 0;
+        int cut = 0;
+        for (int i = 0; i < selector.length(); i++) {
+            char c = selector.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth == 0 && (c == ' ' || c == '>' || c == '+' || c == '~')) {
+                cut = i + 1;
+            }
+        }
+        return selector.substring(cut);
+    }
+
     private static String blankComments(String css) {
         Matcher comment = COMMENT.matcher(css);
         StringBuilder out = new StringBuilder();
@@ -72,6 +154,30 @@ class SizeTokenGuardTest {
     @Test
     void theStylesheetUsesTheRadiusAndSizeTokens() throws IOException {
         assertThat(violations(Files.readString(CSS))).as("literal radius or tokenised size in app.css (issues #512, #513)").isEmpty();
+    }
+
+    @Test
+    void everyControlOfTheStylesheetHasTheTapTargetNotALiteral() throws IOException {
+        assertThat(tapProblems(Files.readString(CSS))).as("a min-height or min-width of a control that is not the tap token (issue #731)").isEmpty();
+    }
+
+    @Test
+    void aTapTargetThatIsALiteralOrZeroIsFoundAndNamed() {
+        assertThat(tapProblems(".x summary { min-height: 44px; }")).singleElement().asString().contains(".x summary").contains("44px");
+        assertThat(tapProblems(".y a { min-width: 2rem; }")).hasSize(1);
+        assertThat(tapProblems(".z button { min-height: 0; }")).hasSize(1);
+        assertThat(tapProblems("@media (max-width: 40rem) {\n  .w input:not(.q), .w select { min-height: 2.75rem; }\n}")).as("every control of a list, inside a media block").hasSize(2);
+        assertThat(tapProblems(".back-link { min-height: 3rem; }")).as("a class that is a link").hasSize(1);
+    }
+
+    @Test
+    void aTapTargetThatIsATokenAListedZeroOrNotAControlPasses() {
+        assertThat(tapProblems(".x summary { min-height: var(--tap); }")).isEmpty();
+        assertThat(tapProblems(".x a { min-height: calc(var(--tap) + 1px); min-width: var(--button-height); }")).isEmpty();
+        assertThat(tapProblems("button.link { min-height: 0; }")).as("listed with its reason").isEmpty();
+        assertThat(tapProblems(".x a { min-width: 0; }")).as("the shrink idiom").isEmpty();
+        assertThat(tapProblems(".date-tile { min-height: 3.5rem; } .menu-count { min-width: 1.5rem; } .x > li { min-height: 0; }")).as("not controls").isEmpty();
+        assertThat(tapProblems("/* .x a { min-height: 1px; } */ .field select { min-width: 12rem; }")).as("a comment, and a listed width").isEmpty();
     }
 
     @Test

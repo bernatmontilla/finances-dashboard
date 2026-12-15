@@ -26,7 +26,8 @@
     after a clean close SQLite has removed both, so one that is still there means an open connection. It throws at once
     with that said, so the failure no longer depends on the moment a connection closes. It does not retry, wait or
     ignore anything.
-- `ExecutorStopTest.everyServiceThatOwnsAThreadWaitsForItInItsPreDestroy` reads the six classes, so a new service with
-  a thread that only calls `shutdownNow()` is found by the build. `StartUpCatchUp` is a one-off thread that is off in tests and was not changed.
+- `ExecutorStopTest.everyClassThatOwnsAnExecutorWaitsForItInItsPreDestroy` reads every class under `src/main/java` that has both `Executors.new` and a
+  `@PreDestroy`, so a new service with a thread that only calls `shutdownNow()` is found by the build (a class that makes its thread another way is not). `StartUpCatchUp` is a one-off thread that is off in tests and was not changed.
 - Nothing else changes: no pool, no change to how production opens SQLite. The shutdown of the application now takes as
-  long as its slowest running check, at most 10 s per thread (usually milliseconds).
+  long as its running checks, at most 10 s per thread and six threads one after the other (usually milliseconds); systemd's default stop timeout of 90 s covers that.
+- `TemporaryDataFolderTest.afterTheContextIsClosedNoThreadOfTheApplicationIsLeftAndTheFolderGoes` guards the fix but is not a guaranteed reproducer on the old code (it fails only when the check has opened its connection at the close); the deterministic proofs are the other tests.

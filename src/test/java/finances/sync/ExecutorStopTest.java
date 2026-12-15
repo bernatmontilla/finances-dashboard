@@ -77,7 +77,7 @@ class ExecutorStopTest {
         CountDownLatch release = new CountDownLatch(1);
         AtomicBoolean ended = new AtomicBoolean();
         ExecutorService executor = busyThread("test-busy", started, release, ended);
-        started.await();
+        assertThat(started.await(10, TimeUnit.SECONDS)).as("the thread started").isTrue();
         Thread.ofPlatform().start(() -> {
             try {
                 TimeUnit.MILLISECONDS.sleep(200);
@@ -98,7 +98,7 @@ class ExecutorStopTest {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         ExecutorService executor = busyThread("test-stuck", started, release, new AtomicBoolean());
-        started.await();
+        assertThat(started.await(10, TimeUnit.SECONDS)).as("the thread started").isTrue();
         try {
             assertThatThrownBy(() -> ExecutorStop.shutdownAndAwait(executor, "test-stuck", Duration.ofMillis(100)))
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("test-stuck");
@@ -128,7 +128,7 @@ class ExecutorStopTest {
             }
         }, Duration.ofSeconds(5), Duration.ofMillis(20));
         check.afterLinkSync();
-        started.await();
+        assertThat(started.await(10, TimeUnit.SECONDS)).as("the thread started").isTrue();
 
         check.stop();
 
@@ -136,14 +136,32 @@ class ExecutorStopTest {
     }
 
     @Test
-    void everyServiceThatOwnsAThreadWaitsForItInItsPreDestroy() throws Exception {
-        for (String name : new String[] { "AfterTaxService", "PrivateExpensesService", "BusinessFixedCostsService", "SyncNowCheck", "SyncScheduler",
-                "WeeklyDigestScheduler" }) {
-            String source = Files.readString(Path.of("src/main/java/finances/sync/" + name + ".java"));
-            int stop = source.indexOf("@PreDestroy");
-            assertThat(stop).as(name + " has a @PreDestroy").isPositive();
-            String after = source.substring(stop, source.indexOf("\n    }\n", stop));
-            assertThat(after).as(name + " waits for its thread through ExecutorStop in its @PreDestroy, not only shutdownNow()").contains("ExecutorStop.");
+    void everyClassThatOwnsAnExecutorWaitsForItInItsPreDestroy() throws Exception {
+        try (java.util.stream.Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                String source = Files.readString(file);
+                if (!source.contains("Executors.new") || !source.contains("@PreDestroy")) {
+                    continue;
+                }
+                int stop = source.indexOf("@PreDestroy");
+                String body = source.substring(stop, source.indexOf("\n    }\n", stop));
+                assertThat(body).as(file + " waits for its thread through ExecutorStop in its @PreDestroy, not only shutdownNow()").contains("ExecutorStop.");
+            }
+        }
+    }
+
+    @Test
+    void theGuardFindsTheSixServicesThatOwnAThread() throws Exception {
+        try (java.util.stream.Stream<Path> files = Files.walk(Path.of("src/main/java/finances/sync"))) {
+            long found = files.filter(f -> f.toString().endsWith(".java")).filter(f -> {
+                try {
+                    String source = Files.readString(f);
+                    return source.contains("Executors.new") && source.contains("@PreDestroy");
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }).count();
+            assertThat(found).isEqualTo(6);
         }
     }
 }

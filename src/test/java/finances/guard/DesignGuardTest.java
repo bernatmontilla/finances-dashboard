@@ -362,4 +362,24 @@ class DesignGuardTest {
                 "a=\u2212{0}\nb=Paid +{0}\nc=\u2212 \u20ac{1}\nbuildup.minus=\u2212{0}\nd=\u2212 \u20ac43.21\ne=Amount {0} of {1}\nf=range {0}-{1}"));
         assertThat(signsInMessages(bundle, SIGN_ALLOWED)).containsExactlyInAnyOrder("a", "b", "c");
     }
+
+    /**
+     * Issue #839 (WCAG 1.4.4 and 1.4.10, hand walk of every page): a figure that carries words ("Received 27,500.00", "Progress: 12,000.00 of 15,000.00", the
+     * consent line of a bank) may wrap at its spaces, or the page scrolls sideways at 320 px and at 200% text. The single signed amount stays on one line
+     * (its sign and its number must not part), so the fix is in these rules and in the templates that name the figure with a word.
+     */
+    @Test
+    void aFigureThatCarriesWordsWrapsAtItsSpacesAndTheScopeSwitchShrinks() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(css).contains(".amount.wraps { white-space: normal; }").contains(".goal-row .amount { white-space: normal; }")
+                .contains(".bank-row .nowrap { white-space: normal; }");
+        Matcher scopeLinks = Pattern.compile("(?m)^\\.scope-switch a \\{([^}]*)\\}").matcher(css);
+        assertThat(scopeLinks.find()).as("the rule of the links of the scope switch").isTrue();
+        assertThat(scopeLinks.group(1)).as("a nowrap link cannot shrink to 320 px").doesNotContain("nowrap");
+        for (String template : List.of("yearly-review", "monthly-review", "income")) {
+            String html = Files.readString(Path.of("src/main/resources/templates/" + template + ".html"));
+            assertThat(html).as(template + ": the received figure names itself with a word").contains("<strong class=\"amount wraps\" th:text=\"#{");
+        }
+        assertThat(Files.readString(Path.of("src/main/resources/templates/yearly-review.html"))).contains("<dd class=\"amount wraps\">").contains("<td class=\"amount wraps\">");
+    }
 }

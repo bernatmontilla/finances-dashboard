@@ -105,7 +105,7 @@
               <tr id="months-total">
                 <th scope="row" th:text="#{yearlyReview.total}"></th>
                 <td class="amount incoming"><strong th:text="#{yearlyReview.month.income(${view.income})}"></strong></td>
-                <td class="amount"><strong th:text="#{yearlyReview.month.spent(${view.spent})}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></td>
+                <td class="amount wraps"><strong th:text="#{yearlyReview.month.spent(${view.spent})}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></td>
               </tr>
             </tbody>
           </table>
@@ -220,7 +220,7 @@
         <ul class="list rows" th:if="${view.hasSources()}">
           <li th:each="source : ${view.sources}">
             <span class="row-name" th:text="${source.name}"></span>
-            <span class="row-amount"><strong class="amount" th:text="#{monthlyReview.income.received(${source.received})}"></strong></span>
+            <span class="row-amount"><strong class="amount wraps" th:text="#{monthlyReview.income.received(${source.received})}"></strong></span>
             <span class="row-detail">
               <span th:if="${source.hasExpected()}" th:text="#{monthlyReview.income.expected(${source.expected})}"></span>
               <span th:unless="${source.hasExpected()}" th:text="#{monthlyReview.income.expectedNone}"></span>
@@ -233,7 +233,7 @@
           <dd><span class="amount" th:text="${view.other}"></span>
             <a th:if="${view.hasOtherHref()}" th:href="${view.otherHref}" th:text="#{yearlyReview.income.payments}"></a></dd>
           <dt th:text="#{yearlyReview.income.total}"></dt>
-          <dd class="amount"><strong th:text="${view.sourcesIncome}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></dd>
+          <dd class="amount wraps"><strong th:text="${view.sourcesIncome}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></dd>
         </dl>
         <details class="details">
           <summary th:text="#{details.label}"></summary>

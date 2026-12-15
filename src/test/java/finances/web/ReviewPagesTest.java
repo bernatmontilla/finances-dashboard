@@ -1094,6 +1094,22 @@ class ReviewPagesTest {
         assertThat(get("/review?view=one&at=5").body()).as("ended state: past the last row").contains("You went through all of them").contains("1 done today");
     }
 
+    /**
+     * Issue #839: the card and the ended state both write {@code id="current"} (the heading, or the section when nothing is left); {@code app.js}, the focus
+     * after an answer and the ring rule depend on the id being on one element only, so each state has exactly one, with the tabindex that focus needs.
+     */
+    @Test
+    void theCardAndTheEndedStateEachHaveExactlyOneElementWithTheIdCurrent() throws Exception {
+        threeRows();
+        String card = get("/review?view=one&at=0").body();
+        assertThat(card.split("id=\"current\"", -1).length - 1).as("ids on the card").isEqualTo(1);
+        assertThat(card).contains("<h2 id=\"current\" class=\"one-who\" tabindex=\"-1\">");
+
+        String ended = get("/review?view=one&at=5").body();
+        assertThat(ended.split("id=\"current\"", -1).length - 1).as("ids on the ended state").isEqualTo(1);
+        assertThat(ended).contains("<section id=\"current\" class=\"card one\" tabindex=\"-1\"");
+    }
+
     @Test
     void theViewIsChosenByTheAddressThenByTheListsOwnParametersThenByTheRememberedCookie() throws Exception {
         threeRows();

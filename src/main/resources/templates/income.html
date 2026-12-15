@@ -45,7 +45,7 @@
               <span class="muted" th:unless="${row.repeating}" th:text="#{income.irregular}"></span>
               <span class="muted" th:if="${row.hasPayer()}" th:text="#{income.payer(${row.payer})}"></span>
             </span>
-            <span class="row-amount"><strong class="amount" th:text="#{income.received(${row.received})}"></strong></span>
+            <span class="row-amount"><strong class="amount wraps" th:text="#{income.received(${row.received})}"></strong></span>
             <p class="muted builtin-note" th:if="${row.builtIn}" th:text="#{income.builtin.note}"></p>
             <svg class="progress-bar received" th:if="${row.hasBar()}" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>

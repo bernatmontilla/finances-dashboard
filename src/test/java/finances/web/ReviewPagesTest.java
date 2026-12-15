@@ -87,7 +87,7 @@ class ReviewPagesTest {
     /** Every test starts with an empty inbox: the application, and so its database, is shared by the tests of this class. */
     @BeforeEach
     void empty() {
-        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_note", "transactions",
+        for (String table : List.of("transfer_rejection", "transfer_choice", "transaction_split_part", "transaction_split", "transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_note", "transactions",
                 "category_rule")) {
             jdbc.sql("delete from " + table).update();
         }

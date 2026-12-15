@@ -25,7 +25,7 @@
     <th:block th:if="${form.canSplit}">
       <p class="purpose" th:text="#{split.intro}"></p>
       <form class="card split-form" method="post" th:action="@{/transactions/{id}/split(id=${form.id})}">
-        <input type="hidden" name="from" value="todo" th:if="${fromToDo}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <ul class="list split">
           <li th:each="row : ${form.rows}">

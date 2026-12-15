@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import finances.LogCapture;
 import finances.accounts.AccountService;
+import finances.accounts.IncomeKind;
+import finances.accounts.IncomeService;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
@@ -87,6 +89,9 @@ class AdvancesPagesTest {
 
     @Autowired
     CategoryService categories;
+
+    @Autowired
+    IncomeService incomeService;
 
     private long account;
     private int references;
@@ -262,7 +267,8 @@ class AdvancesPagesTest {
 
         assertThat(picker.statusCode()).isEqualTo(200);
         assertThat(page).contains("Which money paid this back?").contains("Robin Example").contains("still owed: €30.00")
-                .contains("href=\"/transactions/" + back + "/payback?advance=" + robin + "\"").contains("€20.00")
+                .contains("href=\"/transactions/" + back + "/payback?advance=" + robin + "\"").contains("+ €20.00")
+                .contains("<span class=\"amount incoming\">+ €20.00</span>").contains("class=\"row-amount\"")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
         assertThat(page).as("not before the advance, not from an own account, not already linked")
                 .doesNotContain("/transactions/" + before + "/").doesNotContain("/transactions/" + own + "/")
@@ -360,6 +366,7 @@ class AdvancesPagesTest {
         assertThat(form).contains("This pays back an advance").contains("action=\"/transactions/" + back + "/payback\"")
                 .contains("name=\"advance\" value=\"" + robin + "\"").contains("name=\"advance\" value=\"" + advanceOf(dinner, 2) + "\"")
                 .contains("Paid back for Robin Example").contains("still owed €30.00").contains("can be at most €30.00")
+                .contains("<span class=\"amount incoming\">+ €30.00</span>")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
         assertThat(get("/transactions/" + back).body()).contains("This pays back an advance").contains("/transactions/" + back + "/payback");
 
@@ -496,6 +503,38 @@ class AdvancesPagesTest {
         assertThat(over.statusCode()).isEqualTo(200);
         assertThat(over.body()).contains("class=\"error\" role=\"alert\"").doesNotContain("class=\"error-link\"").doesNotContain("aria-invalid=\"true\"")
                 .doesNotContain("class=\"field-error\"");
+    }
+
+    @Test
+    void anOutgoingRowIsShownWithItsMinusAndNotAsIncomeAndAGetOfARefusedRowIsANoticeNotAnError() throws Exception {
+        long dinner = dinner();
+        long robin = advanceOf(dinner, 1);
+        accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
+        long outgoing = book(account, today(), -3000, "Corner Grocery", "NL10SHOP0000000101");
+        long ownAccount = book(account, today(), 3000, "Sam Voorbeeld", "NL24XMPL0000000002");
+        long split = paidBack(3000);
+        categories.setSplit(split, List.of(new SplitParts.Row(String.valueOf(category("Eating out")), "", "20.00", ""),
+                new SplitParts.Row(String.valueOf(category("Eating out")), "", "10.00", "")));
+        long incomeLinked = paidBack(4000);
+        incomeService.link(incomeLinked, incomeService.create("Example Client BV", IncomeKind.IRREGULAR, null, null, null, null, "Example Client BV", null).id(),
+                java.time.YearMonth.from(today()));
+
+        String page = get("/transactions/" + outgoing + "/payback").body();
+        assertThat(page).contains("<span class=\"amount\">− €30.00</span>").doesNotContain("-€30.00")
+                .doesNotContain("amount incoming").contains("id=\"refused\" class=\"notice\"")
+                .contains("Only booked incoming money of a private account can pay back an advance.").doesNotContain("Nothing was saved")
+                .doesNotContain("role=\"alert\"").doesNotContain("There are no open advances");
+        assertThat(get("/transactions/" + ownAccount + "/payback").body()).contains("id=\"refused\"").contains("came from one of your own accounts")
+                .doesNotContain("Nothing was saved").doesNotContain("role=\"alert\"");
+        assertThat(get("/transactions/" + split + "/payback").body()).contains("id=\"refused\"").contains("This transaction is split")
+                .doesNotContain("Nothing was saved").doesNotContain("role=\"alert\"");
+        assertThat(get("/transactions/" + incomeLinked + "/payback").body()).contains("id=\"refused\"").contains("linked on the Income page")
+                .doesNotContain("Nothing was saved").doesNotContain("role=\"alert\"");
+
+        String refusedSave = link(outgoing, robin, "30.00").body();
+        assertThat(refusedSave).contains("Only booked incoming money of a private account can pay back an advance. Nothing was saved.")
+                .contains("role=\"alert\"").doesNotContain("id=\"refused\"");
+        assertThat(jdbc.sql("select count(*) from advance_settlement").query(Long.class).single()).isZero();
     }
 
     @Test

@@ -15,13 +15,14 @@
     </p>
     <p>
       <span th:text="${form.date}"></span>
-      <span class="amount incoming" th:text="${form.amount}"></span>
+      <span th:class="${form.incoming} ? 'amount incoming' : 'amount'" th:text="${form.amount}"></span>
     </p>
+    <p th:if="${form.hasRefused()}" id="refused" class="notice" th:text="#{${form.refused}}"></p>
     <p th:if="${form.hasError()}" class="error" role="alert"><span th:text="#{${form.error}(${form.errorValue})}"></span>
       <a th:if="${form.errorField != null}" class="error-link" th:href="${'#' + form.errorField}" th:text="#{form.summary.goTo}"></a></p>
 
     <th:block th:if="${form.hasRows()}">
-      <p class="purpose" th:text="#{payback.intro(${form.amount})}"></p>
+      <p class="purpose" th:text="#{payback.intro(${form.most})}"></p>
       <form class="card payback-form" method="post" th:action="@{/transactions/{id}/payback(id=${form.id})}">
         <ul class="list payback">
           <li th:each="row, n : ${form.rows}">
@@ -43,7 +44,7 @@
       </form>
     </th:block>
     <th:block th:unless="${form.hasRows()}">
-      <p th:unless="${form.hasError()}" th:text="#{payback.none}"></p>
+      <p th:unless="${form.hasError() or form.hasRefused()}" th:text="#{payback.none}"></p>
       <p><a th:href="@{/transactions/{id}(id=${form.id})}" th:text="#{payback.cancel}"></a></p>
     </th:block>
   </main>

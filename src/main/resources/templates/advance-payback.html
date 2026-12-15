@@ -19,15 +19,14 @@
 
     <th:block th:if="${picker.hasRows()}">
       <p class="purpose" th:text="#{advances.pick.intro}"></p>
-      <ul class="list advance-candidates">
+      <ul class="list rows advance-candidates">
         <li th:each="row : ${picker.rows}">
-          <a th:href="@{/transactions/{id}/payback(id=${row.transactionId}, advance=${picker.advanceId})}">
+          <a class="row-name" th:href="@{/transactions/{id}/payback(id=${row.transactionId}, advance=${picker.advanceId})}">
             <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
             <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
           </a>
-          <span th:if="${row.hasDescription()}" class="muted" th:text="${row.description}"></span>
-          <span class="muted" th:text="${row.date}"></span>
-          <span class="amount incoming" th:text="${row.amount}"></span>
+          <span class="row-amount"><span class="amount incoming" th:text="${row.amount}"></span></span>
+          <span class="row-detail muted"><span th:if="${row.hasDescription()}" th:text="${row.description}"></span> <span th:text="${row.date}"></span></span>
         </li>
       </ul>
     </th:block>

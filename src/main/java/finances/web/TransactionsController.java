@@ -507,9 +507,11 @@ class TransactionsController {
         }
         var refusal = advances.refusal(id);
         // A refused row shows why and no rows to fill in; a refused save shows the form again with what was typed.
-        String shownError = error != null ? error : refusal.map(AdvanceViews::errorKey).orElse(null);
+        // Opening the page saves nothing, so a refused row is a plain notice there; a refused save keeps its error ("Nothing was saved").
+        String refused = error == null ? refusal.map(AdvanceViews::refusedKey).orElse(null) : null;
+        String shownError = error != null ? error : refusal.filter(r -> refused == null).map(AdvanceViews::errorKey).orElse(null);
         model.addAttribute("form", AdvanceViews.payback(transaction, refusal.isEmpty() ? advances.openFor(id) : List.of(), advances.linksOf(id), typed,
-                shownError, errorValue, preferred, errorAdvance));
+                shownError, errorValue, preferred, errorAdvance, refused));
     }
 
     private void showSplitForm(long id, Model model, CategoryViews.Typed typed, int wanted, String error, String errorValue,

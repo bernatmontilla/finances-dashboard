@@ -2,20 +2,21 @@ package finances.dev;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.testing.TemporaryDataFolder;
 import finances.web.DemoPartsViews;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.thymeleaf.TemplateEngine;
@@ -26,10 +27,12 @@ import org.thymeleaf.context.Context;
  * appears at least once, the page has the structure a screen reader needs, and it holds no text of its own (every text is in {@code messages.properties}).
  * Fictional data only.
  */
+@ExtendWith(TemporaryDataFolder.RemovedAfterTheContext.class)
+@DirtiesContext
 @SpringBootTest
 class PartsPageTest {
 
-    private static final Path DATA = createTempDataFolder();
+    private static final Path DATA = TemporaryDataFolder.create("finances-test-parts");
     private static final Path TEMPLATE = Path.of("src/test/resources/templates/parts.html");
 
     @DynamicPropertySource
@@ -38,26 +41,11 @@ class PartsPageTest {
         registry.add("finances.sync.enabled", () -> "false");
     }
 
-    private static Path createTempDataFolder() {
-        try {
-            return Files.createTempDirectory("finances-test-parts");
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    @AfterAll
-    static void removeDataFolder() throws IOException {
-        try (Stream<Path> paths = Files.walk(DATA)) {
-            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
-        }
-    }
-
     @Autowired
     TemplateEngine engine;
 
     @Autowired
-    org.springframework.context.ApplicationContext context;
+    ApplicationContext context;
 
     private String render() {
         LocalDate today = LocalDate.of(2026, 12, 14);

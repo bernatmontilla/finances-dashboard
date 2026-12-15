@@ -345,6 +345,8 @@ mention the test here.
 
 - A refusal of a form names its field (#651): add the message-key start to the form's list in `FieldErrors`, give the input `th:attr` for `aria-invalid` and `aria-describedby` and a `fieldError('<id>')` after it, and pass `errorField` from the controller (`refused(..., form)`). On a page with several forms that each keep their own refusal (the account page) use `errorOf`/`fieldErrorOf` with a field attribute per form, and unique ids. Java strings must not contain "payment" (`GuardTest`), so the debt terms inputs are `termsMonthly` and `monthly`.
 
+- A `@SpringBootTest` class deletes its temporary data folder only after its context is closed (#735): `TemporaryDataFolder.create`, `@ExtendWith(TemporaryDataFolder.RemovedAfterTheContext.class)` above `@SpringBootTest`, `@DirtiesContext`, and a `private static final Path DATA`; never `Files.walk(DATA)` in an `@AfterAll`, which runs while SQLite still creates and removes `-wal` and `-shm` (`docs/decisions/735-close-context-before-cleanup.md`). The `finances/web` classes still do the old way (#782).
+
 ## Git and GitHub from a Claude cloud session
 
 - GraphQL is blocked: `gh pr create`, `gh pr edit`, `gh pr ready`, `gh issue view` fail. Use REST:

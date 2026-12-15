@@ -867,12 +867,14 @@ table.month-figures .amount, table.chart-details .amount, table.balance-history 
 .year-categories td.col-name .dot { margin-right: var(--space-2); }
 .year-categories td a { display: inline-block; padding: var(--space-1) 0; }
 .year-categories td.col-amount { white-space: nowrap; }
-.year-categories th.col-months { width: 14rem; }
+.year-categories th.col-months { width: 9rem; }
+.year-categories td.col-name { overflow-wrap: normal; }
+@media (min-width: 64rem) { .year-categories th.col-months { width: 14rem; } }
 .year-categories svg.month-bars { display: block; width: 100%; height: 2rem; border-bottom: 1px solid var(--line); }
 .year-categories svg.month-bars rect { fill: var(--cat, var(--accent)); }
 .year-categories tr.no-category svg.month-bars rect { fill: var(--muted); }
 @media (max-width: 43.74rem) {
-  .year-categories td.col-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+  .year-categories td.col-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); overflow-wrap: anywhere; }
   .year-categories td.col-name .dot { margin-right: 0; }
   .year-categories td a { display: inline-flex; align-items: center; min-height: var(--tap); }
   .year-categories td.col-months:not(:has(*)), .year-categories td.col-before:not(:has(*)) { display: none; }

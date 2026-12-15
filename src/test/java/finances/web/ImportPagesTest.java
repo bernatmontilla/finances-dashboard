@@ -212,7 +212,7 @@ class ImportPagesTest {
         form.put("dateFormat", "dd/MM/yyyy");
         form.put("decimal", "point");
         HttpResponse<String> fixed = post("/accounts/" + id + "/import/preview", form);
-        assertThat(fixed.body()).contains("3 rows read: 3 can be imported, 0 cannot be read.").contains("€2,480.00").contains("2026-06-03")
+        assertThat(fixed.body()).contains("3 rows read: 3 can be imported, 0 cannot be read.").contains("€2,480.00").contains("3 June 2026")
                 .contains("The file gives a balance for 3 days.");
 
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", form);
@@ -230,10 +230,10 @@ class ImportPagesTest {
         HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
         assertThat(preview.statusCode()).isEqualTo(200);
         assertThat(preview.body()).contains("1 cannot be read").contains("These days have a balance but will not be stored")
-                .contains("2026-06-02");
+                .contains("2 June 2026");
 
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
-        assertThat(report.body()).contains("Balance days not stored, because a row of that day was refused: 2026-06-02.")
+        assertThat(report.body()).contains("Balance days not stored, because a row of that day was refused: 2 June 2026.")
                 .contains("Balance days added to the history: 2.");
         assertThat(get("/accounts/" + id).body()).contains("as of 3 June 2026");
     }
@@ -246,7 +246,7 @@ class ImportPagesTest {
         HttpResponse<String> preview = upload("/accounts/" + id + "/import", file);
         assertThat(preview.statusCode()).isEqualTo(200);
         assertThat(preview.body()).contains("2 rows read: 2 values can be stored, 0 cannot be read.")
-                .contains("The newest value in the file is €1,050.00 on 2026-06-08.");
+                .contains("The newest value in the file is €1,050.00 on 8 June 2026.");
 
         HttpResponse<String> report = post("/accounts/" + id + "/import/confirm", formOf(preview.body()));
         assertThat(report.body()).contains("Balance days added to the history: 2.").doesNotContain("Already known");

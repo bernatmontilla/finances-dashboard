@@ -133,8 +133,8 @@ class GoalsPagesTest {
 
         String page = get("/goals").body();
         assertThat(page).contains("New bike").contains("Holiday").contains("Progress: €500.00 of €1,000.00").contains("Progress: €600.00 of €1,200.00")
-                .contains("Put aside €71.43 a month to reach it by " + seven).contains("Not assigned to any goal: €134.56").contains("No target date")
-                .contains("Progress is as of " + today());
+                .contains("Put aside €71.43 a month to reach it by " + DateText.longDate(today().plusMonths(7))).contains("Not assigned to any goal: €134.56").contains("No target date")
+                .contains("Progress is as of " + DateText.longDate(today()));
         assertThat(page).doesNotContain("Under water");
 
         String account = get("/accounts/" + savings.id()).body();
@@ -159,7 +159,7 @@ class GoalsPagesTest {
 
         jdbc.sql("update savings_goal set target_date = ? where id = ?").params(today().minusDays(20).toString(), idOf("Late")).update();
         String page = get("/goals").body();
-        assertThat(page).contains("class=\"goal-mark past-date\"").contains("Past its target date (" + today().minusDays(20) + ")")
+        assertThat(page).contains("class=\"goal-mark past-date\"").contains("Past its target date (" + DateText.longDate(today().minusDays(20)) + ")")
                 .doesNotContain("goal-mark under-water");
 
         accounts.addBalance(savings.id(), Money.parse("100.00"), today());
@@ -239,7 +239,7 @@ class GoalsPagesTest {
 
         assertThat(post("/goals/" + bike + "/reached", Map.of()).statusCode()).isEqualTo(302);
         String page = get("/goals").body();
-        assertThat(page).contains("Reached goals").contains("Reached on " + today()).contains("Not assigned to any goal: €634.56");
+        assertThat(page).contains("Reached goals").contains("Reached on " + DateText.longDate(today())).contains("Not assigned to any goal: €634.56");
         assertThat(get("/goals/" + bike + "/edit").body()).contains("Reopen").contains("kept as history");
         assertThat(post("/goals/" + bike, Map.of("name", "x", "target", "1.00", "date", "", "share", "")).statusCode()).isEqualTo(400);
         assertThat(post("/goals/" + bike + "/reopen", Map.of()).statusCode()).isEqualTo(302);
@@ -267,7 +267,7 @@ class GoalsPagesTest {
         post("/goals", goal(fresh, "Fresh goal", "1000.00", "", "0.00"));
 
         String page = get("/goals").body();
-        assertThat(page).contains("Progress is as of " + today().minusDays(200)).contains("⚠ out of date").contains("No balance entered yet");
+        assertThat(page).contains("Progress is as of " + DateText.longDate(today().minusDays(200))).contains("⚠ out of date").contains("No balance entered yet");
         assertThat(page).doesNotContain("Progress: €0.00");
     }
 

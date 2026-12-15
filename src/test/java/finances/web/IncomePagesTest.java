@@ -219,9 +219,9 @@ class IncomePagesTest {
 
         String march = get("/income?month=2026-03").body();
         assertThat(march).contains("Income in 2026-03").contains("href=\"/income?month=2026-02\"").contains("href=\"/income?month=2026-04\"")
-                .contains("2026-03-10").contains("received €100.00");
+                .contains(DateText.shortDate(LocalDate.of(2026, 3, 10), today())).contains("received €100.00");
         String april = get("/income?month=2026-04").body();
-        assertThat(april).contains("Totals for 2026-04").contains("Income in 2026-04").contains("expected €100.00").contains("received €0.00").doesNotContain("2026-03-10");
+        assertThat(april).contains("Totals for 2026-04").contains("Income in 2026-04").contains("expected €100.00").contains("received €0.00").doesNotContain(DateText.shortDate(LocalDate.of(2026, 3, 10), today()));
         assertThat(get("/income?month=2026-03").body()).as("the way back to this month").contains("This month");
     }
 
@@ -633,7 +633,7 @@ class IncomePagesTest {
                 .doesNotContain("id=\"rejections\"");
         String page = get("/income/proposals").body();
         assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("€1,000.00").contains("every month")
-                .contains("3 payments").contains("the latest booked " + today()).contains("Add as income source").contains("Not an income source")
+                .contains("3 payments").contains("the latest booked " + DateText.longDate(today())).contains("Add as income source").contains("Not an income source")
                 .contains("id=\"proposals\"");
         assertThat(page.split("class=\"button filled\"").length - 1).as("one filled action per proposal").isEqualTo(1);
         assertThat(before).doesNotContain("Found in your transactions");
@@ -701,8 +701,8 @@ class IncomePagesTest {
 
         String page = get("/income/proposals").body();
 
-        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The payments").contains(today().toString())
-                .contains(today().minusMonths(2).toString()).contains("Everyday");
+        assertThat(page).contains("<details class=\"proposal-charges\">").contains("The payments").contains(DateText.shortDate(today(), today()))
+                .contains(DateText.shortDate(today().minusMonths(2), today())).contains("Everyday");
         assertThat(page.split("class=\"proposal-charges\"")[1].split("</details>")[0].split("<li").length - 1).isEqualTo(3);
     }
 
@@ -796,7 +796,7 @@ class IncomePagesTest {
         String page = get("/income/proposals").body();
         assertThat(page).contains("Found in your transactions (1)").contains("Example Client BV").contains("about €100.00 a month")
                 .contains("irregular").contains("Paid in 3 of the last 12 months").contains("3 payments")
-                .contains("the latest booked " + today()).contains("Add as income source").contains("Not an income source")
+                .contains("the latest booked " + DateText.longDate(today())).contains("Add as income source").contains("Not an income source")
                 .doesNotContain("every month");
         assertThat(page).doesNotContain("style=");
     }
@@ -883,7 +883,7 @@ class IncomePagesTest {
         String tab = get("/review/income").body();
 
         assertThat(tab).contains("2 possible income sources to look at").contains("Example Client BV").contains("€1,000.00").contains("monthly")
-                .contains("Example Telecom").contains("about €100.00 a month").contains("irregular").contains("3 payments").contains("the latest booked " + today())
+                .contains("Example Telecom").contains("about €100.00 a month").contains("irregular").contains("3 payments").contains("the latest booked " + DateText.longDate(today()))
                 .contains("Not an income source").doesNotContain("Look at the possible income").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(tab.split("class=\"decision-card income-proposal\"").length - 1).isEqualTo(2);
         assertThat(tab.split("href=\"/income/new\\?proposal=\\d+&amp;from=todo\"").length - 1).as("Add as income source leads to the form with from=todo").isEqualTo(2);

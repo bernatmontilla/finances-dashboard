@@ -928,6 +928,7 @@ class IncomePagesTest {
         assertThat(jdbc.sql("select count(*) from income_source").query(Integer.class).single()).isEqualTo(1);
         assertThat(get("/review/income").body()).contains("No possible income source waits for you.");
     }
+
     @Test
     void theFormOpenedFromTheProposalsPageGoesBackToThatPageOnCancelAndSave() throws Exception {
         clientPayments(account());

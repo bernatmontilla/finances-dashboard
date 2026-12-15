@@ -1275,9 +1275,15 @@ class TransactionsPagesTest {
         transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -500, null, null, "BARE-1")));
         long id = idOf(account, "BARE-1");
 
-        String page = get("/transactions/" + id).body();
+        try {
+            String page = get("/transactions/" + id).body();
 
-        assertThat(summaryOf(page)).contains("(no counterparty)").doesNotContain("<p class=\"transaction-what\"");
+            assertThat(summaryOf(page)).contains("(no counterparty)").doesNotContain("<p class=\"transaction-what\"");
+        } finally {
+            // The test database is shared by the class: a row without a counterparty left in the list would show "(no counterparty)"
+            // on /transactions in a test that asserts the list has none (aCardPaymentShowsItsMerchantInTheLists…).
+            jdbc.sql("delete from transactions where id = ?").param(id).update();
+        }
     }
 
     @Test

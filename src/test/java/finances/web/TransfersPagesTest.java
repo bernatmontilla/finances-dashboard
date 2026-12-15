@@ -261,7 +261,7 @@ class TransfersPagesTest {
         long out = idOf("Q-OUT");
         long in = idOf("Q-IN");
 
-        assertThat(get("/").body()).contains("id=\"transfer-proposals\"").contains("1 possible transfer to confirm").contains("href=\"/transfers/proposals\"");
+        assertThat(get("/").body()).contains("id=\"transfer-proposals\"").contains("1 possible transfer to confirm").contains("href=\"/review/transfers\"");
         String page = get("/transfers/proposals").body();
         assertThat(page).contains("€100.00").contains("From Pair Current, 2026-10-10").contains("To Pair Savings, 2026-10-11")
                 .contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")

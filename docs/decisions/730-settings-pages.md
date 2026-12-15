@@ -45,9 +45,17 @@ route of a POST, field name, value, default or validation rule, figure or age ch
 - `FormStyleGuardTest`: the Settings exemption is removed (the guard is stricter). `RunListGuardTest` reads the four new templates and the tables.
 - `ThemePagesTest` (radio boxes of `choices`), `FormStylePagesTest` (tabs before the purpose line; run lists are tables),
   `HistoryCleanupPagesTest` and `CategoriesPagesTest` (the tab marks the page, not the menu), `ForecastWarningSettingsPagesTest`
-  (`href="#forecast"` came from the hub, which is gone), `NotificationSettingsPagesTest` and `NotificationNotConfiguredPagesTest` (no hub link).
+  (`href="#forecast"` came from the hub, which is gone), `NotificationSettingsPagesTest` and `NotificationNotConfiguredPagesTest` (no hub link; the not-configured test now refuses a form action to the page, since the tab row links to it). The private-network warning of the channel stays outside the *Change* fold.
 - `DemoDataTest` lists the four new pages.
 
 ## Left out
 
 An old `/settings#…` link reaches its page only with the script (#780). The pages beyond their tabs keep their look (#781).
+
+## After the own review
+
+- The channel's private-network warning stays outside the *Change* fold (hard rule 7: it was always visible).
+- From 64rem the sections of *Bank and sources* and the list of categories sit in two columns, so the laptop pages are shorter
+  (the `ui-checker` measured 3223 and 3376 px before). Not measured again after this change.
+- The Appearance page's heading is *Appearance*, as its tab.
+- Not done: a cue that the tab row scrolls on a phone; the row layout of *History clean-up* (not part of this issue).

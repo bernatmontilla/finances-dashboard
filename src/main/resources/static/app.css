@@ -224,8 +224,6 @@ html { scroll-padding-bottom: var(--menu-clearance); }
   .hub { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
 }
 
-.hub { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
-.hub a { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 
 h1 { font-size: var(--title); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 var(--space-4); }
 h2 { font-size: var(--section); line-height: 1.25; letter-spacing: -0.01em; margin: var(--space-5) 0 var(--space-2); }
@@ -1079,6 +1077,13 @@ details#balance-history-older { margin: var(--space-2) 0; }
 main.sections > section { margin: var(--space-4) 0; }
 .runs-table td.col-when { color: var(--muted); white-space: nowrap; }
 .runs-table { margin-top: var(--space-2); }
+/* On a laptop the sections of Bank and sources sit in two columns and the categories in two, so no Settings page is longer than two screens. */
+@media (min-width: 64rem) {
+  main.sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-4); align-items: start; }
+  main.sources > :not(section) { grid-column: 1 / -1; }
+  main.sources > section { margin: 0 0 var(--space-4); min-width: 0; }
+  ul.categories { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-5); align-items: start; }
+}
 .tabs .tab-count { margin-left: var(--space-2); font-variant-numeric: tabular-nums; }
 
 /* A decision card: an amber border, a small label with a sign, the name, one sentence, two or three buttons that answer it. */

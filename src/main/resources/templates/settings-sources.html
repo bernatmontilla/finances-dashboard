@@ -5,7 +5,7 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
-  <main id="content" class="sections">
+  <main id="content" class="sections sources">
     <h1 th:text="#{nav.settings.sources}"></h1>
     <div th:replace="~{fragments :: settingsTabs('sources')}"></div>
     <p class="purpose" th:text="#{settings.sources.purpose}"></p>

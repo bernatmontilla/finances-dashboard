@@ -33,6 +33,7 @@
           <th:block th:replace="~{fragments :: stale(${notification.stale})}"></th:block>
         </p>
 
+        <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
         <form method="post" th:action="@{/settings/notifications/test}">
           <p class="actions">
             <button type="submit" class="outlined" th:text="#{notifications.test}"></button>
@@ -50,7 +51,6 @@
               <p class="field-hint" id="include-hint" th:text="#{notifications.include.help}"></p>
             </div>
             <p class="muted" th:text="#{notifications.labels.note}"></p>
-            <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
             <div class="field">
               <label for="free-to-spend-below" th:text="#{notifications.threshold.label}"></label>
               <input id="free-to-spend-below" name="freeToSpendBelow" type="text" inputmode="decimal" autocomplete="off"

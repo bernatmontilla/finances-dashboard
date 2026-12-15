@@ -387,6 +387,42 @@ class DesignGuardTest {
         assertThat(Files.readString(Path.of("src/main/resources/templates/yearly-review.html"))).contains("<dd class=\"amount wraps\">").contains("<td class=\"amount wraps\">");
     }
 
+    /**
+     * Issue #844 (the hand walk of #839 at {@code html { font-size: 200% }} and 360 px, where 41 of 75 demo pages scrolled sideways): the layout gives way
+     * by the width of the list or card itself, because a media query in rem still counts the browser's 16 px. Each cause found is a line here: the select,
+     * the scope switch, the check labels, a date and a phrase that stay together while they can, a row whose amount does not fit, a date row, the big
+     * numbers, a figure that carries words, the budget bar and the balance history.
+     */
+    @Test
+    void textAt200PercentOnAPhoneNeverMakesAPageScrollSideways() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(rule(css, ".field select")).as("a select is never wider than its card").contains("min-width: min(12rem, 100%)").contains("max-width: 100%");
+        assertThat(rule(css, "label.check > span")).as("the text of a label with a box shrinks and wraps").contains("min-width: 0").contains("overflow-wrap: break-word");
+        assertThat(rule(css, ".nowrap:not(td):not(p):not(.amount)")).as("a date stays whole while it fits and wraps at its spaces when it is wider than the line")
+                .contains("display: inline-block").contains("max-width: 100%").contains("white-space: normal");
+        assertThat(rule(css, "p.nowrap")).contains("white-space: normal");
+        assertThat(rule(css, ".progress progress")).as("the bar of a budget is never wider than its card").contains("flex: 1 1 min(10rem, 100%)");
+        assertThat(rule(css, ".budget-rows > li > *")).contains("max-width: 100%");
+        assertThat(rule(css, "ul.rows, ul.date-rows, .headline-main, .summary-card, .transaction-summary, .balance-history-wrap")).as("the containers that give way by their own width")
+                .contains("container-type: inline-size");
+        // rem in a container query is the page's real root size: a list under 14 rem puts the amount under the name, a date row and the scope switch under 16 rem.
+        assertThat(css).containsPattern("(?s)@container \\(max-width: 14rem\\) \\{\\s*ul\\.rows > li \\{ grid-template-columns: minmax\\(0, 1fr\\); \\}\\s*ul\\.rows > li > \\.row-amount \\{[^}]*grid-row: 2");
+        assertThat(css).containsPattern("(?s)@container \\(max-width: 16rem\\) \\{\\s*\\.scope-switch \\{ flex-wrap: wrap;");
+        assertThat(css).containsPattern("(?s)@container \\(max-width: 16rem\\) \\{.*?\\.date-row > \\.amount, \\.date-row \\.date-row-amount \\{[^}]*grid-row: 3");
+        assertThat(css).as("the balance history is a block per row when its three columns do not fit")
+                .containsPattern("(?s)@container \\(max-width: 19\\.5rem\\) \\{\\s*table\\.balance-history, table\\.balance-history thead[^}]*display: block");
+        assertThat(rule(css, ".headline-block .headline-number")).as("a headline takes the width of its card before its own size").contains("min(var(--headline-size-phone), 17cqi)");
+        assertThat(rule(css, ".summary-card .summary-number")).contains("min(var(--key-size), 17cqi)");
+        assertThat(rule(css, ".transaction-amount")).contains("min(var(--key-size), 17cqi)");
+        for (String phrase : List.of(".row-detail .amount", ".goal-block p .amount", ".budgets .balance .amount", ".decision-name .amount", ".scope-total .amount", ".amount.owed",
+                "dl.fields dd.amount", "table.year-categories .amount", "main p > .amount:not(.transaction-amount)")) {
+            assertThat(css).as(phrase + " may wrap at its spaces").containsPattern("(?s)" + Pattern.quote(phrase) + "[^{]*\\{ white-space: normal; \\}");
+        }
+        assertThat(css).as("a single amount stays on one line").contains(".amount { font-variant-numeric: tabular-nums; white-space: nowrap; }");
+        assertThat(Files.readString(Path.of("src/main/resources/templates/fragments.html"))).as("the balance history is inside its container")
+                .contains("<div th:fragment=\"balanceHistoryTable(rows)\" class=\"balance-history-wrap\">");
+    }
+
     /** The rule of one selector in the stylesheet without comments: its body, or fails. {@code selector} is matched at the start of a line or after a media block's indent. */
     private static String rule(String css, String selector) {
         Matcher m = Pattern.compile("(?m)^\\s*" + Pattern.quote(selector) + " \\{([^}]*)\\}").matcher(css);

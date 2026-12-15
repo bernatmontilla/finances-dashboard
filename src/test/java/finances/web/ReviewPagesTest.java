@@ -87,7 +87,7 @@ class ReviewPagesTest {
     /** Every test starts with an empty inbox: the application, and so its database, is shared by the tests of this class. */
     @BeforeEach
     void empty() {
-        for (String table : List.of("transaction_split_part", "transaction_split", "transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_note", "transactions",
+        for (String table : List.of("transfer_rejection", "transfer_choice", "transaction_split_part", "transaction_split", "transaction_category", "transaction_no_category", "transaction_review_skip", "transaction_note", "transactions",
                 "category_rule")) {
             jdbc.sql("delete from " + table).update();
         }
@@ -1306,5 +1306,34 @@ class ReviewPagesTest {
         String card = get("/review?view=one").body();
 
         assertThat(card).contains("quick-win").contains("href=\"/review/transfers\"").doesNotContain("href=\"/transfers/proposals\"");
+    }
+
+    @Test
+    void theCardLinksToTheSplitAndTheTransferMarkWithItsPositionAndAfterEachTheNextCardSaysWhatWasStored() throws Exception {
+        threeRows();
+        long newest = idOf("C-1");
+        long middle = idOf("C-2");
+
+        String card = get("/review?view=one&at=1").body();
+        long shown = middle;
+        assertThat(card).contains("href=\"/transactions/" + shown + "/split?from=todo&amp;at=1\"")
+                .contains("href=\"/transactions/" + shown + "?from=todo&amp;at=1#transfer\"");
+
+        String splitForm = get("/transactions/" + newest + "/split?from=todo&at=0").body();
+        assertThat(splitForm).contains("name=\"from\" value=\"todo\"");
+        HttpResponse<String> split = postRaw("/transactions/" + newest + "/split", "category=" + categoryByName("Groceries") + "&amount=0.60&note=&category="
+                + categoryByName("Shopping") + "&amount=0.40&note=&from=todo&at=0");
+        assertThat(location(split)).endsWith("/review?view=one&at=0&done=" + newest);
+        assertThat(transactions.reviewInboxCount()).as("a split leaves the inbox").isEqualTo(2);
+        assertThat(get("/review?view=one&at=0&done=" + newest).body()).contains("role=\"status\"").contains("Card Newest: split").contains("Card Middle")
+                .doesNotContain("Make it a rule");
+
+        HttpResponse<String> marked = post("/transactions/" + middle + "/transfer", Map.of("from", "todo", "at", "0"));
+        assertThat(location(marked)).endsWith("/review?view=one&at=1&done=" + middle);
+        String next = get("/review?view=one&at=1&done=" + middle).body();
+        assertThat(next).contains("Card Middle: marked as a transfer").contains("Card Oldest").doesNotContain("Make it a rule");
+        assertThat(get("/review?view=one&at=0").body()).as("the marked row stays in the inbox and shows as a transfer")
+                .contains("This looks like a transfer").contains("href=\"/transactions/" + middle + "?from=todo&amp;at=0\"");
+        assertThat(get("/review?view=one&at=0&done=" + idOf("C-3")).body()).as("a row with nothing stored shows no line").doesNotContain("role=\"status\"");
     }
 }

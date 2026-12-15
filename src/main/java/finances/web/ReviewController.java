@@ -241,13 +241,20 @@ class ReviewController {
             Transaction t = transactions.get(id);
             Assignment assignment = categories.assignment(id);
             if (assignment.how() == Assignment.How.HAND && assignment.categoryName() != null) {
-                return new CategoryViews.DoneLine(t.shownCounterparty(), assignment.categoryName(), false, categories.offer(id).isPresent(), id);
+                return new CategoryViews.DoneLine(t.shownCounterparty(), assignment.categoryName(), false, categories.offer(id).isPresent(), id, false, false);
             }
             if (assignment.how() == Assignment.How.NONE_BY_HAND) {
-                return new CategoryViews.DoneLine(t.shownCounterparty(), null, false, false, id);
+                return new CategoryViews.DoneLine(t.shownCounterparty(), null, false, false, id, false, false);
             }
             if (categories.skipped(id)) {
-                return new CategoryViews.DoneLine(t.shownCounterparty(), null, true, false, id);
+                return new CategoryViews.DoneLine(t.shownCounterparty(), null, true, false, id, false, false);
+            }
+            // A split or a transfer mark was made on the transaction page, which the card sent the owner to (issue #744).
+            if (assignment.how() == Assignment.How.SPLIT) {
+                return new CategoryViews.DoneLine(t.shownCounterparty(), null, false, false, id, true, false);
+            }
+            if (!categories.transfersAmong(List.of(id)).isEmpty()) {
+                return new CategoryViews.DoneLine(t.shownCounterparty(), null, false, false, id, false, true);
             }
         } catch (TransactionException | CategoryException e) {
             return null;

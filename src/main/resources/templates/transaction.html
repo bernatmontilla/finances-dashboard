@@ -23,7 +23,8 @@
       </dd>
     </dl>
     <p th:if="${transaction.hasDescription()}" th:text="${transaction.description}"></p>
-    <p><a th:href="${backHref}" th:text="${back != null} ? #{transaction.back.list} : #{transaction.back}"></a></p>
+    <p th:if="${fromToDo}"><a th:href="@{/review(view='one',at=${toDoAt})}" th:text="#{transaction.back.todo}"></a></p>
+    <p th:unless="${fromToDo}"><a th:href="${backHref}" th:text="${back != null} ? #{transaction.back.list} : #{transaction.back}"></a></p>
 
     <p th:if="${transferError != null and transaction.hasBookkeepingSource()}" class="error" role="alert" th:text="#{${transferError}}"></p>
     <section id="category" th:if="${transaction.transferred and hiddenChoice != null}">
@@ -33,6 +34,8 @@
         <span class="muted" th:text="#{transaction.hiddenChoice}"></span>
       </p>
       <form method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
       </form>
     </section>
@@ -55,11 +58,15 @@
         <p class="muted" id="left-out" th:text="#{transaction.skipped}"></p>
         <form method="post" th:action="@{/transactions/{id}/skip/remove(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
           <p><button type="submit" class="secondary" th:text="#{transaction.skipped.remove}"></button></p>
         </form>
       </th:block>
       <form th:unless="${split != null}" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <div class="field">
           <label for="categoryChoice" th:text="#{transaction.category.choose}"></label>
           <select id="categoryChoice" name="category" required>
@@ -75,6 +82,8 @@
       </form>
       <form th:if="${category.how == 'hand' or category.how == 'handNone'}" method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
       </form>
     </section>
@@ -84,6 +93,8 @@
       <p th:replace="~{fragments :: error}"></p>
       <form method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <div class="field">
           <label for="note" th:text="#{transaction.note.label}"></label>
           <textarea id="note" name="note" rows="4" maxlength="1000" th:text="${noteText}"></textarea>
@@ -94,6 +105,8 @@
       </form>
       <form th:if="${transaction.hasNote()}" method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <input type="hidden" name="note" value="">
         <p><button type="submit" class="destructive" th:text="#{transaction.note.remove}"></button></p>
       </form>
@@ -124,11 +137,15 @@
       <form th:if="${!transaction.pending and !transaction.transferred}" method="post"
             th:action="@{/transactions/{id}/transfer(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.mark}"></button></p>
       </form>
       <form th:if="${!transaction.pending and transaction.transferred}" method="post"
             th:action="@{/transactions/{id}/transfer/not(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.not}"></button></p>
       </form>
       <div th:if="${!transferCandidates.empty}" id="transfer-candidates">
@@ -143,6 +160,8 @@
             </a>
             <form method="post" th:action="@{/transactions/{id}/transfer/pair(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
               <input type="hidden" name="with" th:value="${c.id}">
               <button type="submit" class="secondary" th:text="#{transaction.transfer.pair}"></button>
             </form>
@@ -152,6 +171,8 @@
       <form th:if="${!transaction.pending and transaction.hasTransfer() and transaction.transfer.byHand}" method="post"
             th:action="@{/transactions/{id}/transfer/undo(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
         <p><button type="submit" class="secondary" th:text="#{transaction.transfer.undo}"></button></p>
       </form>
     </section>
@@ -188,16 +209,18 @@
         </th:block>
         <p th:if="${split.locked}" class="notice warning" role="status" th:text="#{transaction.split.locked}"></p>
         <p th:unless="${split.locked}" class="actions">
-          <a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
+          <a class="button" th:href="${fromToDo} ? @{/transactions/{id}/split(id=${transaction.id},from='todo',at=${toDoAt})} : @{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.edit}"></a>
         </p>
         <form th:unless="${split.locked}" method="post" th:action="@{/transactions/{id}/split/remove(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
           <p><button type="submit" class="destructive" th:text="#{transaction.split.remove}"></button></p>
         </form>
       </th:block>
       <th:block th:if="${split == null and canSplit}">
         <p class="muted" th:text="#{transaction.split.none}"></p>
-        <p><a class="button" th:href="@{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.start}"></a></p>
+        <p><a class="button" th:href="${fromToDo} ? @{/transactions/{id}/split(id=${transaction.id},from='todo',at=${toDoAt})} : @{/transactions/{id}/split(id=${transaction.id})}" th:text="#{transaction.split.start}"></a></p>
       </th:block>
     </section>
 
@@ -219,6 +242,8 @@
         </p>
         <form method="post" th:action="@{/transactions/{id}/payback/remove(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
           <p><button type="submit" class="secondary" th:text="#{transaction.payback.unlink}"></button></p>
         </form>
       </th:block>

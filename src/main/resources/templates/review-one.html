@@ -12,7 +12,9 @@
     <p th:if="${doneLine != null}" class="notice done-line" role="status"
        th:with="who=${doneLine.hasCounterparty()} ? ${doneLine.counterparty} : #{transactions.noCounterparty}">
       <span th:if="${doneLine.left}" th:text="#{review.one.doneLeft(${who})}"></span>
-      <span th:if="${!doneLine.left and doneLine.what == null}" th:text="#{review.one.doneNone(${who})}"></span>
+      <span th:if="${doneLine.split}" th:text="#{review.one.doneSplit(${who})}"></span>
+      <span th:if="${doneLine.transfer}" th:text="#{review.one.doneTransfer(${who})}"></span>
+      <span th:if="${!doneLine.left and !doneLine.split and !doneLine.transfer and doneLine.what == null}" th:text="#{review.one.doneNone(${who})}"></span>
       <span th:if="${doneLine.what != null}" th:text="#{review.one.done(${who}, ${doneLine.what})}"></span>
       <a th:if="${doneLine.offered}" th:href="@{/review(page=0,offer=${doneLine.id})}" th:text="#{review.one.rule}"></a>
     </p>
@@ -51,7 +53,7 @@
 
       <th:block th:if="${one.transfer}">
         <p th:text="#{review.one.transfer}"></p>
-        <p><a th:href="@{/transactions/{id}(id=${one.id})}" th:text="#{review.one.transfer.open}"></a></p>
+        <p><a th:href="@{/transactions/{id}(id=${one.id},from='todo',at=${one.at})}" th:text="#{review.one.transfer.open}"></a></p>
       </th:block>
 
       <th:block th:unless="${one.transfer}">
@@ -104,8 +106,8 @@
       </details>
 
       <p class="one-more">
-        <a th:unless="${one.transfer}" class="button" th:href="@{|/transactions/${one.id}#transfer|}" th:text="#{review.one.isTransfer}"></a>
-        <a th:unless="${one.transfer}" class="button" th:href="@{/transactions/{id}/split(id=${one.id})}" th:text="#{review.one.split}"></a>
+        <a th:unless="${one.transfer}" class="button" th:href="@{|/transactions/${one.id}?from=todo&at=${one.at}#transfer|}" th:text="#{review.one.isTransfer}"></a>
+        <a th:unless="${one.transfer}" class="button" th:href="@{/transactions/{id}/split(id=${one.id},from='todo',at=${one.at})}" th:text="#{review.one.split}"></a>
         <a class="button" th:href="@{/review(view='one',at=${one.next()})}" data-skip th:text="#{review.one.skip}"></a>
       </p>
       <p class="muted one-keys" hidden th:text="#{review.one.keys}"></p>

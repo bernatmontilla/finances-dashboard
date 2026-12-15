@@ -454,8 +454,8 @@ final class CategoryViews {
     record TabView(String id, String labelKey, String href, long count) {
     }
 
-    /** The status line after an answer: what was done to which row, and whether a rule is offered for it (issue #725). */
-    record DoneLine(String counterparty, String what, boolean left, boolean offered, long id) {
+    /** The status line after an answer: what was done to which row, and whether a rule is offered for it (issue #725); a split or a transfer mark has its own line (issue #744). */
+    record DoneLine(String counterparty, String what, boolean left, boolean offered, long id, boolean split, boolean transfer) {
 
         public boolean hasCounterparty() {
             return counterparty != null && !counterparty.isBlank();

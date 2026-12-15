@@ -15,8 +15,8 @@ One assertion changed (hard rule 3), following the behaviour #724 specified, not
 
 The other assertions on `/` in `DemoDataTest` were checked: none depends on a need being one of the first three
 (`CONSENT_EXPIRED` and `ACCOUNTS_STALE` rank first and second, queue needs use the same text as card and link).
-A clock set early and late in the month is not used: the demo data reads the real clock, so replacing the `Clock`
-bean would split the demo and the app onto different dates. The card case with its date stays covered by
+A clock set early and late in the month is not used: part of the demo data reads the real clock (`Instant.now()` in `DemoBank`), so replacing the
+`Clock` bean would move only part of the demo and split it from the app. The card case with its date stays covered by
 `StalePagesTest`.
 
 The also-list link text is unchanged; whether it should carry the date is #774.

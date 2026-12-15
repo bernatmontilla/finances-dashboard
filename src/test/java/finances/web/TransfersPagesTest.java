@@ -10,6 +10,7 @@ import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.accounts.TransferService;
+import finances.testing.ShownDates;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -122,12 +123,6 @@ class TransfersPagesTest {
 
     private static final LocalDate DAY = LocalDate.of(2026, 10, 10);
 
-    /** A list-row date the way the page writes it: {@code 12 Oct}, with the year when it is not this year. */
-    private static String shortDate(LocalDate date) {
-        return date.format(java.time.format.DateTimeFormatter.ofPattern(date.getYear() == LocalDate.now().getYear() ? "d MMM" : "d MMM uuuu",
-                java.util.Locale.ENGLISH));
-    }
-
     @Test
     void theTransactionPageOffersTheCandidatesAndPairingMakesBothSidesATransferByHand() throws Exception {
         deliver(current, -10000, "P-OUT", DAY);
@@ -138,9 +133,9 @@ class TransfersPagesTest {
 
         String page = get("/transactions/" + out).body();
 
-        assertThat(page).contains("id=\"transfer-candidates\"").contains("class=\"candidate-date\"").contains("class=\"candidate-amount\"").contains("Pair Savings").contains("€100.00").contains(shortDate(DAY.plusDays(2)))
+        assertThat(page).contains("id=\"transfer-candidates\"").contains("class=\"candidate-date\"").contains("class=\"candidate-amount\"").contains("Pair Savings").contains("€100.00").contains(ShownDates.shortDate(DAY.plusDays(2), accounts.today()))
                 .contains("action=\"/transactions/" + out + "/transfer/pair\"").contains("name=\"with\" value=\"" + in + "\"")
-                .doesNotContain(shortDate(DAY.plusDays(5)));
+                .doesNotContain(ShownDates.shortDate(DAY.plusDays(5), accounts.today()));
 
         HttpResponse<String> paired = post("/transactions/" + out + "/transfer/pair", Map.of("with", Long.toString(in)));
 

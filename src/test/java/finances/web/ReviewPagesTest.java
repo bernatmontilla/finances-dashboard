@@ -10,6 +10,7 @@ import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.categories.CategoryService;
+import finances.testing.ShownDates;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -158,11 +159,6 @@ class ReviewPagesTest {
         return date.format(LONG_DATE);
     }
 
-    /** The date as a list row shows it: {@code 22 Dec}, with the year when it is not the year of {@code today}. */
-    private static String shortDate(LocalDate date, LocalDate today) {
-        return date.format(DateTimeFormatter.ofPattern(date.getYear() == today.getYear() ? "d MMM" : "d MMM uuuu", Locale.ENGLISH));
-    }
-
     @Test
     void aLongDescriptionInTheInboxIsCutOffAndOpensToTheWholeTextAShortOneIsLeftAlone() throws Exception {
         String longText = ("Insurance premium for the whole year " + "x".repeat(71)).substring(0, 71);
@@ -240,7 +236,7 @@ class ReviewPagesTest {
         assertThat(page).contains("Inbox Older").contains("Inbox Newer").doesNotContain("Inbox ByHand").doesNotContain("Inbox ByRule")
                 .doesNotContain("Inbox Skipped").doesNotContain("Inbox Pending");
         assertThat(page.indexOf("Inbox Newer")).isLessThan(page.indexOf("Inbox Older"));
-        assertThat(page).contains(shortDate(DAY, LocalDate.now())).contains("Review Account").contains("€25.00").contains("-€1.00")
+        assertThat(page).contains(ShownDates.shortDate(DAY, accounts.today())).contains("Review Account").contains("€25.00").contains("-€1.00")
                 .contains("href=\"/transactions/" + idOf("V1") + "\"").contains("action=\"/review/" + idOf("V1") + "/category\"")
                 .contains("action=\"/review/" + idOf("V1") + "/skip\"").contains("Leave uncategorised");
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("Remember this as a rule?");

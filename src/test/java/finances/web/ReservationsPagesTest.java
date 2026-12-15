@@ -15,6 +15,7 @@ import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.money.Money;
 import finances.money.Reserving;
+import finances.testing.ShownDates;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -169,11 +170,6 @@ class ReservationsPagesTest {
     /** The date as a sentence shows it: {@code 5 January 2027}. */
     private static String longDate(LocalDate date) {
         return date.format(LONG_DATE);
-    }
-
-    /** The date as a list row shows it: {@code 22 Dec}, with the year when it is not the year of {@code today}. */
-    private static String shortDate(LocalDate date, LocalDate today) {
-        return date.format(DateTimeFormatter.ofPattern(date.getYear() == today.getYear() ? "d MMM" : "d MMM uuuu", Locale.ENGLISH));
     }
 
     @Test
@@ -653,7 +649,7 @@ class ReservationsPagesTest {
         assertThat(body).as("the decision is above the rows, once").contains("id=\"decisions\"").contains("1 needs a decision");
         assertThat(body).contains("class=\"decision-card reservation-proposal\" id=\"decision-reservation-" + id + "\"");
         assertThat(card).contains("Looks paid")
-                .contains("€240.00 on " + shortDate(today().minusDays(2), today()) + ", Everyday, Example Insurance");
+                .contains("€240.00 on " + ShownDates.shortDate(today().minusDays(2), today()) + ", Everyday, Example Insurance");
         assertThat(card).containsPattern("<span class=\"fc-sign\" aria-hidden=\"true\">[^<]*</span> <span>Looks paid</span>");
         assertThat(row).as("the row no longer holds the proposal").doesNotContain("reservation-proposal").doesNotContain("Looks paid");
         row = card;

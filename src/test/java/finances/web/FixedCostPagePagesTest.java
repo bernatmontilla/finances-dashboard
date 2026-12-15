@@ -532,7 +532,7 @@ class FixedCostPagePagesTest {
         assertThat(saved.statusCode()).isEqualTo(302);
         assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/review/fixed-costs");
         assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isEqualTo(1L);
-        assertThat(id).isPositive();
+        assertThat(proposals.open(id)).isEmpty();
     }
 
     @Test

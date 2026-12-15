@@ -192,7 +192,7 @@ class TransactionViewsTest {
         assertThat(chips).extracting(TransactionViews.Chip::key).containsExactly("transactions.filter.summary.q",
                 "transactions.filter.summary.account", "transactions.filter.summary.scope.private", "transactions.filter.summary.from",
                 "transactions.filter.summary.to", "transactions.filter.summary.in", "transactions.filter.summary.min", "transactions.filter.summary.max");
-        assertThat(chips).extracting(TransactionViews.Chip::value).containsExactly("corner", "Everyday", "", "2026-10-01", "2026-10-31", "", "€10.00",
+        assertThat(chips).extracting(TransactionViews.Chip::value).containsExactly("corner", "Everyday", "", "1 October 2026", "31 October 2026", "", "€10.00",
                 "€1,234.56");
     }
 

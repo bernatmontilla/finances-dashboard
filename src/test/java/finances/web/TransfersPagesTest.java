@@ -422,6 +422,7 @@ class TransfersPagesTest {
                 .contains("To Pair Savings, 2026-10-11").contains("href=\"/transactions/" + out + "\"").contains("href=\"/transactions/" + in + "\"")
                 .contains("action=\"/transfers/proposals/pair\"").contains("action=\"/transfers/proposals/reject\"").contains(">Pair<").contains(">Not a pair<")
                 .contains("name=\"from\" value=\"todo\"").doesNotContain("Look at the possible transfers").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(count(tab, "href=\"/transfers/proposals\"")).isEqualTo(1);
         assertThat(count(tab, "class=\"decision-card transfer-proposal\"")).isEqualTo(2);
         assertThat(count(tab, "class=\"filled\"")).as("one filled button per card").isEqualTo(2);
 

@@ -1242,7 +1242,8 @@ class ReviewPagesTest {
             assertThat(page.body()).contains("<h1>To do</h1>").contains("<span class=\"menu-count\"><span>3</span>");
         }
         String nothing = get("/review/transfers").body();
-        assertThat(nothing).contains("No possible transfers wait for you.").doesNotContain("Look at the possible transfers");
+        assertThat(nothing).contains("No possible transfers wait for you.").doesNotContain("Look at the possible transfers")
+                .contains("href=\"/transfers/proposals\"");
         assertThat(get("/review/fixed-costs").body()).contains("No fixed cost needs a look.");
         assertThat(get("/review/income").body()).contains("No possible income source waits for you.");
     }

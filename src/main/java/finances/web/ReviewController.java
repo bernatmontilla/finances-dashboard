@@ -582,6 +582,7 @@ class ReviewController {
         long older = transactions.olderUncategorisedCount();
         model.addAttribute("inboxStartDate", start.toString());
         model.addAttribute("olderCount", older);
+        model.addAttribute("splitReviewCount", categories.splitReviewCount());
         if (older > 0) {
             model.addAttribute("olderHref", "/history-cleanup");
         }

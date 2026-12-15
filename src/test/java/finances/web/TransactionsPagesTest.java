@@ -1403,6 +1403,44 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void toDoLinksTheSplitReviewOnBothViewsWhileASplitNeedsChecking() throws Exception {
+        long before = categories.splitReviewCount(); // the pages share one database, so count from what other tests left
+        long first = groceryPayment("SP-TD1");
+        long second = groceryPayment("SP-TD2");
+        postSplit(first, "60.00", "30.00");
+        postSplit(second, "60.00", "30.00");
+        assertThat(categories.splitReviewCount()).isEqualTo(before);
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(first).update();
+
+        for (String path : List.of("/review?view=one", "/review?view=list")) {
+            assertThat(get(path).body()).as(path).contains("href=\"/splits/review\"").contains((before + 1) + " split" + (before + 1 == 1 ? " needs" : "s need") + " checking");
+        }
+        jdbc.sql("update transactions set amount_cents = -10050 where id = ?").param(second).update();
+
+        for (String path : List.of("/review?view=one", "/review?view=list")) {
+            assertThat(get(path).body()).as(path).contains((before + 2) + " splits need checking");
+        }
+        postSplit(first, "60.00", "30.00");
+        postSplit(second, "60.00", "30.00");
+        assertThat(categories.splitReviewCount()).isEqualTo(before);
+        if (before == 0) {
+            for (String path : List.of("/review?view=one", "/review?view=list")) {
+                assertThat(get(path).body()).as(path).doesNotContain("/splits/review");
+            }
+        }
+    }
+
+    @Test
+    void theSplitReviewIsADetailPageOfToDoWithABackLink() throws Exception {
+        String page = get("/splits/review").body();
+
+        assertThat(page).contains("href=\"/review\" aria-current=\"page\"").doesNotContain("href=\"/transactions\" aria-current")
+                .contains("class=\"back-link\"");
+        assertThat(page.split("aria-current=\"page\"", -1).length - 1).isLessThanOrEqualTo(1);
+        assertThat(page).contains("class=\"back-link\" href=\"/review\"");
+    }
+
+    @Test
     void aTransactionOfZeroOffersNoSplitForm() throws Exception {
         long account = accounts.addManual("Zero Split Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, 0, "Example Gym", "free", "SP-0")));

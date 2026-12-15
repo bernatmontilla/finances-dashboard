@@ -38,7 +38,7 @@
         <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>
       </div>
 
-      <div id="forecast-chart" th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: lineChart(${page.chart})}"></th:block></div>
+      <div id="forecast-chart" th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: namedLineChart(${page.chart}, 'forecast.chart.name')}"></th:block></div>
 
       <p id="forecast-start" class="muted" th:text="#{forecast.start(${page.today}, ${page.start})}"></p>
 

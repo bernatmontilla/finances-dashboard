@@ -417,6 +417,7 @@ class HeadlinePagesTest {
         String buildUp = get("/build-up/business");
 
         assertThat(buildUp).contains("After-tax available over time").contains("<svg").contains("class=\"line-chart\"")
+                .contains("aria-label=\"After-tax available over time, as a line chart\"")
                 .contains("lowest €10,000.00, highest €12,000.00").contains("A break in the line means no current balance")
                 .doesNotContain("A chart needs values from two different days.").doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(buildUp.indexOf("<svg")).isGreaterThan(buildUp.indexOf("After-tax available over time"));
@@ -703,6 +704,7 @@ class HeadlinePagesTest {
         String section = grossSection(get("/build-up/business"));
 
         assertThat(section).contains("Gross balance and reserved over time").contains("class=\"line-chart\"").contains("class=\"put-in\"")
+                .contains("aria-label=\"Gross balance and reserved over time, as a line chart\"")
                 .contains("lowest €15,000.00, highest €17,000.00").contains("Solid line: gross balance. Dashed line: reserved.")
                 .contains("<th scope=\"col\">Reserved</th>").contains("€6,000.00").contains("reserved €5,000.00")
                 .doesNotContain("put in").doesNotContain("style=");
@@ -829,6 +831,7 @@ class HeadlinePagesTest {
         String buildUp = get("/build-up/business");
         String section = availableHistory(buildUp);
 
+        assertThat(section).contains("aria-label=\"Business available over time, as a line chart\"");
         assertThat(section).contains("<svg").contains("Recording started on " + DateText.longDate(LocalDate.now(clock).minusDays(6)))
                 .contains("not guessed from the reservations of today").contains("lowest €10,000.00, highest €12,000.00").doesNotContain("chart-zero");
         // Issue #598 adds the dashed reserved line (here 0 every day), so the scale reaches 0 and the paths are counted by kind.
@@ -948,7 +951,8 @@ class HeadlinePagesTest {
         String chart = several.substring(several.indexOf("id=\"buildup-available-history\""));
         chart = chart.substring(chart.indexOf("<figure"), chart.indexOf("</figure>"));
 
-        assertThat(chart).contains("class=\"line-chart\"").contains("lowest €1,200.00, highest €1,300.00").doesNotContain("style=");
+        assertThat(chart).contains("class=\"line-chart\"").contains("aria-label=\"Private free to spend over time, as a line chart\"")
+                .contains("lowest €1,200.00, highest €1,300.00").doesNotContain("style=");
         assertThat(solidPaths(chart)).as("the stale day is a break: two lines").isEqualTo(2);
         assertThat(several).contains("Private free to spend over time").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(several.indexOf("<svg")).isGreaterThan(several.indexOf("Private free to spend over time"));

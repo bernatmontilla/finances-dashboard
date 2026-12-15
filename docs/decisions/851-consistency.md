@@ -27,4 +27,16 @@ texts), #861 (two consents named alike in the demo), #862 (small texts and spots
   `notice warning goal-shortfall` (the sign moved into the stylesheet).
 - New assertions only otherwise: one `filled` button on the three pages, the help in the business card, the two consent lines (`StalePagesTest`).
 
-Not checked here by eye: the shadow on a real phone (the owner swipes the Settings tabs after deploy).
+## Measured (ui-checker, demo, 360 px and 1280 px, light and dark)
+
+- "?" mark: `details.help` was about 28 px high (44 px summary minus the two 8 px block margins; read from the CSS, not measured live before); now the
+  `details` and its summary are both 44 px on `/transfers/own-ibans`, `/transfers/proposals` and `/settings/sources`. The mark takes a row of its own under
+  a card heading, with more air than before.
+- Warnings: exactly one sign per `.notice.warning`, text starts 40 px from the box edge. A `section` warning that begins with a heading had the sign alone above
+  the heading (the heading's top margin); `.notice.warning > :first-child` has no top margin now.
+- The "ended before its end date" line is longer than "was valid until" and ran past the screen at 360 px with `nowrap`; it wraps now (the old line keeps `nowrap`).
+- Tab strips: the shadow shows on the right at the start, on the left at the end. The pills are opaque and sit on the container, so the shadow shows in the gaps
+  and under them, not over them; the cut-off pill is the main cue and the shadow is a help. It was made stronger (55 %, 1 rem). A real swipe was not tried here:
+  the owner looks at it on a phone after deploy.
+
+Seen, not changed (older): on `/accounts/<id>` of an ended consent at 360 px the stale tag overlaps the balance type text.

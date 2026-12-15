@@ -322,7 +322,8 @@ class StalePagesTest {
         long pastAccount = bankAccount("Business", past, 3);
         String endsEarly = "It ended before its end date of " + DateText.longDate(LocalDate.ofInstant(now.plus(90, ChronoUnit.DAYS), clock.getZone()));
 
-        assertThat(get("/settings/bank/consents/" + early)).contains(endsEarly).doesNotContain("It was valid until");
+        assertThat(get("/settings/bank/consents/" + early)).contains(endsEarly).doesNotContain("It was valid until")
+                .as("the longer line wraps at 360 px").doesNotContain("nowrap muted\">It ended");
         assertThat(get("/accounts/" + earlyAccount)).contains(endsEarly).doesNotContain("It was valid until");
         for (long[] ended : new long[][] {{today, todayAccount}, {past, pastAccount}}) {
             assertThat(get("/settings/bank/consents/" + ended[0])).contains("It was valid until").doesNotContain("It ended before its end date");

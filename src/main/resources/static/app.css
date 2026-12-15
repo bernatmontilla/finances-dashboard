@@ -319,6 +319,7 @@ form.inline { display: inline; }
 .error { border-color: var(--over); background: var(--over-bg); color: var(--over); font-weight: 600; }
 .notice.warning { position: relative; padding-left: calc(var(--space-3) + var(--space-5)); border-color: var(--attention); border-left-width: 4px; font-weight: 600; }
 /* The sign is part of the component (issue #851): every warning has it, so colour is never alone and no message carries its own sign. */
+.notice.warning > :first-child { margin-top: 0; }
 .notice.warning::before { content: "\26A0"; position: absolute; left: var(--space-2); top: var(--space-2); color: var(--attention); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 
@@ -1087,8 +1088,8 @@ details#balance-history-older { margin: var(--space-2) 0; }
   background:
     linear-gradient(to right, var(--bg) 30%, transparent) left center / 2rem 100% no-repeat local,
     linear-gradient(to left, var(--bg) 30%, transparent) right center / 2rem 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 35%, transparent), transparent) left center / 0.75rem 100% no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 35%, transparent), transparent) right center / 0.75rem 100% no-repeat scroll; }
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 55%, transparent), transparent) left center / 1rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 55%, transparent), transparent) right center / 1rem 100% no-repeat scroll; }
 .tabs a { display: inline-flex; align-items: center; flex: none; min-height: var(--tap); padding: 0 var(--space-4); border: 1px solid var(--control-line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 /* The Settings pages (issue #730): one card per section, run lists as tables behind a fold. */

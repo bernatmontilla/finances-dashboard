@@ -576,7 +576,7 @@ class DemoDataTest {
         assertThat(visibleSentences(notice)).as("backup note").isLessThanOrEqualTo(2);
         assertThat(visibleText(notice)).contains("only you can read").contains("bank links must be renewed");
         String export = backup.substring(backup.indexOf("Export"), backup.indexOf("<form", backup.indexOf("Export")));
-        assertThat(visibleSentences(export)).as("export").isLessThanOrEqualTo(3);
+        assertThat(visibleSentences(export)).as("export").isLessThanOrEqualTo(2);
         assertThat(visibleText(export)).contains("cannot be restored");
         assertThat(export).contains("One CSV file for each kind of data");
         String restore = backup.substring(backup.indexOf("Restoring replaces"), backup.indexOf("<form", backup.indexOf("Restoring replaces")));
@@ -589,14 +589,18 @@ class DemoDataTest {
         assertThat(visibleSentences(builtIn.group())).as("paid by the business").isLessThanOrEqualTo(2);
         assertThat(builtIn.group()).contains("it counts where it arrives");
 
+        int boxes = 0;
         for (String path : new String[] {"/forecast", "/runway", "/wealth", "/monthly-review", "/yearly-review"}) {
             String page = page(path);
             Matcher gaps = Pattern.compile("(?s)<(div|section)\\b[^>]*(?:id=\"forecast-average-gaps\"|class=\"runway-gaps\"|id=\"incomplete\")[^>]*>.*?</details>").matcher(page);
             while (gaps.find()) {
+                boxes++;
                 assertThat(visibleSentences(gaps.group())).as(path + " gap box").isLessThanOrEqualTo(2);
                 assertThat(gaps.group()).as(path).contains("<details class=\"details\">").contains("<li>");
             }
         }
+
+        assertThat(boxes).as("the full demo shows at least one gap box").isPositive();
 
         String history = page("/history-cleanup");
         assertThat(history.indexOf("id=\"progress\"")).as("progress before the intro").isPositive().isLessThan(history.indexOf("class=\"muted\">Transactions booked before"));

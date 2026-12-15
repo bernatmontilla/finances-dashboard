@@ -6,7 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('fixedCosts')}"></nav>
   <main id="content" class="narrow">
-    <p th:replace="~{fragments :: backLink(@{/fixed-costs})}"></p>
+    <p th:replace="~{fragments :: backLink(${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})})}"></p>
     <h1 th:text="${cost == null} ? #{fixedcost.new.title} : #{fixedcost.edit.title}"></h1>
     <p th:replace="~{fragments :: error}"></p>
     <form class="card" method="post" th:action="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}">
@@ -78,7 +78,7 @@
       </div>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{fixedcost.save}"></button>
-        <a class="button" th:href="@{/fixed-costs}" th:text="#{fixedcost.cancel}"></a>
+        <a class="button" th:href="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}" th:text="#{fixedcost.cancel}"></a>
       </p>
     </form>
     <form th:if="${cost != null}" method="post" th:action="@{/fixed-costs/{id}/remove(id=${cost.id})}">

@@ -248,7 +248,7 @@ class FixedCostsController {
         try {
             fixedCosts.update(id, name, Scope.parse(scope), Money.parse(amount), parseRhythm(rhythm), parseDate(firstDue), counterparty,
                     iban, parseAccount(account), parseCategory(category), byHand);
-            return "redirect:/fixed-costs";
+            return "redirect:/fixed-costs/" + id;
         } catch (FixedCostException | AccountException | AmountFormatException e) {
             String view = form(model, cost, name, scope, amount, rhythm, firstDue, counterparty, iban, account, category);
             model.addAttribute("transfer", byHand);
@@ -354,7 +354,7 @@ class FixedCostsController {
         try {
             return paymentForm(model, cost);
         } catch (FixedCostException e) {
-            return refused(response, model, e, listPage(model));
+            return refused(response, model, e, costPageOf(cost, model));
         }
     }
 
@@ -364,12 +364,12 @@ class FixedCostsController {
         FixedCost cost = found(id);
         try {
             fixedCosts.choosePayment(id, parseTransaction(transaction));
-            return "redirect:/fixed-costs";
+            return "redirect:/fixed-costs/" + id;
         } catch (FixedCostException e) {
             try {
                 return refused(response, model, e, paymentForm(model, cost));
             } catch (FixedCostException unavailable) {
-                return refused(response, model, e, listPage(model));
+                return refused(response, model, e, costPageOf(cost, model));
             }
         }
     }

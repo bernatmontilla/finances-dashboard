@@ -305,6 +305,41 @@ class FixedCostPagePagesTest {
     }
 
     @Test
+    void theEditAndPaymentFormsReturnToTheCostsPageAndTheNewFormToTheList() throws Exception {
+        long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        long id = idOf("Example Gym");
+        String page = "/fixed-costs/" + id;
+
+        String edit = get(page + "/edit").body();
+        assertThat(edit).contains("class=\"back-link\" href=\"" + page + "\"").contains("class=\"button\" href=\"" + page + "\"");
+        String created = get("/fixed-costs/new").body();
+        assertThat(created).contains("class=\"back-link\" href=\"/fixed-costs\"").contains("class=\"button\" href=\"/fixed-costs\"");
+
+        HttpResponse<String> saved = post(page, form("Example Gym", "private", "12,00", "monthly", today().toString()));
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith(page);
+        assertThat(post(page, form("Example Gym", "private", "x", "monthly", today().toString())).statusCode()).isEqualTo(400);
+        assertThat(post(page + "/remove", Map.of()).headers().firstValue("Location").orElseThrow()).endsWith("/fixed-costs");
+
+        assertThat(post("/fixed-costs", form("Example Energy", "private", "10,00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        long energy = idOf("Example Energy");
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(today(), null, -1000, "EUR", "Example Energy",
+                "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, "REF-PICK", "raw REF-PICK")));
+        long booked = jdbc.sql("select id from transactions where reference = 'REF-PICK'").query(Long.class).single();
+        String picker = get("/fixed-costs/" + energy + "/match").body();
+        assertThat(picker).contains("class=\"back-link\" href=\"/fixed-costs/" + energy + "\"").contains("class=\"button\" href=\"/fixed-costs/" + energy + "\"");
+        HttpResponse<String> chosen = post("/fixed-costs/" + energy + "/match", Map.of("transaction", Long.toString(booked)));
+        assertThat(chosen.statusCode()).isEqualTo(302);
+        assertThat(chosen.headers().firstValue("Location").orElseThrow()).endsWith("/fixed-costs/" + energy);
+
+        assertThat(post("/fixed-costs/" + energy + "/pause", Map.of()).statusCode()).isEqualTo(302);
+        HttpResponse<String> paused = get("/fixed-costs/" + energy + "/match");
+        assertThat(paused.statusCode()).isEqualTo(400);
+        assertThat(paused.body()).contains("<h1>Example Energy</h1>");
+    }
+
+    @Test
     void anUnknownCostIsNotFoundAndTheProposalsPageHasItsOwnRoute() throws Exception {
         assertThat(get("/fixed-costs/999999").statusCode()).isEqualTo(404);
         HttpResponse<String> empty = get("/fixed-costs/proposals");

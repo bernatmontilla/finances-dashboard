@@ -794,13 +794,14 @@ main.transaction-page > .card { margin: 0 0 var(--space-3); min-width: 0; overfl
 .history-groups .who .group-tick { display: inline-flex; margin: 0; }
 .history-groups .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 .history-groups li form { grid-column: 1 / -1; margin: 0; }
-.history-groups .pick { display: flex; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
-.history-groups .pick select { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--tap); }
+.history-groups .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-2); }
+.history-groups .pick .field { flex: 1 1 10rem; min-width: 0; margin: 0; }
+.history-groups .pick select { flex: 1 1 auto; width: 100%; min-width: 0; min-height: var(--tap); }
 .history-groups .pick button, .history-groups .skip button { min-height: var(--tap); }
 .history-groups .suggest { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
 .history-groups .suggest button.suggestion { display: inline-flex; gap: var(--space-2); align-items: center; min-height: var(--tap); max-width: 100%; overflow-wrap: anywhere; }
 @media (min-width: 64rem) {
-  .history-groups li { grid-template-columns: minmax(14rem, 3fr) 10rem 1fr minmax(14rem, 2fr) auto auto; gap: 0 var(--space-3); align-items: center; }
+  .history-groups li { grid-template-columns: minmax(12rem, 3fr) 9rem minmax(8rem, 1fr) minmax(18rem, 3fr) auto auto; gap: 0 var(--space-3); align-items: center; }
   .history-groups .who { grid-column: 1; grid-row: 1; }
   .history-groups .amount { grid-column: 2; grid-row: 1; }
   .history-groups .meta { grid-column: 3; grid-row: 1; flex-direction: column; }

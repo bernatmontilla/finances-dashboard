@@ -5,10 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.FinancesApplication;
 import java.io.IOException;
-import java.sql.Connection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Assumptions;
@@ -27,15 +28,17 @@ class TemporaryDataFolderTest {
     void closesTheApplicationBeforeItRemovesTheFolderWhileSqliteHoldsItsFiles() throws Exception {
         Path folder = TemporaryDataFolder.create("finances-test-folder-helper");
         ConfigurableApplicationContext context = start(folder);
-        try (Connection connection = context.getBean(DataSource.class).getConnection()) {
-            connection.createStatement().execute("create table helper_probe (id integer)");
-            connection.createStatement().execute("insert into helper_probe (id) values (1)");
-            // SQLite keeps these two files while a connection is open: the files the clean-up used to race with.
-            assertThat(folder.resolve("finances.db-wal")).exists();
-            assertThat(folder.resolve("finances.db-shm")).exists();
+        try {
+            try (Connection connection = context.getBean(DataSource.class).getConnection(); Statement statement = connection.createStatement()) {
+                statement.execute("create table helper_probe (id integer)");
+                statement.execute("insert into helper_probe (id) values (1)");
+                // SQLite keeps these two files while a connection is open: the files the clean-up used to race with.
+                assertThat(folder.resolve("finances.db-wal")).exists();
+                assertThat(folder.resolve("finances.db-shm")).exists();
+            }
+        } finally {
+            TemporaryDataFolder.closeThenDelete(context, folder);
         }
-
-        TemporaryDataFolder.closeThenDelete(context, folder);
 
         assertThat(folder).doesNotExist();
         assertThat(context.isActive()).isFalse();

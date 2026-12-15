@@ -120,6 +120,11 @@ final class AdvanceViews {
         public boolean hasError() {
             return error != null;
         }
+
+        /** The id of the field the refusal belongs to (issue #764), or null; the page marks it and the box on top links to it. */
+        public String errorField() {
+            return FieldErrors.field("write-off", error);
+        }
     }
 
     static WriteOffForm writeOffForm(Advance advance, List<CategoryViews.Option> categories, String error) {

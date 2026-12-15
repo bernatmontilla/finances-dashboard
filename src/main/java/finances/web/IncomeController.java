@@ -171,7 +171,7 @@ class IncomeController {
             income.renameBuiltIn(id, name);
             return "redirect:/income";
         } catch (IncomeException e) {
-            return refused(response, model, e, renamePage(model, source, name));
+            return refused(response, model, e, renamePage(model, source, name), "income");
         }
     }
 

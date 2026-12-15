@@ -181,7 +181,13 @@ class CategoriesPagesTest {
         assertThat(page).contains("Merge a category").contains("Transactions you gave this category that move: 1").contains("Page merge to");
         assertThat(page).doesNotContain("Business costs");
 
-        assertThat(post("/categories/" + from + "/merge", Map.of("target", String.valueOf(categoryId("Business costs")))).statusCode()).isEqualTo(200);
+        assertThat(page).doesNotContain("aria-invalid").doesNotContain("field-error");
+        HttpResponse<String> otherScope = post("/categories/" + from + "/merge", Map.of("target", String.valueOf(categoryId("Business costs"))));
+        assertThat(otherScope.statusCode()).isEqualTo(200);
+        FieldErrorsPagesTest.assertNamesField(otherScope, "target");
+        assertThat(otherScope.body()).contains("aria-describedby=\"target-hint target-error\"");
+        FieldErrorsPagesTest.assertNamesField(post("/categories/" + from + "/merge", Map.of("target", "abc")), "target");
+        FieldErrorsPagesTest.assertNamesField(post("/categories/" + from + "/merge", Map.of("target", String.valueOf(from))), "target");
         assertThat(categories.category(from).name()).isEqualTo("Page merge from");
         assertThat(post("/categories/" + from + "/merge", Map.of("target", String.valueOf(to))).statusCode()).isEqualTo(302);
         assertThat(categories.assignment(tx).categoryName()).isEqualTo("Page merge to");

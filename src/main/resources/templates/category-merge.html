@@ -24,10 +24,11 @@
     <form class="card" th:unless="${targets.empty}" method="post" th:action="@{/categories/{id}/merge(id=${category.id})}">
       <div class="field">
         <label for="target" th:text="#{merge.target}"></label>
-        <select id="target" name="target" required aria-describedby="target-hint">
+        <select id="target" name="target" required th:attr="aria-invalid=${errorField == 'target'} ? 'true', aria-describedby=${errorField == 'target'} ? 'target-hint target-error' : 'target-hint'">
           <option th:each="option : ${targets}" th:value="${option.id}" th:text="${option.name}"></option>
         </select>
         <p class="field-hint" id="target-hint" th:text="#{merge.scopeHint}"></p>
+        <p th:replace="~{fragments :: fieldError('target')}"></p>
       </div>
       <p class="actions">
         <button type="submit" class="destructive" th:text="#{merge.confirm}"></button>

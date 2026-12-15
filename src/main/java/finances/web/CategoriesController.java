@@ -178,6 +178,7 @@ class CategoriesController {
         model.addAttribute("budgetRows", categories.budgetRows(id));
         model.addAttribute("targets", targets);
         model.addAttribute("error", error);
+        model.addAttribute("errorField", FieldErrors.field("merge", error));
         return "category-merge";
     }
 

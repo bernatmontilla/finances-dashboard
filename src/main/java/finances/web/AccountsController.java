@@ -157,7 +157,7 @@ class AccountsController {
             accounts.renameBookkeeping(id, name);
             return "redirect:/accounts/" + id;
         } catch (AccountException e) {
-            return refused(response, model, e, renamePage(model, account, name));
+            return refused(response, model, e, renamePage(model, account, name), "account");
         }
     }
 

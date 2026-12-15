@@ -17,15 +17,16 @@
       <span class="amount" th:text="#{advances.pick.open(${form.open})}"></span>
     </p>
     <p class="purpose" th:text="#{advances.writeoff.intro}"></p>
-    <p th:if="${form.hasError()}" class="error" role="alert" th:text="#{${form.error}}"></p>
+    <p th:replace="~{fragments :: errorOf(${form.error}, ${form.errorField})}"></p>
 
     <form class="card writeoff-form" method="post" th:action="@{/advances/{id}/write-off(id=${form.advanceId})}">
       <div class="field">
         <label for="writeoff-category" th:text="#{advances.writeoff.category}"></label>
-        <select id="writeoff-category" name="category" required>
+        <select id="writeoff-category" name="category" required th:attr="aria-invalid=${form.errorField == 'writeoff-category'} ? 'true', aria-describedby=${form.errorField == 'writeoff-category'} ? 'writeoff-category-error'">
           <option value="" th:text="#{advances.writeoff.placeholder}"></option>
           <option th:each="o : ${form.categories}" th:value="${o.id}" th:text="${o.name}"></option>
         </select>
+        <p th:replace="~{fragments :: fieldErrorOf('writeoff-category', ${form.error}, ${form.errorField})}"></p>
       </div>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{advances.writeoff.save}"></button>

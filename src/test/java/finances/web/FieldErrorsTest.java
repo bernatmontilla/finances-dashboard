@@ -58,6 +58,20 @@ class FieldErrorsTest {
     }
 
     @Test
+    void theMergeAndWriteOffFormsNameTheirOneField() {
+        assertThat(FieldErrors.field("merge", "error.category.same_category")).isEqualTo("target");
+        assertThat(FieldErrors.field("merge", "error.category.archived")).isEqualTo("target");
+        assertThat(FieldErrors.field("merge", "error.category.scope_conflict")).isEqualTo("target");
+        assertThat(FieldErrors.field("merge", "error.rule.unknown_category")).isEqualTo("target");
+        assertThat(FieldErrors.field("merge", "error.category.in_use")).isNull();
+        assertThat(FieldErrors.field("write-off", "error.writeoff.category")).isEqualTo("writeoff-category");
+        assertThat(FieldErrors.field("write-off", "error.writeoff.already")).isNull();
+        assertThat(FieldErrors.field("account", "error.account.name_required")).isEqualTo("name");
+        assertThat(FieldErrors.field("account", "error.account.not_bookkeeping")).isNull();
+        assertThat(FieldErrors.field("income", "error.income.not_built_in")).isNull();
+    }
+
+    @Test
     void aRefusalOfTheWholeFormAnUnknownFormOrNoKeyHasNoField() {
         assertThat(FieldErrors.field("balance", "error.account.archived")).isNull();
         assertThat(FieldErrors.field("offer", "error.rule.too_broad")).isNull();

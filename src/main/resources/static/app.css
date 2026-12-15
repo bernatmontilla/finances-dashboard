@@ -443,6 +443,8 @@ ul.rows > li > .row-amount { grid-column: 2; grid-row: 1; text-align: right; min
 .row-amount .amount.wraps { white-space: normal; }
 .amount.wraps { white-space: normal; }
 .bank-row .nowrap { white-space: normal; }
+/* A link beside a figure in a row or a list of fields ("Show the payments") is 21 px high alone: one step of padding makes it 29 px, over the 24 px of WCAG 2.5.8 (issue #839). */
+.row-detail a, .meta a, dl.fields dd > a { display: inline-block; padding-block: var(--space-1); }
 /* Under the figure: what dates or qualifies it (age, type note, stale mark, rhythm), smaller, each on its own line. */
 .row-amount .rhythm, .row-amount .balance > span > :not(.amount), .row-amount > details { display: block; font-size: 0.875rem; }
 .row-amount details.age { display: block; }
@@ -1191,7 +1193,7 @@ main.sections > section { margin: var(--space-4) 0; }
   /* Fixed column widths: the counterparty takes what is left and cuts its text to one line, so no long name or tag can push the table wider than the screen. */
   .table.transactions-table { table-layout: fixed; }
   .table.transactions-table th.col-pick { width: 4.5rem; }
-  .table.transactions-table th.col-date { width: 5.75rem; }
+  .table.transactions-table th.col-date { width: 8.5rem; }
   .table.transactions-table th.col-amount { width: 7.5rem; }
   .table.transactions-table th.col-category { width: 30%; }
   .table.transactions-table th.col-account { width: 20%; }

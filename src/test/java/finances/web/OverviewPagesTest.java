@@ -275,9 +275,9 @@ class OverviewPagesTest {
         assertThat(needs).containsOnlyOnce("id=\"review-inbox\"").contains("href=\"/review\"").contains("to categorise");
         String also = needs.substring(needs.indexOf("class=\"also-list\""));
         assertThat(needs).as("the fourth is a link in the line of links").containsOnlyOnce("id=\"transfer-proposals\"");
-        assertThat(also).contains("<a id=\"transfer-proposals\" href=\"/transfers/proposals\">").contains("1 possible transfer to confirm");
+        assertThat(also).contains("<a id=\"transfer-proposals\" href=\"/review/transfers\">").contains("1 possible transfer to confirm");
         assertThat(needs).as("the fifth is a link too").containsOnlyOnce("id=\"income-proposals\"");
-        assertThat(also).contains("<a id=\"income-proposals\" href=\"/income/proposals\">").contains("1 possible income source to look at");
+        assertThat(also).contains("<a id=\"income-proposals\" href=\"/review/income\">").contains("1 possible income source to look at");
         assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
         assertThat(count(also, "<a id=")).as("two links").isEqualTo(2);
         assertThat(needs).as("a sign beside the cards that warn, hidden from a screen reader").contains("<span class=\"need-sign\" aria-hidden=\"true\">!</span>");

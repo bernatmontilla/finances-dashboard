@@ -28,7 +28,18 @@ class TodayViewsTest {
         assertThat(today.total()).isEqualTo(5);
         assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("consent-expired-5", "review-inbox", "transfer-proposals");
         assertThat(today.also()).extracting(TodayViews.Item::id).containsExactly("income-proposals", "split-review");
-        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/income/proposals", "/splits/review");
+        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/review/income", "/splits/review");
+    }
+
+    @Test
+    void theTransfersAndIncomeNeedsLeadToTheirToDoTabsOnTheCardAndInTheLineOfLinks() {
+        TodayViews.Item transfers = TodayViews.transfers(3).item();
+        TodayViews.Item income = TodayViews.income(2).item();
+
+        assertThat(transfers.href()).isEqualTo("/review/transfers");
+        assertThat(transfers.linkHref()).isEqualTo("/review/transfers");
+        assertThat(income.href()).isEqualTo("/review/income");
+        assertThat(income.linkHref()).isEqualTo("/review/income");
     }
 
     @Test

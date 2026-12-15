@@ -179,11 +179,11 @@ final class TodayViews {
     }
 
     static Entry transfers(long count) {
-        return queue(Kind.TRANSFERS, "transfer-proposals", "overview.transferProposals", count, "/transfers/proposals", "today.button.transfers");
+        return queue(Kind.TRANSFERS, "transfer-proposals", "overview.transferProposals", count, "/review/transfers", "today.button.transfers");
     }
 
     static Entry income(long count) {
-        return queue(Kind.INCOME, "income-proposals", "overview.incomeProposals", count, "/income/proposals", "today.button.income");
+        return queue(Kind.INCOME, "income-proposals", "overview.incomeProposals", count, "/review/income", "today.button.income");
     }
 
     static Entry splits(long count) {

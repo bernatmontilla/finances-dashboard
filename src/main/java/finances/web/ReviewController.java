@@ -137,7 +137,12 @@ class ReviewController {
     String fixedCostsTab(Model model) {
         model.addAttribute("decisions", FixedCostViews.decisions(fixedCostGroups.groups(FixedCostSort.NONE)));
         model.addAttribute("fromPage", "todo");
-        model.addAttribute("fixedCostProposalCount", fixedCostProposals.proposals().size());
+        // Issue #758: each open proposal is a card after the flags; the account and the charge list stay on the proposals page and the form.
+        model.addAttribute("fixedCostProposalCards", fixedCostProposals.proposals().stream()
+                .map(p -> FixedCostViews.proposalRow(p, List.of(), null)).toList());
+        // The proposals page also holds the hidden ones and the exclusions, so the link is there for them too.
+        model.addAttribute("fixedCostProposalsLink", !fixedCostProposals.proposals().isEmpty() || !fixedCostProposals.rejections().isEmpty()
+                || !fixedCostProposals.exclusions().isEmpty());
         return tab(model, "fixedCosts", "overview.fixedCostsFlags", "review.tab.empty.fixedCosts");
     }
 

@@ -461,17 +461,161 @@ class FixedCostPagePagesTest {
         assertThat(refused.body()).contains("Fixed costs");
     }
 
-    @Test
-    void theToDoTabWithOnlyProposalsShowsTheCountLineAndNoCard() throws Exception {
+    // ----- the proposals as cards of the To do tab (issue #758)
+
+    private long openProposal() {
         long account = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, null).id();
         for (int back = 2; back >= 0; back--) {
             deliverEnergy(account, today().minusMonths(back), -10000, "REP-" + back);
         }
         proposals.detect();
         assertThat(proposals.proposals()).hasSize(1);
+        return proposals.proposals().get(0).id();
+    }
+
+    private static String cardOf(String page) {
+        int start = page.indexOf("class=\"decision-card fixed-cost-proposal\"");
+        assertThat(start).as("a proposal card").isGreaterThan(-1);
+        return page.substring(start, page.indexOf("</form>", start));
+    }
+
+    @Test
+    void theToDoTabShowsAnOpenProposalAsACardAndNoCountLine() throws Exception {
+        long id = openProposal();
+
+        String tab = get("/review/fixed-costs").body();
+        String card = cardOf(tab);
+
+        assertThat(tab).contains("1 needs a look").doesNotContain("payment that repeats was found").contains("href=\"/fixed-costs/proposals\"");
+        assertThat(card).contains("Example Energy").contains("100.00").contains("Possible fixed cost").contains("the latest booked")
+                .contains("href=\"/fixed-costs/new?proposal=" + id + "&amp;from=todo\"").contains("Add as fixed cost")
+                .contains("action=\"/fixed-costs/proposals/" + id + "/reject\"").contains("name=\"from\" value=\"todo\"");
+        assertThat(card.split("class=\"button filled\"").length - 1).as("one filled button").isEqualTo(1);
+        assertThat(card).doesNotContain("class=\"filled\"");
+    }
+
+    @Test
+    void theFlagCardsComeBeforeTheProposalCardsInOneGrid() throws Exception {
+        Map<String, String> gymForm = form("Example Gym", "private", "10.00", "monthly", today().minusDays(10).toString());
+        gymForm.put("counterparty", "Example Gym");
+        assertThat(post("/fixed-costs", gymForm).statusCode()).isEqualTo(302);
+        long gym = idOf("Example Gym");
+        jdbc.sql("update fixed_cost set created_at = ? where id = ?").params(today().minusDays(60) + "T10:00:00Z", gym).update();
+        openProposal();
+        assertThat(fixedCosts.flags()).isNotEmpty();
 
         String tab = get("/review/fixed-costs").body();
 
-        assertThat(tab).contains("1 needs a look").contains("href=\"/fixed-costs/proposals\"").contains("1 payment that repeats was found").doesNotContain("decision-card");
+        assertThat(tab.split("class=\"decision-grid\"").length - 1).isEqualTo(1);
+        assertThat(tab.indexOf("decision-" + gym)).isGreaterThan(-1).isLessThan(tab.indexOf("fixed-cost-proposal"));
+    }
+
+    @Test
+    void theAddFormKeepsFromTodoAndItsLinksLeadBackToTheTab() throws Exception {
+        long id = openProposal();
+
+        String todo = get("/fixed-costs/new?proposal=" + id + "&from=todo").body();
+        String plain = get("/fixed-costs/new?proposal=" + id).body();
+
+        assertThat(todo).contains("name=\"from\" value=\"todo\"").contains("href=\"/review/fixed-costs\"").contains("action=\"/fixed-costs\"");
+        assertThat(plain).doesNotContain("name=\"from\"").doesNotContain("/review/fixed-costs");
+    }
+
+    @Test
+    void savingFromTheTabComesBackToTheTabAndStoresOnce() throws Exception {
+        long id = openProposal();
+        Map<String, String> fields = Map.of("name", "Example Energy", "scope", "private", "amount", "100.00", "rhythm", "monthly",
+                "firstDue", today().withDayOfMonth(1).toString(), "counterparty", "Example Energy", "from", "todo");
+
+        HttpResponse<String> saved = post("/fixed-costs", fields);
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/review/fixed-costs");
+        assertThat(jdbc.sql("select count(*) from fixed_cost").query(Long.class).single()).isEqualTo(1L);
+        assertThat(id).isPositive();
+    }
+
+    @Test
+    void savingWithoutFromOrWithAnotherValueGoesToTheList() throws Exception {
+        Map<String, String> base = Map.of("name", "Example Gym", "scope", "private", "amount", "20.00", "rhythm", "monthly",
+                "firstDue", today().withDayOfMonth(1).toString());
+
+        HttpResponse<String> plain = post("/fixed-costs", base);
+        HttpResponse<String> other = post("/fixed-costs", Map.of("name", "Example Gym 2", "scope", "private", "amount", "20.00", "rhythm", "monthly",
+                "firstDue", today().withDayOfMonth(1).toString(), "from", "elsewhere"));
+
+        assertThat(plain.headers().firstValue("Location").orElse("")).endsWith("/fixed-costs");
+        assertThat(plain.headers().firstValue("Location").orElse("")).doesNotContain("review");
+        assertThat(other.headers().firstValue("Location").orElse("")).doesNotContain("review");
+    }
+
+    @Test
+    void aRefusedSaveFromTheTabShowsTheFormAgainWithFromTodoKept() throws Exception {
+        HttpResponse<String> refused = post("/fixed-costs", Map.of("name", "Example Energy", "scope", "private", "amount", "abc", "rhythm", "monthly",
+                "firstDue", today().toString(), "from", "todo"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("value=\"Example Energy\"").contains("name=\"from\" value=\"todo\"").contains("href=\"/review/fixed-costs\"");
+    }
+
+    @Test
+    void aStaleCardOpensARefusalThatStillLeadsBackToTheTab() throws Exception {
+        HttpResponse<String> refused = get("/fixed-costs/new?proposal=999999&from=todo");
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("name=\"from\" value=\"todo\"").contains("href=\"/review/fixed-costs\"");
+    }
+
+    @Test
+    void rejectingFromTheTabComesBackToTheTabAndTheCardIsGone() throws Exception {
+        long id = openProposal();
+
+        HttpResponse<String> rejected = post("/fixed-costs/proposals/" + id + "/reject", Map.of("from", "todo"));
+
+        assertThat(rejected.statusCode()).isEqualTo(302);
+        assertThat(rejected.headers().firstValue("Location").orElse("")).endsWith("/review/fixed-costs");
+        String tab = get("/review/fixed-costs").body();
+        assertThat(tab).doesNotContain("fixed-cost-proposal\"").contains("href=\"/fixed-costs/proposals\"");
+    }
+
+    @Test
+    void rejectingWithoutFromComesBackToTheProposalsPage() throws Exception {
+        long id = openProposal();
+
+        HttpResponse<String> rejected = post("/fixed-costs/proposals/" + id + "/reject", Map.of());
+
+        assertThat(rejected.headers().firstValue("Location").orElse("")).endsWith("/fixed-costs/proposals");
+    }
+
+    @Test
+    void rejectingAProposalThatIsNotOpenIsRefusedOnTheProposalsPage() throws Exception {
+        HttpResponse<String> refused = post("/fixed-costs/proposals/999999/reject", Map.of("from", "todo"));
+
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.headers().firstValue("Location")).isEmpty();
+    }
+
+    @Test
+    void theEditAndDebtFormsNeverCarryFrom() throws Exception {
+        assertThat(post("/fixed-costs", form("Example Gym", "private", "20.00", "monthly", today().toString())).statusCode()).isEqualTo(302);
+        long cost = idOf("Example Gym");
+
+
+        String edit = get("/fixed-costs/" + cost + "/edit?from=todo").body();
+        String debt = get("/fixed-costs/new?debt=999999&from=todo").body();
+
+        assertThat(edit).doesNotContain("name=\"from\"");
+        assertThat(debt).doesNotContain("name=\"from\"");
+    }
+
+    @Test
+    void theQuietLinkShowsForRejectionsAloneButNoCardAndNotWhenNothingIsThere() throws Exception {
+        assertThat(get("/review/fixed-costs").body()).doesNotContain("href=\"/fixed-costs/proposals\"");
+        long id = openProposal();
+        post("/fixed-costs/proposals/" + id + "/reject", Map.of());
+
+        String tab = get("/review/fixed-costs").body();
+
+        assertThat(tab).contains("href=\"/fixed-costs/proposals\"").doesNotContain("decision-card");
     }
 }

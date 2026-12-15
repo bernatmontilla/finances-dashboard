@@ -34,4 +34,13 @@ class MonthlyReviewViewsTest {
         assertThat(YearlyReviewViews.bar(0, scale)).isZero();
         assertThat(YearlyReviewViews.bar(-20_00, scale)).as("a refund above the spending draws nothing").isZero();
     }
+
+    @Test
+    void aPaymentThatCountsForAnotherMonthNamesTheMonthInWords() {
+        var received = new finances.accounts.IncomeMonth.Received(7, java.time.LocalDate.of(2026, 12, 2), "Example Client BV", 1, "Everyday",
+                finances.money.Money.eur(10_000), java.time.YearMonth.of(2026, 11), false);
+
+        assertThat(MonthlyReviewViews.row(received, true).counted()).isEqualTo("November 2026");
+        assertThat(MonthlyReviewViews.row(received, false).counted()).isNull();
+    }
 }

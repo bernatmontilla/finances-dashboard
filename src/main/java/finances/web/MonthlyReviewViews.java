@@ -229,9 +229,9 @@ final class MonthlyReviewViews {
                         income.month().atEndOfMonth().toString(), "", "", "", "", TransactionViews.OTHER_INCOME), 0));
     }
 
-    private static RowView row(IncomeMonth.Received received, boolean withCounted) {
+    static RowView row(IncomeMonth.Received received, boolean withCounted) {
         return new RowView(received.transactionId(), DateText.longDate(received.booked()), received.counterparty(), received.accountName(),
-                AmountText.signed(received.amount()), withCounted ? received.counted().toString() : null);
+                AmountText.signed(received.amount()), withCounted ? DateText.monthAndYear(received.counted()) : null);
     }
 
     private static SpendingView spending(MonthlyReviewService.Review review, MonthlyReview.Result result) {

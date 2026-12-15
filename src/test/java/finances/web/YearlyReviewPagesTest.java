@@ -170,6 +170,7 @@ class YearlyReviewPagesTest {
         assertThat(page).as("bars are inline SVG, drawn on the server").contains("<svg").contains("class=\"bar-spent\"");
         assertThat(page).as("what the script shows on hover and focus: the month's figures, one hidden readout").containsPattern("class=\"bars\" data-label=\"[A-Z][a-z]+ \\d{4}: in €[^\"]*, out €[^\"]*\"")
                 .contains("<p class=\"chart-readout\" aria-hidden=\"true\" hidden></p>");
+        assertThat(page).as("the Month column reads in words, with the short month and the year").contains(">Jan " + thisYear() + "<");
         assertThat(page).as("no style attribute, no script, nothing from another host").doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT)
                 .doesNotContain("http://").doesNotContain("https://");
     }

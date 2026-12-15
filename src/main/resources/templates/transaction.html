@@ -5,29 +5,54 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('transactions')}"></nav>
-  <main id="content">
-    <h1 th:if="${transaction.hasCounterparty()}" th:text="${transaction.counterparty}"></h1>
-    <h1 th:unless="${transaction.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></h1>
-    <p th:if="${transaction.nameCompleted}" class="muted name-completed" th:text="#{transaction.nameCompleted}"></p>
-    <p class="amount transaction-amount" th:classappend="${transaction.incoming} ? 'incoming'" th:text="${transaction.amount}"></p>
-    <dl class="fields">
-      <dt th:text="#{transaction.bookingDate}"></dt>
-      <dd th:text="${transaction.date}"></dd>
-      <dt th:text="#{transaction.account}"></dt>
-      <dd><a th:href="@{/accounts/{id}(id=${transaction.accountId})}" th:text="${transaction.accountName}"></a></dd>
-      <dt th:text="#{transaction.status}"></dt>
-      <dd>
+  <main id="content" class="narrow transaction-page">
+    <a th:if="${fromToDo}" class="back-link" th:href="@{/review(view='one',at=${toDoAt})}" th:text="#{transaction.back.todo}"></a>
+    <a th:unless="${fromToDo}" class="back-link" th:href="${backHref}" th:text="${back != null} ? #{transaction.back.list} : #{transaction.back}"></a>
+    <section id="transaction-summary" class="card transaction-summary">
+      <h1 th:if="${transaction.hasCounterparty()}" th:text="${transaction.counterparty}"></h1>
+      <h1 th:unless="${transaction.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></h1>
+      <p th:if="${transaction.nameCompleted}" class="muted name-completed" th:text="#{transaction.nameCompleted}"></p>
+      <p th:if="${transaction.hasDescription()}" class="transaction-what" th:text="${transaction.description}"></p>
+      <p class="amount transaction-amount" th:classappend="${transaction.incoming} ? 'incoming'" th:text="${transaction.amount}"></p>
+      <p class="category transaction-category">
+        <th:block th:if="${transaction.transferred}">
+          <span class="tag transfer">
+            <a th:if="${transaction.transfer.hasOther()}" th:href="@{/transactions/{id}(id=${transaction.transfer.otherId})}"
+               th:text="#{${transaction.transfer.key}(${transaction.transfer.account})}"></a>
+            <span th:if="${!transaction.transfer.hasOther() and transaction.transfer.hasAccount()}" th:text="#{${transaction.transfer.key}(${transaction.transfer.account})}"></span>
+            <span th:if="${!transaction.transfer.hasOther() and !transaction.transfer.hasAccount()}" th:text="#{${transaction.transfer.key}}"></span>
+          </span>
+          <span th:if="${transaction.transfer.byHand}" class="muted" th:text="#{transfer.byHand}"></span>
+          <span th:if="${transaction.transfer.crossesScope}" class="muted" th:text="#{transfer.crossScope}"></span>
+        </th:block>
+        <th:block th:unless="${transaction.transferred}">
+          <th:block th:if="${category.bySplit()}">
+            <a class="tag" href="#split" th:text="#{transactions.split}"></a>
+            <span th:if="${category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
+          </th:block>
+          <th:block th:unless="${category.bySplit()}">
+            <a th:if="${category.hasCategory()}" class="tag cat-name" th:href="@{/transactions(category=${category.categoryId})}">
+              <span class="dot" th:classappend="${category.colourClass()}" aria-hidden="true"></span>
+              <span th:text="${category.name}"></span>
+            </a>
+            <span th:if="${!category.hasCategory() and category.how != 'handNone'}" class="tag warn" th:text="#{transactions.noCategory.tag}"></span>
+            <span th:if="${!category.hasCategory() and category.how == 'handNone'}" class="tag" th:text="#{category.none}"></span>
+            <span th:if="${category.hasCategory() or category.how == 'handNone'}" class="muted" th:text="#{${category.howKey()}}"></span>
+            <span th:if="${category.hasCategory() and category.archived}" class="pending" th:text="#{categories.archived}"></span>
+          </th:block>
+        </th:block>
+      </p>
+      <p class="muted transaction-meta">
+        <span th:text="${transaction.date}"></span>
+        <a th:href="@{/accounts/{id}(id=${transaction.accountId})}" th:text="${transaction.accountName}"></a>
         <span th:if="${transaction.pending}" class="pending" th:text="#{transactions.pending}"></span>
         <span th:unless="${transaction.pending}" th:text="#{transaction.booked}"></span>
         <span th:if="${transaction.noLongerReported}" class="pending" th:text="#{${transaction.noLongerReportedKey}}"></span>
-      </dd>
-    </dl>
-    <p th:if="${transaction.hasDescription()}" th:text="${transaction.description}"></p>
-    <p th:if="${fromToDo}"><a th:href="@{/review(view='one',at=${toDoAt})}" th:text="#{transaction.back.todo}"></a></p>
-    <p th:unless="${fromToDo}"><a th:href="${backHref}" th:text="${back != null} ? #{transaction.back.list} : #{transaction.back}"></a></p>
+      </p>
+      <p th:if="${transferError != null and transaction.hasBookkeepingSource()}" class="error" role="alert" th:text="#{${transferError}}"></p>
+    </section>
 
-    <p th:if="${transferError != null and transaction.hasBookkeepingSource()}" class="error" role="alert" th:text="#{${transferError}}"></p>
-    <section id="category" th:if="${transaction.transferred and hiddenChoice != null}">
+    <section id="category" class="card" th:if="${transaction.transferred and hiddenChoice != null}">
       <h2 th:text="#{transaction.category}"></h2>
       <p>
         <strong th:text="${hiddenChoice}"></strong>
@@ -36,10 +61,10 @@
       <form method="post" th:action="@{/transactions/{id}/category/remove(id=${transaction.id})}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-        <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
+        <p><button type="submit" class="outlined" th:text="#{transaction.category.remove}"></button></p>
       </form>
     </section>
-    <section id="category" th:unless="${transaction.transferred}">
+    <section id="category" class="card" th:unless="${transaction.transferred}">
       <h2 th:text="#{transaction.category}"></h2>
       <p th:if="${categoryError != null}" class="error" role="alert" th:text="#{${categoryError}}"></p>
       <p>
@@ -60,7 +85,7 @@
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-          <p><button type="submit" class="secondary" th:text="#{transaction.skipped.remove}"></button></p>
+          <p><button type="submit" class="outlined" th:text="#{transaction.skipped.remove}"></button></p>
         </form>
       </th:block>
       <form th:unless="${split != null}" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}">
@@ -84,11 +109,11 @@
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-        <p><button type="submit" class="secondary" th:text="#{transaction.category.remove}"></button></p>
+        <p><button type="submit" class="outlined" th:text="#{transaction.category.remove}"></button></p>
       </form>
     </section>
 
-    <section>
+    <section id="transaction-note" class="card">
       <h2 th:text="#{transaction.note}"></h2>
       <p th:replace="~{fragments :: error}"></p>
       <form method="post" th:action="@{/transactions/{id}/note(id=${transaction.id})}">
@@ -112,7 +137,7 @@
       </form>
     </section>
 
-    <section id="transfer" th:unless="${transaction.hasBookkeepingSource()}">
+    <section id="transfer" class="card" th:unless="${transaction.hasBookkeepingSource()}">
       <h2 th:text="#{transaction.transfer}"></h2>
       <p th:if="${transferError != null}" class="error" role="alert" th:text="#{${transferError}}"></p>
       <ul th:if="${transferBlocking != null and !transferBlocking.empty}" class="list transfer-blocking">
@@ -139,14 +164,14 @@
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.mark}"></button></p>
+        <p><button type="submit" class="outlined" th:text="#{transaction.transfer.mark}"></button></p>
       </form>
       <form th:if="${!transaction.pending and transaction.transferred}" method="post"
             th:action="@{/transactions/{id}/transfer/not(id=${transaction.id})}">
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.not}"></button></p>
+        <p><button type="submit" class="outlined" th:text="#{transaction.transfer.not}"></button></p>
       </form>
       <div th:if="${!transferCandidates.empty}" id="transfer-candidates">
         <h3 th:text="#{transaction.transfer.candidates}"></h3>
@@ -163,7 +188,7 @@
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
               <input type="hidden" name="with" th:value="${c.id}">
-              <button type="submit" class="secondary" th:text="#{transaction.transfer.pair}"></button>
+              <button type="submit" class="outlined" th:text="#{transaction.transfer.pair}"></button>
             </form>
           </li>
         </ul>
@@ -173,11 +198,11 @@
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-        <p><button type="submit" class="secondary" th:text="#{transaction.transfer.undo}"></button></p>
+        <p><button type="submit" class="outlined" th:text="#{transaction.transfer.undo}"></button></p>
       </form>
     </section>
 
-    <section id="split">
+    <section id="split" class="card">
       <h2 th:text="#{transaction.split}"></h2>
       <p th:if="${splitError != null}" class="error" role="alert" th:text="#{${splitError}}"></p>
       <th:block th:if="${split != null}">
@@ -224,7 +249,7 @@
       </th:block>
     </section>
 
-    <section id="payback" th:if="${payback != null}">
+    <section id="payback" class="card" th:if="${payback != null}">
       <h2 th:text="#{transaction.payback}"></h2>
       <th:block th:if="${payback.linked()}">
         <p class="muted" th:text="#{transaction.payback.intro}"></p>
@@ -244,7 +269,7 @@
         <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
         <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
         <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
-          <p><button type="submit" class="secondary" th:text="#{transaction.payback.unlink}"></button></p>
+          <p><button type="submit" class="outlined" th:text="#{transaction.payback.unlink}"></button></p>
         </form>
       </th:block>
       <th:block th:unless="${payback.linked()}">
@@ -253,7 +278,7 @@
       </th:block>
     </section>
 
-    <section th:if="${transaction.hasLinks() or debtLink != null}">
+    <section id="links" class="card" th:if="${transaction.hasLinks() or debtLink != null}">
       <h2 th:text="#{transaction.links}"></h2>
       <ul class="list">
         <li th:if="${debtLink != null}">
@@ -269,7 +294,7 @@
       </ul>
     </section>
 
-    <div th:replace="~{fragments :: fold(null, ~{::#transaction-details})}"></div>
+    <div class="card transaction-details"><div th:replace="~{fragments :: fold(null, ~{::#transaction-details})}"></div></div>
     <th:block th:remove="all"><div id="transaction-details">
       <dl class="fields">
         <dt th:if="${transaction.hasValueDate()}" th:text="#{transaction.valueDate}"></dt>

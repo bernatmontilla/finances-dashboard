@@ -1073,6 +1073,8 @@ class TransactionsPagesTest {
         assertThat(get("/transactions?account=" + current).body()).doesNotContain("Transfer to Move Savings");
         String freed = get("/transactions/" + in).body();
         assertThat(freed).contains("You said this is not a transfer.").contains("Let the dashboard decide").contains("Choose the category yourself");
+        assertThat(summaryOf(freed)).as("a row marked not a transfer shows its category, not transfer words (issue #756)").contains("no category")
+                .doesNotContain("Not a transfer").doesNotContain("by hand");
 
         assertThat(post("/transactions/" + in + "/transfer/undo", Map.of()).statusCode()).isEqualTo(302);
 
@@ -1232,6 +1234,82 @@ class TransactionsPagesTest {
         String top = page.substring(0, details);
         assertThat(top).contains("2026-08-03").contains("Order Account").contains("booked").doesNotContain("raw record ORDER-1")
                 .doesNotContain("NL53SHOP0000000103").doesNotContain("First seen");
+    }
+
+    // ----- the transaction page says first what it is (issue #756)
+
+    /** The part of the page between the back link and the first form: who, what, the amount and the category must all be in it. */
+    private static String summaryOf(String page) {
+        int back = page.indexOf("class=\"back-link\"");
+        int form = page.indexOf("<form");
+        int category = page.indexOf("id=\"category\"");
+        assertThat(back).isNotNegative();
+        assertThat(back).isLessThan(form).isLessThan(category);
+        return page.substring(back, Math.min(form, category));
+    }
+
+    @Test
+    void theSummaryHoldsWhoWhatTheAmountAndTheCategoryBeforeAnyForm() throws Exception {
+        long account = accounts.addManual("Summary Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(
+                new DeliveredTransaction(LocalDate.of(2026, 8, 3), LocalDate.of(2026, 8, 4), -2900, "EUR", "Example Gym Summary", "NL53SHOP0000000103", "Membership summary",
+                        TransactionStatus.BOOKED, "SUM-1", "raw SUM-1"),
+                new DeliveredTransaction(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 5), -1200, "EUR", "Example Telecom Summary", "NL80SHOP0000000102", "Plan summary",
+                        TransactionStatus.BOOKED, "SUM-2", "raw SUM-2")));
+        long categorised = idOf(account, "SUM-1");
+        long plain = idOf(account, "SUM-2");
+        categories.setHand(categorised, categoryByName("Groceries"));
+
+        String withCategory = summaryOf(get("/transactions/" + categorised).body());
+        String withoutCategory = summaryOf(get("/transactions/" + plain).body());
+
+        assertThat(withCategory).contains("Example Gym Summary").contains("Membership summary").contains("-€29.00").contains("Groceries")
+                .contains("2026-08-03").contains("Summary Account").contains("booked").doesNotContain("tag warn");
+        assertThat(withoutCategory).contains("Example Telecom Summary").contains("Plan summary").contains("-€12.00").contains("tag warn").contains("no category")
+                .contains("2026-08-05").contains("Summary Account");
+    }
+
+    @Test
+    void aRowWithoutACounterpartyOrDescriptionShowsTheNoCounterpartyHeadingAndNoEmptyParagraph() throws Exception {
+        long account = accounts.addManual("Bare Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(account, Source.CSV, List.of(bookedWithout(null, -500, null, null, "BARE-1")));
+        long id = idOf(account, "BARE-1");
+
+        try {
+            String page = get("/transactions/" + id).body();
+
+            assertThat(summaryOf(page)).contains("(no counterparty)").doesNotContain("<p class=\"transaction-what\"");
+        } finally {
+            // The test database is shared by the class: a row without a counterparty left in the list would show "(no counterparty)"
+            // on /transactions in a test that asserts the list has none (aCardPaymentShowsItsMerchantInTheLists…).
+            jdbc.sql("delete from transactions where id = ?").param(id).update();
+        }
+    }
+
+    @Test
+    void theTransactionPageIsOneNarrowPageWithOneHeadingAndACardPerSection() throws Exception {
+        long id = groceryPayment("CARD-1");
+
+        String page = get("/transactions/" + id).body();
+
+        assertThat(page).contains("<main id=\"content\" class=\"narrow transaction-page\">");
+        assertThat(page.split("<h1", -1)).hasSize(2);
+        for (String section : List.of("transaction-summary", "category", "transaction-note", "transfer", "split")) {
+            assertThat(page).contains("<section id=\"" + section + "\" class=\"card");
+        }
+        assertThat(page).doesNotContain("class=\"secondary\"");
+        assertThat(Files.readString(Path.of("src/main/resources/templates/transaction.html"))).doesNotContain("class=\"secondary\"").doesNotContain("style=\"");
+    }
+
+    @Test
+    void theBackLinkKeepsTheFiltersAndTheToDoCard() throws Exception {
+        long id = groceryPayment("BACK-1");
+
+        String filtered = get("/transactions/" + id + "?back=q%3Dcapybara%26sort%3Damount%26order%3Dasc").body();
+        String fromToDo = get("/transactions/" + id + "?from=todo&at=3").body();
+
+        assertThat(filtered).contains("class=\"back-link\" href=\"/transactions?q=capybara&amp;sort=amount&amp;order=asc\"").contains("Back to the list");
+        assertThat(fromToDo).contains("class=\"back-link\" href=\"/review?view=one&amp;at=3\"").contains("Back to To do");
     }
 
     // ----- splitting a transaction over several categories (issue #99)

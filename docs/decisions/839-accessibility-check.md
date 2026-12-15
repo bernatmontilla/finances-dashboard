@@ -49,11 +49,11 @@ Second slice of the M11 check (first slice: `731-accessibility-guards.md`). The 
 | Page | Found | Fix |
 |---|---|---|
 | `/`, `/monthly-review`, `/wealth`, `/yearly-review`, `/income`, `/accounts/1`, `/accounts/1/transactions`, `/transactions`, `/settings/sources` (9 at 320 px, 1 at 200% text) | The page scrolled sideways: labelled figures (*Progress: … of …*, *Received …*) and the consent line were `white-space: nowrap`, the scope switch was 11 px too wide, a transfer tag did not wrap | `.goal-row .amount` and `.amount.wraps` (class added in `yearly-review.html`, `monthly-review.html`, `income.html`) wrap at their spaces; `.bank-row .nowrap` wraps; `.transactions-table .tag` wraps; the scope switch keeps its words whole and gets less padding below 21rem (letting it wrap broke *Private* in the middle at 360 px: found and reverted in this PR). A single signed amount stays on one line |
-| `/yearly-review`, `/income` | *Show the payments* (21 px) and the account link of a payment (20 px) were under the 24 px of WCAG 2.5.8 and no sentence surrounds them | `.row-detail a, .meta a, dl.fields dd > a`: `padding-block` of one step (29 px) |
+| `/yearly-review`, `/income` | *Show the payments* (21 px) and the account link of a payment (20 px) were under the 24 px of WCAG 2.5.8 and no sentence surrounds them | `.row-detail a, .meta a`: `padding-block` of one step (29 px) |
 | `/transactions` at 1280 px | *newest first* in the Date head overlapped *Counterparty* | the Date column is `8.5rem` (was `5.75rem`) |
 
 Tests: `DesignGuardTest.aFigureThatCarriesWordsWrapsAtItsSpacesAndTheScopeSwitchFitsAt320` (reads the stylesheet and the three templates; it fails without
-the fix), and `ReviewPagesTest.theCardAndTheEndedStateEachHaveExactlyOneElementWithTheIdCurrent`.
+the fix), and `ReviewPagesTest.theCardAndTheEndedStateEachHaveExactlyOneElementWithTheIdCurrent` (it pins today's behaviour, it does not fail without a fix: nothing was wrong there).
 
 ## The three things the issue named
 

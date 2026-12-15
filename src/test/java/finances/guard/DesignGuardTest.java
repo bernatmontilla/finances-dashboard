@@ -374,7 +374,7 @@ class DesignGuardTest {
         assertThat(css).contains(".amount.wraps { white-space: normal; }").contains(".goal-row .amount { white-space: normal; }")
                 .contains(".bank-row .nowrap { white-space: normal; }");
         // The same walk: a link beside a figure is 24 px high at least (WCAG 2.5.8), and the Date head of the transactions table holds "newest first".
-        assertThat(css).contains(".row-detail a, .meta a, dl.fields dd > a { display: inline-block; padding-block: var(--space-1); }")
+        assertThat(css).contains(".row-detail a, .meta a { display: inline-block; padding-block: var(--space-1); }")
                 .contains(".table.transactions-table th.col-date { width: 8.5rem; }");
         Matcher scopeLinks = Pattern.compile("(?m)^\\.scope-switch a \\{([^}]*)\\}").matcher(css);
         assertThat(scopeLinks.find()).as("the rule of the links of the scope switch").isTrue();

@@ -6,9 +6,11 @@
 <body>
   <nav th:replace="~{fragments :: nav('budgets')}"></nav>
   <main id="content">
-    <h1 th:text="#{budgets.title}"></h1>
+    <div class="page-head">
+      <h1 th:text="#{budgets.title}"></h1>
+      <a th:if="${view != null and view.isCurrent and view.hasAvailable()}" class="button filled" th:href="@{/budgets/new}" th:text="#{budgets.add.fold}"></a>
+    </div>
     <div th:replace="~{fragments :: groupTabs('budgets')}"></div>
-    <div class="page-help"><th:block th:replace="~{fragments :: help('budgets.intro.name', 'budgets.intro')}"></th:block></div>
     <p th:replace="~{fragments :: error}"></p>
     <th:block th:if="${view != null}">
       <p class="month-nav actions">
@@ -23,10 +25,6 @@
 
         <section id="budget-list">
           <h2 th:text="#{budgets.list}"></h2>
-          <div class="page-help" th:if="${view.hasRows() and view.isCurrent}">
-            <th:block th:replace="~{fragments :: help('budgets.change.name', 'budgets.change.hint')}"></th:block>
-            <th:block th:replace="~{fragments :: help('budgets.monthMark.name', 'budgets.monthMark')}"></th:block>
-          </div>
           <p th:unless="${view.hasRows()}" th:text="#{budgets.none}"></p>
           <ul class="list budgets" th:if="${view.hasRows()}">
             <li th:each="row : ${view.rows}" th:id="${'budget-' + row.id}" th:class="${row.colourClass}">
@@ -109,42 +107,16 @@
             </li>
           </ul>
         </section>
-
-        <section id="budget-add" th:if="${view.isCurrent}">
-          <h2 th:text="#{budgets.add}"></h2>
-          <p th:unless="${view.hasAvailable()}" th:text="#{budgets.add.none}"></p>
-          <details class="details" th:if="${view.hasAvailable()}" th:open="${!#strings.isEmpty(typedAmount) or !#strings.isEmpty(typedCategory)}">
-          <summary th:text="#{budgets.add.fold}"></summary>
-          <form method="post" th:action="@{/budgets}" class="link-form">
-            <div class="field">
-              <label for="budget-category" th:text="#{budgets.add.category}"></label>
-              <select id="budget-category" name="category" th:attr="aria-invalid=${errorField == 'budget-category'} ? 'true', aria-describedby=${errorField == 'budget-category'} ? 'budget-category-hint budget-category-error' : 'budget-category-hint'">
-                <option th:each="option : ${view.available}" th:value="${option.id}" th:selected="${typedCategory == '' + option.id}" th:text="${option.name}"></option>
-              </select>
-              <p class="field-hint" id="budget-category-hint" th:text="#{budgets.add.hint}"></p>
-              <p th:replace="~{fragments :: fieldError('budget-category')}"></p>
-            </div>
-            <div class="field">
-              <label for="budget-amount" th:text="#{budgets.add.amount}"></label>
-              <input id="budget-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" th:value="${typedAmount}" th:attr="aria-invalid=${errorField == 'budget-amount'} ? 'true', aria-describedby=${errorField == 'budget-amount'} ? 'budget-amount-error'">
-              <p th:replace="~{fragments :: fieldError('budget-amount')}"></p>
-            </div>
-            <div class="field">
-              <label for="budget-from" th:text="#{budgets.change.from}"></label>
-              <select id="budget-from" name="from" th:attr="aria-invalid=${errorField == 'budget-from'} ? 'true', aria-describedby=${errorField == 'budget-from'} ? 'budget-from-error'">
-                <option value="" th:text="#{budgets.change.fromNow}"></option>
-                <option th:each="m : ${view.fromMonths}" th:value="${m}" th:text="${m}"></option>
-              </select>
-              <p th:replace="~{fragments :: fieldError('budget-from')}"></p>
-            </div>
-            <p class="actions">
-              <button type="submit" class="filled" th:text="#{budgets.add.save}"></button>
-            </p>
-          </form>
-          </details>
-        </section>
       </th:block>
     </th:block>
+    <details class="details budgets-help">
+      <summary th:text="#{details.label}"></summary>
+      <p th:text="#{budgets.intro}"></p>
+      <th:block th:if="${view != null and view.hasRows() and view.isCurrent}">
+        <p th:text="#{budgets.change.hint}"></p>
+        <p th:text="#{budgets.monthMark}"></p>
+      </th:block>
+    </details>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

@@ -618,7 +618,7 @@ h2.counterparty { overflow-wrap: anywhere; }
 
 /* Income (issue #118): like the fixed costs, each part of a source sits on its own line at phone width; the link form wraps. */
 .income-sources li > .fc-name, .income-sources li > .expected-form { display: block; }
-.income-sources li > .builtin-note { margin: var(--space-1) 0; }
+.income-sources li > .builtin-note { grid-column: 1 / -1; margin: var(--space-1) 0; }
 .income-sources li > .actions { margin-top: var(--space-1); }
 .income-sources .received { margin-top: var(--space-2); padding-left: var(--space-3); }
 .income-sources .received li { padding: var(--space-2) 0; }

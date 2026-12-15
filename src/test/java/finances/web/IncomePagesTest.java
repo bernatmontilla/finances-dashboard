@@ -379,6 +379,7 @@ class IncomePagesTest {
         String withDelivery = get("/income").body();
         assertThat(withDelivery).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").contains("only as current as the latest delivery")
                 .contains("⚠ out of date");
+        assertThat(totals(withDelivery)).as("the age line is inside the card").contains("⚠ out of date");
     }
 
     // ----- "Paid by the business", the built-in source of the private expenses (issue #296)

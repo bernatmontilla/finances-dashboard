@@ -67,3 +67,9 @@ only elements whose text has words around the figure are in that list; `main p >
 `.several-rows .amount` and `.owed-people .amount` (plain figures) are out and keep `nowrap`, and `DesignGuardTest` refuses those selectors. The forecast line was
 one nowrap-less span "date: amount": it is now the date (a `.nowrap` block) and the amount (`.amount`) apart, so the minus never ends a line. Not done: a word joiner in
 `Money.format` (it would change every text with an amount: its own decision, #871).
+
+## The guard checks rules, not text (build fix after the re-check)
+
+`DesignGuardTest` refused the plain-figure selectors with `doesNotContain(selector)` on the whole stylesheet, so `.decision-card .decision-name .amount { display: block; font-weight: 600; }` (a block rule, no `white-space`) failed it, although that figure keeps the `nowrap` of `.amount`. The stylesheet is right (`.decision-name .amount` holds a bare figure and must stay on one line); the guard was too coarse. It now looks at each rule whose selector contains a plain-figure selector and refuses `white-space: normal` in it. Same strength where it matters: such a rule can still not make a plain figure wrap.
+
+Left for #871, as the review said they are not blocking: `dl.fields dd.amount`, `.row-detail .amount` and `.reservation-standing .amount` (every value they show today is zero or more, and narrowing them needs the 200% / 360 px re-walk that this environment cannot do) and `table.balance-history .amount` (older than this PR).

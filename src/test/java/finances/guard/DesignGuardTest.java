@@ -419,7 +419,13 @@ class DesignGuardTest {
         }
         // A plain figure (-€12.34) may break after its minus when it can wrap: no selector of a plain figure sets white-space: normal (review of #870).
         for (String plain : List.of(".decision-name .amount", ".history-groups .amount", ".several-rows .amount", ".owed-people .amount", "main p > .amount")) {
-            assertThat(css).as(plain + " is a plain figure and stays on one line").doesNotContain(plain);
+            // Only a rule that sets white-space: normal is refused: .decision-card .decision-name .amount is a block rule and keeps the nowrap of .amount.
+            Matcher rules = Pattern.compile("([^{}]+)\\{([^}]*)\\}").matcher(css);
+            while (rules.find()) {
+                if (rules.group(1).contains(plain)) {
+                    assertThat(rules.group(2)).as(plain + " is a plain figure and stays on one line: " + rules.group(1).strip()).doesNotContain("white-space: normal");
+                }
+            }
         }
         // The balance of an account (div.scope-total, the figure alone) is a plain figure too; only the worded <p class="scope-total"> lines may wrap (second review of #870).
         assertThat(css).as("a div.scope-total figure is plain: only p.scope-total may wrap").doesNotContain(", .scope-total .amount, ").doesNotContain("\n.scope-total .amount { white-space");

@@ -398,12 +398,12 @@ class DesignGuardTest {
         String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
         assertThat(rule(css, ".field select")).as("a select is never wider than its card").contains("min-width: min(12rem, 100%)").contains("max-width: 100%");
         assertThat(rule(css, "label.check > span")).as("the text of a label with a box shrinks and wraps").contains("min-width: 0").contains("overflow-wrap: break-word");
-        assertThat(rule(css, ".nowrap:not(td):not(p):not(.amount)")).as("a date stays whole while it fits and wraps at its spaces when it is wider than the line")
+        assertThat(rule(css, ".nowrap:not(td):not(p):not(a):not(.amount)")).as("a date stays whole while it fits and wraps at its spaces when it is wider than the line")
                 .contains("display: inline-block").contains("max-width: 100%").contains("white-space: normal");
-        assertThat(rule(css, "p.nowrap")).contains("white-space: normal");
+        assertThat(rule(css, "p.nowrap, a.nowrap")).as("a paragraph or a link wraps normally: a link is not made a block, its padding is written for an inline link").contains("white-space: normal");
         assertThat(rule(css, ".progress progress")).as("the bar of a budget is never wider than its card").contains("flex: 1 1 min(10rem, 100%)");
         assertThat(rule(css, ".budget-rows > li > *")).contains("max-width: 100%");
-        assertThat(rule(css, "ul.rows, ul.date-rows, .headline-main, .summary-card, .transaction-summary, .balance-history-wrap")).as("the containers that give way by their own width")
+        assertThat(rule(css, "ul.rows, ul.date-rows, .headline-main, .summary-card, .transaction-summary, .need-card, .balance-history-wrap")).as("the containers that give way by their own width")
                 .contains("container-type: inline-size");
         // rem in a container query is the page's real root size: a list under 14 rem puts the amount under the name, a date row and the scope switch under 16 rem.
         assertThat(css).containsPattern("(?s)@container \\(max-width: 14rem\\) \\{\\s*ul\\.rows > li \\{ grid-template-columns: minmax\\(0, 1fr\\); \\}\\s*ul\\.rows > li > \\.row-amount \\{[^}]*grid-row: 2");
@@ -411,13 +411,14 @@ class DesignGuardTest {
         assertThat(css).containsPattern("(?s)@container \\(max-width: 16rem\\) \\{.*?\\.date-row > \\.amount, \\.date-row \\.date-row-amount \\{[^}]*grid-row: 3");
         assertThat(css).as("the balance history is a block per row when its three columns do not fit")
                 .containsPattern("(?s)@container \\(max-width: 19\\.5rem\\) \\{\\s*table\\.balance-history, table\\.balance-history thead[^}]*display: block");
-        assertThat(rule(css, ".headline-block .headline-number")).as("a headline takes the width of its card before its own size").contains("min(var(--headline-size-phone), 17cqi)");
-        assertThat(rule(css, ".summary-card .summary-number")).contains("min(var(--key-size), 17cqi)");
-        assertThat(rule(css, ".transaction-amount")).contains("min(var(--key-size), 17cqi)");
+        assertThat(css).as("only in a card under 14 rem a big number takes the width of its card, so normal text keeps its size")
+                .containsPattern("(?s)@container \\(max-width: 14rem\\) \\{[^@]*\\.headline-block \\.headline-number \\{ font-size: min\\(var\\(--headline-size-phone\\), 17cqi\\);[^@]*\\.summary-card \\.summary-number, \\.transaction-amount, \\.need-card \\.need-count \\{ font-size: min\\(var\\(--key-size\\), 17cqi\\);");
         for (String phrase : List.of(".row-detail .amount", ".goal-block p .amount", ".budgets .balance .amount", ".decision-name .amount", ".scope-total .amount", ".amount.owed",
                 "dl.fields dd.amount", "table.year-categories .amount", "main p > .amount:not(.transaction-amount)")) {
             assertThat(css).as(phrase + " may wrap at its spaces").containsPattern("(?s)" + Pattern.quote(phrase) + "[^{]*\\{ white-space: normal; \\}");
         }
+        assertThat(rule(css, "span.pending")).as("a pill moves whole to the next line").contains("display: inline-block").contains("max-width: 100%");
+        assertThat(css).as("a total of a scope shrinks with a narrow screen, never below what it is at normal text").contains(".scope-total .amount { font-size: min(1.5rem, 8vw);");
         assertThat(css).as("a single amount stays on one line").contains(".amount { font-variant-numeric: tabular-nums; white-space: nowrap; }");
         assertThat(Files.readString(Path.of("src/main/resources/templates/fragments.html"))).as("the balance history is inside its container")
                 .contains("<div th:fragment=\"balanceHistoryTable(rows)\" class=\"balance-history-wrap\">");

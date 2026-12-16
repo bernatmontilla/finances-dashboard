@@ -1451,7 +1451,8 @@ ul.rows, ul.date-rows, .headline-main, .summary-card, .transaction-summary, .nee
   table.balance-history td.nowrap { white-space: normal; }
 }
 /* A figure that carries words may wrap at its spaces (as .amount.wraps does): "Reserved €300.00 of €1,200.00", "owes €23,200.00", "Balance: €12,500.00". */
-.row-detail .amount, .goal-block p .amount, .budgets .balance .amount, .decision-name .amount, .scope-total .amount, .amount.owed, dl.fields dd.amount,
-table.year-categories .amount, main p > .amount:not(.transaction-amount), .owed-people .amount, .history-groups .amount, .several-rows .amount { white-space: normal; }
+.row-detail .amount, .goal-block p .amount, .budgets .balance .amount, .scope-total .amount, .amount.owed, dl.fields dd.amount,
+table.year-categories .amount, .reservation-standing .amount { white-space: normal; }
+/* A plain figure (-€12.34) is never in that list: with a space or not, a browser may break after the minus of "-€12.34" (a hyphen before a currency sign), and a spending would read as income. A plain figure keeps nowrap (.amount) and only a message with words around the figure may wrap. */
 /* A budget line of the overview and its bar stay inside the card, whatever the text size. */
 .budget-rows > li > * { max-width: 100%; }

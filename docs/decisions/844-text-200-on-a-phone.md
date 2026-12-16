@@ -30,7 +30,7 @@ Confirmed in the browser by hiding elements until the page stopped scrolling (`s
 | `select` with `min-width: 12rem` | every form | `min-width: min(12rem, 100%)` (still 12 rem at normal text) |
 | The text span of a `label.check` | filters, forms, notifications | `min-width: 0; overflow-wrap: break-word` |
 | A date with words in a `.nowrap` span (*expected 25 November 2026*) | fixed cost, budgets, proposals, forecast | `inline-block`, `max-width: 100%`, normal white space: it moves to the next line whole, and breaks at its spaces only if the line itself is too narrow. `p.nowrap` and `a.nowrap` wrap normally (a link is not made a block: its padding is written for an inline link) |
-| A figure that carries words (*Reserved €300.00 of €1,200.00*, *owes €23,200.00*, *Balance: €12,500.00*, *Per month: …*) | `.row-detail`, `.goal-block`, `.budgets .balance`, `.decision-name`, `.scope-total`, `.amount.owed`, `dl.fields dd.amount`, year categories, `main p > .amount` | `white-space: normal`, the same idea as `.amount.wraps` (#839). A single amount has no space and stays on one line; `.amount { white-space: nowrap }` is unchanged |
+| A figure that carries words (*Reserved €300.00 of €1,200.00*, *owes €23,200.00*, *Balance: €12,500.00*, *Per month: …*) | `.row-detail`, `.goal-block`, `.budgets .balance`, `.decision-name`, `.scope-total`, `.amount.owed`, `dl.fields dd.amount`, year categories, the reserved-so-far line of a reservation | `white-space: normal`, the same idea as `.amount.wraps` (#839). A single amount has no space and stays on one line; `.amount { white-space: nowrap }` is unchanged |
 | The budget line of *Today*: the bar had `flex: 1 1 10rem` of a doubled root (320 px) in a card of 238 px | `/` | `flex: 1 1 min(10rem, 100%)` and `max-width: 100%` for the parts of a budget row |
 | The balance history: three columns that cannot be narrower than their words | `/accounts/N/balances` | under 19.5 rem each row is a block, in CSS only: the markup is pinned by `AccountsPagesTest` (`<table class="balance-history">`, `<tr>`), so it gets no `role` attributes as `transactionsTable` has, and a browser that drops table meaning for a `display: block` table (older Safari) reads these rows as plain text at that width (the owner may want the roles, with the two tests changed: not done here, rule 3); at 320 px and 100% text the table was 19 px too wide in an earlier state of this change, so the same rule serves that case |
 
@@ -59,3 +59,11 @@ a sideways scroll): the fixed bottom menu's five tabs overlap each other's label
 `overflow-wrap: anywhere`: *Repeating* in the radio labels of `/income/new`); a `select` whose option is wider than the card is cut at its right edge; the
 chip strips of the sub-navigation are scrolled with the active chip off screen; the two-line minus sign of a negative amount can end a line (a hyphen break
 before `€`). Filed as #871.
+
+## Review in CI (one round)
+
+The review blocked on a plain figure (`-€12.34`, an ASCII hyphen) that could end a line after its minus when its selector set `white-space: normal`. Agreed and fixed:
+only elements whose text has words around the figure are in that list; `main p > .amount`, `.decision-name .amount`, `.history-groups .amount`,
+`.several-rows .amount` and `.owed-people .amount` (plain figures) are out and keep `nowrap`, and `DesignGuardTest` refuses those selectors. The forecast line was
+one nowrap-less span "date: amount": it is now the date (a `.nowrap` block) and the amount (`.amount`) apart, so the minus never ends a line. Not done: a word joiner in
+`Money.format` (it would change every text with an amount: its own decision, #871).

@@ -413,10 +413,16 @@ class DesignGuardTest {
                 .containsPattern("(?s)@container \\(max-width: 19\\.5rem\\) \\{\\s*table\\.balance-history, table\\.balance-history thead[^}]*display: block");
         assertThat(css).as("only in a card under 14 rem a big number takes the width of its card, so normal text keeps its size")
                 .containsPattern("(?s)@container \\(max-width: 14rem\\) \\{[^@]*\\.headline-block \\.headline-number \\{ font-size: min\\(var\\(--headline-size-phone\\), 17cqi\\);[^@]*\\.summary-card \\.summary-number, \\.transaction-amount, \\.need-card \\.need-count \\{ font-size: min\\(var\\(--key-size\\), 17cqi\\);");
-        for (String phrase : List.of(".row-detail .amount", ".goal-block p .amount", ".budgets .balance .amount", ".decision-name .amount", ".scope-total .amount", ".amount.owed",
-                "dl.fields dd.amount", "table.year-categories .amount", "main p > .amount:not(.transaction-amount)")) {
+        for (String phrase : List.of(".row-detail .amount", ".goal-block p .amount", ".budgets .balance .amount", ".scope-total .amount", ".amount.owed",
+                "dl.fields dd.amount", "table.year-categories .amount", ".reservation-standing .amount")) {
             assertThat(css).as(phrase + " may wrap at its spaces").containsPattern("(?s)" + Pattern.quote(phrase) + "[^{]*\\{ white-space: normal; \\}");
         }
+        // A plain figure (-€12.34) may break after its minus when it can wrap: no selector of a plain figure sets white-space: normal (review of #870).
+        for (String plain : List.of(".decision-name .amount", ".history-groups .amount", ".several-rows .amount", ".owed-people .amount", "main p > .amount")) {
+            assertThat(css).as(plain + " is a plain figure and stays on one line").doesNotContain(plain);
+        }
+        assertThat(Files.readString(Path.of("src/main/resources/templates/forecast.html"))).as("the amount of a forecast line is its own nowrap figure, apart from the date")
+                .contains("<span class=\"amount\" th:text=\"${line.amount}\">");
         assertThat(rule(css, "span.pending")).as("a pill moves whole to the next line").contains("display: inline-block").contains("max-width: 100%");
         assertThat(css).as("a total of a scope shrinks with a narrow screen, never below what it is at normal text").contains(".scope-total .amount { font-size: min(1.5rem, 8vw);");
         assertThat(css).as("a single amount stays on one line").contains(".amount { font-variant-numeric: tabular-nums; white-space: nowrap; }");

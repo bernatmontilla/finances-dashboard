@@ -46,7 +46,7 @@
     </form>
     <th:block th:if="${reservation != null}">
       <h2 th:text="#{reservation.reservedSoFar}"></h2>
-      <p>
+      <p class="reservation-standing">
         <strong class="amount" th:text="#{reservation.reservedOf(${standing.reserved}, ${standing.amount})}"></strong>
         <span class="muted" th:if="${standing.hasPerMonth()}" th:text="#{reservation.perMonth(${standing.perMonth})}"></span>
         <span class="muted" th:unless="${standing.hasPerMonth()}" th:text="#{reservation.isDue}"></span>

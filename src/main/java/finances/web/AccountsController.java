@@ -715,7 +715,7 @@ class AccountsController {
         }
         model.addAttribute("bank", account.source() != Source.BANK ? null : bank.consentOfAccount(account.id())
                 .map(consent -> BankViews.account(consent, accounts.latestBankBalance(account.id()).orElse(null),
-                        bank.lastRun(account.id()).orElse(null), transactions.zone()))
+                        bank.lastRun(account.id()).orElse(null), transactions.zone(), accounts.today()))
                 .orElse(null));
         return "account";
     }

@@ -369,3 +369,4 @@ mention the test here.
 - The Maven wrapper downloads Maven with `wget`/`curl`; in a cloud session wget needs
   `ca_certificate=/root/.ccr/ca-bundle.crt` in `~/.wgetrc` (see `/root/.ccr/README.md`).
 - A cloud image may have only JDK 21: `apt-get install openjdk-25-jdk-headless` and set `JAVA_HOME`.
+- A `notice warning` draws its own sign in CSS (#851): never put a `\u26A0` in the message of one (`DesignGuardTest`). The "?" summary keeps its full 44 px box: no negative block margin on `details.help > summary`.

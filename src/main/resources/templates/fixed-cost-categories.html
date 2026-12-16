@@ -26,8 +26,8 @@
         </li>
       </ul>
       <div class="pick">
-        <button type="submit" th:text="#{fixedcosts.categories.confirm(${#lists.size(rows)})}"></button>
-        <a class="button secondary" th:href="@{/fixed-costs}" th:text="#{fixedcosts.categories.cancel}"></a>
+        <button type="submit" class="filled" th:text="#{fixedcosts.categories.confirm(${#lists.size(rows)})}"></button>
+        <a class="button" th:href="@{/fixed-costs}" th:text="#{fixedcosts.categories.cancel}"></a>
       </div>
     </form>
   </main>

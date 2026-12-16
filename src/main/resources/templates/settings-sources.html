@@ -243,7 +243,7 @@
 
     <section id="business-fixed-costs">
       <h2 th:text="#{businessfixedcosts.title}"></h2>
-      <p th:text="#{businessfixedcosts.intro}"></p>
+      <details th:replace="~{fragments :: help('businessfixedcosts.title', 'businessfixedcosts.intro')}"></details>
       <p th:if="${businessFixedCosts.hasNotice()}" class="notice" role="status" th:text="#{${businessFixedCosts.noticeKey}}"></p>
       <p th:unless="${businessFixedCosts.configured}" class="muted" th:text="#{businessfixedcosts.notConfigured}"></p>
       <th:block th:replace="~{fragments :: businessFixedCostsSourceChange(${businessFixedCosts.sourceChange}, true)}"></th:block>

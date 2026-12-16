@@ -308,6 +308,29 @@ class StalePagesTest {
                 .doesNotContain("/settings/bank/consents/" + live + "/renew").doesNotContain("Nothing needs you");
     }
 
+    /**
+     * Issue #851: a consent the bank ended before its end date must not say "was valid until" a date still to come. An end date of today or earlier
+     * keeps the old line; the consent page and the account page say the same.
+     */
+    @Test
+    void anEndedConsentSaysItEndedEarlyOnlyWhenItsEndDateIsStillToCome() throws Exception {
+        long early = consent("Example Bank", "expired", 90);
+        long earlyAccount = bankAccount("Everyday", early, 1);
+        long today = consent("Sample Savings Bank", "expired", 0);
+        long todayAccount = bankAccount("Savings", today, 2);
+        long past = consent("Example Bank Business", "expired", -5);
+        long pastAccount = bankAccount("Business", past, 3);
+        String endsEarly = "It ended before its end date of " + DateText.longDate(LocalDate.ofInstant(now.plus(90, ChronoUnit.DAYS), clock.getZone()));
+
+        assertThat(get("/settings/bank/consents/" + early)).contains(endsEarly).doesNotContain("It was valid until")
+                .as("the longer line wraps at 360 px").doesNotContain("nowrap muted\">It ended");
+        assertThat(get("/accounts/" + earlyAccount)).contains(endsEarly).doesNotContain("It was valid until");
+        for (long[] ended : new long[][] {{today, todayAccount}, {past, pastAccount}}) {
+            assertThat(get("/settings/bank/consents/" + ended[0])).contains("It was valid until").doesNotContain("It ended before its end date");
+            assertThat(get("/accounts/" + ended[1])).contains("It was valid until").doesNotContain("It ended before its end date");
+        }
+    }
+
     @Test
     void aConsentThatHasEndedButHasOnlyArchivedAccountsIsNotInNeedsYou() throws Exception {
         long ended = consent("Sample Savings Bank", "expired", 90);

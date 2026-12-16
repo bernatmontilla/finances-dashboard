@@ -255,7 +255,7 @@
               <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block>
             </div>
             <p th:unless="${block.hasBalance()}" class="muted" th:text="#{goals.noBalance}"></p>
-            <p th:if="${block.hasShortfall()}" class="notice goal-shortfall" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
+            <p th:if="${block.hasShortfall()}" class="notice warning goal-shortfall" role="status" th:text="#{goals.account.shortfall(${block.shortfall})}"></p>
             <ul class="list">
               <li th:each="row : ${block.open}">
                 <th:block th:replace="~{fragments :: goalLine(${row}, ${!block.hasShortfall()})}"></th:block>

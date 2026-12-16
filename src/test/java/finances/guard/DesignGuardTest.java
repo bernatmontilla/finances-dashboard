@@ -412,4 +412,67 @@ class DesignGuardTest {
         assertThat(rule(css, ".history-groups .who")).contains("display: flex");
         assertThat(css).as("from 64rem every control of a group has its own place, with or without a suggestion").contains(".history-groups .pick { grid-column: 4; grid-row: 1; margin-top: 0; }");
     }
+
+    /** The template elements that are a {@code notice} with a message, as {class list, message key}: one tag at a time, read from its attributes. */
+    static List<String[]> noticesWithAMessage(String template) {
+        List<String[]> found = new ArrayList<>();
+        Matcher tag = Pattern.compile("<[a-z0-9]+\\s[^<>]*?class=\"([^\"]*\\bnotice\\b[^\"]*)\"[^<>]*?th:text=\"#\\{([a-zA-Z0-9_.]+)").matcher(template);
+        while (tag.find()) {
+            found.add(new String[] {tag.group(1), tag.group(2)});
+        }
+        return found;
+    }
+
+    /** The messages used in a warning notice that start with a warning sign of their own (issue #851: the component draws it). */
+    static List<String> warningMessagesWithTheirOwnSign(List<String[]> notices, ResourceBundle messages) {
+        List<String> found = new ArrayList<>();
+        for (String[] notice : notices) {
+            if (notice[0].contains("warning") && messages.containsKey(notice[1]) && messages.getString(notice[1]).stripLeading().startsWith("\u26A0")) {
+                found.add(notice[1]);
+            }
+        }
+        return found;
+    }
+
+    @Test
+    void aWarningNoticeDrawsItsOwnSignAndItsMessageDoesNotRepeatIt() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(css).as("the warning component draws the sign").containsPattern("\\.notice\\.warning::before \\{[^}]*content: \"\\\\26A0\"");
+        ResourceBundle messages = ResourceBundle.getBundle("messages");
+        List<String[]> notices = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(Path.of("src/main/resources/templates"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".html")).toList()) {
+                notices.addAll(noticesWithAMessage(Files.readString(file)));
+            }
+        }
+        assertThat(notices).as("notices with a message were found").isNotEmpty();
+        assertThat(warningMessagesWithTheirOwnSign(notices, messages)).as("messages of a notice warning that start with a sign").isEmpty();
+        assertThat(notices.stream().filter(n -> n[1].equals("goals.account.shortfall")).toList()).as("the four places of the goal shortfall").hasSize(4)
+                .allSatisfy(n -> assertThat(n[0]).as("the shortfall is a warning").contains("warning"));
+    }
+
+    @Test
+    void aWarningMessageWithItsOwnSignIsFound() throws IOException {
+        ResourceBundle bundle = new java.util.PropertyResourceBundle(new java.io.StringReader("a=\\u26A0 Careful\nb=Careful"));
+        List<String[]> notices = noticesWithAMessage("<p class=\"notice warning\" th:text=\"#{a}\"></p><p class=\"notice warning\" th:text=\"#{b}\"></p><p class=\"notice\" th:text=\"#{a}\"></p>");
+        assertThat(notices).hasSize(3);
+        assertThat(warningMessagesWithTheirOwnSign(notices, bundle)).containsExactly("a");
+    }
+
+    /** The help mark keeps its whole 44 px box (issue #851): no negative block margin shrinks it to the drawn circle. */
+    @Test
+    void theHelpMarkIsAFullTapTarget() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(rule(css, "details.help > summary")).contains("margin-block: 0");
+        assertThat(css).containsPattern("details\\[data-badge\\] > summary, details\\.stale > summary, details\\.help > summary \\{[^}]*min-height: var\\(--tap\\)");
+    }
+
+    /** A row of tabs that scrolls sideways shows a shadow on the side that has more, in CSS only (issue #851). */
+    @Test
+    void theTabRowShowsWhereThereAreMoreTabs() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        String tabs = rule(css, ".tabs");
+        assertThat(tabs).contains("overflow-x: auto").contains("local").contains("scroll");
+        assertThat(tabs.split("local", -1).length - 1).as("one cover for each edge, scrolling with the content").isEqualTo(2);
+    }
 }

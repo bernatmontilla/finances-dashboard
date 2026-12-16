@@ -332,6 +332,10 @@ class ReviewPagesTest {
 
         assertThat(inbox).contains("href=\"/review/counterparty/" + named + "?page=0\"").contains("Choose several of this counterparty");
         assertThat(inbox.split("Choose several of this counterparty", -1).length - 1).isEqualTo(2);
+        // Issue #851: one main action (filled); the other answer to the same question, Leave, is outlined.
+        String counterparty = get("/review/counterparty/" + named).body();
+        assertThat(counterparty.split("class=\"filled\"", -1).length - 1).as("one filled button").isEqualTo(1);
+        assertThat(counterparty).contains("class=\"filled\">Set on the ticked transactions</button>").contains("class=\"outlined\"").doesNotContain("secondary");
         assertThat(get("/review/counterparty/999999").statusCode()).isEqualTo(404);
         assertThat(get("/review/counterparty/" + idOf("GP2")).statusCode()).isEqualTo(404);
         categories.setHand(named, categoryByName("Groceries"));
@@ -458,6 +462,7 @@ class ReviewPagesTest {
         String page = get("/review/several?page=0").body();
 
         assertThat(page).contains("Several transactions of the review inbox").contains("No rule is made");
+        assertThat(page.split("class=\"filled\"", -1).length - 1).as("issue #851: one main action").isEqualTo(1);
         for (String reference : List.of("MX1", "MX2", "MX3", "MX5")) {
             assertThat(page).contains("<input type=\"checkbox\" name=\"ids\" value=\"" + idOf(reference) + "\">");
         }

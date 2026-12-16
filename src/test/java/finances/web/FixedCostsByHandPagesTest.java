@@ -304,6 +304,9 @@ class FixedCostsByHandPagesTest {
         String list = get("/fixed-costs").body();
         assertThat(list).contains("1 fixed cost can get a category").contains("href=\"/fixed-costs/categories\"");
         String page = get("/fixed-costs/categories").body();
+        // Issue #851: the confirm button is the one main action; Cancel is the quiet default button.
+        assertThat(page.split("class=\"filled\"", -1).length - 1).as("one filled button").isEqualTo(1);
+        assertThat(page).doesNotContain("secondary").doesNotContain("outlined");
         assertThat(page).contains("Categories for fixed costs").contains("Example Energy").contains("Category: Test energy")
                 .contains("name=\"pick\" value=\"" + id + ":900\"").contains("Give it this category");
         assertThat(jdbc.sql("select category_id from fixed_cost where id = ?").param(id).query(Long.class).optional().orElse(null))

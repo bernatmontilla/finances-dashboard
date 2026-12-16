@@ -36,10 +36,10 @@
             <option th:each="o : ${view.options}" th:value="${o.id}" th:selected="${o.selected}" th:text="${o.name}"></option>
           </select>
         </div>
-        <button type="submit" th:text="#{review.several.set}"></button>
+        <button type="submit" class="filled" th:text="#{review.several.set}"></button>
       </div>
       <p>
-        <button type="submit" class="secondary" formnovalidate th:formaction="@{/review/counterparty/{id}/skip(id=${view.sourceId})}" th:text="#{review.several.leave}"></button>
+        <button type="submit" class="outlined" formnovalidate th:formaction="@{/review/counterparty/{id}/skip(id=${view.sourceId})}" th:text="#{review.several.leave}"></button>
       </p>
     </form>
     <p class="several-back"><a th:href="${backHref}" th:text="#{review.several.back}"></a></p>

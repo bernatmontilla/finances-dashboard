@@ -413,7 +413,7 @@ class DesignGuardTest {
                 .containsPattern("(?s)@container \\(max-width: 19\\.5rem\\) \\{\\s*table\\.balance-history, table\\.balance-history thead[^}]*display: block");
         assertThat(css).as("only in a card under 14 rem a big number takes the width of its card, so normal text keeps its size")
                 .containsPattern("(?s)@container \\(max-width: 14rem\\) \\{[^@]*\\.headline-block \\.headline-number \\{ font-size: min\\(var\\(--headline-size-phone\\), 17cqi\\);[^@]*\\.summary-card \\.summary-number, \\.transaction-amount, \\.need-card \\.need-count \\{ font-size: min\\(var\\(--key-size\\), 17cqi\\);");
-        for (String phrase : List.of(".row-detail .amount", ".goal-block p .amount", ".budgets .balance .amount", ".scope-total .amount", ".amount.owed",
+        for (String phrase : List.of(".row-detail .amount", ".goal-block p .amount", ".budgets .balance .amount", "p.scope-total .amount", ".amount.owed",
                 "dl.fields dd.amount", "table.year-categories .amount", ".reservation-standing .amount")) {
             assertThat(css).as(phrase + " may wrap at its spaces").containsPattern("(?s)" + Pattern.quote(phrase) + "[^{]*\\{ white-space: normal; \\}");
         }
@@ -421,6 +421,8 @@ class DesignGuardTest {
         for (String plain : List.of(".decision-name .amount", ".history-groups .amount", ".several-rows .amount", ".owed-people .amount", "main p > .amount")) {
             assertThat(css).as(plain + " is a plain figure and stays on one line").doesNotContain(plain);
         }
+        // The balance of an account (div.scope-total, the figure alone) is a plain figure too; only the worded <p class="scope-total"> lines may wrap (second review of #870).
+        assertThat(css).as("a div.scope-total figure is plain: only p.scope-total may wrap").doesNotContain(", .scope-total .amount, ").doesNotContain("\n.scope-total .amount { white-space");
         assertThat(Files.readString(Path.of("src/main/resources/templates/forecast.html"))).as("the amount of a forecast line is its own nowrap figure, apart from the date")
                 .contains("<span class=\"amount\" th:text=\"${line.amount}\">");
         assertThat(rule(css, "span.pending")).as("a pill moves whole to the next line").contains("display: inline-block").contains("max-width: 100%");

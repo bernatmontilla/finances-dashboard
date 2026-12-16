@@ -354,9 +354,16 @@ table.preview details.clip .clip-text { max-width: 14rem; }
 table.preview details.clip:not([open]) .clip-text { display: block; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: none; line-clamp: none; }
 label.check { display: flex; gap: var(--space-2); align-items: center; }
 label.check input { width: auto; }
+/* The text of a label with a box may shrink and wrap, so a long label never pushes the page sideways (issue #844); the box stays beside the first line. */
+label.check > span { min-width: 0; overflow-wrap: break-word; }
 .bank-row > * { margin-right: var(--space-2); }
 .bank-row > form.inline { display: inline-block; margin-top: var(--space-1); }
 .nowrap { white-space: nowrap; }
+/* A date or a phrase that stays together when it can (issue #844): a block of its own that moves to the next line whole, and breaks at its spaces only when it is wider than the line itself (200% text on a phone). */
+.nowrap:not(td):not(p):not(a):not(.amount) { display: inline-block; max-width: 100%; white-space: normal; }
+p.nowrap, a.nowrap { white-space: normal; }
+/* A pill ("date passed") that does not fit moves to the next line whole instead of breaking into two boxes. */
+span.pending { display: inline-block; max-width: 100%; }
 /* Savings goals (issue #126): the name on its own line, the figures wrap with a gap, a mark is a small chip with its sign and words (never colour alone). */
 .goal-block p { margin: var(--space-1) 0; }
 .goal-row { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
@@ -817,7 +824,7 @@ main.transaction-page > .card { margin: 0 0 var(--space-3); min-width: 0; overfl
 /* Reservations, fixed costs and income in the new style (issue #313). A progress bar is only a picture: the words always sit beside it. Slate is
    reserved (--planned), green is money in (--in); the class is its own, so the budget rules do not apply to it. */
 .scope-total { margin: var(--space-1) 0 var(--space-2); }
-.scope-total .amount { font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
+.scope-total .amount { font-size: min(1.5rem, 8vw); line-height: 1.3; overflow-wrap: anywhere; }
 .progress-bar { display: block; grid-column: 1 / -1; width: 100%; height: 0.75rem; margin: var(--space-2) 0; }
 .progress-bar .track { fill: var(--line); }
 .progress-bar.reserved .fill { fill: var(--planned); }
@@ -929,7 +936,7 @@ section > h2 + .purpose, section > h3 + .purpose { margin-top: 0; }
 input, select, textarea { scroll-margin-top: calc(var(--tap) + var(--space-5)); }
 .field input[type="date"], .field input[type="time"] { width: auto; max-width: 100%; }
 .field.field-iban input { max-width: 36ch; }
-.field select { width: auto; min-width: 12rem; max-width: 100%; }
+.field select { width: auto; min-width: min(12rem, 100%); max-width: 100%; }
 .field input[type="file"] { width: 100%; max-width: 100%; }
 .field [aria-invalid="true"] { border-color: var(--over); border-width: 2px; }
 /* A form or confirm page (issue #728, DESIGN.md "A form"): a back link, the title, one card at reading width. The details line folds the fields that are rarely used. */
@@ -1234,7 +1241,7 @@ main.sections > section { margin: var(--space-4) 0; }
 
 /* A progress bar: 10 px, rounded; the words next to it carry the numbers. */
 .progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.progress progress { appearance: none; flex: 1 1 10rem; height: 0.625rem; border: 0; border-radius: 999px; background: var(--line); overflow: hidden; }
+.progress progress { appearance: none; flex: 1 1 min(10rem, 100%); height: 0.625rem; border: 0; border-radius: 999px; background: var(--line); overflow: hidden; }
 .progress progress::-webkit-progress-bar { background: var(--line); border-radius: 999px; }
 .progress progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
 .progress progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
@@ -1415,3 +1422,37 @@ main > section.card { margin: var(--space-4) 0; }
 .summary-card .summary-number.negative { color: var(--over); }
 .summary-card .forecast-lowest-free { font-size: 0.875rem; }
 .summary-card .owed-people { margin: 0; }
+
+/* Text at 200% on a phone (issue #844, found in the hand walk of #839). The root font size doubled leaves a list about 7 rem wide, and a media query in rem
+   still counts the browser's own 16 px, so the layout cannot wait for a media query: a list, a headline card or the balance history is a container and
+   gives way by its own width (rem in a container query is the page's real root size). At normal text size a list is never under 16 rem, so nothing changes there. */
+ul.rows, ul.date-rows, .headline-main, .summary-card, .transaction-summary, .need-card, .balance-history-wrap { container-type: inline-size; }
+@container (max-width: 14rem) {
+  ul.rows > li { grid-template-columns: minmax(0, 1fr); }
+  ul.rows > li > .row-amount { grid-column: 1; grid-row: 2; text-align: left; }
+  /* The big numbers (.headline-number, .summary-number, .transaction-amount) take the width of their card first, as 17cqi: a headline of nine characters at 200% text is wider than the screen. */
+  .headline-block .headline-number { font-size: min(var(--headline-size-phone), 17cqi); }
+  .summary-card .summary-number, .transaction-amount, .need-card .need-count { font-size: min(var(--key-size), 17cqi); }
+}
+@container (max-width: 16rem) {
+  .scope-switch { flex-wrap: wrap; border-radius: var(--radius-card); }
+  .date-row, .date-row:has(.date-row-amount) { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); }
+  .date-row > .date-tile, .date-row > .date-paid, .date-row:has(.date-row-amount) > .date-tile, .date-row:has(.date-row-amount) > .date-paid { grid-column: 1; grid-row: 1; justify-self: start; }
+  .date-row > .arrow, .date-row:has(.date-row-amount) > .arrow { grid-column: 2; grid-row: 1; }
+  .date-row > .date-row-body, .date-row:has(.date-row-amount) > .date-row-body { grid-column: 1 / -1; grid-row: 2; }
+  .date-row > .amount, .date-row .date-row-amount { grid-column: 1 / -1; grid-row: 3; text-align: left; align-items: flex-start; flex-direction: row; flex-wrap: wrap; gap: 0 var(--space-2); }
+}
+/* The balance history is three columns: below about 19.5 rem (a 320 px phone at normal text, or 360 px at 125%) each row is a block. */
+@container (max-width: 19.5rem) {
+  table.balance-history, table.balance-history thead, table.balance-history tbody, table.balance-history tr, table.balance-history th, table.balance-history td { display: block; }
+  table.balance-history thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.balance-history tr { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  table.balance-history td { border-bottom: 0; padding: 0; }
+  table.balance-history td.nowrap { white-space: normal; }
+}
+/* A figure that carries words may wrap at its spaces (as .amount.wraps does): "Reserved €300.00 of €1,200.00", "owes €23,200.00", "Balance: €12,500.00". */
+.row-detail .amount, .goal-block p .amount, .budgets .balance .amount, p.scope-total .amount, .amount.owed, dl.fields dd.amount,
+table.year-categories .amount, .reservation-standing .amount { white-space: normal; }
+/* A plain figure (-€12.34) is never in that list: with a space or not, a browser may break after the minus of "-€12.34" (a hyphen before a currency sign), and a spending would read as income. A plain figure keeps nowrap (.amount) and only a message with words around the figure may wrap. */
+/* A budget line of the overview and its bar stay inside the card, whatever the text size. */
+.budget-rows > li > * { max-width: 100%; }

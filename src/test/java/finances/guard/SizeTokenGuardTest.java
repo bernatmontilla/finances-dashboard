@@ -46,7 +46,7 @@ class SizeTokenGuardTest {
 
     /** The controls that may have a {@code min-width} or {@code min-height} literal, with why: a width wider than a tap target, never a size below it. */
     static final Map<String, String> WIDE_LITERAL = Map.of(
-            ".field select", "a select at least 12rem wide: a width for the text, far above the tap size");
+            ".field select", "a select 12rem wide, or the width of its card when that is less: a width for the text, far above the tap size");
 
     private static final Pattern RULE = Pattern.compile("([^{}]+)\\{([^{}]*)\\}");
     private static final Pattern MIN_SIZE = Pattern.compile("(?<![\\w-])(min-height|min-width)\\s*:\\s*([^;}]*)");

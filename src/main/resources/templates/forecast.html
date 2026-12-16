@@ -56,7 +56,7 @@
               <strong th:unless="${line.noCategory}" th:text="${line.label}"></strong>
               <strong th:if="${line.noCategory}" th:text="#{forecast.noCategory}"></strong>
               <span class="muted" th:text="#{${line.kindKey}}"></span>
-              <span class="muted nowrap" th:text="#{forecast.line(${line.date}, ${line.amount})}"></span>
+              <span class="muted"><span class="nowrap" th:text="#{forecast.line.date(${line.date})}"></span> <span class="amount" th:text="${line.amount}"></span></span>
               <span th:if="${line.late}" class="pending" th:text="#{forecast.line.late}"></span>
               <span th:if="${line.spread}" class="muted" th:text="#{forecast.line.spread}"></span>
             </li>

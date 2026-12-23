@@ -984,4 +984,93 @@ class TransactionServiceTest {
             return now;
         }
     }
+
+    // ----- a reference the bank uses more than once (found in the code review of 23 December 2026)
+
+    private void bankDelivers(DeliveredTransaction... batch) {
+        transactions.deliverFromBank(everyday.id(), List.of(batch), null);
+    }
+
+    private List<String> amountsAndDescriptions() {
+        return stored().stream().map(t -> t.bookingDate() + " " + t.amount().cents() + " " + t.description()).sorted().toList();
+    }
+
+    @Test
+    void twoPaymentsUnderOneReferenceInOneFetchAreBothKeptInEitherOrderAndOnEverySync() {
+        DeliveredTransaction groceries = booked(DAY, -1234, "Corner Grocery", "Groceries", "SAME");
+        DeliveredTransaction energy = booked(DAY.plusDays(1), -10000, "Example Energy", "Energy bill", "SAME");
+        List<String> both = List.of(DAY + " -1234 Groceries", DAY.plusDays(1) + " -10000 Energy bill");
+
+        bankDelivers(groceries, energy);
+        assertThat(amountsAndDescriptions()).isEqualTo(both);
+        long energyId = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energyId, "About energy");
+
+        bankDelivers(energy, groceries);
+        bankDelivers(energy);
+        bankDelivers(groceries, energy, groceries);
+
+        assertThat(amountsAndDescriptions()).isEqualTo(both);
+        assertThat(transactions.get(energyId).note()).isEqualTo("About energy");
+        assertThat(transactions.get(energyId).amount().cents()).isEqualTo(-10000);
+    }
+
+    @Test
+    void aReferenceUsedAgainLaterIsAnotherPaymentAndTheFirstOneKeepsItsNote() {
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "0001"));
+        long first = stored().getFirst().id();
+        transactions.setNote(first, "About groceries");
+
+        bankDelivers(booked(DAY.plusDays(20), -10000, "Example Energy", "Energy bill", "0001"));
+        bankDelivers(booked(DAY.plusMonths(1), -1234, "Corner Grocery", "Groceries", "0001"));
+        bankDelivers(booked(DAY.plusMonths(1), -1234, "Corner Grocery", "Groceries", "0001"));
+
+        assertThat(stored()).hasSize(3);
+        assertThat(transactions.get(first)).satisfies(t -> {
+            assertThat(t.bookingDate()).isEqualTo(DAY);
+            assertThat(t.amount().cents()).isEqualTo(-1234);
+            assertThat(t.note()).isEqualTo("About groceries");
+        });
+    }
+
+    @Test
+    void twoPaymentsOfOneDayAndCounterpartyUnderOneReferenceAreTwo() {
+        bankDelivers(booked(DAY, -250, "Corner Grocery", "Coffee", "SAME"), booked(DAY, -400, "Corner Grocery", "Lunch", "SAME"));
+        bankDelivers(booked(DAY, -400, "Corner Grocery", "Lunch", "SAME"), booked(DAY, -250, "Corner Grocery", "Coffee", "SAME"));
+
+        assertThat(amountsAndDescriptions()).isEqualTo(List.of(DAY + " -250 Coffee", DAY + " -400 Lunch"));
+    }
+
+    @Test
+    void aBookedPaymentTheBankCorrectsUnderItsReferenceStaysOneTransaction() {
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "REF-1"));
+        long id = stored().getFirst().id();
+
+        bankDelivers(booked(DAY, -1299, "Corner Grocery", "Groceries and bags", "REF-1"));
+        bankDelivers(booked(DAY, -1299, "Corner Grocery Centre", "Groceries", "REF-1"));
+        bankDelivers(booked(DAY.plusDays(1), -1299, "Corner Grocery Centre", "Groceries", "REF-1"));
+
+        assertThat(stored()).singleElement().satisfies(t -> {
+            assertThat(t.id()).isEqualTo(id);
+            assertThat(t.bookingDate()).isEqualTo(DAY.plusDays(1));
+            assertThat(t.amount().cents()).isEqualTo(-1299);
+        });
+    }
+
+    @Test
+    void aPendingPaymentBookedUnderAReferenceAnotherPaymentHoldsStaysOneTransactionWithItsNote() {
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "SAME"), pending(DAY.plusDays(1), -10000, "Example Energy", "Energy bill"));
+        long energy = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energy, "About energy");
+
+        DeliveredTransaction bookedEnergy = booked(DAY.plusDays(2), -10000, "Example Energy", "Energy bill", "SAME");
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "SAME"), bookedEnergy);
+        bankDelivers(bookedEnergy);
+
+        assertThat(stored()).hasSize(2);
+        assertThat(transactions.get(energy)).satisfies(t -> {
+            assertThat(t.pending()).isFalse();
+            assertThat(t.note()).isEqualTo("About energy");
+        });
+    }
 }

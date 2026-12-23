@@ -84,7 +84,8 @@ final class FieldErrors {
                     p("error.category.scope_conflict", "target"), p("error.rule.unknown_category", "target"))),
             Map.entry("write-off", List.of(p("error.writeoff.category", "writeoff-category"))),
             Map.entry("import", List.of(p("error.import.confirmation_required", "confirmDuplicates"))),
-            Map.entry("import-upload", List.of(p("error.import.no_file", "file"), p("error.import.too_large", "file"))));
+            Map.entry("import-upload", List.of(p("error.import.no_file", "file"), p("error.import.too_large", "file"),
+                    p("error.import.unclosed_quote", "file"))));
 
     private FieldErrors() {
     }

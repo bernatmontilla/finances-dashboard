@@ -427,4 +427,16 @@ class ImportPagesTest {
             assertThat(messages).containsKey("error.account." + reason.name().toLowerCase(Locale.ROOT));
         }
     }
+
+    @Test
+    void aFileWithAQuoteThatIsNeverClosedIsRefusedOnTheUploadPageWithTheRow() throws Exception {
+        long id = createAccount("Broken quote", "csv");
+
+        HttpResponse<String> response = upload("/accounts/" + id + "/import",
+                "Date;Amount;Description\n01-06-2026;-5,00;Groceries\n02-06-2026;-7,50;\"Broken\n03-06-2026;-100,00;Rent\n".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("Nothing was imported: a quotation mark in the file is opened and never closed")
+                .contains("in row 3 of the file").contains("id=\"file\"").doesNotContain("Broken<");
+    }
 }

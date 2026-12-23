@@ -10,6 +10,7 @@
     <h1 th:text="#{import.title}"></h1>
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${errorRow != null}" th:text="#{import.unclosedQuote.row(${errorRow})}"></p>
     <details class="details" id="import-details">
       <summary th:text="#{details.label}"></summary>
       <p th:text="#{import.intro}"></p>

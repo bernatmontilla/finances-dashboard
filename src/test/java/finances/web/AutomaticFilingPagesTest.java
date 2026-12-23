@@ -169,7 +169,8 @@ class AutomaticFilingPagesTest {
         pay("OTHER", "Example Gym");
         assertThat(get("/transactions")).contains("filed automatically").contains("Example Gym");
         String filtered = get("/transactions?category=filed");
-        assertThat(filtered).contains("6 transactions").doesNotContain("Example Gym").contains("<option value=\"filed\" selected=\"selected\">");
+        assertThat(filtered).contains("6 transactions").doesNotContain("Example Gym").contains("<option value=\"filed\" selected=\"selected\">")
+                .as("the filter in use has a way to take it off").containsPattern("<a class=\"tag\" href=\"/transactions\"><span>[^<]*filed automatically");
         String filed = filedOf(get("/review?view=one"));
         assertThat(filed).contains("Filed automatically: 6").contains("See all 6").contains("/transactions?category=filed");
         assertThat(filed.split("<li>", -1)).as("the five newest").hasSize(6);

@@ -361,7 +361,7 @@ final class TransactionViews {
                 case "in", "out" -> new FilterForm(q, account, scope, from, to, "", min, max, category, income, hint);
                 case "min" -> new FilterForm(q, account, scope, from, to, direction, "", max, category, income, hint);
                 case "max" -> new FilterForm(q, account, scope, from, to, direction, min, "", category, income, hint);
-                case "category", "noCategory", "transfers" -> new FilterForm(q, account, scope, from, to, direction, min, max, "", income, hint);
+                case "category", "noCategory", "transfers", "filed" -> new FilterForm(q, account, scope, from, to, direction, min, max, "", income, hint);
                 case "income", "incomeOther" -> new FilterForm(q, account, scope, from, to, direction, min, max, category, "", hint);
                 case "hint" -> new FilterForm(q, account, scope, from, to, direction, min, max, category, income, "");
                 default -> throw new IllegalArgumentException("not a part of the filter: " + part);
